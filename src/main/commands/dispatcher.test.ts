@@ -95,7 +95,16 @@ describe('originAllows', () => {
       expect(originAllows(o, 'playback.toggle')).toBe(true);
       expect(originAllows(o, 'queue.next')).toBe(true);
       expect(originAllows(o, 'player.seek')).toBe(true);
-      for (const id of ['player.volume', 'player.shuffle', 'player.repeat', 'queue.clear']) {
+      for (const id of ['playback.play', 'playback.pause', 'playback.stop', 'queue.previous'])
+        expect(originAllows(o, id)).toBe(true);
+      for (const id of [
+        'playback.playTrack',
+        'player.volume',
+        'player.shuffle',
+        'player.repeat',
+        'queue.clear',
+        'queue.playContext',
+      ]) {
         expect(originAllows(o, id)).toBe(false);
       }
     }

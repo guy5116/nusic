@@ -299,7 +299,16 @@ export const commandById: ReadonlyMap<string, Command> = new Map(commandList.map
 
 // Which origins may dispatch what (architecture.md §5).
 // OS media controls expose no shuffle, repeat or volume (ADR-007).
-const transport = ['playback.*', 'queue.next', 'queue.previous', 'player.seek'];
+/** Exactly what MediaSession actions map to (ADR-007); `playback.playTrack` is not one. */
+const transport = [
+  'playback.play',
+  'playback.pause',
+  'playback.toggle',
+  'playback.stop',
+  'queue.next',
+  'queue.previous',
+  'player.seek',
+];
 const originPatterns: Record<CommandOrigin, readonly string[]> = {
   palette: ['*'],
   keybinding: ['*'],
