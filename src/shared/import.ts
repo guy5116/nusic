@@ -5,6 +5,38 @@ import { DOWNLOAD_FORMATS, MP3_QUALITIES } from './downloads';
 import { PLAYLIST_NAME_MAX } from './library';
 import { parseTemplate } from './naming';
 
+/**
+ * Sites yt-dlp downloads from that run without an extra prompt (security.md §4). A host matches
+ * a domain or any subdomain of it; the first match wins, so YouTube Music comes before YouTube.
+ * Everything else is "Other (experimental)".
+ */
+export const EXTRACTORS = [
+  { id: 'youtube-music', domains: ['music.youtube.com'] },
+  { id: 'youtube', domains: ['youtube.com', 'youtu.be'] },
+  { id: 'soundcloud', domains: ['soundcloud.com'] },
+  { id: 'bandcamp', domains: ['bandcamp.com'] },
+  { id: 'internet-archive', domains: ['archive.org'] },
+] as const;
+
+export type Source = (typeof EXTRACTORS)[number]['id'] | 'other';
+
+export const within = (host: string, domains: readonly string[]): boolean =>
+  domains.some((d) => host === d || host.endsWith(`.${d}`));
+
+export function sourceOf(host: string): Source {
+  for (const x of EXTRACTORS) if (within(host, x.domains)) return x.id;
+  return 'other';
+}
+
+/** The site of a link as typed, for the import sheet; `other` when it isn't a URL. */
+export function siteOf(link: string): Source {
+  try {
+    return sourceOf(new URL(link).hostname);
+  } catch {
+    return 'other';
+  }
+}
+
 /** Links one paste or drop can hold. */
 export const MAX_LINKS = 50;
 /** Entries a playlist preview lists and an import queues (security.md threat 17). */

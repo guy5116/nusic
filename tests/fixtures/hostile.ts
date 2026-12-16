@@ -66,3 +66,77 @@ export const hostileDeepLinks: readonly string[] = [
   'nusic:/../../etc/passwd',
   `nusic://import?url=${'a'.repeat(10_000)}`,
 ];
+
+/**
+ * A tool log written to leak (phase-2 §2.7, security.md §5): every line carries something the
+ * debug report must not. Built from the real home folder and user name, which redaction keys
+ * on. `secrets` must all be gone after redaction; `kept` must survive it unchanged.
+ */
+export function hostileLog(
+  home: string,
+  user: string,
+): { lines: string[]; secrets: string[]; kept: string[] } {
+  const short = `${user.replace(/[\s.]/g, '').slice(0, 6).toUpperCase()}~1`;
+  return {
+    lines: [
+      `[download] Destination: ${home}/.config/Nusic/staging/01JNUSIC/.tmp/abc.webm`,
+      `[MoveFiles] Moving file "${home}\\AppData\\x.mp3" to "${home.toUpperCase()}/Music/x.mp3"`,
+      `{"path":"${home.replaceAll('\\', '\\\\')}\\\\Music\\\\x.mp3"}`,
+      `yt-dlp --cookies ${home}/Downloads/yt-cookies.txt -- https://www.youtube.com/watch?v=dQw4w9WgXcQ`,
+      `yt-dlp --cookies-from-browser chrome+gnomekeyring:${home}/.config/google-chrome/Profile -- https://youtu.be/x`,
+      'Extracting cookies from /mnt/old/.mozilla/firefox/ab12.default/cookies.sqlite',
+      'Loaded C:\\Temp\\Network\\Cookies into the jar',
+      'Authorization: Bearer ya29.a0AfH6SMBxSecretBearer',
+      '{"headers":{"X-Goog-AuthUser":"0","Authorization":"SAPISIDHASH 1700000000_sapisidHashSecret"}}',
+      'X-Goog-Visitor-Id: CgtWaXNpdG9yU2VjcmV0',
+      'X-Youtube-Identity-Token: QUFFLUhqbXNlY3JldA',
+      'Cookie: SID=g.a000sidSecret; HSID=AhsidSecret',
+      'sending SAPISID=sapisidSecret123; __Secure-3PSID=secure3psidSecret to the site',
+      '.youtube.com\tTRUE\t/\tTRUE\t1767225600\tVISITOR_INFO1_LIVE\tvisitorCookieSecret',
+      '[youtube] extractor-args youtube:po_token=web.gvs+MnPoTokenSecret;visitor_data=CgtVisitorDataSecret',
+      '{"po_token": "MnPoTokenJsonSecret", "data_sync_id": "dsidSecret"}',
+      'ERROR: unable to download https://rr4---sn-4g5e6nzz.googlevideo.com/videoplayback?expire=1767225600&ip=203.0.113.7&sig=AJfQdSswRQIhSigSecret',
+      'GET https://cdn.example.net/track.mp3?Policy=eyJwb2xpY3k&Signature=cdnSignatureSecret#frag',
+      'Using proxy http://alice:hunter2proxy@10.0.0.2:3128',
+      `Scanning /run/media/${user}/MusicDrive/song.mp3`,
+      `Scanning D:\\Users\\${user}\\Music\\song.mp3`,
+      `TEMP is C:\\Users\\${short}\\AppData\\Local\\Temp`,
+      "ERROR: [youtube] abc: Sign in to confirm you're not a bot. Use --cookies-from-browser or --cookies for the authentication.",
+      'Visit https://www.youtube.com/watch?v=dQw4w9WgXcQ&list=PL1 again',
+    ],
+    secrets: [
+      home,
+      home.toUpperCase(),
+      'yt-cookies.txt',
+      'google-chrome/Profile',
+      'cookies.sqlite',
+      'Network\\Cookies',
+      'ya29.a0AfH6SMBxSecretBearer',
+      'sapisidHashSecret',
+      'CgtWaXNpdG9yU2VjcmV0',
+      'QUFFLUhqbXNlY3JldA',
+      'g.a000sidSecret',
+      'AhsidSecret',
+      'sapisidSecret123',
+      'secure3psidSecret',
+      'visitorCookieSecret',
+      'MnPoTokenSecret',
+      'CgtVisitorDataSecret',
+      'MnPoTokenJsonSecret',
+      'dsidSecret',
+      '203.0.113.7',
+      'AJfQdSswRQIhSigSecret',
+      'cdnSignatureSecret',
+      'hunter2proxy',
+      `/${user}/`,
+      `\\${user}\\`,
+      `\\${short}\\`,
+    ],
+    kept: [
+      'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+      'https://www.youtube.com/watch?v=dQw4w9WgXcQ&list=PL1',
+      'Use --cookies-from-browser or --cookies for the authentication.',
+      '~/.config/Nusic/staging/01JNUSIC/.tmp/abc.webm',
+    ],
+  };
+}

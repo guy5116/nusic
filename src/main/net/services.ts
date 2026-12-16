@@ -1,6 +1,10 @@
 // The host registry (services.md §1). The net client contacts only the hosts of the service a
 // request declares; a host is matched exactly, never by suffix. Adding a host means updating
 // services.md, this list and Network Activity (services.test.ts checks the first two agree).
+import { within } from '../../shared/import';
+
+// The sites yt-dlp downloads from live with the import sheet, which needs them too (ADR-145).
+export { EXTRACTORS, sourceOf, type Source } from '../../shared/import';
 
 export const NET_SERVICES = {
   thumbnails: {
@@ -55,29 +59,6 @@ export function serviceFor(host: string, purpose: Purpose): NetService | null {
         ('archiveNodes' in s && ARCHIVE_NODE.test(host))),
   );
   return hit ? (hit[0] as NetService) : null;
-}
-
-/**
- * Sites yt-dlp downloads from that run without an extra prompt (security.md §4). A host matches
- * a domain or any subdomain of it; the first match wins, so YouTube Music comes before YouTube.
- * Everything else is "Other (experimental)".
- */
-export const EXTRACTORS = [
-  { id: 'youtube-music', domains: ['music.youtube.com'] },
-  { id: 'youtube', domains: ['youtube.com', 'youtu.be'] },
-  { id: 'soundcloud', domains: ['soundcloud.com'] },
-  { id: 'bandcamp', domains: ['bandcamp.com'] },
-  { id: 'internet-archive', domains: ['archive.org'] },
-] as const;
-
-export type Source = (typeof EXTRACTORS)[number]['id'] | 'other';
-
-const within = (host: string, domains: readonly string[]): boolean =>
-  domains.some((d) => host === d || host.endsWith(`.${d}`));
-
-export function sourceOf(host: string): Source {
-  for (const x of EXTRACTORS) if (within(host, x.domains)) return x.id;
-  return 'other';
 }
 
 /**

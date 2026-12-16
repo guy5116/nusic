@@ -1,5 +1,6 @@
-import { homedir } from 'node:os';
+import { homedir, userInfo } from 'node:os';
 import { describe, expect, it } from 'vitest';
+import { hostileLog } from '../../../tests/fixtures/hostile';
 import { addLogSink, logger, redact } from './logger';
 
 describe('redact', () => {
@@ -37,5 +38,17 @@ describe('redact', () => {
 
   it('replaces the home directory', () => {
     expect(redact(`${homedir()}/Music/a.mp3`)).toBe('~/Music/a.mp3');
+    // Only the whole folder: a sibling whose name starts the same is another user's.
+    expect(redact(`${homedir()}x/a.mp3`)).not.toContain('~');
+  });
+
+  it('holds against a hostile tool log (phase-2 §2.7)', () => {
+    const { lines, secrets, kept } = hostileLog(homedir(), userInfo().username);
+    const out = redact(lines.join('\n'));
+    for (const s of secrets) expect(out).not.toContain(s);
+    for (const k of kept) expect(out).toContain(k);
+    // Line by line too: the job log redacts each line as it arrives.
+    const each = lines.map(redact).join('\n');
+    for (const s of secrets) expect(each).not.toContain(s);
   });
 });

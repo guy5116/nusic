@@ -1,5 +1,7 @@
-// Redacting logger (security.md §5). File output and rotation are attached at startup.
-import { homedir } from 'node:os';
+// Redacting logger (security.md §5). File output and rotation are attached at startup. The
+// debug report (phase-2 §2.7) goes through the same `redact`.
+import { homedir, userInfo } from 'node:os';
+import { siteOf } from '../../shared/import';
 
 type Level = 'debug' | 'info' | 'warn' | 'error';
 type Sink = (line: string) => void;
@@ -10,19 +12,79 @@ const sinks: Sink[] = [
   },
 ];
 
-const home = homedir();
 // Each value pattern runs to the end of the value, so multi-word credentials ("Basic xyz",
 // "SID=a; HSID=b") are removed whole. The optional quotes match JSON-serialized objects too.
 const patterns: [RegExp, string][] = [
   [/(authorization["']?\s*[:=]\s*["']?)[^"'\n]+/gi, '$1[redacted]'],
   [/\b(bearer|basic)\s+[A-Za-z0-9._~+/=-]{8,}/gi, '$1 [redacted]'],
   [
-    /((?:access|refresh|id)_token|token|secret|password|api_?key|client_secret|code_verifier|session)(["']?\s*[:=]\s*["']?)[^\s&"',;]+/gi,
+    /((?:access|refresh|id)_token|token|secret|password|api_?key|client_secret|code_verifier|session|visitor_?data|data_?sync_?id)(["']?\s*[:=]\s*["']?)[^\s&"',;]+/gi,
     '$1$2[redacted]',
   ],
   [/((?:set-)?cookie["']?\s*[:=]\s*["']?)[^"\n]+/gi, '$1[redacted]'],
   [/([?&#](?:t|token|code|state|key)=)[^&\s#]+/gi, '$1[redacted]'],
+  // Anything that looks like an auth header: X-…-Auth, -Token, -Key, -Identity, -Visitor-Id.
+  [
+    /\b(x-[\w-]*(?:auth|token|key|identity|visitor|session)[\w-]*)(["']?\s*:\s*["']?)[^"'\n]+/gi,
+    '$1$2[redacted]',
+  ],
+  // YouTube's session cookies written bare, and a Netscape cookie file's lines.
+  [
+    /\b(SID|HSID|SSID|APISID|SAPISID|LOGIN_INFO|VISITOR_INFO1_LIVE|VISITOR_PRIVACY_METADATA|YSC|PREF|__Secure-[\w-]+)=[^;\s"']+/g,
+    '$1=[redacted]',
+  ],
+  [
+    /^([^\t\n]*\t(?:TRUE|FALSE)\t[^\t\n]*\t(?:TRUE|FALSE)\t\d+\t[^\t\n]+\t)[^\n]*/gim,
+    '$1[redacted]',
+  ],
+  // A cookie option's value when it names a file or a browser profile ("--cookies for the
+  // authentication" in yt-dlp's own hint is left alone).
+  [/(--cookies(?:-from-browser)?(?:=|\s+))([^\s"']*[\\/.:][^\s"']*)/gi, '$1[redacted]'],
+  // Credentials inside a URL (a proxy's user:password@).
+  [/\b([a-z][\w+.-]*:\/\/)[^\s/@"'<>]+@/gi, '$1[redacted]@'],
 ];
+
+const escape = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+/** Where a path segment ends. */
+const END = String.raw`(?=[\\/\s"'<>:;,)\]}|]|$)`;
+/** A path, whichever way its separators lean and doubled as JSON escapes them. */
+const pathRe = (p: string, flags: string): RegExp => {
+  const lead = /^[\\/]/.test(p) ? String.raw`[\\/]+` : '';
+  const parts = p
+    .split(/[\\/]+/)
+    .filter(Boolean)
+    .map(escape);
+  return new RegExp(lead + parts.join(String.raw`[\\/]+`) + END, flags);
+};
+const home = homedir();
+// Windows paths ignore case; elsewhere a home path is matched as it is.
+const homeRe = home.length > 1 ? pathRe(home, process.platform === 'win32' ? 'gi' : 'g') : null;
+let user = '';
+try {
+  user = userInfo().username;
+} catch {
+  // no user entry (some containers): the home path still goes
+}
+/** The user's name as a path segment, and its Windows 8.3 short form (LUCIAN~1). */
+const userRe = user
+  ? new RegExp(
+      String.raw`(?<=[\\/])(?:${escape(user)}|${escape(user.replace(/[\s.]/g, '').slice(0, 6))}~\d+)` +
+        END,
+      'gi',
+    )
+  : null;
+
+/**
+ * One word of the text: a URL loses its query unless it links one of the sites Nusic imports
+ * from (there the query, a video ID, is the link itself); a cookie file's path goes whole.
+ */
+function scrubWord(word: string): string {
+  if (/^[a-z][\w+.-]*:\/\//i.test(word)) {
+    const cut = word.search(/[?#]/);
+    return cut < 0 || siteOf(word) !== 'other' ? word : `${word.slice(0, cut)}?[redacted]`;
+  }
+  return /[\\/]/.test(word) && /cookie/i.test(word) ? '[cookie file]' : word;
+}
 
 /** Object keys whose values never reach a log, whatever their shape. */
 const SENSITIVE_KEY =
@@ -39,11 +101,16 @@ function scrub(v: unknown, depth = 0): unknown {
   );
 }
 
-/** Strips tokens, cookies, Authorization headers and the home directory. */
+/**
+ * Strips tokens, cookies and cookie files, auth headers, the query of a URL that isn't a public
+ * link, the home directory (to `~`) and the user's name in other paths (security.md §5).
+ */
 export function redact(text: string): string {
   let out = text;
   for (const [re, rep] of patterns) out = out.replace(re, rep);
-  if (home.length > 1) out = out.split(home).join('~');
+  out = out.replace(/[^\s"'<>]+/g, scrubWord);
+  if (homeRe) out = out.replace(homeRe, '~');
+  if (userRe) out = out.replace(userRe, '<user>');
   return out;
 }
 
