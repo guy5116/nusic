@@ -55,6 +55,7 @@ const forms = (n: number): string[] => {
     `[::ffff:${dotted(n)}]`, // IPv4-mapped
     `[::ffff:${hi}:${lo}]`,
     `[64:ff9b::${hi}:${lo}]`, // NAT64
+    `[::ffff:0:${hi}:${lo}]`, // IPv4-translated
     `[2002:${hi}:${lo}::1]`, // 6to4
   ];
 };
@@ -143,6 +144,9 @@ describe('import URL screening: tricky forms', () => {
     ['http://100.100.100.100/', 'IMPORT_URL_LOCAL'],
     ['http://[64:ff9b::a00:1]/', 'IMPORT_URL_LOCAL'],
     ['http://[2002:c0a8:101::]/', 'IMPORT_URL_LOCAL'],
+    ['http://[::ffff:0:127.0.0.1]/', 'IMPORT_URL_LOCAL'],
+    ['http://[64:ff9b:1::127.0.0.1]/', 'IMPORT_URL_LOCAL'],
+    ['http://[64:ff9b:1:abcd::8.8.8.8]/', 'IMPORT_URL_LOCAL'],
     ['https://youtube.com@127.0.0.1/watch', 'IMPORT_URL_CREDENTIALS'],
     ['https://user:pass@youtube.com/watch', 'IMPORT_URL_CREDENTIALS'],
     ['https://127.0.0.1#@youtube.com/', 'IMPORT_URL_LOCAL'],
@@ -152,6 +156,7 @@ describe('import URL screening: tricky forms', () => {
     ['ftp://archive.org/x', 'IMPORT_URL_SCHEME'],
     ['ytsearch10:never mind', 'IMPORT_URL_SCHEME'],
     ['--exec=rm', 'IMPORT_URL_INVALID'],
+    ['-o/etc/x', 'IMPORT_URL_INVALID'],
     ['http://0x1ffffffff/', 'IMPORT_URL_INVALID'],
     ['', 'IMPORT_URL_INVALID'],
   ])('refuses %s', (raw, expected) => {
@@ -213,6 +218,16 @@ describe('import URL screening: resolving names', () => {
     expect((await screenImportUrl('http://localhost./', { ...opts, allowLocal: true })).ok).toBe(
       true,
     );
+  });
+
+  it('gives up on a resolver that never answers', async () => {
+    const r = await screenImportUrl('https://slow.example/', {
+      allowLocal: false,
+      offline: false,
+      lookup: () => new Promise<string[]>(() => undefined),
+      timeoutMs: 20,
+    });
+    expect(code(r)).toBe('IMPORT_URL_UNRESOLVED');
   });
 
   it('does not resolve when offline, and never resolves an address literal', async () => {

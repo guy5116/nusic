@@ -33,7 +33,10 @@ const LOCAL_V4: Range[] = [
   ['169.254.0.0', 16],
 ];
 
-/** The same ranges as IPv6 forms that carry an IPv4 address: NAT64 (/96) and 6to4 (2002::/16). */
+/**
+ * The same ranges as IPv6 forms that carry an IPv4 address in known bits: NAT64 (64:ff9b::/96),
+ * IPv4-translated (::ffff:0:0/96) and 6to4 (2002::/16).
+ */
 function embedded(ranges: Range[]): { addr: string; prefix: number }[] {
   return ranges.flatMap(([v4, bits]) => {
     const [a = 0, b = 0, c = 0, d = 0] = v4.split('.').map(Number);
@@ -41,6 +44,7 @@ function embedded(ranges: Range[]): { addr: string; prefix: number }[] {
     const lo = ((c << 8) | d).toString(16);
     return [
       { addr: `64:ff9b::${hi}:${lo}`, prefix: 96 + bits },
+      { addr: `::ffff:0:${hi}:${lo}`, prefix: 96 + bits },
       { addr: `2002:${hi}:${lo}::`, prefix: 16 + bits },
     ];
   });
@@ -64,6 +68,7 @@ const local = blockList(LOCAL_V4, [
   ['fc00::', 7], // unique local
   ['fe80::', 10], // link-local
   ['fec0::', 10], // deprecated site-local
+  ['64:ff9b:1::', 48], // local-use NAT64 (RFC 8215): only ever inside a local network
 ]);
 
 export function classifyAddress(ip: string): AddressClass {
@@ -108,7 +113,11 @@ export interface ScreenOptions {
   /** Resolving a name is network I/O, so offline mode refuses it. */
   offline: boolean;
   lookup?: Lookup;
+  timeoutMs?: number;
 }
+
+/** getaddrinfo cannot be cancelled; past this, screening gives up and the lookup is abandoned. */
+export const LOOKUP_TIMEOUT_MS = 5_000;
 
 /** Screens a URL, resolving its host: every address it resolves to must pass. */
 export async function screenImportUrl(
@@ -121,10 +130,20 @@ export async function screenImportUrl(
   if (host.startsWith('[') || isIP(host) !== 0) return screened;
   if (opts.offline) return err('NET_OFFLINE', 'error.net.offline');
   let addresses: string[];
+  let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    addresses = await (opts.lookup ?? systemLookup)(host);
+    addresses = await Promise.race([
+      (opts.lookup ?? systemLookup)(host),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => {
+          reject(new Error('timeout'));
+        }, opts.timeoutMs ?? LOOKUP_TIMEOUT_MS);
+      }),
+    ]);
   } catch {
     return err('IMPORT_URL_UNRESOLVED', 'error.importUrl.unresolved');
+  } finally {
+    clearTimeout(timer);
   }
   if (addresses.length === 0) return err('IMPORT_URL_UNRESOLVED', 'error.importUrl.unresolved');
   if (addresses.some((a) => refused(opts.allowLocal, classifyAddress(a))))

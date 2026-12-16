@@ -204,7 +204,11 @@ export function createNetClient(deps: NetDeps): NetClient {
       return { kind: ctrl.signal.reason === 'timeout' ? 'timeout' : 'failed' };
     } finally {
       clearTimeout(timer);
-      deps.record?.(row);
+      try {
+        deps.record?.(row);
+      } catch (e) {
+        log.warn('could not record a Network Activity row', e); // e.g. the database closed at quit
+      }
     }
   }
 

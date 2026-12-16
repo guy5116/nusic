@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
+import { APP_NAME, REPO_URL } from '../../shared/constants';
 import {
   BACKOFF_CAP_MS,
   backoffMs,
@@ -81,7 +82,8 @@ describe('net client: allowlist and URLs', () => {
       headers: { 'User-Agent': 'Mozilla/5.0', Accept: 'x' },
     });
     expect(r.ok).toBe(true);
-    expect(USER_AGENT).toBe('Nusic/0.0.0-test (+https://github.com/guy5116/nusic)');
+    expect(USER_AGENT).toBe(`${APP_NAME}/0.0.0-test (+${REPO_URL})`);
+    expect(USER_AGENT).toMatch(/^Nusic\/\S+ \(\+https:\/\/\S+\)$/);
     expect(h.calls[0]?.headers).toEqual({ 'user-agent': USER_AGENT, accept: 'x' });
   });
 
@@ -334,6 +336,15 @@ describe('net client: size caps and JSON', () => {
 });
 
 describe('net client: Network Activity rows', () => {
+  it('still answers when recording a row fails', async () => {
+    const h = harness([{ body: 'ok' }], {
+      record: () => {
+        throw new Error('database closed');
+      },
+    });
+    expect((await h.client.request({ url: MB, purpose: 'musicbrainz' })).ok).toBe(true);
+  });
+
   it('records host, purpose, bytes and status, never the path or query', async () => {
     const h = harness([{ body: 'hello' }]);
     await h.client.request({ url: MB, purpose: 'musicbrainz', method: 'POST', body: 'abc' });
