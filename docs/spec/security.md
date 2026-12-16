@@ -24,7 +24,7 @@ These rules are not negotiable. If one blocks a task, record a blocker in `docs/
 | 16 | Data loss | Bad bulk rename or tag write | Previews; undo log; OS trash; atomic writes; WAL; backups; watched roots never reorganized without explicit action |
 | 17 | Resource exhaustion | 5,000-item import, live stream, zip bomb | Concurrency caps; rate budget; disk-space floor; per-stage timeouts; live streams rejected; archive and image dimension limits |
 | 18 | Account or IP penalties | Bot checks; flagged account when using cookies | Hourly rate budget; backoff; cookies off by default with a warning; browser cookies never stored |
-| 19 | Playlist-file path abuse | M3U entry `/etc/passwd` or a URL | Imported playlist entries are only matched against known library tracks; they never add arbitrary paths or fetch URLs |
+| 19 | Playlist-file path abuse | M3U entry `/etc/passwd` or a URL | Imported playlist entries are only matched against known library tracks; they never add arbitrary paths or fetch URLs. Files are parsed in the parser utility; XML with a DOCTYPE or entity declaration is refused (ADR-150) |
 | 20 | Update tampering | Fake app update | electron-updater verification over HTTPS; package-manager installs never self-update |
 
 ## 2. Electron hardening

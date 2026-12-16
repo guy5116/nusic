@@ -26,6 +26,7 @@
 | Utility: scanner | Walks folders, parses tags with music-metadata, returns batches. | Medium (no Electron APIs) |
 | Utility: analyzer | Drives ffmpeg for loudness, silence and waveform peaks. Until a utility process is needed, main runs the managed ffmpeg itself and reads only its text output (ADR-230). | Medium |
 | Utility: tagger | Reads and writes tags behind `TagWriter` (ADR-009: taglib-wasm; ADR-127). Started on demand, closed after 60 s idle. | Medium (no Electron APIs) |
+| Utility: parser | Reads and parses one playlist file or pasted list (CSV, JSON, XML, M3U, text), then exits (ADR-150). | Medium (no Electron APIs) |
 | Viz frame | `nusic-viz://` iframe for Butterchurn. No preload, no IPC. | Untrusted |
 
 Rules:
@@ -302,7 +303,7 @@ nusic/
 │  │  ├─ services/            # musicbrainz, coverart, lrclib, scrobblers, discord
 │  │  ├─ remote/              # LAN remote server (Phase 5)
 │  │  └─ util/                # paths, logger, result types
-│  ├─ utility/                # scanner.ts, analyzer.ts, tagger.ts
+│  ├─ utility/                # scanner.ts, analyzer.ts, tagger.ts, parser.ts
 │  ├─ preload/                # ui.ts, engine.ts, tasks.ts (separate, minimal)
 │  ├─ engine/                 # audio engine, no React
 │  ├─ tasks/                  # image worker page

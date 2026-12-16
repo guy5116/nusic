@@ -122,7 +122,9 @@ download_jobs(id TEXT PK, parent_id, url, source_kind, status, stage, progress,
               options_json, result_track_ids_json, created_at, updated_at,
               position REAL, title, artist, log_tail)              -- ADR-110
 
-import_sessions(id TEXT PK, source_kind, source_ref, name, status, created_at)
+import_sessions(id TEXT PK, source_kind, source_ref, name,
+                status 'matching'|'done'|'canceled', created_at,
+                playlist_id → playlists ON DELETE SET NULL)        -- ADR-151
 
 import_items(id, session_id → import_sessions ON DELETE CASCADE, position, raw_json,
              norm_title, norm_artists, album, duration_ms, isrc,
@@ -141,6 +143,8 @@ excluded_sources(kind, source_id, reason, at, PRIMARY KEY(kind, source_id))
 subscriptions(id, kind, source_ref, playlist_id → playlists, schedule, auto_download,
               last_checked_at, state_json)
 ```
+
+An import session fills one local playlist, an item per entry at the entry's position. An entry the library lacks is a ghost row (`ghost_reason 'unmatched'`) whose `ghost_json` also holds `item`, the import item's ID (ADR-151).
 
 When the user deletes a downloaded track and ticks "don't download again" (pre-ticked when the track came from a linked playlist), its sources move to `excluded_sources` and matching playlist items become ghosts with reason `excluded`.
 

@@ -1306,6 +1306,46 @@ A look-up that meets a bot check or HTTP 429 pauses the site's bucket and sends 
 **Decision.** `ok.search` was captured from yt-dlp 2026.12.12 for "daft punk get lucky" (both targets) by `tests/net/find.net.test.ts` with `NUSIC_RECORD_YTDLP=1`, keeping only the fields Nusic parses (id, title, description, duration, channel, verification, live status, thumbnail URLs and widths). `botcheck.search` replays the bot-check error. The fake yt-dlp chooses search mode when a target starts `ytsearch`. The net test checks the shape of two live pages and that the top result is an art track, and prints the top eight for five queries (the `[local]` criterion).
 **Consequences.** The fixture ages; re-record it when the pinned yt-dlp changes the search output.
 
+## ADR-150 — Playlist files are read in a parser utility process, one per file
+
+**Context.** §3.1 imports files from other apps and from the web: CSV, JSON, XML and text, any of which may be hostile (security.md threats 17 and 19). CLAUDE.md says untrusted bytes are never decoded in main; the spec doesn't say whether text counts. No XML or CSV library is approved (rule 8).
+**Decision.** Take the safer reading: a `parser` utility process (`src/utility/parser.ts`, no Electron APIs) reads, decodes and parses each file or pasted list, then exits. It is forked per job and killed after it answers, after 30 s, or when it crashes; main validates its answer with zod. Main checks first that the chosen path is a regular file of at most 32 MiB, so a FIFO or a device can't hang the reader, and never reads the bytes itself.
+- Encodings: a BOM picks UTF-8, UTF-16 LE or BE; otherwise strict UTF-8, falling back to Windows-1252 (Latin-1 exports).
+- XML: a small reader of our own (`src/main/import/xml.ts`) that refuses any DOCTYPE or ENTITY declaration and any entity besides the five predefined and numeric references, so nothing is expanded or fetched. Depth is capped at 256.
+- CSV: an RFC 4180 reader with the delimiter sniffed from the header line (`, ; tab |`). The first row is the header. Cells keep 1,000 characters, rows 64 columns.
+- Caps: 32 MiB a file, 10,000 entries a playlist (the rest are counted as left out), 1,000 playlists and 100,000 entries a file, 1 MB of pasted text.
+- Formula-looking cells (`=`, `+`, `-`, `@`) are kept as the text they are: nothing evaluates them, React renders them as text, and M3U8 export leaves ghosts out. A future CSV export must neutralize them.
+- `src/main/import` falls under the lint rules that ban `node:child_process` and every network module there, so threat 19 is also checked statically.
+**Consequences.** One process start per file (tens of ms). The XML reader covers what XSPF needs, not XML in general.
+
+## ADR-151 — Import sessions: drafts in memory, one session per playlist, resumable batches
+
+**Context.** §3.1: sessions and items persist and an interrupted import resumes where it stopped; imported playlists keep their order with ghost rows. data-model.md lists `import_sessions` and `import_items` but not how a session finds its playlist.
+**Decision.**
+- Reading a file makes a draft that lives in main's memory only, named by a random token: its playlists and counts, or for a CSV the header, five sample rows and the guessed columns. Nothing is saved until `import.start`; a draft is lost on restart. There is one draft at a time.
+- `import.start` makes, in one transaction per playlist, a local playlist, an `import_sessions` row (status `matching`, `playlist_id`) and its items at positions 1…n. A Spotify export with several playlists makes several sessions.
+- Matching runs in main in batches of 200 items, one transaction each: every item becomes `owned` (with its `track_id`) or `not_found`, and its playlist row is inserted at the item's position, a ghost (`ghost_reason 'unmatched'`) when nothing matched. A crash rolls back the batch in hand; the next launch continues from the first `pending` item. `ghost_json` carries the item's ID, so 3.2 can turn the row into its track once it is downloaded.
+- Relative paths in M3U and XSPF are resolved as text against the playlist file's real folder when the session is made; nothing is opened.
+- `import_sessions.playlist_id` (migration 0009) is SET NULL when the playlist is deleted; a session without a playlist stops as `canceled`. Statuses are `matching`, `done`, `canceled`.
+- The import view (`#/imports`, linked from the import sheet) lists the newest 100 sessions with their counts.
+**Consequences.** In 3.1 a song the library lacks is `not_found`; 3.2's matcher moves those items on to `auto` or `review`. A song added to the playlist by hand while its import is still matching can share a position with an imported row; the order between the two is then by row ID.
+
+## ADR-152 — The local-match seam that 3.2 replaces
+
+**Context.** §3.1 matches against the library only; matching.md belongs to 3.2. The seam must not guess.
+**Decision.** `matchLocal(index, item)` in `src/main/import/match.ts`, against an index of present tracks read in chunks of 1,000:
+1. the entry's own file, when its path or `file:` URL is a library file;
+2. ISRC, then MusicBrainz recording ID;
+3. the normalized title (matching.md §2: NFKC, case and diacritics folded, apostrophes dropped; noise brackets such as "Official Video" or "2011 Remaster" removed; featured artists moved to the artists) plus at least one shared normalized artist, and the lengths within 3 s when both are known. The closest length wins, then the lowest ID.
+Variant markers (Live, Acoustic, Part 2…) stay in the title, so a live version never matches the studio track. An entry without artists matches only by path, ISRC or MBID.
+**Consequences.** Conservative: a remaster more than 3 s longer, a romanized title, or an artist spelled differently stays a ghost until 3.2 or the review queue (3.3) handles it. Reading matching.md §1's ±3 s gate as "only when both lengths are known" should be confirmed.
+
+## ADR-153 — Spotify's account data export is read from the JSON files the user picks
+
+**Context.** The export arrives as a zip. No zip library is approved, and its field names are documented but couldn't be checked against a real export here.
+**Decision.** The user unzips it and picks `Playlist1.json` (every playlist: `playlists[].name`, `items[].track.{trackName, artistName, albumName}`, `localTrack.uri`) or `YourLibrary.json` (saved songs, `tracks[].{track, artist, album}`, made into a "Liked Songs" playlist). Podcast episodes and audiobooks are counted as left out. The schemas are lenient (unknown fields pass), and a file that matches neither is refused as malformed.
+**Consequences.** `[manual]`: import the maintainer's own export once and confirm the field names.
+
 ## ADR-220 — Main decides each join; the engine makes it and reports `advanced`
 
 **Context.** §4.1 needs boundaries on the audio clock, so the engine must start the next track without a round trip through main. But the queue, shuffle, repeat and settings live in main (architecture.md §8).
