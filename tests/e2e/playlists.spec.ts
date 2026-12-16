@@ -224,7 +224,19 @@ test('a playlist reorders by keyboard and drag, removes with Delete, and undoes'
   await expect.poll(() => tracksOf('Road trip')).toEqual([b, a, c, d]);
   await expect(grid.getByRole('row').nth(2)).toBeFocused();
 
+  // Two selected songs move together, past the song above the first of them.
+  await grid.getByRole('row').nth(3).click();
+  await grid
+    .getByRole('row')
+    .nth(4)
+    .click({ modifiers: ['Shift'] });
+  await ui.keyboard.press('Alt+ArrowUp');
+  await expect.poll(() => tracksOf('Road trip')).toEqual([b, c, d, a]);
+  await ui.keyboard.press('Alt+ArrowDown');
+  await expect.poll(() => tracksOf('Road trip')).toEqual([b, a, c, d]);
+
   // Dragging the last song onto the top half of the first puts it first.
+  await grid.getByRole('row').nth(4).click(); // only that one selected
   await grid
     .getByRole('row')
     .nth(4)
@@ -252,6 +264,13 @@ test('a playlist reorders by keyboard and drag, removes with Delete, and undoes'
   await blur();
   await ui.keyboard.press('Control+z');
   await expect.poll(() => tracksOf('Road trip')).toEqual([b, a, c, d]);
+});
+
+test('the playlist channels refuse malformed input', async () => {
+  const r = await ui.evaluate(() =>
+    (window.nusic.playlists.get as (x: unknown) => Promise<unknown>)({ id: -1 }),
+  );
+  expect(r).toMatchObject({ ok: false, error: { code: 'IPC_INVALID' } });
 });
 
 test('Up Next is saved as a playlist from its panel', async () => {

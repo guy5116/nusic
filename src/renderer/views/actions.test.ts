@@ -37,5 +37,6 @@ it('plays a playlist without its rows whose track is gone (0)', () => {
   });
   dispatch.mockClear();
   playList(source, [0, 0], 1);
+  playList(source, [5, 0, 6], 1); // the unavailable row itself
   expect(dispatch).not.toHaveBeenCalled();
 });

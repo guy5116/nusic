@@ -300,17 +300,32 @@ export function TrackTable({
   const play = (index: number, origin: 'menu' | 'keybinding' = 'menu'): void => {
     playList(source, ids, index, origin);
   };
-  /** Moves rows one place, past the row above or below `index` (Alt+↑/↓, the menu). */
-  const shift = (moving: number[], index: number, by: -1 | 1): void => {
-    const neighbor = rowKeys[index + by];
-    if (!edit || moving.length === 0 || neighbor === undefined || moving.includes(neighbor)) return;
+  /** The row a move goes past: the one above the first moving row, or below the last. */
+  const pastRow = (moving: readonly number[], by: -1 | 1): number | undefined => {
+    const at = moving.map(indexOf).filter((i) => i >= 0);
+    if (at.length === 0) return undefined;
+    const end = at.reduce((a, b) => (by < 0 ? Math.min(a, b) : Math.max(a, b)));
+    return rowKeys[end + by];
+  };
+  /** Moves rows one place up or down (Alt+↑/↓, the menu). */
+  const shift = (moving: number[], by: -1 | 1): void => {
+    const neighbor = pastRow(moving, by);
+    if (!edit || neighbor === undefined) return;
     edit.move(moving, { key: neighbor, position: by < 0 ? 'before' : 'after' });
     keyboard.current = true;
   };
+  /** Removes rows; focus goes to the row that takes their place. */
   const remove = (ks: number[]): void => {
     if (!edit || ks.length === 0) return;
+    const gone = new Set(ks);
+    const next =
+      rowKeys.slice(focus).find((k) => !gone.has(k)) ??
+      rowKeys.slice(0, focus).findLast((k) => !gone.has(k));
     edit.remove(ks);
     changeSelection(noSelection);
+    if (next === undefined) return;
+    keyboard.current = true;
+    setFocusKey(next);
   };
   const openMenu = (index: number, at: { x: number; y: number }): void => {
     const key = rowKeys[index];
@@ -320,31 +335,35 @@ export function TrackTable({
     setFocusKey(key);
     const targetKeys = actionTarget(next, rowKeys, index);
     const target = tracksOf(targetKeys);
-    const entries = trackMenu(
-      target,
-      () => {
-        if (targetKeys.length === 1) play(index);
-        else playList({ kind: 'tracks', name: '' }, target, 0);
-      },
-      targetKeys.length === 1 && target[0] !== undefined ? rowOf(target[0]) : undefined,
-    );
+    // Rows without a track (a playlist's unavailable songs) have only the playlist's entries.
+    const entries =
+      target.length === 0
+        ? []
+        : trackMenu(
+            target,
+            () => {
+              if (targetKeys.length === 1) play(index);
+              else playList({ kind: 'tracks', name: '' }, target, 0);
+            },
+            targetKeys.length === 1 && target[0] !== undefined ? rowOf(target[0]) : undefined,
+          );
     if (edit)
       entries.push(
-        'separator',
+        ...(entries.length > 0 ? ['separator' as const] : []),
         {
           id: 'up',
           label: t('menu.moveUp'),
-          disabled: index === 0,
+          disabled: pastRow(targetKeys, -1) === undefined,
           run: () => {
-            shift(targetKeys, index, -1);
+            shift(targetKeys, -1);
           },
         },
         {
           id: 'down',
           label: t('menu.moveDown'),
-          disabled: index >= count - 1,
+          disabled: pastRow(targetKeys, 1) === undefined,
           run: () => {
-            shift(targetKeys, index, 1);
+            shift(targetKeys, 1);
           },
         },
         {
@@ -355,7 +374,7 @@ export function TrackTable({
           },
         },
       );
-    openContextMenu(at, t('table.trackMenu'), entries);
+    if (entries.length > 0) openContextMenu(at, t('table.trackMenu'), entries);
   };
 
   const onClick = (e: MouseEvent): void => {
@@ -384,7 +403,7 @@ export function TrackTable({
     };
     // A playlist: Alt+↑/↓ moves the rows (the keyboard route for dragging), Delete removes them.
     if (edit && e.altKey && !mod && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
-      shift(actionTarget(sel, rowKeys, f), f, e.key === 'ArrowUp' ? -1 : 1);
+      shift(actionTarget(sel, rowKeys, f), e.key === 'ArrowUp' ? -1 : 1);
       e.preventDefault();
       e.stopPropagation();
       return;

@@ -16,7 +16,8 @@ export function playList(
   index: number,
   origin: Origin = 'menu',
 ): void {
-  // A playlist row whose track is gone is 0: it is skipped.
+  // A playlist row whose track is gone is 0: it never plays, and the others skip it.
+  if (ids[index] === 0) return;
   if (ids.includes(0)) {
     index = ids.slice(0, index).filter((id) => id > 0).length;
     ids = ids.filter((id) => id > 0);
@@ -54,9 +55,18 @@ export function addToPlaylist(id: number, ids: readonly number[], at?: ItemTarge
 
 type WithIds = (run: (ids: number[]) => void) => () => void;
 
-/** "Add to playlist": a new playlist, then every playlist. `withIds` supplies the tracks. */
+/** Playlists in the "Add to playlist" submenu: a menu is not virtualized (ADR-079). */
+const MENU_PLAYLISTS = 25;
+
+/**
+ * "Add to playlist": a new playlist, then the most recently changed playlists. Every playlist
+ * takes songs dropped on it in the sidebar. `withIds` supplies the tracks.
+ */
 function addToPlaylistMenu(withIds: WithIds): Submenu {
-  const lists = usePlaylists.getState().list;
+  const lists = usePlaylists
+    .getState()
+    .list.toSorted((a, b) => b.updatedAt - a.updatedAt)
+    .slice(0, MENU_PLAYLISTS);
   return {
     id: 'addTo',
     label: t('playlist.addTo'),
