@@ -2,8 +2,12 @@
 // userData exactly as the app does, then checks the yt-dlp flags Nusic uses against the
 // installed binary's --help (rule 9) and that running it leaves its tree unchanged (ADR-029).
 // Set NUSIC_RECORD_HELP=1 to refresh the recorded --help that CI checks against.
+// Then the download contract (ADR-100): the runner resolves, downloads, tags and files one short
+// CC0 recording from the Internet Archive, and every output format it relies on must parse.
+// Set NUSIC_RECORD_YTDLP=1 to refresh the fake yt-dlp's ok.resolve and ok.download from it.
+// The audio stays in the temp folder (rule 10).
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -15,6 +19,16 @@ import { readInstall } from '../../src/main/tools/layout';
 import { ToolManager } from '../../src/main/tools/manager';
 import { verifyTreeOffThread } from '../../src/main/tools/verify';
 import { helpFlags, YTDLP_FLAGS } from '../../src/main/tools/ytdlp-flags';
+import { fileInto } from '../../src/main/downloads/filing';
+import { downloadUrl, resolveUrl, tagMp3 } from '../../src/main/downloads/runner';
+import {
+  downloadArgs,
+  isLive,
+  isPlaylist,
+  resolveArgs,
+  trackMeta,
+} from '../../src/main/downloads/ytdlp';
+import { parseFile } from 'music-metadata';
 
 const WORKER = fileURLToPath(new URL('../../src/main/tools/tree.ts', import.meta.url));
 const FIXTURE = fileURLToPath(new URL('../fixtures/ytdlp-help.txt', import.meta.url));
@@ -133,5 +147,92 @@ describe('tool manager against the real releases', () => {
       verifyTreeOffThread(active.value.root, active.value.pin.files, WORKER),
     );
     expect(verified).toEqual({ ok: true, value: undefined });
+  });
+});
+
+// "Musopen - The Complete Chopin Collection", CC0 1.0 (licenseurl on the item): 32 s, 730 KB.
+const CC0_TRACK = 'https://archive.org/details/musopen-chopin/Prelude+Op.+28+no.+14.mp3';
+const SCENARIOS = fileURLToPath(new URL('../fixtures/fake-tools/scenarios', import.meta.url));
+
+describe('download contract (ytdlp-runner.md, against the installed yt-dlp)', () => {
+  it('resolves, downloads, tags and files one CC0 recording', { timeout: 300_000 }, async () => {
+    const [ytdlp, ffmpeg] = [await manager.resolve('yt-dlp'), await manager.resolve('ffmpeg')];
+    if (!ytdlp.ok || !ffmpeg.ok) throw new Error('tools missing');
+    const staging = join(userData, 'staging', 'contract');
+    const tmp = join(staging, '.tmp');
+    mkdirSync(tmp, { recursive: true });
+    const ctx = {
+      cwd: staging,
+      env: toolEnv({ userData, tmpDir: tmp, toolDirs: [] }),
+      signal: new AbortController().signal,
+    };
+    const o = {
+      deno: null,
+      cacheDir: join(userData, 'cache', 'yt-dlp'),
+      ffmpegDir: join(ffmpeg.value, '..'),
+      staging,
+      tmp,
+    };
+
+    const resolved = await timed('resolve', () =>
+      resolveUrl(ytdlp.value, resolveArgs(o, CC0_TRACK), ctx),
+    );
+    if (!resolved.ok) throw new Error(resolved.error.code);
+    expect([isPlaylist(resolved.value), isLive(resolved.value)]).toEqual([false, false]);
+    expect(resolved.value.duration).toBeCloseTo(32.35, 0);
+
+    const raw: string[] = [];
+    const stages = new Set<string>();
+    const done = await timed('download', () =>
+      downloadUrl(ytdlp.value, downloadArgs(o, CC0_TRACK), {
+        ...ctx,
+        durationS: resolved.value.duration ?? null,
+        onStage: (stage) => stages.add(stage),
+        onRaw: (line, stream) => raw.push(`${stream} ${line}`),
+      }),
+    );
+    if (!done.ok) throw new Error(done.error.code);
+    expect([...stages]).toEqual(['downloading', 'postprocessing']);
+    const meta = trackMeta(done.value);
+    expect(meta).toEqual({ title: 'Prelude Op. 28 no. 14', artist: 'aaron@musopen.org' });
+    const staged = readdirSync(staging).filter((f) => f.endsWith('.mp3'));
+    expect(staged).toHaveLength(1);
+
+    const tagged = join(tmp, 'tagged.mp3');
+    const tag = await tagMp3(ffmpeg.value, join(staging, staged[0] ?? ''), tagged, meta, ctx);
+    expect(tag.ok).toBe(true);
+    const root = realpathSync(mkdtempSync(join(tmpdir(), 'nusic-net-library-')));
+    const filed = await fileInto(root, [meta.artist, 'Singles'], meta.title, 'mp3', tagged);
+    expect(filed).toMatchObject({
+      ok: true,
+      value: { rel: 'aaron@musopen.org/Singles/Prelude Op. 28 no. 14.mp3' },
+    });
+    const tags = await parseFile(join(root, ...(filed.ok ? filed.value.rel.split('/') : [])), {
+      duration: true,
+    });
+    expect([tags.common.title, tags.common.artist]).toEqual([meta.title, meta.artist]);
+    expect(tags.format.duration).toBeCloseTo(32.35, 0);
+
+    const missing = await resolveUrl(
+      ytdlp.value,
+      resolveArgs(o, 'https://archive.org/details/nusic-no-such-item-2026'),
+      ctx,
+    );
+    expect(missing).toMatchObject({ ok: false, error: { code: 'UNAVAILABLE' } });
+
+    if (process.env.NUSIC_RECORD_YTDLP) {
+      // Parsed fields only: the raw -J output carries the site's session cookies.
+      const staged0 = staged[0] ?? '';
+      writeFileSync(
+        join(SCENARIOS, 'ok.resolve'),
+        `out ${JSON.stringify(resolved.value)}\nexit 0\n`,
+      );
+      writeFileSync(
+        join(SCENARIOS, 'ok.download'),
+        [`audio ${staged0}`, ...raw.filter((l) => / NUSIC_/.test(l)), 'exit 0', '']
+          .join('\n')
+          .replaceAll(staging, '@STAGING@'),
+      );
+    }
   });
 });
