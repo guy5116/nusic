@@ -90,7 +90,8 @@ async function fetchWanted(): Promise<void> {
   const r = await window.nusic.library.trackSummaries({ ids });
   usePlayer.setState((s) => {
     const tracks = { ...s.tracks };
-    for (const id of ids) tracks[id] = null;
+    // A failed refetch keeps what was shown; a failed first fetch reads as unknown.
+    for (const id of ids) tracks[id] = r.ok ? null : (tracks[id] ?? null);
     if (r.ok) for (const t of r.value.tracks) tracks[t.id] = t;
     return { tracks };
   });

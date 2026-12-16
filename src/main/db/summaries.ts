@@ -1,6 +1,7 @@
 // Display metadata for the now-playing bar, Up Next and MediaSession: title, artists, album and
 // cover by track ID.
 import type Database from 'better-sqlite3';
+import { t } from '../../shared/i18n';
 import type { TrackMeta, TrackSummary } from '../../shared/player';
 
 // The track's own cover wins over its album's; either only once its thumbnails exist.
@@ -47,6 +48,10 @@ export function trackSummaries(sqlite: Database.Database, ids: readonly number[]
   const rows = sqlite.prepare(SQL).all(JSON.stringify(ids)) as Row[];
   return rows.map(({ artists, ...r }) => {
     const list = JSON.parse(artists) as TrackSummary['artists'];
-    return { ...r, artist: list.map((a) => a.name).join(', '), artists: list };
+    return {
+      ...r,
+      artist: list.map((a) => a.name).join(t('player.artistSeparator')),
+      artists: list,
+    };
   });
 }
