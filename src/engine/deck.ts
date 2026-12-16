@@ -1,0 +1,72 @@
+// MediaElementDeck (architecture.md §7): an <audio> element through a MediaElementAudioSourceNode.
+// Streams and starts fast; its timing is not on the audio clock. The Deck interface and the
+// BufferDeck arrive with gapless playback (4.1).
+import { SCHEME_MEDIA } from '../shared/constants';
+
+export class MediaElementDeck {
+  readonly kind = 'element';
+  readonly output: AudioNode;
+  readonly element = new Audio();
+  private current: number | null = null;
+
+  constructor(ctx: AudioContext) {
+    // Without this (and CORS on nusic-media) Web Audio hears silence.
+    this.element.crossOrigin = 'anonymous';
+    this.element.preload = 'auto';
+    this.output = ctx.createMediaElementSource(this.element);
+  }
+
+  get trackId(): number | null {
+    return this.current;
+  }
+
+  get playing(): boolean {
+    return !this.element.paused;
+  }
+
+  get position(): number {
+    return this.element.currentTime;
+  }
+
+  /** Seconds; 0 until known. */
+  get duration(): number {
+    const d = this.element.duration;
+    return Number.isFinite(d) ? d : 0;
+  }
+
+  /** Loads a track (or seeks, if it is already loaded) without changing play state. */
+  load(trackId: number, opts: { startAt?: number } = {}): void {
+    const src = `${SCHEME_MEDIA}://track/${String(trackId)}`;
+    this.current = trackId;
+    if (this.element.src !== src) this.element.src = src;
+    // Before metadata arrives this sets the default playback start position.
+    this.element.currentTime = opts.startAt ?? 0;
+  }
+
+  unload(): void {
+    this.current = null;
+    this.element.pause();
+    this.element.removeAttribute('src');
+    this.element.load();
+  }
+
+  play(): void {
+    if (this.current === null) return;
+    // Failures arrive as `error` events; a newer load aborting this play() is expected.
+    this.element.play().catch(() => undefined);
+  }
+
+  pause(): void {
+    this.element.pause();
+  }
+
+  seek(seconds: number): void {
+    if (this.current === null) return;
+    const end = this.duration || Number.MAX_SAFE_INTEGER;
+    this.element.currentTime = Math.min(Math.max(0, seconds), end);
+  }
+
+  onEnded(cb: () => void): void {
+    this.element.addEventListener('ended', cb);
+  }
+}

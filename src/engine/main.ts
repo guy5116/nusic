@@ -1,48 +1,179 @@
-// The hidden engine window owns all audio (ADR-001). Milestone 0.2: graph skeleton, one
-// element deck, and the commands that prove the engine path. The full engine arrives in 1.4.
-import { SCHEME_MEDIA } from '../shared/constants';
-import { PORT_MESSAGE_TYPE } from '../shared/engine-protocol';
+// The hidden engine window owns all audio (ADR-001). Main owns the queue and says what to load
+// (`player.load`); the engine owns the live deck and reports it: to the UI over the MessagePort,
+// to main over IPC on changes and every 5 s (ADR-040).
+import type { CommandArgs } from '../shared/commands';
+import { PORT_MESSAGE_TYPE, type FromEngine } from '../shared/engine-protocol';
+import { volumeGain, type DeckReport, type DeckState } from '../shared/player';
+import { MediaElementDeck } from './deck';
 import { createGraph, peakLevel } from './graph';
+
+/** Volume changes ramp with this time constant so no step is an instant jump (§7). */
+const RAMP_SECONDS = 0.015;
+/** The UI gets position at most this often; discrete changes go out at once. */
+const POSITION_POST_MS = 200;
+const REPORT_EVERY_MS = 5_000;
 
 const ctx = new AudioContext({ latencyHint: 'playback' });
 const graph = createGraph(ctx);
+const deck = new MediaElementDeck(ctx);
+deck.output.connect(graph.mix);
 
-const audio = new Audio();
-audio.crossOrigin = 'anonymous'; // without this (and CORS on nusic-media) Web Audio hears silence
-audio.preload = 'auto';
-ctx.createMediaElementSource(audio).connect(graph.mix);
+let seq = 0;
+let volume = 1;
+let muted = false;
+let cap = 1;
+
+function state(): DeckState {
+  return {
+    trackId: deck.trackId,
+    playing: deck.playing,
+    position: deck.position,
+    duration: deck.duration,
+    volume,
+    muted,
+  };
+}
+
+// UI: over the port, throttled for position.
+let ui: MessagePort | undefined;
+let lastPost = 0;
+function post(force = true): void {
+  const now = performance.now();
+  if (!force && now - lastPost < POSITION_POST_MS) return;
+  lastPost = now;
+  ui?.postMessage({ type: 'state', state: state() } satisfies FromEngine);
+}
+
+// Main: over IPC, on changes.
+function report(event: DeckReport['event']): void {
+  void window.nusic.player.report({ event, seq, state: state() });
+}
+let outputTimer: ReturnType<typeof setTimeout> | undefined;
+function reportOutputSoon(): void {
+  clearTimeout(outputTimer);
+  outputTimer = setTimeout(() => {
+    report('state');
+  }, 500);
+}
+
+function applyOutput(): void {
+  volume = Math.min(Math.max(0, volume), cap);
+  graph.master.gain.setTargetAtTime(muted ? 0 : volumeGain(volume), ctx.currentTime, RAMP_SECONDS);
+  post();
+}
 
 async function play(): Promise<void> {
   if (ctx.state !== 'running') await ctx.resume();
-  await audio.play();
+  deck.play();
 }
 
+const el = deck.element;
+for (const type of ['play', 'pause', 'seeked'] as const) {
+  el.addEventListener(type, () => {
+    post();
+    report('state');
+  });
+}
+for (const type of ['durationchange', 'emptied'] as const) {
+  el.addEventListener(type, () => {
+    post();
+  });
+}
+el.addEventListener('timeupdate', () => {
+  post(false);
+});
+deck.onEnded(() => {
+  post();
+  report('ended');
+});
+// MEDIA_ERR_SRC_NOT_SUPPORTED covers formats Chromium cannot decode (4.4 adds a fallback).
+el.addEventListener('error', () => {
+  post();
+  report('error');
+});
+setInterval(() => {
+  if (deck.playing) report('state');
+}, REPORT_EVERY_MS);
+
+window.nusic.on('player.load', (p) => {
+  seq = p.seq;
+  if (p.trackId === null) deck.unload();
+  else deck.load(p.trackId, { startAt: p.position });
+  if (p.play) void play();
+  else deck.pause();
+  post();
+});
+
+window.nusic.on('player.output', (p) => {
+  volume = p.volume;
+  muted = p.muted;
+  cap = p.cap;
+  applyOutput();
+});
+
+window.nusic.on('settings.changed', ({ id, value }) => {
+  if (id !== 'device.volumeCap' || typeof value !== 'number') return;
+  cap = value;
+  applyOutput();
+  reportOutputSoon();
+});
+
+// Transport commands; main has already validated the args.
 window.nusic.on('commands.run', ({ id, args }) => {
   switch (id) {
     case 'playback.toggle':
-      if (audio.paused) void play();
-      else audio.pause();
+      if (deck.playing) deck.pause();
+      else void play();
       break;
-    case 'playback.playTrack': {
-      const { trackId } = args as { trackId: number };
-      audio.src = `${SCHEME_MEDIA}://track/${String(trackId)}`;
+    case 'playback.play':
       void play();
       break;
+    case 'playback.pause':
+      deck.pause();
+      break;
+    case 'playback.stop':
+      deck.pause();
+      deck.seek(0);
+      break;
+    case 'player.seek': {
+      const a = args as CommandArgs<'player.seek'>;
+      deck.seek('to' in a ? a.to : deck.position + a.by);
+      break;
     }
+    case 'player.volume': {
+      const a = args as CommandArgs<'player.volume'>;
+      volume = 'to' in a ? a.to : volume + a.by;
+      applyOutput();
+      reportOutputSoon();
+      break;
+    }
+    case 'player.toggleMute':
+      muted = !muted;
+      applyOutput();
+      reportOutputSoon();
+      break;
   }
 });
 
-const peers = new Map<string, MessagePort>();
 window.addEventListener('message', (e: MessageEvent<unknown>) => {
   if (e.source !== window || e.data !== PORT_MESSAGE_TYPE) return;
   const port = e.ports[0];
   if (!port) return;
-  peers.get('ui')?.close();
-  peers.set('ui', port);
+  ui?.close();
+  ui = port;
+  post();
   // Visualizer subscriptions (ToEngine messages) are handled from Phase 7.
 });
 
 window.nusicEngineDebug = {
   level: () => peakLevel(graph.analysers.left),
-  state: () => ({ paused: audio.paused, currentTime: audio.currentTime, src: audio.src }),
+  state: () => ({
+    paused: el.paused,
+    currentTime: el.currentTime,
+    src: el.src,
+    trackId: deck.trackId,
+    volume,
+    muted,
+    gain: graph.master.gain.value,
+  }),
 };
