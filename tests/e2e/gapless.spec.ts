@@ -14,6 +14,8 @@ interface Row {
   file: string;
   album?: [id: number, track: number];
   silence?: [startMs: number, endMs: number | null];
+  /** What 4.2's analyzer measured: integrated loudness (LUFS) and true peak (dBTP). */
+  loudness?: [lufs: number, truePeak: number];
 }
 
 /** nusic-media://track/<n> serves the n-th audio file of the folder (src/main/dev-fixtures.ts). */
@@ -55,8 +57,8 @@ async function seed(app: ElectronApplication, dir: string, rows: Row[]): Promise
     );
     const track = db.prepare(
       `INSERT INTO tracks (id, root_id, rel_path, size, mtime_ms, title, sort_key, duration_ms,
-         album_id, track_no, silence_start_ms, silence_end_ms)
-       VALUES (?, 1, ?, 1, 1, ?, ?, ?, ?, ?, ?, ?)`,
+         album_id, track_no, silence_start_ms, silence_end_ms, lufs, true_peak)
+       VALUES (?, 1, ?, 1, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     );
     for (const t of tracks) {
       if (t.album)
@@ -71,6 +73,8 @@ async function seed(app: ElectronApplication, dir: string, rows: Row[]): Promise
         t.album?.[1] ?? null,
         t.silence?.[0] ?? null,
         t.silence?.[1] ?? null,
+        t.loudness?.[0] ?? null,
+        t.loudness?.[1] ?? null,
       );
     }
     db.close();
@@ -149,8 +153,9 @@ test.beforeAll(async () => {
     { file: 'noise.mp3', album: [30, 2] },
     { file: 'seek.flac', album: [40, 1] },
     { file: 'seek.wav', album: [40, 2] },
-    { file: 'sine.wav' },
-    { file: 'tone-660.wav' },
+    // Normalized to −14 LUFS (auto is track gain for a track list): −6 dB and +3 dB (ADR-236).
+    { file: 'sine.wav', loudness: [-8, -3] },
+    { file: 'tone-660.wav', loudness: [-17, -10] },
     { file: 'sine.flac', silence: [1_000, 2_000] },
     { file: 'tone-440.wav', silence: [500, null] },
   ]);
@@ -348,7 +353,14 @@ test('a play at the start of a gapless run never waits on a decode: click → au
   await quiet(ui, engine);
 });
 
-test('a crossfade is equal-power: out² + in² stays 1 across the fade', async () => {
+/**
+ * sine.wav is ffmpeg's sine at 1/8 full scale, upmixed to stereo at −3 dB; tone-660.wav ours at
+ * 1/2. Then their normalization gains.
+ */
+const LEVEL_440 = 0.125 * Math.SQRT1_2 * 10 ** (-6 / 20);
+const LEVEL_660 = 0.5 * 10 ** (3 / 20);
+
+test('a crossfade is equal-power, each track at its own normalization gain', async () => {
   const [a, b] = [id('sine.wav'), id('tone-660.wav')];
   await setting(ui, 'playback.crossfadeSeconds', 1.5);
   try {
@@ -368,6 +380,10 @@ test('a crossfade is equal-power: out² + in² stays 1 across the fade', async (
     const win = Math.round(0.04 * sr);
     const A = tone(samples, at - Math.round(0.3 * sr), win, 440, sr);
     const B = tone(samples, at + len + Math.round(0.2 * sr), win, 660, sr);
+    // Each track at its own gain (ADR-237): one shared stage would take the outgoing track to the
+    // incoming one's +3 dB as the fade starts, and the curve check below would fail too.
+    expect(Math.abs(A / LEVEL_440 - 1)).toBeLessThan(0.05);
+    expect(Math.abs(B / LEVEL_660 - 1)).toBeLessThan(0.05);
     const worst = { sum: 0, curve: 0 };
     for (let k = 1; k < 15; k++) {
       const from = at + Math.round((k / 15) * len) - win / 2;
