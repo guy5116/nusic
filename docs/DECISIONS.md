@@ -586,3 +586,43 @@ Evidence: spikes/s3/README.md.
 **Context.** Covers should be visible in 1.2, but the browse views arrive in 1.3, and the UI did not list any tracks or albums.
 **Decision.** A new UI-only request, `library.recentAlbums`, returns the newest albums. Each carries its cover hash once the thumbnails are ready, otherwise null. The library views show them as a strip above the track count. A shared `Art` component renders `nusic-media://art/<hash>/<size>`, or a token-styled placeholder (`--art-placeholder-bg`, `--art-placeholder-fg`, `data-ui="art"`, `data-state="ready|placeholder"`) when there is no cover, it is not ready, or the image fails to load. Diagnostics reports covers by state, which the E2E tests use.
 **Consequences.** 1.3 replaces the strip with the real views and reuses `Art`. The now-playing bar and MediaSession artwork (1.5) can use the same thumbnails.
+
+## ADR-070 — The lyrics toggle waits for lyrics (4.7)
+
+**Context.** phase-1 §1.5 puts a lyrics toggle in the now-playing bar; lyrics and their panel arrive in 4.7. keybindings.md already binds "Toggle lyrics panel".
+**Decision.** 1.5 registers `view.toggleLyrics` (target `ui`, like `view.toggleQueue`) with no UI handler, and the bar shows the toggle disabled, labelled "Lyrics (arrive with lyrics support)" (`player.lyricsLater`). Nothing can dispatch it before 4.7: the button is disabled, and the palette and keybindings come in 5.2.
+**Consequences.** 4.7 adds the handler and the panel (the right-panel slot's `lyrics` state), enables the toggle and restores the plain label. A dispatch before then is forwarded to the UI and waits there for a handler, as any early UI command does.
+
+## ADR-071 — MediaSession wiring in the engine (milestone 1.5)
+
+**Context.** ADR-007 fixes the approach (Chromium's MediaSession from the engine, `data:` artwork, the session anchor, actions reported to main). It leaves open where the engine gets metadata and artwork bytes without a file path, which thumbnail it uses, how the anchor follows the transport, and how a test can see the origin main chose.
+**Decision.**
+- **Metadata.** `player.load` carries `meta` (title, joined artists, album, cover hash) from the library, so the engine sets `navigator.mediaSession.metadata` before it starts playing. A track the library does not know gets `null` (the OS shows the page title, `APP_NAME`).
+- **Artwork.** The engine fetches its own `nusic-media://art/<hash>/256` (its CSP already allows `connect-src nusic-media:`; the protocol echoes its origin) and hands MediaSession a `data:image/webp` URL from `FileReader`. Metadata goes out at once without artwork, then again with it; the last data URL is reused while the cover stays the same (an album). The track's own cover wins over its album's, and either counts only once its thumbnails exist.
+- **State.** `playbackState` is `none` with no track, else `playing`/`paused` from the deck. `setPositionState` gets the deck's duration (the library's, ADR-018), the clamped position and the element's rate, after every load and on `play`, `pause`, `seeked` and `durationchange`; with no known duration the state is cleared.
+- **Anchor.** A one-second 8 kHz mono silent WAV built in the page, from a `blob:` URL, looping, never muted, through `createMediaElementSource` into the graph's mix. It plays and pauses at the same points, from the deck's play state.
+- **Actions.** Handlers send `player.mediaAction` (engine-only channel, zod: the eight actions, `seekto` with `seekTime` 0–86,400). Main maps them in `mediaCommand` (seek ± by `SEEK_STEP_SECONDS` = 5), picks `mpris` on Linux and `smtc` elsewhere, logs `os media action <action> <command> <origin>` at info, and dispatches. The engine never names an origin.
+**Consequences.**
+- MPRIS and SMTC show the cover from the first track of a session.
+- A cover whose thumbnails finish while its track plays reaches the OS only at the next load. The bar picks it up sooner: the UI refetches cached track summaries on `library.changed`.
+- The E2E reads MediaSession back by recording `setActionHandler` and `setPositionState` in an init script, and the origin from the log line. No test-only hook ships in the engine.
+
+## ADR-072 — Now-playing bar details (milestone 1.5)
+
+**Context.** phase-1 §1.5 lists the bar's parts but not where the links go, what the time toggle stores, or when a track change is announced.
+**Decision.**
+- **Links.** The title links to its album (`#/album/<id>`) and each credited artist (primary and featured, in order) to `#/artist/<id>`, the routes 1.3 defines. Without an album the title is plain text. The separator is the i18n key `player.artistSeparator`.
+- **Art.** The 256 px thumbnail, so it stays sharp at 2× scaling; `Art`'s placeholder otherwise.
+- **Hover time.** Pointer position over the seek bar × the deck's duration, shown above the bar (`data-ui="now-playing-hover-time"`, `aria-hidden`: the slider already gives keyboard and screen-reader users the position).
+- **Length or time left.** The time right of the seek bar is a toggle button for the setting `layout.showRemainingTime` (profile scope, default off). It writes the setting directly, as the generated settings UI will. No separate command; the palette can reach settings in 5.2. Time left carries the "≈" mark when the elapsed time does (ADR-046).
+- **Announcements.** The bar has its own polite live region (`data-ui="now-playing-announcer"`, visually hidden). It says "Now playing: <title> by <artists>" once per track the engine starts playing. A paused session restore stays quiet until Play, and pausing and resuming never repeats it.
+**Consequences.** The links work once 1.3 merges. Until then the catch-all route sends them to Songs.
+
+## ADR-073 — The `[local]` MPRIS check emulates buffer-only playback
+
+**Context.** phase-1's `[local]` criterion checks the anchor during buffer-only playback, which only exists from 4.1 (BufferDeck, ADR-008).
+**Decision.** `tests/e2e/now-playing.spec.ts` has an opt-in test (`NUSIC_LOCAL_MPRIS=1`, Linux, `busctl`). It reloads the engine with its deck element muted from creation, so Chromium leaves the deck out of the session (spike S1), and plays a −60 dBFS `AudioBufferSourceNode` in the engine's context, stopped and restarted with the transport. It finds the MPRIS name whose owner PID is the app's and calls only that one, reads `GetAll`, calls `Pause`, waits `NUSIC_MPRIS_PAUSE_MS` (10 s by default), reads it again, then calls `Play`. `NUSIC_MPRIS_CONTROL=1` also mutes the anchor and expects the session to be lost.
+**Result (2026-12-16, this machine: Electron 45.7.0, CachyOS, Hyprland, PipeWire).**
+- With a 120 s pause, PlaybackStatus went Playing → Paused → Playing. Title "First Light", artist `["Ann"]` and an `mpris:artUrl` `file:///…` stayed present throughout. Play resumed the engine, and main logged `pause` and `play` as `mpris`.
+- Control with the anchor muted (5 s pause): the session dropped to `Stopped` with empty metadata, and `Play` never reached the engine.
+**Consequences.** The criterion holds on the anchor path with an emulated buffer. 4.1 reruns this test with a real BufferDeck and removes the emulation.

@@ -49,9 +49,12 @@ Structural elements carry `data-ui="<name>"` and, where useful, `data-state="<st
 | `queue-section` | An Up Next section | `now`, `manual` (Next in queue), `context` (Next from …) |
 | `queue-item` | A row in Up Next | `playing` on the now-playing row |
 | `now-playing` | The now-playing bar | `idle`, `playing`, `paused` |
-| `now-playing-art` | Art in the now-playing bar | |
-| `now-playing-title`, `now-playing-artist` | Track title and artists in the bar | |
-| `now-playing-elapsed`, `now-playing-duration` | Time on either side of the seek bar | elapsed: `exact`, `approximate` (after a seek in VBR MP3 or Vorbis, ADR-046) |
+| `now-playing-art` | Art in the now-playing bar (holds an `art` element) | |
+| `now-playing-title`, `now-playing-artist` | Track title (a link to its album) and artists (each a link to the artist) in the bar | |
+| `now-playing-elapsed`, `now-playing-duration` | Time on either side of the seek bar; the right one is a toggle | elapsed: `exact`, `approximate` (after a seek in VBR MP3 or Vorbis, ADR-046); duration: `total`, `remaining` |
+| `now-playing-seek` | The seek bar's area | |
+| `now-playing-hover-time` | The time under the pointer, above the seek bar | |
+| `now-playing-announcer` | The visually hidden live region that announces track changes | |
 | `import-sheet` | The import dialog | |
 | `notices` | The notice stack | notices use `info`, `warning`, `error` |
 | `diagnostics` | The Diagnostics page | |
