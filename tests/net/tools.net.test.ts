@@ -30,6 +30,7 @@ import { fileInto } from '../../src/main/downloads/filing';
 import { trackInfo } from '../../src/main/downloads/metadata';
 import { downloadUrl, resolveUrl } from '../../src/main/downloads/runner';
 import { createTaglibTagWriter } from '../../src/main/tags/taglib-tag-writer';
+import { patchOf } from '../../src/main/tags/tag-writer';
 import { downloadArgs, isLive, isPlaylist, resolveArgs } from '../../src/main/downloads/ytdlp';
 import { parseFile } from 'music-metadata';
 import { inProcessTagger } from '../fixtures/tagger';
@@ -198,7 +199,7 @@ describe('download contract (ytdlp-runner.md, against the installed yt-dlp)', ()
     });
     const tag = await writer.write(
       audio,
-      {
+      patchOf({
         title: meta.title,
         artists: meta.artists,
         album: meta.album,
@@ -209,8 +210,8 @@ describe('download contract (ytdlp-runner.md, against the installed yt-dlp)', ()
         genres: meta.genres,
         cover: { data: COVER, mime: 'image/jpeg' },
         custom: { NUSIC_SOURCE: done.value.webpage_url ?? CC0_TRACK },
-      },
-      { within: staging, id3v2Version: 4, signal: ctx.signal, timeoutMs: 60_000 },
+      }),
+      { within: staging, id3v2Version: 4, preserve: false, signal: ctx.signal, timeoutMs: 60_000 },
     );
     expect(tag.ok).toBe(true);
     const root = realpathSync(mkdtempSync(join(tmpdir(), 'nusic-net-library-')));

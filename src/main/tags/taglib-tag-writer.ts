@@ -11,7 +11,7 @@ import { z } from 'zod';
 import { err, ok, type Result } from '../../shared/result';
 import { logger } from '../util/logger';
 import { isInside } from '../util/paths';
-import type { Tags, TagWriter } from './tag-writer';
+import type { TagPatch, TagWriter, Written } from './tag-writer';
 
 const log = logger('tags');
 
@@ -37,12 +37,38 @@ export interface TagJob {
   id: number;
   path: string;
   within: string;
-  tags: Tags;
+  patch: TagPatch;
   id3v2Version: 3 | 4;
+  preserve: boolean;
+  id3v1: Uint8Array | null;
 }
 
-/** The tagger's answer: null when the file was replaced. */
-const ReplySchema = z.object({ id: z.number().int(), error: z.enum(CODES).nullable() });
+const bytes = z.custom<Uint8Array>((b) => b instanceof Uint8Array);
+/** Values come from the file and are only ever written back to it (ADR-270). */
+const PropsSchema = z.record(z.string().max(1000), z.array(z.string()).max(10_000));
+const PictureSchema = z.object({
+  data: bytes,
+  mime: z.string().max(200),
+  type: z.string().max(100),
+  description: z.string(),
+});
+
+/** The tagger's answer: `error` null when the file was replaced, with what it replaced. */
+const ReplySchema = z.discriminatedUnion('ok', [
+  z.object({ id: z.number().int(), ok: z.literal(false), error: z.enum(CODES) }),
+  z.object({
+    id: z.number().int(),
+    ok: z.literal(true),
+    before: z.object({
+      props: PropsSchema,
+      pictures: z.array(PictureSchema).max(1000).nullable(),
+      id3v1: bytes.refine((b) => b.byteLength === 128).nullable(),
+    }),
+    size: z.number().int().nonnegative(),
+    mtimeMs: z.number().int(),
+  }),
+]);
+export type TagReply = z.input<typeof ReplySchema>;
 
 /** The tagger as main sees it (Electron's UtilityProcess, or the in-process one in tests). */
 export interface TaggerChild {
@@ -81,7 +107,7 @@ async function allowed(within: string, deps: TaglibTagWriterDeps): Promise<strin
 export function createTaglibTagWriter(deps: TaglibTagWriterDeps): TagWriter {
   interface Tagger {
     child: TaggerChild;
-    pending: Map<number, (r: Result<void>) => void>;
+    pending: Map<number, (r: Result<Written>) => void>;
   }
   let current: Tagger | null = null;
   let nextId = 0;
@@ -102,10 +128,10 @@ export function createTaglibTagWriter(deps: TaglibTagWriterDeps): TagWriter {
         log.warn('ignored a malformed tagger reply');
         return;
       }
-      const { id, error } = reply.data;
-      const done = t.pending.get(id);
-      t.pending.delete(id);
-      done?.(error ? fail(error) : ok(undefined));
+      const r = reply.data;
+      const done = t.pending.get(r.id);
+      t.pending.delete(r.id);
+      done?.(r.ok ? ok({ before: r.before, size: r.size, mtimeMs: r.mtimeMs }) : fail(r.error));
     });
     t.child.on('exit', (code) => {
       if (current === t) current = null;
@@ -118,7 +144,7 @@ export function createTaglibTagWriter(deps: TaglibTagWriterDeps): TagWriter {
   };
 
   return {
-    async write(path, tags, o) {
+    async write(path, patch, o) {
       if (o.signal.aborted) return CANCELED;
       const within = await allowed(o.within, deps);
       if (!within) {
@@ -128,7 +154,7 @@ export function createTaglibTagWriter(deps: TaglibTagWriterDeps): TagWriter {
       clearTimeout(idle);
       const t = tagger();
       const id = nextId++;
-      const r = await new Promise<Result<void>>((resolve) => {
+      const r = await new Promise<Result<Written>>((resolve) => {
         // A write that hangs (in WebAssembly, or on a dead mount) takes the process with it.
         const timer = setTimeout(() => {
           t.pending.delete(id);
@@ -139,7 +165,15 @@ export function createTaglibTagWriter(deps: TaglibTagWriterDeps): TagWriter {
           clearTimeout(timer);
           resolve(result);
         });
-        t.child.postMessage({ id, path, within, tags, id3v2Version: o.id3v2Version });
+        t.child.postMessage({
+          id,
+          path,
+          within,
+          patch,
+          id3v2Version: o.id3v2Version,
+          preserve: o.preserve,
+          id3v1: o.id3v1 ?? null,
+        });
       });
       if (current === t && t.pending.size === 0) {
         idle = setTimeout(() => {

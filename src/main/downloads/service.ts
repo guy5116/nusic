@@ -43,7 +43,7 @@ import type { NetClient, NetLogRow } from '../net/client';
 import { screenImportUrl, screenUrl, type Lookup, type ScreenedUrl } from '../net/screen';
 import { sourceOf, type Source } from '../net/services';
 import type { MediaTarget } from '../security/media-protocol';
-import { taggable, type Picture, type Tags, type TagWriter } from '../tags/tag-writer';
+import { patchOf, taggable, type Tags, type TagWriter } from '../tags/tag-writer';
 import type { ToolBinary } from '../tools/discover';
 import { toolEnv } from '../tools/env';
 import type { ToolManager } from '../tools/manager';
@@ -989,7 +989,7 @@ export function createDownloads(deps: DownloadsDeps): Downloads {
    * A cover squared by the tasks window (§2.4 step 4): the thumbnail yt-dlp wrote, or the Cover
    * Art Archive's front. Any failure means no cover, never a failed download.
    */
-  async function coverFrom(thumb: string | Uint8Array | null): Promise<Picture | null> {
+  async function coverFrom(thumb: string | Uint8Array | null): Promise<Tags['cover']> {
     if (!thumb) return null;
     try {
       if (typeof thumb === 'string' && (await stat(thumb)).size > COVER_MAX_BYTES) return null;
@@ -1005,7 +1005,7 @@ export function createDownloads(deps: DownloadsDeps): Downloads {
   }
 
   /** What the file's tags say (§2.4 step 6). */
-  const tagsFor = (info: TrackInfo, done: Done, url: string, cover: Picture | null): Tags => ({
+  const tagsFor = (info: TrackInfo, done: Done, url: string, cover: Tags['cover']): Tags => ({
     title: info.title,
     artists: info.artists,
     album: info.album,
@@ -1265,7 +1265,7 @@ export function createDownloads(deps: DownloadsDeps): Downloads {
       }
       // Loudness analysis (§2.4 step 5) is 4.2's analyzer, which takes every track with no
       // measured loudness, newest first (ADR-124). Nothing to queue before it exists.
-      let thumbCover: Promise<Picture | null> | undefined;
+      let thumbCover: Promise<Tags['cover']> | undefined;
       for (const piece of pieces) {
         // MusicBrainz, when this import asked for it (§2.4 step 3): a video's chapters, or a
         // playlist's tracks, stay on one release.
@@ -1283,10 +1283,11 @@ export function createDownloads(deps: DownloadsDeps): Downloads {
         const media = (piece.durationS ?? 3600) * 1000;
         const tag = await deps.tagWriter.write(
           piece.audio,
-          tagsFor(piece.info, done.value, url, cover),
+          patchOf(tagsFor(piece.info, done.value, url, cover)),
           {
             within: staging,
             id3v2Version: settings.get('tags.id3v2Version'),
+            preserve: false, // a file Nusic creates: the setting's version, no ID3v1 (§2.4)
             signal,
             // Like a post-processor (ytdlp-runner.md §3): a large file takes a while to copy.
             timeoutMs: Math.max(timeouts.ppMinMs, 1.5 * media),

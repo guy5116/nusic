@@ -2,20 +2,20 @@
 // life (started on demand, closed when idle, a crash or a hang fails only what it had in hand).
 // The writes themselves are tag-core.test.ts; here the tagger runs in-process.
 import { EventEmitter } from 'node:events';
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, statSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parseFile } from 'music-metadata';
 import { describe, expect, it, vi } from 'vitest';
 import { inProcessTagger } from '../../../tests/fixtures/tagger';
 import { createTaglibTagWriter, type TaggerChild, type TagJob } from './taglib-tag-writer';
-import type { Tags, WriteOptions } from './tag-writer';
+import { patchOf, type Tags, type WriteOptions } from './tag-writer';
 
 const waitFor = (fn: () => void): Promise<void> =>
   vi.waitFor(fn, { timeout: 20_000, interval: 20 });
 const SINE = join(import.meta.dirname, '../../../tests/fixtures/generated/audio/sine.flac');
 
-const TAGS: Tags = {
+const TAG_VALUES: Tags = {
   title: 'Title',
   artists: ['A', 'B'],
   album: null,
@@ -27,6 +27,7 @@ const TAGS: Tags = {
   cover: null,
   custom: {},
 };
+const TAGS = patchOf(TAG_VALUES);
 
 function setup(spawnChild: () => TaggerChild = inProcessTagger) {
   const dir = mkdtempSync(join(tmpdir(), 'nusic-tagwriter-'));
@@ -51,6 +52,7 @@ function setup(spawnChild: () => TaggerChild = inProcessTagger) {
   const opts: WriteOptions = {
     within: job,
     id3v2Version: 4,
+    preserve: false,
     signal: new AbortController().signal,
     timeoutMs: 20_000,
   };
@@ -84,8 +86,13 @@ describe('taglib TagWriter (main)', () => {
   it('writes through the tagger, started on demand and closed after being idle', async () => {
     const { file, spawned, writer, opts } = setup();
     expect(spawned).toHaveLength(0);
-    expect(await writer.write(file, TAGS, opts)).toEqual({ ok: true, value: undefined });
-    expect(await writer.write(file, { ...TAGS, title: 'Again' }, opts)).toMatchObject({ ok: true });
+    const first = await writer.write(file, TAGS, opts);
+    expect(first).toMatchObject({ ok: true, value: { size: statSync(file).size } });
+    const again = patchOf({ ...TAG_VALUES, title: 'Again' });
+    expect(await writer.write(file, again, opts)).toMatchObject({
+      ok: true,
+      value: { before: { props: { title: ['Title'] }, pictures: null, id3v1: null } },
+    });
     expect(spawned).toHaveLength(1);
     expect((await parseFile(file)).common).toMatchObject({ title: 'Again', artists: ['A', 'B'] });
 
@@ -164,7 +171,7 @@ describe('taglib TagWriter (main)', () => {
   });
 
   it('kills a tagger that hangs or answers nonsense, and times the write out', async () => {
-    const hang = scripted((job) => ({ id: job.id, error: 'NOT_A_CODE' }));
+    const hang = scripted((job) => ({ id: job.id, ok: false, error: 'NOT_A_CODE' }));
     const { file, spawned, writer, opts } = setup(hang);
     expect(await writer.write(file, TAGS, { ...opts, timeoutMs: 200 })).toMatchObject({
       error: { code: 'TIMEOUT' },
@@ -174,7 +181,7 @@ describe('taglib TagWriter (main)', () => {
 
   it('passes on what the tagger refused', async () => {
     const { file, writer, opts } = setup(
-      scripted((job) => ({ id: job.id, error: 'TAGS_READONLY' })),
+      scripted((job) => ({ id: job.id, ok: false, error: 'TAGS_READONLY' })),
     );
     expect(await writer.write(file, TAGS, opts)).toEqual({
       ok: false,

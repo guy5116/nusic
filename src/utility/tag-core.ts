@@ -8,9 +8,11 @@
 //      preopens (a Windows UNC path, a drive mounted after the tagger started) is edited in
 //      memory instead, up to 128 MB: that peaks at about 8× the file size.
 //   5. fsync the copy, rename it over the original, fsync the folder.
+// The answer carries what the write replaced (the undo snapshot, ADR-270) and the new size and
+// mtime. A file the user already has keeps its ID3v2 version and its ID3v1 tag (ADR-271).
 import { randomUUID } from 'node:crypto';
 import { constants } from 'node:fs';
-import { access, copyFile, readFile, realpath, rename, stat, unlink } from 'node:fs/promises';
+import { access, copyFile, open, readFile, realpath, rename, stat, unlink } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import {
   isFileOperationError,
@@ -18,14 +20,16 @@ import {
   isUnsupportedFormatError,
   TagLib,
   type AudioFile,
+  type PropertyMap,
 } from 'taglib-wasm';
-import type { TagError, TagJob } from '../main/tags/taglib-tag-writer';
-import { taggable, type Tags } from '../main/tags/tag-writer';
+import type { TagError, TagJob, TagReply } from '../main/tags/taglib-tag-writer';
+import { taggable, type Picture, type Props } from '../main/tags/tag-writer';
 import { fsyncFile, fsyncFolder } from '../main/util/atomic';
 import { isInside } from '../main/util/paths';
 import { TEMP_FILE_PREFIX } from '../shared/constants';
 
 const MAX_BUFFER_BYTES = 128 * 2 ** 20;
+const ID3V1_BYTES = 128;
 
 let taglib: Promise<TagLib> | undefined;
 // WASI only: the Emscripten fallback has no path mode, so it would read every file whole.
@@ -35,27 +39,57 @@ const lib = (): Promise<TagLib> =>
     throw e;
   }));
 
-const one = (v: string | number | null | undefined): string[] => (v ? [String(v)] : []);
+/** Number and total travel in one ID3 or MP4 field ("3/12"); TagLib names the halves apart. */
+const PAIRS = [
+  { num: 'TRACKNUMBER', total: 'TRACKTOTAL', numKey: 'trackNumber', totalKey: 'totalTracks' },
+  { num: 'DISCNUMBER', total: 'DISCTOTAL', numKey: 'discNumber', totalKey: 'totalDiscs' },
+] as const;
 
-/** Sets the fields Nusic owns (an empty list removes one); the rest of the tag stays. */
-function apply(f: AudioFile, t: Tags): void {
-  f.setProperties({
-    TITLE: one(t.title),
-    ARTIST: t.artists,
-    ALBUM: one(t.album),
-    ALBUMARTIST: t.albumArtists,
-    TRACKNUMBER: one(t.track?.no),
-    TRACKTOTAL: one(t.track?.total),
-    DISCNUMBER: one(t.disc?.no),
-    DISCTOTAL: one(t.disc?.total),
-    DATE: one(t.year),
-    GENRE: t.genres,
-    ...Object.fromEntries(Object.entries(t.custom).map(([k, v]) => [k, one(v)])),
-  });
-  if (t.cover)
-    f.setPictures([
-      { mimeType: t.cover.mime, data: t.cover.data, type: 'FrontCover', description: '' },
-    ]);
+/**
+ * A number written alone would drop the total that shares its field (and a total alone the
+ * number), so the half the patch leaves out is written back as the file has it.
+ */
+function paired(props: Props, have: PropertyMap): Props {
+  const out = { ...props };
+  for (const p of PAIRS) {
+    const [no, slashTotal] = (have[p.numKey]?.[0] ?? '').split('/');
+    const total = slashTotal ?? have[p.totalKey]?.[0];
+    if (p.num in out && !(p.total in out)) out[p.total] = total ? [total] : [];
+    else if (p.total in out && !(p.num in out)) out[p.num] = no ? [no] : [];
+  }
+  return out;
+}
+
+const same = (a: readonly string[] | undefined, b: readonly string[] | undefined): boolean =>
+  JSON.stringify(a ?? []) === JSON.stringify(b ?? []);
+
+/** Applies the patch; the properties whose values it changed, as they were (ADR-270). */
+function apply(f: AudioFile, job: TagJob): { props: Props; pictures: Picture[] | null } {
+  const before = f.properties();
+  f.setProperties(paired(job.patch.props, before));
+  const after = f.properties();
+  const props: Props = {};
+  for (const k of new Set([...Object.keys(before), ...Object.keys(after)]))
+    if (!same(before[k], after[k])) props[k] = before[k] ?? [];
+  let pictures: Picture[] | null = null;
+  if (job.patch.pictures) {
+    // Copied out: the views point into WebAssembly memory, which dispose() frees.
+    pictures = f.getPictures().map((p) => ({
+      data: p.data.slice(),
+      mime: p.mimeType,
+      type: p.type,
+      description: p.description ?? '',
+    }));
+    f.setPictures(
+      job.patch.pictures.map((p) => ({
+        data: p.data,
+        mimeType: p.mime,
+        type: p.type as never, // TagLib's own names, as getPictures gave them or 'FrontCover'
+        description: p.description,
+      })),
+    );
+  }
+  return { props, pictures };
 }
 
 /** Opens the copy by path, or in memory when WASI can't reach it. */
@@ -84,39 +118,89 @@ async function replace(from: string, to: string): Promise<void> {
   }
 }
 
-/** Writes one file's tags. Never throws: null means the file was replaced. */
-export async function writeTags(job: TagJob): Promise<TagError | null> {
+/** An MP3's ID3v2 major version (2, 3 or 4) and its ID3v1 block, if it has them. */
+async function id3Of(path: string): Promise<{ major: number | null; v1: Uint8Array | null }> {
+  const fh = await open(path, 'r');
+  try {
+    const head = Buffer.alloc(10);
+    await fh.read(head, 0, 10, 0);
+    const major = head.toString('latin1', 0, 3) === 'ID3' ? head.readUInt8(3) : null;
+    const { size } = await fh.stat();
+    if (size < ID3V1_BYTES) return { major, v1: null };
+    const tail = Buffer.alloc(ID3V1_BYTES);
+    await fh.read(tail, 0, ID3V1_BYTES, size - ID3V1_BYTES);
+    return { major, v1: tail.toString('latin1', 0, 3) === 'TAG' ? new Uint8Array(tail) : null };
+  } finally {
+    await fh.close();
+  }
+}
+
+/** Undo: puts the old ID3v1 block back over the one the save regenerated. */
+async function restoreId3v1(path: string, v1: Uint8Array): Promise<void> {
+  const fh = await open(path, 'r+');
+  try {
+    const { size } = await fh.stat();
+    const tail = Buffer.alloc(3);
+    if (size >= ID3V1_BYTES) await fh.read(tail, 0, 3, size - ID3V1_BYTES);
+    await fh.write(
+      v1,
+      0,
+      ID3V1_BYTES,
+      tail.toString('latin1') === 'TAG' ? size - ID3V1_BYTES : size,
+    );
+  } finally {
+    await fh.close();
+  }
+}
+
+/** Writes one file's tags. Never throws. */
+export async function writeTags(job: TagJob): Promise<TagReply> {
+  const fail = (error: TagError): TagReply => ({ id: job.id, ok: false, error });
   const real = await realpath(job.path).catch(() => null);
   const within = await realpath(job.within).catch(() => null);
-  if (!real || !within || !isInside(real, within)) return 'SECURITY_PATH';
-  if (!taggable(real)) return 'TAGS_UNSUPPORTED';
+  if (!real || !within || !isInside(real, within)) return fail('SECURITY_PATH');
+  const format = taggable(real);
+  if (!format) return fail('TAGS_UNSUPPORTED');
   const writable = await access(real, constants.W_OK).then(
     () => true,
     () => false,
   );
-  if (!writable) return 'TAGS_READONLY';
+  if (!writable) return fail('TAGS_READONLY');
   const dir = dirname(real);
   const tmp = join(dir, `${TEMP_FILE_PREFIX}${randomUUID()}-${basename(real)}`);
   try {
+    const id3 = format === 'mp3' ? await id3Of(real) : { major: null, v1: null };
+    // ADR-271: a file the user already has keeps its tag's version and its ID3v1 tag.
+    const keep = job.preserve && (id3.major === 3 || id3.major === 4) ? id3.major : null;
+    const id3v1 = !job.preserve ? 'remove' : id3.v1 ? 'write' : 'keep';
     await copyFile(real, tmp, constants.COPYFILE_FICLONE | constants.COPYFILE_EXCL);
     const f = await openCopy(await lib(), tmp);
-    if (f === 'TAGS_TOO_LARGE') return f;
+    if (f === 'TAGS_TOO_LARGE') return fail(f);
+    let changed;
     try {
-      apply(f, job.tags);
+      changed = apply(f, job);
       // Path mode saves in place; buffer mode writes the bytes to the copy.
-      await f.saveToFile(tmp, { id3v2Version: job.id3v2Version, id3v1: 'remove' });
+      await f.saveToFile(tmp, { id3v2Version: keep ?? job.id3v2Version, id3v1 });
     } finally {
       f.dispose();
     }
+    if (job.id3v1 && format === 'mp3') await restoreId3v1(tmp, job.id3v1);
     await fsyncFile(tmp);
     await replace(tmp, real);
     await fsyncFolder(dir);
-    return null;
+    const st = await stat(real);
+    return {
+      id: job.id,
+      ok: true,
+      before: { ...changed, id3v1: id3.v1 },
+      size: st.size,
+      mtimeMs: Math.floor(st.mtimeMs),
+    };
   } catch (e) {
-    if (isInvalidFormatError(e) || isUnsupportedFormatError(e)) return 'TAGS_UNSUPPORTED';
+    if (isInvalidFormatError(e) || isUnsupportedFormatError(e)) return fail('TAGS_UNSUPPORTED');
     // The name only: a message can carry the path.
     process.stderr.write(`tagger: ${e instanceof Error ? e.name : 'error'}\n`);
-    return 'TAGS_FAILED';
+    return fail('TAGS_FAILED');
   } finally {
     await unlink(tmp).catch(() => undefined);
   }

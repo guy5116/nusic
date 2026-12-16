@@ -3,12 +3,15 @@
 // genres as separate values, fields Nusic doesn't write survive (planted by ffmpeg and byte
 // splices, never by TagLib), and the audio packets and decoded samples are unchanged. Also the
 // atomic write's refusals: a symlink escape, a read-only file, a file that isn't audio.
+import { createHash, randomUUID } from 'node:crypto';
+import { once } from 'node:events';
 import {
   chmodSync,
   copyFileSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
+  statSync,
   symlinkSync,
   truncateSync,
   writeFileSync,
@@ -19,8 +22,9 @@ import { parseFile, type IAudioMetadata } from 'music-metadata';
 import { FileOperationError, TagLib } from 'taglib-wasm';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ffmpegSync, testFfmpegDir } from '../../tests/fixtures/fake-tools/install';
-import type { TagJob } from '../main/tags/taglib-tag-writer';
-import type { Tags } from '../main/tags/tag-writer';
+import { forkedTagger } from '../../tests/fixtures/tagger';
+import type { TagError, TagJob, TagReply } from '../main/tags/taglib-tag-writer';
+import { patchOf, type TagPatch, type Tags } from '../main/tags/tag-writer';
 import { writeTags } from './tag-core';
 
 const fixtures = join(import.meta.dirname, '../../tests/fixtures/generated');
@@ -64,17 +68,35 @@ const md5 = (file: string, decode: boolean): string =>
 const tmpFiles = (dir: string): string[] =>
   readdirSync(dir).filter((f) => f.startsWith('.nusic-tmp-'));
 
+type JobOptions = Partial<Pick<TagJob, 'id3v2Version' | 'preserve' | 'id3v1'>>;
+
 function setup(): {
   dir: string;
-  write: (file: string, tags?: Tags, v?: 3 | 4) => ReturnType<typeof writeTags>;
+  /** A download's write: null when the file was replaced, else the error. */
+  write: (file: string, tags?: Tags, v?: 3 | 4) => Promise<TagError | null>;
+  /** Any patch, with the whole reply. */
+  patch: (file: string, p: TagPatch, o?: JobOptions) => Promise<TagReply>;
 } {
   const dir = mkdtempSync(join(tmpdir(), 'nusic-tags-'));
   let id = 0;
-  const write = (file: string, tags = TAGS, v: 3 | 4 = 4): ReturnType<typeof writeTags> => {
-    const job: TagJob = { id: id++, path: file, within: dir, tags, id3v2Version: v };
+  const patch = (file: string, p: TagPatch, o: JobOptions = {}): Promise<TagReply> => {
+    const job: TagJob = {
+      id: id++,
+      path: file,
+      within: dir,
+      patch: p,
+      id3v2Version: 4,
+      preserve: false,
+      id3v1: null,
+      ...o,
+    };
     return writeTags(structuredClone(job));
   };
-  return { dir, write };
+  const write = async (file: string, tags = TAGS, v: 3 | 4 = 4): Promise<TagError | null> => {
+    const r = await patch(file, patchOf(tags), { id3v2Version: v });
+    return r.ok ? null : r.error;
+  };
+  return { dir, write, patch };
 }
 
 /** ID3v2.4 sizes are syncsafe: 7 bits a byte. */
@@ -346,4 +368,199 @@ describe.skipIf(!testFfmpegDir())('tagger (taglib-wasm)', () => {
     expect(await write(big)).toBe('TAGS_TOO_LARGE');
     expect(tmpFiles(dir)).toEqual([]);
   });
+});
+
+const PNG = readFileSync(join(fixtures, 'audio', 'cover.png'));
+const sha = (b: Uint8Array): string => createHash('sha256').update(b).digest('hex');
+
+/**
+ * Every tag value and picture music-metadata reads, by tag type. Frames are listed by ID in a
+ * stable order: their order in the file may change, values under one ID keep theirs.
+ */
+async function tagsOf(file: string): Promise<unknown> {
+  const m = await parseFile(file);
+  const value = (v: unknown): unknown => {
+    if (v && typeof v === 'object' && 'data' in v && v.data instanceof Uint8Array) {
+      const { data, ...rest } = v as { data: Uint8Array };
+      return { ...rest, sha: sha(data) };
+    }
+    return v;
+  };
+  return Object.fromEntries(
+    Object.entries(m.native).map(([type, tags]) => [
+      type,
+      tags
+        .map((t) => [t.id, value(t.value)] as const)
+        .sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0)),
+    ]),
+  );
+}
+
+const ok = (r: TagReply): Extract<TagReply, { ok: true }> => {
+  if (!r.ok) throw new Error(r.error);
+  return r;
+};
+
+describe.skipIf(!testFfmpegDir())('the editor’s writes and their undo (phase-4 §4.6)', () => {
+  describe.each(FORMATS)('$ext', ({ ext, fixture }) => {
+    it('undo restores every value and picture exactly, other frames and the audio untouched', async () => {
+      const { dir, patch } = setup();
+      const file = planted(dir, fixture, ext);
+      // Two pictures and a split track number, as another tagger might leave them.
+      ok(
+        await patch(
+          file,
+          {
+            props: { TRACKNUMBER: ['1'], TRACKTOTAL: ['2'], GENRE: ['Ambient', 'Drone'] },
+            pictures: [
+              { data: PNG, mime: 'image/png', type: 'Artist', description: 'band' },
+              { data: JPEG, mime: 'image/jpeg', type: 'FrontCover', description: 'front' },
+            ],
+          },
+          { preserve: true },
+        ),
+      );
+      const original = await tagsOf(file);
+      const packets = md5(file, false);
+
+      const edit = ok(
+        await patch(
+          file,
+          {
+            props: { TITLE: ['Edited'], ARTIST: ['X', 'Y', 'Z'], TRACKNUMBER: ['7'], GENRE: [] },
+            pictures: [{ data: JPEG, mime: 'image/jpeg', type: 'FrontCover', description: '' }],
+          },
+          { preserve: true },
+        ),
+      );
+      expect(await tagsOf(file)).not.toEqual(original);
+      expect(edit.before.pictures).toHaveLength(2);
+
+      ok(
+        await patch(
+          file,
+          { props: edit.before.props, pictures: edit.before.pictures },
+          { preserve: true, id3v1: edit.before.id3v1 },
+        ),
+      );
+      expect(await tagsOf(file)).toEqual(original);
+      expect(md5(file, false)).toBe(packets);
+      if (ext === 'mp3') expect(readFileSync(file).includes('nusic-unknown-frame')).toBe(true);
+      if (ext === 'flac') expect(readFileSync(file).includes('NUSInusic-app-block')).toBe(true);
+      expect(tmpFiles(dir)).toEqual([]);
+    });
+
+    it('a number written alone keeps its total, and the reply has the new size and mtime', async () => {
+      const { dir, patch } = setup();
+      const file = planted(dir, fixture, ext);
+      const r = ok(await patch(file, { props: { TRACKNUMBER: ['3'] }, pictures: null }));
+      const c = (await parseFile(file)).common;
+      expect([c.trackNumber, c.trackTotal]).toEqual([3, 2]); // the fixtures are track 1 of 2
+      const st = statSync(file);
+      expect([r.size, r.mtimeMs]).toEqual([st.size, Math.floor(st.mtimeMs)]);
+    });
+  });
+
+  it('keeps an ID3v2.3 tag at 2.3 and an ID3v1 tag up to date; undo puts its bytes back', async () => {
+    const { dir, patch } = setup();
+    const file = join(dir, 'v23.mp3');
+    const src = join(fixtures, 'audio', 'sine-vbr-xing.mp3');
+    ffmpegSync([
+      '-v',
+      'error',
+      '-i',
+      src,
+      '-c',
+      'copy',
+      '-id3v2_version',
+      '3',
+      '-write_id3v1',
+      '1',
+      file,
+    ]);
+    const v1 = (): Buffer => readFileSync(file).subarray(-128);
+    const oldV1 = Buffer.from(v1());
+    const original = await tagsOf(file);
+    // id3v2Version 4 is the setting; the file's own 2.3 wins.
+    const edit = ok(
+      await patch(file, { props: { TITLE: ['Edited'] }, pictures: null }, { preserve: true }),
+    );
+    const m = await parseFile(file);
+    expect(m.format.tagTypes).toEqual(['ID3v2.3', 'ID3v1']);
+    expect(v1().toString('latin1', 3, 9)).toBe('Edited');
+    expect(Buffer.from(edit.before.id3v1 ?? []).equals(oldV1)).toBe(true);
+
+    ok(
+      await patch(
+        file,
+        { props: edit.before.props, pictures: null },
+        { preserve: true, id3v1: edit.before.id3v1 },
+      ),
+    );
+    expect(v1().equals(oldV1)).toBe(true);
+    expect(await tagsOf(file)).toEqual(original);
+  });
+
+  it('adds no ID3v1 tag to a file that has none', async () => {
+    const { dir, patch } = setup();
+    const file = planted(dir, 'sine-vbr-xing.mp3', 'mp3');
+    ok(await patch(file, { props: { TITLE: ['Edited'] }, pictures: null }, { preserve: true }));
+    expect((await parseFile(file)).format.tagTypes).toEqual(['ID3v2.4']);
+  });
+
+  it(
+    'a kill at any moment of a write leaves the old file or the new one, byte for byte',
+    { timeout: 120_000 },
+    async () => {
+      const { dir } = setup();
+      const src = join(fixtures, 'audio', 'seek.flac'); // 13 MB, so a write takes a while
+      const job = (path: string): TagJob => ({
+        id: 1,
+        path,
+        within: dir,
+        patch: patchOf(TAGS),
+        id3v2Version: 4,
+        preserve: true,
+        id3v1: null,
+      });
+      const old = readFileSync(src);
+      // The new bytes: TagLib writes the same file the same way every time.
+      const written = async (): Promise<Buffer> => {
+        const ref = join(dir, `ref-${randomUUID()}.flac`);
+        copyFileSync(src, ref);
+        ok(await writeTags(job(ref)));
+        return readFileSync(ref);
+      };
+      await written(); // warms taglib-wasm up for the timing below
+      const start = performance.now();
+      const fresh = await written();
+      const ms = performance.now() - start;
+      expect((await written()).equals(fresh)).toBe(true);
+
+      const TRIALS = 16;
+      const seen = { old: 0, new: 0 };
+      for (let i = 0; i < TRIALS; i++) {
+        const file = join(dir, `trial-${String(i)}.flac`);
+        copyFileSync(src, file);
+        const child = await forkedTagger();
+        const warm = join(dir, `warm-${String(i)}.flac`);
+        copyFileSync(join(fixtures, 'audio', 'sine.flac'), warm);
+        child.send(job(warm));
+        await once(child, 'message'); // taglib-wasm is loaded: the next job starts at once
+        child.send(job(file));
+        // From before the write starts to well after it should have ended.
+        await new Promise((r) => setTimeout(r, (ms * 2 * i) / (TRIALS - 1)));
+        const exited = once(child, 'exit');
+        child.kill('SIGKILL');
+        await exited;
+        const now = readFileSync(file);
+        const which = now.equals(old) ? 'old' : now.equals(fresh) ? 'new' : 'corrupt';
+        expect(which, `trial ${String(i)}`).not.toBe('corrupt');
+        if (which !== 'corrupt') seen[which]++;
+      }
+      // Kills landed on both sides of the rename.
+      expect(seen.old).toBeGreaterThan(0);
+      expect(seen.new).toBeGreaterThan(0);
+    },
+  );
 });
