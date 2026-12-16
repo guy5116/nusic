@@ -1,0 +1,3 @@
+# The captured resolve (ok.resolve), 5 hours long.
+out {"_type": "video", "id": "musopen-chopin/Prelude Op. 28 no. 14.mp3", "title": "Prelude Op. 28 no. 14.mp3", "track": "Prelude Op. 28 no. 14", "duration": 18000, "uploader": "aaron@musopen.org", "creators": ["Aaron Dunn"], "license": "http://creativecommons.org/publicdomain/zero/1.0/", "webpage_url": "https://archive.org/details/musopen-chopin", "extractor": "archive.org", "extractor_key": "ArchiveOrg", "ext": "mp3", "acodec": "mp3", "release_year": null, "description": "Musopen - The Complete Chopin Collection", "_version": {"version": "2026.12.12", "current_git_head": null, "release_git_head": null, "repository": "yt-dlp/yt-dlp"}}
+exit 0

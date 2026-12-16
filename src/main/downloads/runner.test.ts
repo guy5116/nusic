@@ -72,7 +72,7 @@ describe('downloads runner (fake yt-dlp)', () => {
       durationS: 32.35,
       onStage: (stage, f) => {
         if (stages.at(-1) !== stage) stages.push(stage);
-        if (f !== null) fractions.push(f);
+        if (f?.fraction != null) fractions.push(f.fraction);
       },
     });
     expect(done).toMatchObject({

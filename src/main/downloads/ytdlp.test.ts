@@ -67,7 +67,9 @@ describe('parseLine', () => {
       'pp',
       'done',
     ]);
-    expect(kinds[3]).toEqual({ kind: 'progress', status: 'finished', fraction: 1 });
+    expect(kinds[3]).toMatchObject({ kind: 'progress', status: 'finished', fraction: 1 });
+    expect(kinds[2]).toMatchObject({ kind: 'progress', status: 'downloading', eta: 0 });
+    expect((kinds[2] as { speed: number }).speed).toBeGreaterThan(0);
     expect(kinds[4]).toEqual({ kind: 'pp', status: 'started', name: 'ExtractAudio' });
   });
 

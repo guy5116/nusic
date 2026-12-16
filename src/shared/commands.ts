@@ -34,6 +34,7 @@ export function defineCommand<const Id extends string, A extends z.ZodType>(
 }
 
 const none = z.object({});
+const jobId = z.object({ id: z.string().min(1).max(100) });
 const nav = z.object({
   view: z
     .string()
@@ -407,9 +408,54 @@ export const commandList = [
     needsVisibleUi: false,
   }),
   defineCommand({
+    // A queued or running job, or one waiting for an answer (phase-2 §2.3).
     id: 'downloads.cancel',
     titleKey: 'cmd.downloads.cancel',
-    args: z.object({ id: z.string().min(1).max(100) }),
+    args: jobId,
+    target: 'main',
+    when: 'always',
+    needsVisibleUi: false,
+  }),
+  defineCommand({
+    // A failed or canceled job again; for one that asked (a duplicate, a long item), "Download
+    // anyway".
+    id: 'downloads.retry',
+    titleKey: 'cmd.downloads.retry',
+    args: jobId,
+    target: 'main',
+    when: 'always',
+    needsVisibleUi: false,
+  }),
+  defineCommand({
+    id: 'downloads.retryFailed',
+    titleKey: 'cmd.downloads.retryFailed',
+    args: none,
+    target: 'main',
+    when: 'always',
+    needsVisibleUi: false,
+  }),
+  defineCommand({
+    // Global pause: nothing starts, and downloads still contacting a site go back to the queue.
+    id: 'downloads.pause',
+    titleKey: 'cmd.downloads.pause',
+    args: none,
+    target: 'main',
+    when: 'always',
+    needsVisibleUi: false,
+  }),
+  defineCommand({
+    id: 'downloads.resume',
+    titleKey: 'cmd.downloads.resume',
+    args: none,
+    target: 'main',
+    when: 'always',
+    needsVisibleUi: false,
+  }),
+  defineCommand({
+    // Reprioritize: a queued job moves before another, or to the end when `before` is null.
+    id: 'downloads.move',
+    titleKey: 'cmd.downloads.move',
+    args: z.object({ id: z.string().min(1).max(100), before: z.string().min(1).max(100).nullable() }),
     target: 'main',
     when: 'always',
     needsVisibleUi: false,

@@ -1,5 +1,6 @@
 // Settings registry (architecture.md §6). The settings UI is generated from this list.
 import { z } from 'zod';
+import { MAX_CONCURRENCY } from './downloads';
 import { DEFAULT_COLUMNS, TrackColumnsSchema } from './library';
 import { ToolBinarySchema } from './tools';
 
@@ -163,6 +164,58 @@ export const settingList = [
     category: 'downloads',
     labelKey: 'set.noticeAccepted.label',
     descriptionKey: 'set.noticeAccepted.desc',
+    hidden: true,
+  }),
+  defineSetting({
+    // Downloads from one site at once (phase-2 §2.3); the pacing below comes first.
+    id: 'downloads.concurrency',
+    schema: z.number().int().min(1).max(MAX_CONCURRENCY),
+    default: 2,
+    scope: 'app',
+    category: 'downloads',
+    labelKey: 'set.downloadsConcurrency.label',
+    descriptionKey: 'set.downloadsConcurrency.desc',
+  }),
+  defineSetting({
+    // The rate budget: requests per site per hour, searches, resolves and downloads alike
+    // (services.md). YouTube limits signed-out use to roughly 300 an hour.
+    id: 'downloads.hourlyLimit',
+    schema: z.number().int().min(12).max(300),
+    default: 240,
+    scope: 'app',
+    category: 'downloads',
+    labelKey: 'set.hourlyLimit.label',
+    descriptionKey: 'set.hourlyLimit.desc',
+  }),
+  defineSetting({
+    // Free space a download must leave on the disk (security.md §8).
+    id: 'downloads.diskFloorMb',
+    schema: z.number().int().min(100).max(1_000_000),
+    default: 1024,
+    scope: 'app',
+    category: 'downloads',
+    labelKey: 'set.diskFloor.label',
+    descriptionKey: 'set.diskFloor.desc',
+  }),
+  defineSetting({
+    // A download that looks like a song already in the library: ask, or the remembered choice.
+    id: 'downloads.lookalikes',
+    schema: z.enum(['ask', 'download', 'skip']),
+    default: 'ask',
+    scope: 'app',
+    category: 'downloads',
+    labelKey: 'set.lookalikes.label',
+    descriptionKey: 'set.lookalikes.desc',
+  }),
+  defineSetting({
+    // The queue is paused (a command, or a full disk). Only main sets it, through the commands.
+    id: 'downloads.paused',
+    schema: z.boolean(),
+    default: false,
+    scope: 'app',
+    category: 'downloads',
+    labelKey: 'set.downloadsPaused.label',
+    descriptionKey: 'set.downloadsPaused.desc',
     hidden: true,
   }),
   defineSetting({

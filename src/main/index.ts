@@ -119,7 +119,7 @@ let quitting = false;
 const notices: EventPayload<'app.notice'>[] = [];
 /** Links that arrived by deep link or command line; a download of one asks natively first. */
 const outsideUrls = new Set<string>();
-let downloadsOffline = (): void => undefined;
+let downloadsSetting = (_id: string): void => undefined;
 const DEVICE_KEY = 'default'; // the engine reports real output devices from 4.3
 
 if (!app.requestSingleInstanceLock()) {
@@ -217,7 +217,7 @@ async function start(): Promise<void> {
     },
     (id, value) => {
       if (!settingById.get(id)?.hidden) emit('settings.changed', { id, value });
-      if (id === 'network.offline' && value === true) downloadsOffline();
+      downloadsSetting(id);
     },
   );
   await settings.load();
@@ -374,13 +374,17 @@ async function start(): Promise<void> {
     record: recordNet,
     outside: outsideUrls,
     notify,
-    publish: (job) => {
-      emit('downloads.changed', job);
+    publish: (jobs) => {
+      emit('downloads.changed', { jobs });
+    },
+    publishQueue: (queue) => {
+      emit('downloads.queue', queue);
     },
     nav: (view) => void dispatch('nav.go', { view }, 'menu'),
+    ...testSpacing(),
   });
-  downloadsOffline = () => {
-    downloads.offline();
+  downloadsSetting = (id) => {
+    downloads.settingChanged(id);
   };
   app.on('will-quit', () => {
     downloads.stop();
@@ -414,6 +418,8 @@ async function start(): Promise<void> {
         ? err('SETTING_UNKNOWN', 'error.setting.unknown')
         : settings.reset(input.id),
     'tools.status': async () => ok(await tools.status()),
+    'downloads.list': () => ok(downloads.list()),
+    'downloads.log': ({ id }) => ok({ lines: downloads.log(id) }),
     'about.licenses': () => {
       const file = app.isPackaged
         ? join(process.resourcesPath, 'licenses/third-party.json')
@@ -629,6 +635,17 @@ async function runActions(actions: CliAction[]): Promise<void> {
     if (!r.ok) log.warn('argv command refused', a.id, r.error.code);
   }
   if (actions.length === 0 && ready.has('ui')) await showUi();
+}
+
+/**
+ * Test hook (ADR-114): E2E sets NUSIC_TEST_SPACING_MS so queued downloads start that many
+ * milliseconds apart instead of 5–10 s. Release builds ignore it.
+ */
+function testSpacing(): { spacing?: { minMs: number; maxMs: number } } {
+  const ms = Number(process.env.NUSIC_TEST_SPACING_MS);
+  return FLAVOR !== 'release' && Number.isFinite(ms) && ms >= 0
+    ? { spacing: { minMs: ms, maxMs: ms } }
+    : {};
 }
 
 function mediaResolver(): MediaResolver {

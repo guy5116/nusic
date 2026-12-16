@@ -1,31 +1,36 @@
-// The one-URL service with the fake yt-dlp (ADR-100) and the real ffmpeg, through the real
-// command dispatcher: what runs, what is refused, and what is left behind.
+// The downloads service with the fake yt-dlp (ADR-100) and the real ffmpeg, through the real
+// command dispatcher and a real database: the checks before a link is queued, the persisted
+// queue, each job's pipeline and its guards, and what is left behind.
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { fakeTree, testFfmpegDir } from '../../../tests/fixtures/fake-tools/install';
-import type { DownloadJob } from '../../shared/downloads';
+import type { DownloadJob, JobStatus, QueueState } from '../../shared/downloads';
 import { err, ok } from '../../shared/result';
 import type { ToolsStatus } from '../../shared/tools';
 import { dispatch } from '../commands/dispatcher';
 import { openDatabase } from '../db/database';
 import type { NetLogRow } from '../net/client';
 import type { ToolBinary } from '../tools/discover';
-import { createDownloads } from './service';
+import { createDownloads, type Downloads } from './service';
 
 const ffmpegDir = testFfmpegDir();
 const exe = (name: string): string => (process.platform === 'win32' ? `${name}.exe` : name);
 const IA = 'https://archive.org/details/musopen-chopin/Prelude+Op.+28+no.+14.mp3';
+const link = (scenario: string): string => `https://archive.org/details/nusic-${scenario}`;
+const TERMINAL: JobStatus[] = ['done', 'failed', 'canceled', 'skipped_duplicate', 'needs_review'];
 
-function setup(o: { managed?: boolean; accept?: boolean; deno?: boolean } = {}) {
-  const dir = mkdtempSync(join(tmpdir(), 'nusic-downloads-'));
+function setup(
+  o: { managed?: boolean; accept?: boolean; deno?: boolean; dir?: string; stallMs?: number } = {},
+) {
+  const dir = o.dir ?? mkdtempSync(join(tmpdir(), 'nusic-downloads-'));
   const userData = join(dir, 'userData');
-  // Left by an earlier session: cleared at launch (ADR-102).
+  // Left by an earlier session: cleared at launch.
   mkdirSync(join(userData, 'staging', 'old'), { recursive: true });
   writeFileSync(join(userData, 'staging', 'old', 'x.part'), 'x');
   const root = join(dir, 'Music');
-  mkdirSync(root);
+  mkdirSync(root, { recursive: true });
   const opened = openDatabase({
     file: join(userData, 'library.sqlite'),
     migrationsDir: join(import.meta.dirname, '../db/migrations'),
@@ -34,7 +39,9 @@ function setup(o: { managed?: boolean; accept?: boolean; deno?: boolean } = {}) 
   });
   if (!opened.ok) throw new Error(opened.error.code);
   const sqlite = opened.value.sqlite;
-  sqlite.prepare("INSERT INTO library_roots (path, mode) VALUES (?, 'managed')").run(root);
+  sqlite
+    .prepare("INSERT OR IGNORE INTO library_roots (id, path, mode) VALUES (1, ?, 'managed')")
+    .run(root);
 
   const ytdlp = fakeTree(join(dir, 'tool'));
   const paths: Partial<Record<ToolBinary, string>> = {
@@ -47,14 +54,28 @@ function setup(o: { managed?: boolean; accept?: boolean; deno?: boolean } = {}) 
   const settings = new Map<string, unknown>([
     ['network.allowLocalSources', false],
     ['network.offline', false],
-    ['downloads.noticeAccepted', false],
+    ['downloads.noticeAccepted', o.accept !== false],
+    ['downloads.concurrency', 2],
+    ['downloads.hourlyLimit', 240],
+    ['downloads.diskFloorMb', 100],
+    ['downloads.lookalikes', 'ask'],
+    ['downloads.paused', false],
   ]);
-  const jobs: DownloadJob[] = [];
+  /** Every state each job went through, in order. */
+  const seen = new Map<string, JobStatus[]>();
+  const latest = new Map<string, DownloadJob>();
+  const queues: QueueState[] = [];
   const asked: string[] = [];
   const rows: NetLogRow[] = [];
   const views: string[] = [];
   const outside = new Set<string>();
-  const service = createDownloads({
+  const changed: ((id: string) => void)[] = [];
+  const set = (id: string, value: unknown) => {
+    settings.set(id, value);
+    for (const f of changed) f(id);
+    return Promise.resolve(ok(value));
+  };
+  const service: Downloads = createDownloads({
     userData,
     toolsReady: Promise.resolve(),
     sqlite,
@@ -75,72 +96,104 @@ function setup(o: { managed?: boolean; accept?: boolean; deno?: boolean } = {}) 
           Number(
             sqlite
               .prepare(
-                `INSERT INTO tracks (root_id, rel_path, size, mtime_ms, title, sort_key)
-                 VALUES (?, ?, 1, 1, 't', 't')`,
+                `INSERT INTO tracks (root_id, rel_path, size, mtime_ms, title, sort_key, duration_ms)
+                 VALUES (?, ?, 1, 1, 't', 't', 32350)`,
               )
               .run(rootId, rel).lastInsertRowid,
           ),
         ),
     } as never,
-    settings: {
-      get: ((id: string) => settings.get(id)) as never,
-      set: (id, value) => {
-        settings.set(id, value);
-        return Promise.resolve(ok(value));
-      },
-    },
+    settings: { get: ((id: string) => settings.get(id)) as never, set },
     record: (r) => rows.push(r),
     ask: ({ message }) => {
       asked.push(message);
       return Promise.resolve(o.accept !== false);
     },
     notify: () => undefined,
-    publish: (j) => jobs.push(j),
+    publish: (jobs) => {
+      for (const j of jobs) {
+        const states = seen.get(j.id) ?? [];
+        if (states.at(-1) !== j.status) states.push(j.status);
+        seen.set(j.id, states);
+        latest.set(j.id, j);
+      }
+    },
+    publishQueue: (q) => queues.push(q),
     nav: (v) => views.push(v),
     outside,
     lookup: () => Promise.resolve(['207.241.224.2']),
+    spacing: { minMs: 0, maxMs: 0 },
+    ...(o.stallMs ? { timeouts: { resolveMs: 10_000, stallMs: o.stallMs, ppMinMs: 10_000 } } : {}),
+  });
+  changed.push((id) => {
+    service.settingChanged(id);
   });
   const start = (url: string) => dispatch('downloads.start', { url }, 'menu');
-  const finished = async (): Promise<DownloadJob> => {
+  const jobs = (): DownloadJob[] => service.list().jobs;
+  const only = (): DownloadJob => {
+    const all = jobs();
+    if (all.length !== 1) throw new Error(`expected one job, got ${String(all.length)}`);
+    return all[0] as DownloadJob;
+  };
+  /** Waits until every job has ended (or `until` holds), and staging is empty. */
+  const settle = async (until?: () => boolean): Promise<DownloadJob[]> => {
     await vi.waitFor(
       () => {
-        expect(['done', 'failed', 'canceled']).toContain(jobs.at(-1)?.stage);
+        expect(until ? until() : jobs().every((j) => TERMINAL.includes(j.status))).toBe(true);
       },
-      { timeout: 20_000 },
+      { timeout: 20_000, interval: 50 },
     );
-    // The staging folder goes in `finally`, just after the last stage is published.
     await vi.waitFor(() => {
       expect(readdirSync(join(userData, 'staging'))).toEqual([]);
     });
-    const last = jobs.at(-1);
-    if (!last) throw new Error('no job');
-    return last;
+    return jobs();
   };
+  const statusOf = (id: string) => jobs().find((j) => j.id === id)?.status;
   return {
+    dir,
     userData,
     root,
     sqlite,
     service,
     settings,
-    jobs,
+    set,
+    seen,
+    latest,
+    queues,
     asked,
     rows,
     views,
     outside,
     start,
-    finished,
+    jobs,
+    only,
+    settle,
+    statusOf,
   };
 }
 
+const files = (dir: string): string[] =>
+  readdirSync(dir, { recursive: true, encoding: 'utf8' })
+    .filter((f) => f.endsWith('.mp3'))
+    .sort();
+
 describe.skipIf(!ffmpegDir)('downloads service', () => {
-  it('files a tagged track, logs each yt-dlp run in Network Activity and records its source', async () => {
+  it('a job walks every state into the library, with each yt-dlp run in Network Activity', async () => {
     const s = setup();
+    s.settings.set('downloads.noticeAccepted', false);
     expect(await s.start(IA)).toEqual({ ok: true, value: {} });
-    const job = await s.finished();
-    expect(job).toMatchObject({ stage: 'done', title: 'Prelude Op. 28 no. 14', error: null });
-    expect(s.jobs.map((j) => j.stage)).toEqual(
-      expect.arrayContaining(['resolving', 'downloading', 'tagging', 'filing', 'indexing', 'done']),
-    );
+    const [job] = await s.settle();
+    expect(job).toMatchObject({ status: 'done', title: 'Prelude Op. 28 no. 14', error: null });
+    expect(s.seen.get(job?.id ?? '')).toEqual([
+      'queued',
+      'resolving',
+      'downloading',
+      'postprocessing',
+      'tagging',
+      'filing',
+      'indexing',
+      'done',
+    ]);
     expect(
       existsSync(join(s.root, 'aaron@musopen.org', 'Singles', 'Prelude Op. 28 no. 14.mp3')),
     ).toBe(true);
@@ -152,7 +205,7 @@ describe.skipIf(!ffmpegDir)('downloads service', () => {
       s.sqlite.prepare('SELECT track_id, kind, source_id, tool_version FROM track_sources').all(),
     ).toEqual([
       {
-        track_id: job.trackId,
+        track_id: job?.trackId,
         kind: 'internet-archive',
         source_id: 'musopen-chopin/Prelude Op. 28 no. 14.mp3',
         tool_version: '2026.12.12',
@@ -160,63 +213,247 @@ describe.skipIf(!ffmpegDir)('downloads service', () => {
     ]);
     expect(s.asked).toEqual(['Before you download']);
     expect(s.settings.get('downloads.noticeAccepted')).toBe(true);
+    expect(s.queues.at(-1)).toMatchObject({ paused: false, offline: false, hourly: 240 });
+
+    // The same song again is a duplicate (phase-2 §2.3); "Download anyway" downloads it.
+    await s.start(IA);
+    const dup = (await s.settle()).at(-1);
+    expect(dup).toMatchObject({
+      status: 'skipped_duplicate',
+      error: { code: 'DUPLICATE' },
+      trackId: job?.trackId,
+    });
+    expect(s.rows).toHaveLength(3); // resolved, not downloaded
+    expect((await dispatch('downloads.retry', { id: dup?.id ?? '' }, 'menu')).ok).toBe(true);
+    await s.settle();
+    expect(s.statusOf(dup?.id ?? '')).toBe('done');
+    expect(files(s.root)).toHaveLength(2);
   });
 
-  it('declining the legal notice starts nothing, and asks again next time', async () => {
+  it('declining the legal notice queues nothing, and asks again next time', async () => {
     const s = setup({ accept: false });
     expect((await s.start(IA)).ok).toBe(true);
     expect((await s.start(IA)).ok).toBe(true);
     expect(s.asked).toEqual(['Before you download', 'Before you download']);
-    expect([s.jobs, s.rows]).toEqual([[], []]);
-    expect(s.settings.get('downloads.noticeAccepted')).toBe(false);
+    expect([s.jobs(), s.rows]).toEqual([[], []]);
   });
 
-  it('a link from outside asks natively before anything runs', async () => {
+  it('a link from outside asks natively before anything is queued', async () => {
     const s = setup({ accept: false });
     s.outside.add(IA);
     await s.start(IA);
     expect(s.asked).toEqual(['Download this link?']);
-    expect(s.jobs).toEqual([]);
+    expect(s.jobs()).toEqual([]);
   });
 
   it.each([
     ['playlist', 'PLAYLIST'],
     ['live', 'LIVE'],
     ['unavailable', 'UNAVAILABLE'],
-  ])('refuses a %s item after resolving it, and leaves staging empty', async (name, code) => {
-    const s = setup();
-    await s.start(`https://archive.org/details/nusic-${name}`);
-    const job = await s.finished();
-    expect(job).toMatchObject({ stage: 'failed', error: { code } });
-    expect(s.rows).toHaveLength(1); // resolve only
-    expect(readdirSync(s.root)).toEqual([]);
-  });
+  ])(
+    'fails a %s item after resolving it, keeps its log, and leaves staging empty',
+    async (name, code) => {
+      const s = setup();
+      await s.start(link(name));
+      const job = (await s.settle())[0];
+      expect(job).toMatchObject({ status: 'failed', error: { code } });
+      expect(s.rows).toHaveLength(1); // resolve only
+      expect(readdirSync(s.root)).toEqual([]);
+      if (name === 'unavailable')
+        expect(s.service.log(job?.id ?? '')).toEqual([
+          expect.stringContaining('HTTP Error 404: Not Found'),
+        ]);
+    },
+  );
 
-  it('runs one download at a time; cancel stops it, and only while it can', async () => {
+  it('queues many, runs at most the cap at once, and cancels queued and running jobs', async () => {
     const s = setup();
-    await s.start('https://archive.org/details/nusic-stall');
-    await vi.waitFor(() => {
-      expect(s.jobs.at(-1)?.stage).toBe('downloading');
+    for (let i = 1; i <= 4; i++) await s.start(link(`slow-${String(i)}`));
+    await s.start(link('stall'));
+    const ids = s.jobs().map((j) => j.id);
+    expect(ids).toHaveLength(5);
+    // Cancel the last one while it waits.
+    expect((await dispatch('downloads.cancel', { id: ids[4] ?? '' }, 'menu')).ok).toBe(true);
+    let most = 0;
+    await s.settle(() => {
+      const working = s.jobs().filter((j) => !TERMINAL.includes(j.status) && j.status !== 'queued');
+      most = Math.max(most, working.length);
+      return s.jobs().every((j) => TERMINAL.includes(j.status));
     });
-    expect(await s.start(IA)).toMatchObject({ ok: false, error: { code: 'DOWNLOAD_BUSY' } });
-    const id = s.jobs.at(-1)?.id ?? '';
-    expect((await dispatch('downloads.cancel', { id }, 'menu')).ok).toBe(true);
-    expect(await s.finished()).toMatchObject({ stage: 'canceled', error: null });
-    expect(await dispatch('downloads.cancel', { id }, 'menu')).toMatchObject({
+    expect(most).toBe(2);
+    expect(s.jobs().map((j) => j.status)).toEqual(['done', 'done', 'done', 'done', 'canceled']);
+    expect(files(s.root)).toEqual(
+      [1, 2, 3, 4].map((n) => join('aaron@musopen.org', 'Singles', `Prelude ${String(n)}.mp3`)),
+    );
+    expect(await dispatch('downloads.cancel', { id: ids[0] ?? '' }, 'menu')).toMatchObject({
       ok: false,
       error: { code: 'DOWNLOAD_NOT_CANCELABLE' },
     });
-    expect(readdirSync(s.root)).toEqual([]);
+
+    // A running download: cancel kills it, and nothing reaches the library.
+    await s.start(link('stall-9'));
+    const stall = s.jobs().at(-1)?.id ?? '';
+    await vi.waitFor(() => {
+      expect(s.statusOf(stall)).toBe('downloading');
+    });
+    expect((await dispatch('downloads.cancel', { id: stall }, 'menu')).ok).toBe(true);
+    await s.settle();
+    expect(s.latest.get(stall)).toMatchObject({ status: 'canceled', error: null });
+    expect(files(s.root)).toHaveLength(4);
   });
 
-  it('offline mode stops a running download', async () => {
+  it('pause sends running downloads back to the queue; resume finishes them', async () => {
     const s = setup();
-    await s.start('https://archive.org/details/nusic-stall');
+    for (let i = 1; i <= 3; i++) await s.start(link(`slow-${String(i)}`));
     await vi.waitFor(() => {
-      expect(s.jobs.at(-1)?.stage).toBe('downloading');
+      expect(s.jobs().filter((j) => j.status === 'downloading')).toHaveLength(2);
     });
-    s.service.offline();
-    expect(await s.finished()).toMatchObject({ stage: 'failed', error: { code: 'NET_OFFLINE' } });
+    expect((await dispatch('downloads.pause', {}, 'menu')).ok).toBe(true);
+    await s.settle(() => s.jobs().every((j) => j.status === 'queued'));
+    expect(s.queues.at(-1)?.paused).toBe(true);
+    await new Promise((r) => setTimeout(r, 500));
+    expect(s.jobs().map((j) => j.status)).toEqual(['queued', 'queued', 'queued']);
+    // The interrupted ones kept their places.
+    expect(s.jobs().map((j) => j.title)).toEqual(['Prelude 1', 'Prelude 2', null]);
+
+    expect((await dispatch('downloads.resume', {}, 'menu')).ok).toBe(true);
+    await s.settle();
+    expect(s.jobs().map((j) => j.status)).toEqual(['done', 'done', 'done']);
+  });
+
+  it('offline mode sends a running download back to the queue until it is off again', async () => {
+    const s = setup();
+    await s.start(link('slow-1'));
+    await vi.waitFor(() => {
+      expect(s.only().status).toBe('downloading');
+    });
+    await s.set('network.offline', true);
+    await s.settle(() => s.only().status === 'queued');
+    expect(s.queues.at(-1)?.offline).toBe(true);
+    await s.set('network.offline', false);
+    await s.settle();
+    expect(s.only().status).toBe('done');
+  });
+
+  it('a restart resumes the queue: mid-flight jobs start again with fresh staging', async () => {
+    const first = setup();
+    for (let i = 1; i <= 3; i++) await first.start(link(`slow-${String(i)}`));
+    await vi.waitFor(() => {
+      expect(first.jobs().filter((j) => j.status === 'downloading')).toHaveLength(2);
+    });
+    first.service.stop(); // quit: the processes die, the rows stay as they were
+    await vi.waitFor(() => {
+      expect(readdirSync(join(first.userData, 'staging'))).toEqual([]);
+    });
+    expect(
+      first.sqlite
+        .prepare("SELECT COUNT(*) AS n FROM download_jobs WHERE status = 'downloading'")
+        .get(),
+    ).toEqual({ n: 2 });
+
+    const second = setup({ dir: first.dir });
+    await second.settle();
+    expect(second.jobs().map((j) => j.status)).toEqual(['done', 'done', 'done']);
+    // Each one ran from the start again.
+    for (const j of second.jobs()) expect(second.seen.get(j.id)?.[0]).toBe('resolving');
+    expect(files(second.root)).toHaveLength(3);
+    expect(readdirSync(join(second.root, '..', 'userData', 'staging'))).toEqual([]);
+  });
+
+  it('retries a failure; "retry all failed" requeues every failed job', async () => {
+    const s = setup();
+    await s.start(link('flaky-1'));
+    await s.start(link('flaky-2'));
+    const failed = await s.settle();
+    expect(failed.map((j) => j.error?.code)).toEqual(['HTTP_403', 'HTTP_403']);
+    expect((await dispatch('downloads.retry', { id: failed[0]?.id ?? '' }, 'menu')).ok).toBe(true);
+    await s.settle();
+    expect(s.statusOf(failed[0]?.id ?? '')).toBe('done');
+    expect((await dispatch('downloads.retryFailed', {}, 'menu')).ok).toBe(true);
+    await s.settle();
+    expect(s.jobs().map((j) => j.status)).toEqual(['done', 'done']);
+    expect(await dispatch('downloads.retry', { id: failed[0]?.id ?? '' }, 'menu')).toMatchObject({
+      ok: false,
+      error: { code: 'DOWNLOAD_NOT_RETRYABLE' },
+    });
+  });
+
+  it('a bot check pauses the site and keeps the job queued; a stall is retried by itself', async () => {
+    const s = setup();
+    await s.start(link('botcheck'));
+    await s.settle(() => s.only().error?.code === 'YT_BOT_CHECK');
+    expect(s.only()).toMatchObject({ status: 'queued', attempts: 0 });
+    const site = s.queues.at(-1)?.sources.find((x) => x.bucket === 'internet-archive');
+    expect(site?.resumeAt).toBeGreaterThan(Date.now() + 2 * 60_000);
+    expect(site?.etaS).toBeGreaterThan(2 * 60);
+    expect(s.rows).toHaveLength(2); // nothing more until the pause ends
+
+    const stalled = setup({ stallMs: 500 });
+    await stalled.start(link('stall'));
+    await stalled.settle(() => stalled.only().error?.code === 'TIMEOUT');
+    const job = stalled.only();
+    expect(job).toMatchObject({ status: 'queued', attempts: 1 });
+    expect(stalled.sqlite.prepare('SELECT next_attempt_at AS t FROM download_jobs').get()).toEqual({
+      t: expect.any(Number) as number,
+    });
+    const { t } = stalled.sqlite
+      .prepare('SELECT next_attempt_at AS t FROM download_jobs')
+      .get() as {
+      t: number;
+    };
+    expect(t - Date.now()).toBeGreaterThan(10_000);
+  });
+
+  it('asks before a long item or a lookalike; skips excluded sources; remembers the choice', async () => {
+    const s = setup();
+    await s.start(link('long'));
+    expect((await s.settle())[0]).toMatchObject({
+      status: 'needs_review',
+      error: { code: 'LONG_ITEM' },
+    });
+
+    // A song with the same title and artist, 1 s longer, already in the library.
+    s.sqlite.exec(`
+      INSERT INTO artists (id, name, name_norm, sort_key) VALUES (1, 'aaron@musopen.org', 'a', 'a');
+      INSERT INTO tracks (id, root_id, rel_path, size, mtime_ms, title, sort_key, duration_ms)
+        VALUES (99, 1, 'x.mp3', 1, 1, 'Prelude 5', 'prelude 5', 33350);
+      INSERT INTO track_artists (track_id, artist_id, role, position) VALUES (99, 1, 'primary', 0);
+      INSERT INTO excluded_sources (kind, source_id, reason, at)
+        VALUES ('internet-archive', 'nusic-6', 'deleted', 1);
+    `);
+    await s.start(link('slow-5'));
+    await s.start(link('slow-6'));
+    const [, like, excluded] = await s.settle();
+    expect(like).toMatchObject({
+      status: 'needs_review',
+      error: { code: 'LOOKALIKE' },
+      trackId: 99,
+    });
+    expect(excluded).toMatchObject({ status: 'skipped_duplicate', error: { code: 'EXCLUDED' } });
+
+    // "Remember my choice": skip lookalikes from now on.
+    await s.set('downloads.lookalikes', 'skip');
+    await dispatch('downloads.cancel', { id: like?.id ?? '' }, 'menu');
+    expect(s.statusOf(like?.id ?? '')).toBe('canceled');
+    await s.start(link('slow-5'));
+    const skipped = (await s.settle()).at(-1);
+    expect(skipped).toMatchObject({ status: 'skipped_duplicate', error: { code: 'LOOKALIKE' } });
+    // "Download anyway" answers the question for that job.
+    await dispatch('downloads.retry', { id: skipped?.id ?? '' }, 'menu');
+    await s.settle();
+    expect(s.statusOf(skipped?.id ?? '')).toBe('done');
+  });
+
+  it('checks free space against the floor, then pauses the queue', async () => {
+    const s = setup();
+    s.settings.set('downloads.diskFloorMb', 1_000_000); // a terabyte must stay free
+    s.settings.set('downloads.concurrency', 1);
+    await s.start(link('slow-1'));
+    await s.start(link('slow-2'));
+    await s.settle(() => s.jobs()[0]?.status === 'failed');
+    expect(s.jobs()[0]?.error?.code).toBe('DISK_FULL');
+    expect(s.settings.get('downloads.paused')).toBe(true);
+    expect(s.jobs()[1]?.status).toBe('queued');
   });
 
   it('sends the user to fix what is missing: a folder, a tool, Deno for YouTube', async () => {
@@ -229,6 +466,21 @@ describe.skipIf(!ffmpegDir)('downloads service', () => {
       error: { code: 'TOOL_MISSING', detail: 'Deno' },
     });
     expect(youtube.views).toEqual(['tools']);
-    expect([youtube.jobs, youtube.rows]).toEqual([[], []]);
+    expect([youtube.jobs(), youtube.rows]).toEqual([[], []]);
+  });
+
+  it('moves a queued job ahead of another', async () => {
+    const s = setup();
+    await dispatch('downloads.pause', {}, 'menu');
+    for (let i = 1; i <= 3; i++) await s.start(link(`slow-${String(i)}`));
+    const [a, , c] = s.jobs();
+    expect(
+      (await dispatch('downloads.move', { id: c?.id ?? '', before: a?.id ?? '' }, 'menu')).ok,
+    ).toBe(true);
+    expect(s.jobs().map((j) => j.url.slice(-1))).toEqual(['3', '1', '2']);
+    expect(await dispatch('downloads.move', { id: 'nope', before: null }, 'menu')).toMatchObject({
+      ok: false,
+      error: { code: 'DOWNLOAD_NOT_MOVABLE' },
+    });
   });
 });

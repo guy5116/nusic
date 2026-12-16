@@ -2,7 +2,7 @@
 // validates every request against it. `windows` is each channel's per-window allowlist.
 import { z } from 'zod';
 import { CoverHashSchema, CoverResultSchema } from '../covers';
-import { DownloadJobSchema } from '../downloads';
+import { DownloadJobSchema, LOG_KEPT, QueueStateSchema } from '../downloads';
 import {
   AlbumDetailSchema,
   AlbumRowSchema,
@@ -263,6 +263,18 @@ export const requests = {
   },
   /** Each tool's install, health and updates (phase-2 §2.1). Paths are display-only. */
   'tools.status': { input: empty, output: ToolsStatusSchema, windows: ['ui'] },
+  /** Every download job (the queue and up to 1,000 finished), and how the queue is paced. */
+  'downloads.list': {
+    input: empty,
+    output: z.object({ jobs: z.array(DownloadJobSchema).max(10_000), queue: QueueStateSchema }),
+    windows: ['ui'],
+  },
+  /** A job's log excerpt, redacted (the history's "Log"). */
+  'downloads.log': {
+    input: z.object({ id: z.string().min(1).max(100) }),
+    output: z.object({ lines: z.array(z.string()).max(LOG_KEPT) }),
+    windows: ['ui'],
+  },
 } as const satisfies Record<string, RequestDef>;
 
 export const events = {
@@ -317,8 +329,13 @@ export const events = {
   },
   /** Tool status or install progress changed; fetch `tools.status` again. */
   'tools.changed': { payload: empty, windows: ['ui'] },
-  /** The one download of the 2.2 slice changed stage or progress. */
-  'downloads.changed': { payload: DownloadJobSchema, windows: ['ui'] },
+  /** Download jobs that changed: a new state, or progress while downloading. */
+  'downloads.changed': {
+    payload: z.object({ jobs: z.array(DownloadJobSchema).max(10_000) }),
+    windows: ['ui'],
+  },
+  /** The queue's pause, offline state and pacing changed. */
+  'downloads.queue': { payload: QueueStateSchema, windows: ['ui'] },
 } as const satisfies Record<string, EventDef>;
 
 export type Requests = typeof requests;

@@ -17,10 +17,12 @@ export interface DownloadOptions extends CommonOptions {
   staging: string;
   /** yt-dlp's temp folder, inside the staging folder. */
   tmp: string;
+  /** Bytes; MAX_FILESIZE unless the user confirmed a larger item (ADR-113). */
+  maxFilesize?: number;
 }
 
-/** yt-dlp's own size cap per download (security.md §8); 2.3 adds a confirmation past it. */
-export const MAX_FILESIZE = '1G';
+/** yt-dlp's own size cap per download (security.md §8); past it the user is asked (ADR-113). */
+export const MAX_FILESIZE = 1024 ** 3;
 
 // `--no-js-runtimes` alone keeps yt-dlp from looking up a `deno` on PATH that no rule vetted.
 const common = (o: CommonOptions): string[] => [
@@ -74,7 +76,7 @@ export const downloadArgs = (o: DownloadOptions, url: string): string[] => [
   '--match-filters',
   '!is_live & live_status!=?is_upcoming',
   '--max-filesize',
-  MAX_FILESIZE,
+  String(o.maxFilesize ?? MAX_FILESIZE),
   '--no-overwrites',
   '--no-mtime',
   '--retries',
@@ -100,13 +102,21 @@ export const downloadArgs = (o: DownloadOptions, url: string): string[] => [
 const text = z.string().max(10_000);
 const num = z.number().nonnegative();
 
-/** `-J` output. A playlist's entries are not needed until 2.5. */
+/**
+ * `-J` output. A playlist's entries are not needed until 2.5. The artist fields feed the fuzzy
+ * duplicate guard; `filesize` is there when the item is one file (ADR-113).
+ */
 export const ResolveSchema = z.object({
   _type: z.string().optional(),
   id: text,
   title: text.nullish(),
   track: text.nullish(),
+  artist: text.nullish(),
+  artists: z.array(text).max(100).nullish(),
+  channel: text.nullish(),
+  uploader: text.nullish(),
   duration: num.nullish(),
+  filesize: num.nullish(),
   is_live: z.boolean().nullish(),
   live_status: z.string().nullish(),
 });
@@ -121,6 +131,8 @@ const ProgressSchema = z.object({
   downloaded_bytes: num.nullish(),
   total_bytes: num.nullish(),
   total_bytes_estimate: num.nullish(),
+  speed: num.nullish(),
+  eta: num.nullish(),
 });
 const PpSchema = z.object({ status: z.string(), postprocessor: z.string() });
 export const DoneSchema = z.object({
@@ -137,8 +149,15 @@ export const DoneSchema = z.object({
 });
 export type Done = z.infer<typeof DoneSchema>;
 
+/** How far a download is: a fraction when the size is known, bytes per second, seconds left. */
+export interface Progress {
+  fraction: number | null;
+  speed: number | null;
+  eta: number | null;
+}
+
 export type Line =
-  | { kind: 'progress'; status: string; fraction: number | null }
+  | ({ kind: 'progress'; status: string } & Progress)
   | { kind: 'pp'; status: string; name: string }
   | { kind: 'done'; info: Done }
   | { kind: 'log'; text: string };
@@ -165,6 +184,8 @@ export function parseLine(line: string): Line {
       kind: 'progress',
       status: p.data.status,
       fraction: total && done != null ? Math.min(1, done / total) : null,
+      speed: p.data.speed ?? null,
+      eta: p.data.eta ?? null,
     };
   }
   if (m[1] === 'PP') {
@@ -180,7 +201,7 @@ export function parseLine(line: string): Line {
  * fields first (YouTube Music's `track` and `artists`), then the uploader, with " - Topic"
  * (YouTube's auto-generated artist channels) removed.
  */
-export function trackMeta(d: Done): { title: string; artist: string } {
+export function trackMeta(d: Done | Resolved): { title: string; artist: string } {
   const title = tagText(d.track ?? d.title ?? d.id);
   const artist =
     (d.artists?.length ? d.artists.join(', ') : null) ??

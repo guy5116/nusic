@@ -1,0 +1,4 @@
+# The captured resolve (ok.resolve) with the link's number in its ID and title, so several
+# links are several songs.
+out {"_type": "video", "id": "nusic-@N@", "title": "Prelude @N@.mp3", "track": "Prelude @N@", "duration": 32.35, "uploader": "aaron@musopen.org", "creators": ["Aaron Dunn"], "license": "http://creativecommons.org/publicdomain/zero/1.0/", "webpage_url": "https://archive.org/details/musopen-chopin", "extractor": "archive.org", "extractor_key": "ArchiveOrg", "ext": "mp3", "acodec": "mp3", "release_year": null, "description": "Musopen - The Complete Chopin Collection", "_version": {"version": "2026.12.12", "current_git_head": null, "release_git_head": null, "repository": "yt-dlp/yt-dlp"}}
+exit 0

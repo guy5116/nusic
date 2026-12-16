@@ -77,7 +77,12 @@
     },
     "downloads": {
       "start": "Download a link",
-      "cancel": "Cancel the download"
+      "cancel": "Cancel a download",
+      "retry": "Retry a download",
+      "retryFailed": "Retry all failed downloads",
+      "pause": "Pause downloads",
+      "resume": "Resume downloads",
+      "move": "Move a download in the queue"
     }
   },
   "set": {
@@ -140,6 +145,26 @@
     "noticeAccepted": {
       "label": "Download notice accepted",
       "desc": "The notice about site terms and copyright was shown before the first download."
+    },
+    "downloadsConcurrency": {
+      "label": "Downloads at once",
+      "desc": "How many downloads from one site may run at the same time."
+    },
+    "hourlyLimit": {
+      "label": "Requests per hour",
+      "desc": "The most requests {{app}} makes to one site in an hour. Each song takes two. YouTube limits signed-out use to roughly 300 an hour."
+    },
+    "diskFloor": {
+      "label": "Free space to keep",
+      "desc": "Megabytes a download must leave free on the disk. Downloads pause when there isn’t enough."
+    },
+    "lookalikes": {
+      "label": "Songs that look like ones you have",
+      "desc": "Ask, download them anyway, or skip them."
+    },
+    "downloadsPaused": {
+      "label": "Downloads paused",
+      "desc": "Nothing starts until downloads are resumed."
     }
   },
   "titlebar": {
@@ -242,7 +267,6 @@
       "refused": "That program isn't trusted."
     },
     "download": {
-      "busy": "A download is already running. Wait for it, or cancel it.",
       "notCancelable": "That download can’t be canceled now.",
       "toolMissing": "A download tool is missing. Install it from Download tools.",
       "noManagedFolder": "Downloads go into a managed folder. Create the {{app}} folder first.",
@@ -271,7 +295,15 @@
       "ffmpegMissing": "ffmpeg isn’t installed.",
       "diskFull": "Out of disk space.",
       "offline": "No connection.",
-      "toolsApart": "ffmpeg and ffprobe must be in the same folder. Check Download tools."
+      "toolsApart": "ffmpeg and ffprobe must be in the same folder. Check Download tools.",
+      "interrupted": "{{app}} closed while this song was being filed. It may already be in your library.",
+      "duplicate": "This song is already in your library.",
+      "excluded": "You chose not to download this again.",
+      "lookalike": "A song with the same title and artist is already in your library.",
+      "long": "This item is over 4 hours long.",
+      "large": "This item is bigger than 1 GB.",
+      "notRetryable": "That download can’t be retried now.",
+      "notMovable": "Only waiting downloads can be moved."
     }
   },
   "notice": {
@@ -313,7 +345,8 @@
     },
     "download": {
       "needsTool": "Install {{name}} to download music.",
-      "toolProblem": "{{name}} can’t be used right now. See Download tools."
+      "toolProblem": "{{name}} can’t be used right now. See Download tools.",
+      "diskFull": "Out of disk space. Downloads are paused until you resume them."
     }
   },
   "dialog": {
@@ -343,7 +376,8 @@
     "genres": "Genres",
     "folderTree": "Folders",
     "newPlaylist": "New playlist…",
-    "tools": "Download tools"
+    "tools": "Download tools",
+    "downloads": "Downloads"
   },
   "diagnostics": {
     "title": "Diagnostics",
@@ -708,6 +742,7 @@
   },
   "download": {
     "stage": {
+      "queued": "Waiting",
       "resolving": "Looking up the link…",
       "downloading": "Downloading…",
       "postprocessing": "Converting to MP3…",
@@ -716,7 +751,9 @@
       "indexing": "Adding it to your library…",
       "done": "Added to your library",
       "failed": "Couldn’t download this",
-      "canceled": "Download canceled. Nothing was added."
+      "canceled": "Download canceled. Nothing was added.",
+      "skipped_duplicate": "Skipped",
+      "needs_review": "Waiting for your answer"
     },
     "progress": "Download progress",
     "cancel": "Cancel",
@@ -731,6 +768,48 @@
       "title": "Download this link?",
       "detail": "This link was opened from outside {{app}}:\n\n{{url}}\n\nDownloading contacts that site.",
       "yes": "Download"
+    },
+    "retry": "Retry",
+    "downloadAnyway": "Download anyway",
+    "skip": "Don’t download",
+    "remember": "Remember my choice",
+    "moveTop": "Move to top",
+    "drag": "Drag to change the order",
+    "openSource": "Open source",
+    "log": "Log",
+    "noLog": "Nothing was logged for this download.",
+    "all": "All downloads",
+    "site": {
+      "youtube": "YouTube",
+      "soundcloud": "SoundCloud",
+      "bandcamp": "Bandcamp",
+      "internet-archive": "Internet Archive"
+    },
+    "view": {
+      "title": "Downloads",
+      "pause": "Pause",
+      "resume": "Resume",
+      "retryFailed": "Retry all failed",
+      "active": "Downloading",
+      "queued": "Queue",
+      "history": "History",
+      "failedOnly": "Failed only",
+      "empty": "Songs you download show up here.",
+      "paused": "Downloads are paused.",
+      "offline": "Offline mode is on. Downloads wait until you turn it off.",
+      "eta_one": "About {{time}} for 1 song.",
+      "eta_other": "About {{time}} for {{count}} songs.",
+      "pacing": "Sites limit how fast anyone may download. To stay within that, {{app}} makes at most {{hourly}} requests an hour to each site, two for each song, and starts downloads a few seconds apart.",
+      "backoff": "{{site}} asked {{app}} to slow down. Its downloads start again at {{time}}.",
+      "timeLeft": "{{time}} left"
+    },
+    "time": {
+      "lessThanMinute": "less than a minute",
+      "minutes_one": "1 minute",
+      "minutes_other": "{{count}} minutes",
+      "hours_one": "1 hour",
+      "hours_other": "{{count}} hours",
+      "hoursMinutes": "{{hours}} {{minutes}}"
     }
   }
 }

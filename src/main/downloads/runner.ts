@@ -8,7 +8,7 @@ import { err, ok, type AppError, type Result } from '../../shared/result';
 import { DETACHED, killTree } from '../tools/kill';
 import { logger } from '../util/logger';
 import { mapToolError } from './errors';
-import { parseLine, ResolveSchema, type Done, type Resolved } from './ytdlp';
+import { parseLine, ResolveSchema, type Done, type Progress, type Resolved } from './ytdlp';
 
 const log = logger('downloads');
 
@@ -32,6 +32,8 @@ export interface RunContext {
   cwd: string;
   env: Record<string, string>;
   signal: AbortSignal;
+  /** Each plain log line (never stdout JSON), for the job's log excerpt. */
+  onLog?: (line: string) => void;
 }
 
 type Ending = 'exit' | 'timeout' | 'canceled' | 'overflow' | 'spawn';
@@ -152,6 +154,7 @@ export async function resolveUrl(
       else {
         errLines.push(line);
         logLine('yt-dlp', line);
+        ctx.onLog?.(line);
       }
     },
   });
@@ -171,7 +174,7 @@ export async function resolveUrl(
 export interface DownloadContext extends RunContext {
   /** From resolve; sets the post-processing and whole-job allowances. */
   durationS: number | null;
-  onStage: (stage: 'downloading' | 'postprocessing', fraction: number | null) => void;
+  onStage: (stage: 'downloading' | 'postprocessing', progress: Progress | null) => void;
   /** Every line as printed (test:net records them for the fake yt-dlp). */
   onRaw?: (line: string, stream: 'out' | 'err') => void;
 }
@@ -201,7 +204,7 @@ export async function downloadUrl(
         case 'progress':
           if (postprocessing) break;
           run.arm(timeouts.stallMs);
-          ctx.onStage('downloading', p.fraction);
+          ctx.onStage('downloading', { fraction: p.fraction, speed: p.speed, eta: p.eta });
           break;
         case 'pp':
           postprocessing = true;
@@ -216,6 +219,7 @@ export async function downloadUrl(
           kept.push(p.text);
           if (kept.length > KEPT_LINES) kept.shift();
           logLine('yt-dlp', p.text);
+          ctx.onLog?.(p.text);
       }
     },
   });
@@ -286,6 +290,7 @@ export async function tagMp3(
       onLine: (line) => {
         lines.push(line);
         logLine('ffmpeg', line);
+        ctx.onLog?.(line);
       },
     },
   );

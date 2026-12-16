@@ -5,15 +5,25 @@
 //
 // The scenario comes from the URL, the last argument: `nusic-<name>` in it picks
 // scenarios/<name>.<mode>, anything else `ok`. The mode is `resolve` with -J, else `download`;
-// a missing <name>.<mode> falls back to ok.<mode>. Scenario lines (`#` starts a comment):
+// a missing <name>.<mode> falls back to ok.<mode>. A number after the name (`nusic-slow-3`)
+// replaces every `@N@` in the scenario, so several links give distinct IDs and titles.
+// Scenario lines (`#` starts a comment):
 //   out <text>    a line on stdout          err <text>    a line on stderr
 //   audio <name>  copies audio.mp3 to <name> in the working directory (the job's staging)
 //   sleep <s>     waits in a child process, so a cancel must kill the whole tree
 //   exit <code>
+//   once <line>   runs <line> only the first time this scenario file runs for this link
 // Every run appends "<pid> <mode> <args…>" to $HOME/fake-yt-dlp.log, and each sleep "<pid> sleep",
 // so tests see what ran and that a cancel left no process behind.
 import { spawn } from 'node:child_process';
-import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
+import {
+  appendFileSync,
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  writeFileSync,
+} from 'node:fs';
 import { join } from 'node:path';
 
 const here = import.meta.dirname;
@@ -27,7 +37,9 @@ const write = (stream, text) =>
 async function main() {
   if (args[0] === '--version') return write(process.stdout, '2026.12.12');
   const mode = args.includes('-J') ? 'resolve' : 'download';
-  const name = /nusic-([a-z-]*)/.exec(args.at(-1) ?? '')?.[1] ?? 'ok';
+  const m = /nusic-([a-z]+(?:-[a-z]+)*)(?:-(\d+))?/.exec(args.at(-1) ?? '');
+  const name = m?.[1] ?? 'ok';
+  const n = m?.[2] ?? '';
   let file = join(here, 'scenarios', `${name}.${mode}`);
   if (!existsSync(file)) file = join(here, 'scenarios', `ok.${mode}`);
   const home = process.env.HOME ?? process.cwd();
@@ -36,8 +48,14 @@ async function main() {
     appendFileSync(join(home, 'fake-yt-dlp.log'), `${line}\n`);
   };
   log(`${process.pid} ${mode} ${args.join(' ')}`);
+  // `once` lines run on the first run of this scenario for this link only.
+  const marker = join(home, `fake-${name}-${n}.${mode}.ran`);
+  const first = !existsSync(marker);
+  writeFileSync(marker, '');
 
-  for (const line of readFileSync(file, 'utf8').split(/\r?\n/)) {
+  for (const raw of readFileSync(file, 'utf8').replaceAll('@N@', n).split(/\r?\n/)) {
+    if (raw.startsWith('once ') && !first) continue;
+    const line = raw.startsWith('once ') ? raw.slice(5) : raw;
     const space = line.indexOf(' ');
     const [verb, rest] = space < 0 ? [line, ''] : [line.slice(0, space), line.slice(space + 1)];
     if (verb === 'out') await write(process.stdout, rest);
