@@ -20,7 +20,11 @@ function setup(ready = true) {
     notify: (n) => notices.push(n.messageKey),
     clearManualOnActivate: () => false,
     volumeCap: () => 1,
-    playback: (id) => ({ durationMs: id === 1 ? 180_024 : null, approximateSeek: id === 1 }),
+    playback: (id) => ({
+      durationMs: id === 1 ? 180_024 : null,
+      approximateSeek: id === 1,
+      meta: id === 1 ? { title: 'One', artist: 'Ana', album: 'A', art: null } : null,
+    }),
     now: () => now,
     rng: () => 0.5,
   };
@@ -34,6 +38,7 @@ function setup(ready = true) {
       play: false,
       durationMs: null,
       approximateSeek: false,
+      meta: null,
     };
   const state = (over: Partial<DeckState> = {}): DeckState => ({
     trackId: last().trackId,
@@ -149,7 +154,8 @@ describe('Player', () => {
     t.player.activate(album, [1, 2], 0); // e.g. a cold-start command before the engine loaded
     expect(t.loads).toEqual([]);
     t.player.engineReady();
-    // The library's duration goes along (ADR-018); unknown tracks send null.
+    // The library's duration (ADR-018) and the OS media metadata (ADR-007) go along; unknown
+    // tracks send null.
     expect(t.loads).toEqual([
       expect.objectContaining({
         trackId: 1,
@@ -157,6 +163,7 @@ describe('Player', () => {
         play: true,
         durationMs: 180_024,
         approximateSeek: true,
+        meta: { title: 'One', artist: 'Ana', album: 'A', art: null },
       }),
     ]);
 
@@ -171,6 +178,7 @@ describe('Player', () => {
       play: true,
       durationMs: null,
       approximateSeek: false,
+      meta: null,
     });
   });
 

@@ -2,10 +2,15 @@
 // (`player.load`); the engine owns the live deck and reports it: to the UI over the MessagePort,
 // to main over IPC on changes and every 5 s (ADR-040).
 import type { CommandArgs } from '../shared/commands';
+import { APP_NAME } from '../shared/constants';
 import { PORT_MESSAGE_TYPE, type FromEngine } from '../shared/engine-protocol';
 import { volumeGain, type DeckReport, type DeckState } from '../shared/player';
 import { MediaElementDeck } from './deck';
 import { createGraph, peakLevel } from './graph';
+import { createAnchor, reportActions, showPlayback, showTrack } from './media-session';
+
+// OS media shells show the page title until the first metadata (ADR-007).
+document.title = APP_NAME;
 
 /** Volume changes ramp with this time constant so no step is an instant jump (§7). */
 const RAMP_SECONDS = 0.015;
@@ -17,6 +22,8 @@ const ctx = new AudioContext({ latencyHint: 'playback' });
 const graph = createGraph(ctx);
 const deck = new MediaElementDeck(ctx);
 deck.output.connect(graph.mix);
+const anchor = createAnchor(ctx, graph.mix);
+reportActions((a) => void window.nusic.player.mediaAction(a));
 
 let seq = 0;
 let volume = 1;
@@ -74,6 +81,22 @@ async function play(): Promise<void> {
   }
 }
 
+/**
+ * OS media controls follow the transport, and so does the session anchor (ADR-007): after every
+ * load, and on the element's play, pause, seeked and durationchange events.
+ */
+function syncSession(): void {
+  if (deck.playing) anchor.play().catch(() => undefined);
+  else anchor.pause();
+  showPlayback({
+    loaded: deck.trackId !== null,
+    playing: deck.playing,
+    position: deck.position,
+    duration: deck.duration,
+    rate: deck.element.playbackRate,
+  });
+}
+
 /** Unplayable: main counts it and may skip; the element pauses so nothing claims to be playing. */
 function failed(): void {
   report('error');
@@ -86,13 +109,16 @@ for (const type of ['play', 'pause', 'seeked'] as const) {
   el.addEventListener(type, () => {
     post();
     report('state');
+    syncSession();
   });
 }
-for (const type of ['durationchange', 'emptied'] as const) {
-  el.addEventListener(type, () => {
-    post();
-  });
-}
+el.addEventListener('durationchange', () => {
+  post();
+  syncSession();
+});
+el.addEventListener('emptied', () => {
+  post();
+});
 // `play` fires as soon as play() is called, even for a file that will fail to load; `playing`
 // only once media data flows, so it is what tells main a track is playable.
 el.addEventListener('playing', () => {
@@ -113,6 +139,8 @@ setInterval(() => {
 
 window.nusic.on('player.load', (p) => {
   seq = p.seq;
+  // Metadata goes out before playback starts (ADR-007).
+  showTrack(p.trackId === null ? null : p.meta);
   if (p.trackId === null) deck.unload();
   else
     deck.load(p.trackId, {
@@ -123,6 +151,7 @@ window.nusic.on('player.load', (p) => {
   if (p.play) void play();
   else deck.pause();
   post();
+  syncSession();
 });
 
 window.nusic.on('player.output', (p) => {
@@ -200,5 +229,6 @@ window.nusicEngineDebug = {
     volume,
     muted,
     gain: graph.master.gain.value,
+    anchor: { paused: anchor.paused, muted: anchor.muted, loop: anchor.loop, src: anchor.src },
   }),
 };

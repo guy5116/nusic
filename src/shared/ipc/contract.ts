@@ -1,7 +1,13 @@
 // The one typed IPC contract (architecture.md §4). Preload APIs are generated from it, and main
 // validates every request against it. `windows` is each channel's per-window allowlist.
 import { z } from 'zod';
-import { DeckReportSchema, QueueSnapshotSchema, TrackSummarySchema } from '../player';
+import {
+  DeckReportSchema,
+  MediaActionSchema,
+  QueueSnapshotSchema,
+  TrackMetaSchema,
+  TrackSummarySchema,
+} from '../player';
 import { CoverHashSchema, CoverResultSchema } from '../covers';
 import type { Result } from '../result';
 import { IssueReasonSchema } from '../scanner-protocol';
@@ -132,6 +138,8 @@ export const requests = {
   'player.snapshot': { input: empty, output: QueueSnapshotSchema, windows: ['ui', 'mini'] },
   /** The engine's deck state: on play, pause, seek, end, error, volume, and every 5 s. */
   'player.report': { input: DeckReportSchema, output: empty, windows: ['engine'] },
+  /** An OS media control action; main dispatches it with origin `mpris` or `smtc` (ADR-007). */
+  'player.mediaAction': { input: MediaActionSchema, output: empty, windows: ['engine'] },
   /** Display metadata by track ID; unknown IDs are left out. */
   'library.trackSummaries': {
     input: z.object({ ids: z.array(z.number().int().positive()).max(500) }),
@@ -194,6 +202,8 @@ export const events = {
       durationMs: z.number().int().positive().nullable(),
       /** VBR MP3 or Vorbis: positions after a seek are approximate (ADR-018, ADR-046). */
       approximateSeek: z.boolean(),
+      /** For OS media controls; null for a track the library does not know. */
+      meta: TrackMetaSchema.nullable(),
     }),
     windows: ['engine'],
   },

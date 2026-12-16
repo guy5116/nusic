@@ -124,11 +124,19 @@ test('IPC rejects malformed payloads and channels outside the window allowlist',
   const engine = await engineWindow(app);
   const keys = await engine.evaluate(() => Object.keys(window.nusic).sort());
   expect(keys).toEqual(['on', 'player', 'settings']);
-  expect(await engine.evaluate(() => Object.keys(window.nusic.player))).toEqual(['report']);
+  expect(await engine.evaluate(() => Object.keys(window.nusic.player).sort())).toEqual([
+    'mediaAction',
+    'report',
+  ]);
   const forgedReport = await engine.evaluate(() =>
     window.nusic.player.report({ event: 'ended', seq: -1 } as never),
   );
   expect(forgedReport).toMatchObject({ ok: false, error: { code: 'IPC_INVALID' } });
+  // OS media actions (ADR-007): only what MediaSession sends.
+  const forgedAction = await engine.evaluate(() =>
+    window.nusic.player.mediaAction({ action: 'seekto' } as never),
+  );
+  expect(forgedAction).toMatchObject({ ok: false, error: { code: 'IPC_INVALID' } });
   const forged = await engine.evaluate(
     () => (window as unknown as { ipcRenderer?: unknown }).ipcRenderer === undefined,
   );

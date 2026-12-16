@@ -52,6 +52,7 @@ import { cspFor, kindForPath } from './security/csp';
 import { installNavigationGuards, installPermissionHandlers } from './security/guards';
 import { createMediaProtocolHandler, type MediaResolver } from './security/media-protocol';
 import { allowedOrigins, devServerUrl } from './security/origins';
+import { mediaCommand, mediaOrigin } from './player/media-session';
 import { DeckMemoSchema, Player, registerPlayerCommands } from './player/player';
 import { QueueStateSchema } from './player/queue';
 import { jsonFile } from './player/session';
@@ -334,6 +335,12 @@ async function start(): Promise<void> {
     'player.report': (input) => {
       player.report(input);
       return ok({});
+    },
+    'player.mediaAction': (input) => {
+      const { id, args } = mediaCommand(input);
+      const origin = mediaOrigin(process.platform);
+      log.info('os media action', input.action, id, origin);
+      return dispatch(id, args, origin);
     },
     'library.trackSummaries': (input) => ok({ tracks: trackSummaries(sqlite, input.ids) }),
     'library.roots': () => ok(lib.roots()),

@@ -9,6 +9,7 @@ import {
   type DeckReport,
   type QueueSnapshot,
   type Repeat,
+  type TrackMeta,
 } from '../../shared/player';
 import { onMainCommand } from '../commands/dispatcher';
 import * as q from './queue';
@@ -31,8 +32,15 @@ export interface PlayerDeps {
   notify(n: EventPayload<'app.notice'>): void;
   clearManualOnActivate(): boolean;
   volumeCap(): number;
-  /** From the library: duration_ms when known, and whether seeks in its format are approximate. */
-  playback(trackId: number): { durationMs: number | null; approximateSeek: boolean };
+  /**
+   * From the library: duration_ms when known, whether seeks in its format are approximate, and
+   * what OS media controls show.
+   */
+  playback(trackId: number): {
+    durationMs: number | null;
+    approximateSeek: boolean;
+    meta: TrackMeta | null;
+  };
   now(): number;
   rng: q.Rng;
 }
@@ -212,6 +220,7 @@ export class Player {
       play,
       durationMs: known?.durationMs ?? null,
       approximateSeek: known?.approximateSeek ?? false,
+      meta: known?.meta ?? null,
     });
     this.saveDeck();
   }

@@ -1,35 +1,52 @@
-// Display metadata for the now-playing bar and Up Next: title, artists, album by track ID.
+// Display metadata for the now-playing bar, Up Next and MediaSession: title, artists, album and
+// cover by track ID.
 import type Database from 'better-sqlite3';
-import type { TrackSummary } from '../../shared/player';
+import type { TrackMeta, TrackSummary } from '../../shared/player';
 
+// The track's own cover wins over its album's; either only once its thumbnails exist.
 const SQL = `
-SELECT t.id, t.title, NULLIF(t.duration_ms, 0) AS durationMs, coalesce(al.title, '') AS album,
-  coalesce((SELECT group_concat(a.name, ', ' ORDER BY ta.position)
-            FROM track_artists ta JOIN artists a ON a.id = ta.artist_id
-            WHERE ta.track_id = t.id AND ta.role IN ('primary', 'featured')), '') AS artist
-FROM tracks t LEFT JOIN albums al ON al.id = t.album_id
+SELECT t.id, t.title, NULLIF(t.duration_ms, 0) AS durationMs, t.album_id AS albumId,
+  coalesce(al.title, '') AS album, coalesce(tc.hash, ac.hash) AS art,
+  (SELECT json_group_array(json_object('id', a.id, 'name', a.name) ORDER BY ta.position)
+     FROM track_artists ta JOIN artists a ON a.id = ta.artist_id
+     WHERE ta.track_id = t.id AND ta.role IN ('primary', 'featured')) AS artists
+FROM tracks t
+  LEFT JOIN albums al ON al.id = t.album_id
+  LEFT JOIN covers tc ON tc.hash = t.cover_hash AND tc.state = 'ready'
+  LEFT JOIN covers ac ON ac.hash = al.cover_hash AND ac.state = 'ready'
 WHERE t.id IN (SELECT value FROM json_each(?))`;
 
 // Chromium seeks MP3 by estimate and Vorbis with history-dependent error (ADR-018). CBR MP3 is
 // close to exact, but the library does not store the codec profile yet (ADR-046).
 const APPROXIMATE_SEEK = /Layer 3|Vorbis/;
 
-/** What the deck needs from the library; an unknown track gets no duration and exact seeks. */
+/**
+ * What the deck needs from the library; an unknown track gets no duration, exact seeks and no
+ * metadata.
+ */
 export function playbackInfo(
   sqlite: Database.Database,
   id: number,
-): { durationMs: number | null; approximateSeek: boolean } {
+): { durationMs: number | null; approximateSeek: boolean; meta: TrackMeta | null } {
   const row = sqlite
     .prepare('SELECT NULLIF(duration_ms, 0) AS durationMs, codec FROM tracks WHERE id = ?')
     .get(id) as { durationMs: number | null; codec: string | null } | undefined;
+  const s = trackSummaries(sqlite, [id])[0];
   return {
     durationMs: row?.durationMs ?? null,
     approximateSeek: APPROXIMATE_SEEK.test(row?.codec ?? ''),
+    meta: s ? { title: s.title, artist: s.artist, album: s.album, art: s.art } : null,
   };
 }
+
+type Row = Omit<TrackSummary, 'artist' | 'artists'> & { artists: string };
 
 /** Unknown IDs are left out; callers show a placeholder for them. */
 export function trackSummaries(sqlite: Database.Database, ids: readonly number[]): TrackSummary[] {
   if (ids.length === 0) return [];
-  return sqlite.prepare(SQL).all(JSON.stringify(ids)) as TrackSummary[];
+  const rows = sqlite.prepare(SQL).all(JSON.stringify(ids)) as Row[];
+  return rows.map(({ artists, ...r }) => {
+    const list = JSON.parse(artists) as TrackSummary['artists'];
+    return { ...r, artist: list.map((a) => a.name).join(', '), artists: list };
+  });
 }

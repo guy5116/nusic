@@ -28,6 +28,8 @@ export interface EngineDebug {
     muted: boolean;
     /** Master gain after the perceptual curve. */
     gain: number;
+    /** The MediaSession anchor (ADR-007): plays with the transport, never muted. */
+    anchor: { paused: boolean; muted: boolean; loop: boolean; src: string };
   };
 }
 

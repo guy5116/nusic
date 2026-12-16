@@ -1,5 +1,6 @@
 // Player schemas shared by main, the engine and the UI (architecture.md §7, §8).
 import { z } from 'zod';
+import { CoverHashSchema } from './covers';
 
 const trackId = z.number().int().positive();
 
@@ -68,12 +69,50 @@ export type DeckReport = z.output<typeof DeckReportSchema>;
 export const TrackSummarySchema = z.object({
   id: trackId,
   title: z.string(),
+  /** The credited artists joined for display. */
   artist: z.string(),
+  /** The same credits in order, for links to their artist pages. */
+  artists: z.array(z.object({ id: trackId, name: z.string() })),
   album: z.string(),
+  albumId: trackId.nullable(),
+  /** A cover with thumbnails: the track's own, else its album's; null for the placeholder. */
+  art: CoverHashSchema.nullable(),
   /** Unknown is null, never 0. */
   durationMs: z.number().int().positive().nullable(),
 });
 export type TrackSummary = z.output<typeof TrackSummarySchema>;
+
+/** What the engine shows the OS through MediaSession (ADR-007). */
+export const TrackMetaSchema = TrackSummarySchema.pick({
+  title: true,
+  artist: true,
+  album: true,
+  art: true,
+});
+export type TrackMeta = z.output<typeof TrackMetaSchema>;
+
+/**
+ * An OS media control action as the engine's MediaSession handler received it (ADR-007). Main
+ * turns it into a command with origin `mpris` or `smtc`.
+ */
+export const MediaActionSchema = z.union([
+  z.object({
+    action: z.enum([
+      'play',
+      'pause',
+      'stop',
+      'previoustrack',
+      'nexttrack',
+      'seekforward',
+      'seekbackward',
+    ]),
+  }),
+  z.object({ action: z.literal('seekto'), seekTime: z.number().min(0).max(86_400) }),
+]);
+export type MediaAction = z.output<typeof MediaActionSchema>;
+
+/** Seconds for Seek −/+ (keybindings.md); OS seek forward/backward carry no offset and use it. */
+export const SEEK_STEP_SECONDS = 5;
 
 /** Perceptual volume curve (architecture.md §7). */
 export function volumeGain(v: number): number {
