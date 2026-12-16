@@ -184,6 +184,16 @@ test('a pasted link becomes a tagged, filed, playable track', async () => {
   for (const r of runs) expect(r.slice(-2)).toEqual(['--', IA]);
   expect(runs.flat()).not.toContain('--cookies-from-browser');
   expect(staged()).toEqual([]);
+  // The new track joined the loudness analysis queue (phase-4 §4.2, ADR-124).
+  await expect
+    .poll(
+      async () => {
+        const r = await ui.evaluate(() => window.nusic.diagnostics.get({}));
+        return r.ok ? r.value.analysis : null;
+      },
+      { timeout: 30_000 },
+    )
+    .toMatchObject({ done: 1, pending: 0, failed: 0 });
 
   // The notice is shown once. The same link again is a duplicate (phase-2 §2.3): skipped after
   // resolving, unless the user says "Download anyway". Its card says so first.
