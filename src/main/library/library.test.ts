@@ -6,6 +6,7 @@ import {
   copyFileSync,
   mkdirSync,
   mkdtempSync,
+  realpathSync,
   readFileSync,
   renameSync,
   utimesSync,
@@ -108,7 +109,7 @@ interface Env {
 }
 
 async function setup(): Promise<Env> {
-  const dir = mkdtempSync(join(tmpdir(), 'nusic-lib-'));
+  const dir = realpathSync.native(mkdtempSync(join(tmpdir(), 'nusic-lib-'))); // long name, as roots store it
   const root = join(dir, 'Music');
   mkdirSync(join(root, 'Album A'), { recursive: true });
   mkdirSync(join(root, 'Comp'), { recursive: true });
