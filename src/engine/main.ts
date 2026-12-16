@@ -79,6 +79,11 @@ for (const type of ['durationchange', 'emptied'] as const) {
     post();
   });
 }
+// `play` fires as soon as play() is called, even for a file that will fail to load; `playing`
+// only once media data flows, so it is what tells main a track is playable.
+el.addEventListener('playing', () => {
+  report('started');
+});
 el.addEventListener('timeupdate', () => {
   post(false);
 });

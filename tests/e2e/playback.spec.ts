@@ -165,6 +165,42 @@ test('a file Chromium cannot decode is reported and skipped', async () => {
   }
 });
 
+test('repeat-all over missing tracks gives up after three and stays responsive', async () => {
+  const { app, ui, engine } = await start();
+  try {
+    // Count what main sends the engine.
+    await app.evaluate(({ webContents }) => {
+      const g = globalThis as unknown as { loads: number };
+      g.loads = 0;
+      const wc = webContents.getAllWebContents().find((w) => w.getURL().includes('/engine/'));
+      if (!wc) throw new Error('no engine');
+      const send = wc.send.bind(wc);
+      wc.send = (channel: string, ...args: unknown[]) => {
+        if (args[0] === 'player.load') g.loads += 1;
+        send(channel, ...args);
+      };
+    });
+    const loads = () => app.evaluate(() => (globalThis as unknown as { loads: number }).loads);
+    await run(ui, 'player.repeat', { mode: 'all' });
+    await run(ui, 'queue.playContext', {
+      source: { kind: 'tracks', name: '' },
+      trackIds: [9001, 9002, 9003, 9004, 9005],
+      index: 0,
+    });
+    await expect.poll(loads).toBe(3);
+    await ui.waitForTimeout(1_500);
+    expect(await loads()).toBe(3);
+    expect((await engineState(engine)).trackId).toBe(9003);
+    // One notice, however many failures.
+    await expect(ui.locator('[data-ui="notices"] [role="status"]')).toHaveCount(1);
+    const started = Date.now();
+    expect((await ui.evaluate(() => window.nusic.player.snapshot({}))).ok).toBe(true);
+    expect(Date.now() - started).toBeLessThan(1_000);
+  } finally {
+    await app.close();
+  }
+});
+
 test('Up Next lists the queue with its context, and removes and reorders entries', async () => {
   const { app, ui } = await start();
   try {

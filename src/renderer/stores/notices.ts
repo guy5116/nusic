@@ -16,9 +16,18 @@ export const useNotices = create<NoticeState>()((set) => ({
   },
 }));
 
+/** At most this many notices show at once; older ones make room. */
+const MAX_SHOWN = 3;
+const same = (a: EventPayload<'app.notice'>, b: EventPayload<'app.notice'>): boolean =>
+  a.level === b.level &&
+  a.messageKey === b.messageKey &&
+  JSON.stringify(a.params ?? {}) === JSON.stringify(b.params ?? {});
+
 window.nusic.on('app.notice', (n) => {
+  // An identical notice already on screen is not repeated.
+  if (useNotices.getState().items.some((m) => same(m, n))) return;
   const id = next++;
-  useNotices.setState((s) => ({ items: [...s.items, { ...n, id }] }));
+  useNotices.setState((s) => ({ items: [...s.items, { ...n, id }].slice(-MAX_SHOWN) }));
   if (n.level === 'info') {
     setTimeout(() => {
       useNotices.getState().dismiss(id);

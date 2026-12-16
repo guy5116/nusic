@@ -104,17 +104,19 @@ export class Player {
     this.saveDeck();
     if (r.event === 'ended') this.apply(q.next(this.queue, { auto: true, rng: this.deps.rng }));
     else if (r.event === 'error') this.failed(intended);
-    else if (state.playing) this.failures = 0;
+    else if (r.event === 'started') this.failures = 0;
   }
 
-  /** An unplayable track: say so, and skip it only if it was meant to be playing. */
+  /**
+   * An unplayable track: say so once per run, and skip it only if it was meant to be playing.
+   * After MAX_FAILURES in a row it stops on the failed track, whatever the repeat mode; only
+   * audio actually flowing (`started`) or a user command resets the count.
+   */
   private failed(intended: boolean): void {
-    this.deps.notify({ level: 'warning', messageKey: 'notice.player.unplayable' });
-    if (!intended) return;
-    if (++this.failures >= MAX_FAILURES) {
-      this.failures = 0;
-      return;
-    }
+    this.failures += 1;
+    if (this.failures === 1)
+      this.deps.notify({ level: 'warning', messageKey: 'notice.player.unplayable' });
+    if (!intended || this.failures >= MAX_FAILURES) return;
     this.apply(q.next(this.queue, { auto: false, rng: this.deps.rng }));
   }
 
@@ -122,14 +124,17 @@ export class Player {
 
   activate(source: ContextSource, trackIds: readonly number[], index: number): void {
     const opts = { clearManual: this.deps.clearManualOnActivate(), rng: this.deps.rng };
+    this.failures = 0;
     this.apply({ state: q.activate(this.queue, source, trackIds, index, opts), action: 'play' });
   }
 
   next(): void {
+    this.failures = 0;
     this.apply(q.next(this.queue, { auto: false, rng: this.deps.rng }));
   }
 
   previous(): void {
+    this.failures = 0;
     this.apply(q.previous(this.queue, this.position()));
   }
 

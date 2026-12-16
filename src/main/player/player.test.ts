@@ -101,12 +101,31 @@ describe('Player', () => {
     for (let i = 0; i < 3; i++)
       t.player.report({ event: 'error', seq: t.last().seq, state: t.state({ playing: false }) });
     expect(t.last().trackId).toBe(3);
-    expect(t.notices).toHaveLength(3);
+    expect(t.notices).toHaveLength(1);
 
     const p = setup();
     p.player.enqueue([7, 8], false); // loads 7 paused
     p.player.report({ event: 'error', seq: p.last().seq, state: p.state({ playing: false }) });
     expect(p.last()).toMatchObject({ trackId: 7, play: false });
+  });
+
+  it('stops after three failures even with repeat-all, replaying the real engine sequence', () => {
+    const t = setup();
+    t.player.repeat('all');
+    t.player.activate(album, [1, 2, 3, 4], 0);
+    // The engine reports `play` (playing: true) as soon as play() is called, then the load fails.
+    for (let i = 0; i < 50; i++) {
+      const { seq } = t.last();
+      t.player.report({ event: 'state', seq, state: t.state() });
+      t.player.report({ event: 'error', seq, state: t.state() });
+    }
+    expect(t.loads.map((l) => l.trackId)).toEqual([1, 2, 3]);
+    expect(t.notices).toHaveLength(1);
+    // Audio actually flowing resets the count; so does the user moving on.
+    t.player.next();
+    t.player.report({ event: 'started', seq: t.last().seq, state: t.state() });
+    t.player.report({ event: 'error', seq: t.last().seq, state: t.state() });
+    expect(t.last().trackId).toBe(1);
   });
 
   it('end of context stops on the last track at 0', () => {

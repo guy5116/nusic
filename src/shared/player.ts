@@ -51,7 +51,8 @@ export const DeckStateSchema = z.object({
 export type DeckState = z.output<typeof DeckStateSchema>;
 
 export const DeckReportSchema = z.object({
-  event: z.enum(['state', 'ended', 'error']),
+  /** `started`: audio is actually flowing (the element's `playing` event), unlike `play`. */
+  event: z.enum(['state', 'started', 'ended', 'error']),
   /** Echoes the `player.load` it belongs to, so main can ignore stale reports. */
   seq: z.number().int().nonnegative(),
   state: DeckStateSchema,
