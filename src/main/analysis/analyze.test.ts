@@ -33,7 +33,7 @@ const TAIL_S = 1.5;
 function trace(file: string): string {
   const version = ffmpegSync(['-version']).split('\n')[0];
   const r = ffmpegOutput(analysisArgs('wav', file, null));
-  const err = r.stderr.split('\n').filter((l) => /Parsed_|Summary|^\s*(I|Peak):/.test(l));
+  const err = r.stderr.split('\n').filter((l) => /^\[|Summary|^\s*(I|Peak):/.test(l));
   return [version, ...err.slice(0, 24), ...r.stdout.split('\n').slice(0, 6)].join(' | ');
 }
 
@@ -237,6 +237,19 @@ describe('the log parser', () => {
       silenceEndMs: 2250,
       peaks,
     });
+  });
+
+  it('reads silencedetect logged under its class name, as ffmpeg 8 and older do', () => {
+    const a = parse([
+      '[silencedetect @ 0x5581f2a0c0] silence_start: 0',
+      ...block(0, '-inf'),
+      '[silencedetect @ 0x5581f2a0c0] silence_end: 1.000021 | silence_duration: 1.000021',
+      ...block(1.1, '-20.000000'),
+      '[silencedetect @ 0x5581f2a0c0] silence_start: 2.5',
+      ...block(2.9, '-inf'),
+      ...summary('-20.0', '-20.0'),
+    ]);
+    expect(a).toMatchObject({ silenceStartMs: 1000, silenceEndMs: 2500 });
   });
 
   it('leaves a silent track alone and gives it no loudness', () => {

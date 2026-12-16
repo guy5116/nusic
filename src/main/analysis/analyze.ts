@@ -96,10 +96,12 @@ const num = (s: string | undefined): number => {
 };
 
 /**
- * A filter's own log line: `[Parsed_<filter>_<n> @ <pointer>] <text>`. ffmpeg also logs every
- * tag of the file, but indents each line of a value, so a tag can't pose as one of these.
+ * A filter's own log line: `[Parsed_<filter>_<n> @ <pointer>] <text>` (ffmpeg 9), or
+ * `[<filter> @ <pointer>] <text>` where a filter logs under its own class (silencedetect up to
+ * ffmpeg 8, as Ubuntu ships). ffmpeg also logs every tag of the file, but indents each line of a
+ * value, so a tag can't pose as one of these.
  */
-const FILTER_LINE = /^\[Parsed_(ebur128|silencedetect)_\d+ @ [^\]]+\] (.*)$/;
+const FILTER_LINE = /^\[(?:Parsed_)?(ebur128|silencedetect)(?:_\d+)? @ (?:0x)?[0-9a-fA-F]+\] (.*)$/;
 
 /**
  * Reads ffmpeg's output one line at a time: the peaks from stdout, the rest from stderr.
