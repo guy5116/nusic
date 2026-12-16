@@ -213,7 +213,7 @@ export function TrackTable({
   };
   // Type-ahead (ADR-066): jumps to the first row whose sort column (the title in lists without
   // one) starts with what was typed.
-  const typed = useRef({ text: '', at: 0 });
+  const typed = useRef({ text: '', at: -Infinity });
   const typeAhead = (key: string): void => {
     const now = performance.now();
     const text = (now - typed.current.at < TYPE_AHEAD_MS ? typed.current.text : '') + key;

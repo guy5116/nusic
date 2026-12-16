@@ -69,14 +69,15 @@ const selectedRows = (grid: Locator): Locator => grid.locator('[role="row"][aria
 test('the Songs grid exposes grid semantics and moves, extends and sorts from the keyboard', async () => {
   await go('songs');
   const grid = ui.getByRole('grid', { name: 'Songs' });
+  const live = ui.locator('[data-ui="songs-view"] [aria-live="polite"]');
   await expect(grid).toHaveAttribute('aria-rowcount', String(TRACKS + 1));
   await expect(grid).toHaveAttribute('aria-multiselectable', 'true');
   // The default sort: artist ascending, named on the header and in the grid's description.
-  await expect(grid.getByRole('columnheader', { name: 'Artist' })).toHaveAttribute(
+  await expect(grid.getByRole('columnheader', { name: 'Artist', exact: true })).toHaveAttribute(
     'aria-sort',
     'ascending',
   );
-  await expect(grid.getByRole('columnheader', { name: 'Title' })).toHaveAttribute(
+  await expect(grid.getByRole('columnheader', { name: 'Title', exact: true })).toHaveAttribute(
     'aria-sort',
     'none',
   );
@@ -98,7 +99,7 @@ test('the Songs grid exposes grid semantics and moves, extends and sorts from th
   await ui.keyboard.press('Shift+ArrowDown');
   await ui.keyboard.press('Shift+ArrowDown');
   await expect(selectedRows(grid)).toHaveCount(3);
-  await expect(grid.locator('[aria-live]')).toHaveText('3 songs selected');
+  await expect(live).toHaveText('3 songs selected');
   await ui.keyboard.press('Shift+ArrowUp');
   await expect(selectedRows(grid)).toHaveCount(2);
 
@@ -116,7 +117,7 @@ test('the Songs grid exposes grid semantics and moves, extends and sorts from th
   expect(await selectedRows(grid).count()).toBeGreaterThan(3);
 
   await ui.keyboard.press('Control+a');
-  await expect(grid.locator('[aria-live]')).toHaveText(`${String(TRACKS)} songs selected`);
+  await expect(live).toHaveText(`${String(TRACKS)} songs selected`);
   await ui.keyboard.press('Escape');
   await expect(selectedRows(grid)).toHaveCount(0);
 
@@ -125,7 +126,7 @@ test('the Songs grid exposes grid semantics and moves, extends and sorts from th
   await rows.nth(3).click();
   const title = await selectedRows(grid).getByRole('rowheader').textContent();
   await grid.getByRole('button', { name: 'Title', exact: true }).click();
-  await expect(grid.getByRole('columnheader', { name: 'Title' })).toHaveAttribute(
+  await expect(grid.getByRole('columnheader', { name: 'Title', exact: true })).toHaveAttribute(
     'aria-sort',
     'ascending',
   );
@@ -133,7 +134,7 @@ test('the Songs grid exposes grid semantics and moves, extends and sorts from th
   await expect(selectedRows(grid)).toHaveCount(1);
   await expect(selectedRows(grid).getByRole('rowheader')).toHaveText(title ?? '');
   await grid.getByRole('button', { name: 'Title', exact: true }).click();
-  await expect(grid.getByRole('columnheader', { name: 'Title' })).toHaveAttribute(
+  await expect(grid.getByRole('columnheader', { name: 'Title', exact: true })).toHaveAttribute(
     'aria-sort',
     'descending',
   );
@@ -141,8 +142,30 @@ test('the Songs grid exposes grid semantics and moves, extends and sorts from th
   expect(settings.ok && settings.value['layout.trackColumns']).toMatchObject({
     sort: { by: 'title', desc: true },
   });
+  // Type-ahead jumps by the sort column (titles sort without a leading article).
+  await grid.locator('[role="row"][tabindex="0"]').focus();
+  await ui.keyboard.type('mid');
+  await expect(focusedRow(grid).getByRole('rowheader')).toHaveText(/^((the|a|an) )?mid/i);
+  await expect(selectedRows(grid)).toHaveCount(1);
+
   await grid.getByRole('button', { name: 'Artist', exact: true }).click();
-  await expect(selectedRows(grid).getByRole('rowheader')).toHaveText(title ?? '');
+  await rows.nth(3).click();
+  const artistTitle = await selectedRows(grid).getByRole('rowheader').textContent();
+
+  // One tab stop: Shift+Tab leaves the grid from a row; Up from the first row reaches the
+  // headers, Left/Right move between them, Down comes back to the focused row.
+  await ui.keyboard.press('Shift+Tab');
+  expect(await grid.evaluate((g) => g.contains(document.activeElement))).toBe(false);
+  await ui.keyboard.press('Tab');
+  await expect(focusedRow(grid).getByRole('rowheader')).toHaveText(artistTitle ?? '');
+  await ui.keyboard.press('Control+Home');
+  await ui.keyboard.press('ArrowUp');
+  await expect(grid.getByRole('button', { name: 'Title', exact: true })).toBeFocused();
+  await ui.keyboard.press('ArrowRight');
+  await expect(grid.getByRole('button', { name: 'Artist', exact: true })).toBeFocused();
+  await ui.keyboard.press('ArrowDown');
+  await expect(focusedRow(grid)).toBeFocused();
+  await expect(focusedRow(grid)).toHaveAttribute('aria-rowindex', '2');
 
   // A focusable separator resizes its column from the keyboard.
   const resizer = grid.getByRole('separator', { name: 'Resize Year' });
@@ -297,7 +320,15 @@ test('tracks dragged onto Up Next join the queue', async () => {
     .getByRole('row')
     .nth(3)
     .click({ modifiers: ['Shift'] });
-  await grid.getByRole('row').nth(2).dragTo(panel);
+  // A drag by hand, with more than one dragover on the panel: one move is sometimes not enough
+  // for Chromium to report the drop target.
+  await grid.getByRole('row').nth(2).hover();
+  await ui.mouse.down();
+  const box = await panel.boundingBox();
+  if (!box) throw new Error('no panel');
+  await ui.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: 8 });
+  await ui.mouse.move(box.x + box.width / 2 + 6, box.y + box.height / 2 + 6, { steps: 2 });
+  await ui.mouse.up();
   await expect(panel.getByRole('grid', { name: 'Next in queue' }).getByRole('row')).toHaveCount(3);
   await expect.poll(async () => (await snapshot()).manualTotal).toBe(3);
 });
@@ -317,6 +348,7 @@ test('Up Next windows a long queue instead of capping it (ADR-063)', async () =>
   expect(total).toBeGreaterThan(300); // well past the snapshot's 100 entries
 
   const panel = ui.locator('[data-ui="right-panel"]');
+  if (!(await panel.isVisible())) await dispatch('view.toggleQueue');
   await expect(panel).toBeVisible();
   const upcoming = panel.getByRole('grid', { name: 'Next from Songs' });
   await expect(upcoming).toHaveAttribute('aria-rowcount', String(total));
