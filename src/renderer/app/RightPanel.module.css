@@ -31,7 +31,7 @@
   flex: 1;
   margin: 0;
   font-family: var(--font-display);
-  font-size: 22px;
+  font-size: var(--font-size-2xl);
   font-weight: 500;
 }
 
@@ -40,7 +40,7 @@
   padding: 0 calc(var(--space-unit) * 2);
   overflow: hidden;
   color: var(--text-2);
-  font-size: 13px;
+  font-size: var(--font-size-sm);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -55,7 +55,7 @@
   margin: 0;
   padding: 0 calc(var(--space-unit) * 2);
   color: var(--text-2);
-  font-size: 12px;
+  font-size: var(--font-size-xs);
   font-weight: 600;
   letter-spacing: 0.04em;
   text-transform: uppercase;
@@ -174,7 +174,7 @@
 
 .rowArtist {
   color: var(--text-2);
-  font-size: 13px;
+  font-size: var(--font-size-sm);
 }
 
 .empty {

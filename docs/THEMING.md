@@ -22,6 +22,9 @@ Defaults are the "Nightshift" theme in `src/renderer/theme/tokens.css`.
 | `--titlebar-height`, `--sidebar-width`, `--panel-width`, `--bar-height`, `--bar-art-size` | Layout | `40px`, `232px`, `320px`, `84px`, `56px` |
 | `--row-height`, `--queue-row-height`, `--tree-row-height`, `--sidebar-row-height` | Row height of track lists, Up Next, the folder tree and the sidebar playlists (lists are virtualized, so rows have one fixed height, read when the list mounts) | `36px`, `48px`, `32px`, `32px`, each times `--density` |
 | `--grain-opacity` | Film grain on the base layer (`0` turns it off) | `0.05` |
+| `--font-size-2xs` … `--font-size-5xl` | Type scale | `11px`, `12px`, `13px`, `14px` (body), `15px`, `20px`, `22px`, `28px`, `48px`, `64px` |
+| `--font-size-hero`, `--font-size-display` | Album/artist page titles and the empty-library title; scale with the window | `clamp(32px, 4.5vw, 56px)`, `clamp(40px, 6vw, 72px)` |
+| `--icon-size-sm`, `--icon-size-md` | Icon glyphs sized by font-size | `16px`, `18px` |
 | `--font-ui`, `--font-display`, `--font-mono` | Instrument Sans, Fraunces, JetBrains Mono, each ending in CJK/Arabic fallbacks | |
 | `--dur-fast`, `--dur-med`, `--ease-out` | Motion | `120ms`, `220ms`, `cubic-bezier(0.2, 0.8, 0.2, 1)` |
 

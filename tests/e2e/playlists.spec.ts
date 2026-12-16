@@ -2,9 +2,9 @@
 // renamed, reordered and deleted in the sidebar; songs added by menu and by drag; items
 // reordered by keyboard and drag; undo; Up Next saved as a playlist; M3U8 export.
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { expect, test, type ElectronApplication, type Locator, type Page } from '@playwright/test';
 import { launch, uiWindow } from './launch';
 
@@ -300,7 +300,12 @@ test('a playlist exports as M3U8 with paths relative to where it is saved', asyn
   if (!p) throw new Error('no playlist');
   const dir = join(base, 'Lists');
   mkdirSync(dir);
-  const file = join(dir, 'saved.m3u8');
+  // Saved through a link deeper than the real folder (a junction on Windows, no admin needed):
+  // paths are relative to the folder's real path, as roots are stored.
+  const linked = join(base, 'a', 'b', 'Linked');
+  mkdirSync(dirname(linked), { recursive: true });
+  symlinkSync(dir, linked, process.platform === 'win32' ? 'junction' : 'dir');
+  const file = join(linked, 'saved.m3u8');
   await app.evaluate(({ dialog }, f) => {
     dialog.showSaveDialog = () => Promise.resolve({ canceled: false, filePath: f });
   }, file);

@@ -12,7 +12,7 @@
 .name {
   margin: 0;
   font-family: var(--font-display);
-  font-size: 64px;
+  font-size: var(--font-size-5xl);
   font-weight: 500;
   line-height: 1;
   letter-spacing: -0.03em;
@@ -22,7 +22,7 @@
   margin: calc(var(--space-unit) * 3) 0 calc(var(--space-unit) * 8);
   color: var(--text-1);
   font-family: var(--font-display);
-  font-size: 20px;
+  font-size: var(--font-size-xl);
 }
 
 .meta {
@@ -43,7 +43,7 @@
 .heading {
   margin: 0 0 calc(var(--space-unit) * 2);
   font-family: var(--font-display);
-  font-size: 22px;
+  font-size: var(--font-size-2xl);
   font-weight: 500;
 }
 
@@ -69,14 +69,14 @@
 .version {
   color: var(--text-2);
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: var(--font-size-xs);
   font-variant-numeric: tabular-nums;
 }
 
 .license {
   width: 9ch;
   color: var(--text-2);
-  font-size: 13px;
+  font-size: var(--font-size-sm);
   text-align: right;
 }
 
@@ -86,7 +86,7 @@
   overflow: auto;
   color: var(--text-1);
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: var(--font-size-xs);
   line-height: 1.55;
   white-space: pre-wrap;
   user-select: text;

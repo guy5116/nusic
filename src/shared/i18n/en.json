@@ -111,11 +111,11 @@
     },
     "offline": {
       "label": "Offline mode",
-      "desc": "Nusic makes no network requests: no downloads, searches, lookups or update checks."
+      "desc": "{{app}} makes no network requests: no downloads, searches, lookups or update checks."
     },
     "allowLocalSources": {
       "label": "Allow local network sources",
-      "desc": "Let imports use links to this computer or your local network. Off by default, so a link cannot make Nusic probe your network."
+      "desc": "Let imports use links to this computer or your local network. Off by default, so a link cannot make {{app}} probe your network."
     },
     "ytdlpChannel": {
       "label": "yt-dlp release channel",
@@ -172,7 +172,7 @@
       "invalid": "That value is not allowed for this setting."
     },
     "db": {
-      "tooNew": "This library was created by a newer version of Nusic. Update Nusic to open it.",
+      "tooNew": "This library was created by a newer version of {{app}}. Update {{app}} to open it.",
       "openFailed": "The library database could not be opened."
     },
     "secrets": {
@@ -183,13 +183,13 @@
     },
     "library": {
       "notFolder": "That is not a folder.",
-      "unreadable": "Nusic can't open that folder.",
+      "unreadable": "{{app}} can't open that folder.",
       "exists": "That folder is already in your library.",
       "overlap": "That folder is inside another library folder, or contains one. Library folders can't overlap."
     },
     "playlist": {
       "unknown": "That playlist no longer exists.",
-      "exportFailed": "Nusic couldn’t write the playlist file. Check that you can save in that folder.",
+      "exportFailed": "{{app}} couldn’t write the playlist file. Check that you can save in that folder.",
       "exportNotM3u": "Nothing was exported: the file name must end in .m3u8 or .m3u."
     },
     "queue": {
@@ -198,14 +198,14 @@
     "net": {
       "offline": "Offline mode is on.",
       "badUrl": "That address is not valid.",
-      "blocked": "Nusic doesn't contact that address.",
+      "blocked": "{{app}} doesn't contact that address.",
       "timeout": "The server took too long to answer.",
       "failed": "Couldn't connect. Check your connection.",
       "tooLarge": "The server sent more data than expected.",
       "status": "The server answered with an error.",
       "rateLimited": "Too many requests for now. Try again later.",
-      "redirect": "The server redirected somewhere Nusic does not follow.",
-      "badBody": "The server sent a response Nusic could not read."
+      "redirect": "The server redirected somewhere {{app}} does not follow.",
+      "badBody": "The server sent a response {{app}} could not read."
     },
     "importUrl": {
       "invalid": "That isn't a valid link.",
@@ -233,14 +233,14 @@
   },
   "notice": {
     "db": {
-      "restored": "The library database was damaged. Nusic restored the backup from {{date}}; changes after that may need a rescan.",
-      "reset": "The library database was damaged and no backup was found. Nusic started a new one; your files are untouched."
+      "restored": "The library database was damaged. {{app}} restored the backup from {{date}}; changes after that may need a rescan.",
+      "reset": "The library database was damaged and no backup was found. {{app}} started a new one; your files are untouched."
     },
     "engine": {
       "crashed": "The audio engine stopped unexpectedly twice. Playback is paused."
     },
     "player": {
-      "unplayable": "Nusic couldn’t play a track. The file may be missing, damaged or in a format this version doesn’t support."
+      "unplayable": "{{app}} couldn’t play a track. The file may be missing, damaged or in a format this version doesn’t support."
     },
     "playlist": {
       "saved_one": "Saved Up Next as “{{name}}” ({{count, number}} song).",
@@ -271,8 +271,8 @@
   },
   "dialog": {
     "fatal": {
-      "title": "Nusic ran into a problem",
-      "message": "Nusic needs to close. Details are in the log file."
+      "title": "{{app}} ran into a problem",
+      "message": "{{app}} needs to close. Details are in the log file."
     },
     "dbTooNew": {
       "title": "Newer library"
@@ -289,9 +289,9 @@
     "noPlaylists": "Playlists you make show up here.",
     "diagnostics": "Diagnostics",
     "import": "Import…",
-    "menu": "Nusic menu",
+    "menu": "{{app}} menu",
     "quit": "Quit",
-    "about": "About Nusic",
+    "about": "About {{app}}",
     "folders": "Library folders",
     "genres": "Genres",
     "folderTree": "Folders",
@@ -301,7 +301,7 @@
   "diagnostics": {
     "title": "Diagnostics",
     "versions": "Versions",
-    "app": "Nusic",
+    "app": "{{app}}",
     "electron": "Electron",
     "chrome": "Chromium",
     "node": "Node",
@@ -312,7 +312,7 @@
     "secretsWeak": "Secrets are only obfuscated on this desktop. Install a Secret Service provider (GNOME Keyring or KWallet) to protect them.",
     "database": "Library database",
     "schema": "Schema version",
-    "minApp": "Opens with Nusic",
+    "minApp": "Opens with {{app}}",
     "tracks": "Tracks",
     "albums": "Albums",
     "artists": "Artists",
@@ -334,7 +334,7 @@
   "empty": {
     "library": {
       "title": "Bring in your music",
-      "body": "Add a folder of music you already have, or paste a link from YouTube, SoundCloud or Bandcamp, or a Spotify playlist. Nusic finds the tracks, tags them and files them in your library.",
+      "body": "Add a folder of music you already have, or paste a link from YouTube, SoundCloud or Bandcamp, or a Spotify playlist. {{app}} finds the tracks, tags them and files them in your library.",
       "action": "Paste a link",
       "addFolder": "Add a folder"
     },
@@ -389,8 +389,8 @@
     "runtime": "Electron {{electron}}, Chromium {{chrome}}",
     "source": "Source code",
     "thirdParty": "Third-party software",
-    "thirdPartyBody": "Nusic is built on these open-source packages. Select one to read its license.",
-    "chromium": "Chromium’s license notices ship next to the Nusic program file, in LICENSES.chromium.html.",
+    "thirdPartyBody": "{{app}} is built on these open-source packages. Select one to read its license.",
+    "chromium": "Chromium’s license notices ship next to the {{app}} program file, in LICENSES.chromium.html.",
     "close": "Close"
   },
   "queue": {
@@ -417,10 +417,10 @@
   "library": {
     "folders": {
       "title": "Library folders",
-      "body": "Nusic indexes the music in these folders and keeps watching them. Your files stay where they are.",
+      "body": "{{app}} indexes the music in these folders and keeps watching them. Your files stay where they are.",
       "add": "Add a folder…",
-      "addManaged": "Create the Nusic folder",
-      "addManagedHint": "A managed folder in Music, where downloads go and Nusic files them for you.",
+      "addManaged": "Create the {{app}} folder",
+      "addManagedHint": "A managed folder in Music, where downloads go and {{app}} files them for you.",
       "none": "No folders yet.",
       "mode": {
         "watched": "Watched",
@@ -442,7 +442,7 @@
       "rescan": "Rescan {{name}}",
       "remove": "Remove {{name}} from the library",
       "issues": "Couldn't import",
-      "issuesBody": "Nusic couldn't read these files. Songs it read before keep their earlier details. Nothing was changed on disk.",
+      "issuesBody": "{{app}} couldn't read these files. Songs it read before keep their earlier details. Nothing was changed on disk.",
       "issuesMore": "Showing the first {{shown, number}} of {{total, number}}.",
       "noIssues": "Every file was imported."
     },

@@ -21,7 +21,7 @@
 
 .wordmark {
   font-family: var(--font-display);
-  font-size: 22px;
+  font-size: var(--font-size-2xl);
   font-weight: 600;
   letter-spacing: -0.02em;
   app-region: drag;
@@ -59,7 +59,7 @@
 
 .icon {
   display: grid;
-  font-size: 18px;
+  font-size: var(--icon-size-md);
 }
 
 .item[aria-current='page'] .icon {
@@ -84,7 +84,7 @@
 .sectionTitle {
   margin: 0;
   color: var(--text-2);
-  font-size: 13px;
+  font-size: var(--font-size-sm);
   font-weight: 600;
 }
 
@@ -92,7 +92,7 @@
   margin: 0;
   padding: 0 calc(var(--space-unit) * 3);
   color: var(--text-2);
-  font-size: 13px;
+  font-size: var(--font-size-sm);
 }
 
 /* The playlists: virtualized, so each row has the one height of --sidebar-row-height. */
@@ -179,7 +179,7 @@
 .searchIcon {
   position: absolute;
   left: calc(var(--space-unit) * 3);
-  font-size: 16px;
+  font-size: var(--icon-size-sm);
   pointer-events: none;
 }
 

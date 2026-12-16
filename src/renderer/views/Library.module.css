@@ -7,7 +7,7 @@
 .title {
   margin: 0 0 calc(var(--space-unit) * 4);
   font-family: var(--font-display);
-  font-size: clamp(40px, 6vw, 72px);
+  font-size: var(--font-size-display);
   font-weight: 400;
   line-height: 1;
   letter-spacing: -0.025em;
@@ -18,7 +18,7 @@
   max-width: 52ch;
   margin: 0 0 calc(var(--space-unit) * 6);
   color: var(--text-1);
-  font-size: 15px;
+  font-size: var(--font-size-lg);
   line-height: 1.55;
 }
 

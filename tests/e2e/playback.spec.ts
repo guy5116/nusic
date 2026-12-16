@@ -461,7 +461,14 @@ async function seekOffsets(
   target: number,
   /** Seconds of audio to record after the seek. */
   seconds = 2.3,
-): Promise<{ offsets: number[]; ambiguous: number; played: number; margin: number }> {
+): Promise<{
+  offsets: number[];
+  ambiguous: number;
+  played: number;
+  margin: number;
+  /** Every onset found, for the failure message: second@time×margin. */
+  trace: string;
+}> {
   await playFresh(ui, engine, file);
   await run(ui, 'playback.pause', {});
   await run(ui, 'player.seek', { to: target });
@@ -548,7 +555,10 @@ async function seekOffsets(
     .filter((o) => o.margin >= MIN_MARGIN)
     .map((o) => o.at - (o.m + 90 * Math.round((o.at - o.m) / 90)));
   const margin = Math.min(...onsets.map((o) => o.margin));
-  return { offsets, ambiguous: onsets.length - offsets.length, played, margin };
+  const trace = onsets
+    .map((o) => `${String(o.m)}@${o.at.toFixed(3)}×${o.margin.toFixed(0)}`)
+    .join(' ');
+  return { offsets, ambiguous: onsets.length - offsets.length, played, margin, trace };
 }
 
 const median = (xs: number[]): number => {
@@ -594,7 +604,10 @@ test('seeking lands within each format class’s bound (ADR-018)', async () => {
         expect.soft(r.played, `${file} at ${String(target)} s plays`).toBeGreaterThan(0.2);
         if (SEEK_BOUND[file] !== null)
           expect
-            .soft(r.offsets.length, `${file} at ${String(target)} s: bursts`)
+            .soft(
+              r.offsets.length,
+              `${file} at ${String(target)} s: bursts (played ${r.played.toFixed(2)} s; onsets ${r.trace || 'none'})`,
+            )
             .toBeGreaterThanOrEqual(needed);
         D.get(file)?.push(median(r.offsets));
         played.get(file)?.push(r.played);

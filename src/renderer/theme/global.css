@@ -20,7 +20,7 @@ body {
   background: var(--surface-0);
   color: var(--text-0);
   font-family: var(--font-ui);
-  font-size: 14px;
+  font-size: var(--font-size-md);
   line-height: 1.45;
   -webkit-font-smoothing: antialiased;
   overflow: hidden;

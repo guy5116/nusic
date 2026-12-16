@@ -68,9 +68,12 @@ function timed<T>(fn: () => T): { value: T; ms: number } {
   return { value, ms: runs[2] ?? Infinity };
 }
 
-/** Times every statement this connection runs; `slowest` is the slowest single query. */
-function timeStatements(sqlite: Database.Database): { slowest: { ms: number; sql: string } } {
-  const out = { slowest: { ms: 0, sql: '' } };
+/**
+ * Times every statement this connection runs. `slowest()` is the statement with the highest
+ * median time, matching `timed`: one GC pause doesn't fail a budget, a slow statement does.
+ */
+function timeStatements(sqlite: Database.Database): { slowest: () => { ms: number; sql: string } } {
+  const times = new Map<string, number[]>();
   const prepare = sqlite.prepare.bind(sqlite);
   sqlite.prepare = ((sql: string) => {
     const st = prepare(sql);
@@ -80,14 +83,25 @@ function timeStatements(sqlite: Database.Database): { slowest: { ms: number; sql
       methods[m] = (...a: unknown[]) => {
         const t = performance.now();
         const r = run(...a);
-        const ms = performance.now() - t;
-        if (ms > out.slowest.ms) out.slowest = { ms, sql };
+        const list = times.get(sql) ?? [];
+        list.push(performance.now() - t);
+        times.set(sql, list);
         return r;
       };
     }
     return st;
   }) as typeof sqlite.prepare;
-  return out;
+  return {
+    slowest: () => {
+      let worst = { ms: 0, sql: '' };
+      for (const [sql, list] of times) {
+        const sorted = [...list].sort((a, b) => a - b);
+        const ms = sorted[sorted.length >> 1] ?? 0;
+        if (ms > worst.ms) worst = { ms, sql };
+      }
+      return worst;
+    },
+  };
 }
 
 describe('parseQuery', () => {
@@ -379,10 +393,11 @@ describe('50,000-track library', () => {
       expect(value.trackTotal >= min, q).toBe(true);
       return { q, ms: Math.round(ms * 10) / 10, total: value.trackTotal };
     });
-    console.log(results, 'slowest statement', statements.slowest);
+    const slowest = statements.slowest();
+    console.log(results, 'slowest statement', slowest);
     for (const r of results) expect(r.ms, r.q).toBeLessThanOrEqual(50);
     // architecture.md §1: no single query on main over 16 ms at 50k tracks.
-    expect(statements.slowest.ms, statements.slowest.sql).toBeLessThanOrEqual(16);
+    expect(slowest.ms, slowest.sql).toBeLessThanOrEqual(16);
   });
 
   it('keeps every list query under 16 ms (architecture.md §1)', () => {
