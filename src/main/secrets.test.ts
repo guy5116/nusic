@@ -52,7 +52,8 @@ describe('SecretStore', () => {
   });
 });
 
-describe('linuxPasswordStore', () => {
+// XDG paths are colon-separated; Windows temp paths (C:\…) can't express them, and the check is Linux-only.
+describe.runIf(process.platform === 'linux')('linuxPasswordStore', () => {
   const withProvider = () => {
     const d = mkdtempSync(join(tmpdir(), 'nusic-xdg-'));
     mkdirSync(join(d, 'dbus-1', 'services'), { recursive: true });
