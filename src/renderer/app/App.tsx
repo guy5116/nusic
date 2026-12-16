@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Redirect, Route, Router, Switch, useLocation } from 'wouter';
 import { useHashLocation } from 'wouter/use-hash-location';
 import { onUiCommand, runCommand } from '../commands';
+import { useFind } from '../stores/find';
 import { addLinks, linksIn } from '../stores/imports';
 import { useUi } from '../stores/ui';
 import { ContextMenuHost } from '../ui/ContextMenu';
@@ -18,6 +19,7 @@ import {
   Songs,
 } from '../views/Browse';
 import { Diagnostics } from '../views/Diagnostics';
+import { FIND_INPUT, FindMusic } from '../views/FindMusic';
 import { FolderTree } from '../views/FolderTree';
 import { Gallery } from '../views/Gallery';
 import { LibraryFolders } from '../views/LibraryFolders';
@@ -85,6 +87,16 @@ export function App(): React.JSX.Element {
       }),
     [],
   );
+  useEffect(
+    () =>
+      onUiCommand('find.open', ({ query }) => {
+        // A query fills the field; searching is still the user's press (ADR-140).
+        if (query !== undefined) useFind.setState({ query });
+        window.location.hash = '#/find';
+        document.querySelector<HTMLInputElement>(FIND_INPUT)?.focus();
+      }),
+    [],
+  );
   // Links or text dropped anywhere on the window open the import sheet, waiting (phase-2 §2.5).
   // Drops a view handles itself (React Aria's useDrop) are already default-prevented.
   useEffect(() => {
@@ -109,14 +121,19 @@ export function App(): React.JSX.Element {
       window.removeEventListener('drop', drop);
     };
   }, []);
-  // keybindings.md: Ctrl+F, or `/` outside text fields; Ctrl+Z outside text fields; Ctrl+I
-  // always. The remappable keymap arrives in 5.2.
+  // keybindings.md: Ctrl+F, or `/` outside text fields; Ctrl+Z outside text fields; Ctrl+I and
+  // Ctrl+Shift+F always. The remappable keymap arrives in 5.2.
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
       const ctrl = (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey;
       const ctrlF = ctrl && e.key === 'f';
       const slash = e.key === '/' && !e.ctrlKey && !e.metaKey && !e.altKey;
       const undo = ctrl && e.key === 'z' && !isTextInput(e.target);
+      if ((e.ctrlKey || e.metaKey) && e.shiftKey && !e.altKey && e.key.toLowerCase() === 'f') {
+        e.preventDefault();
+        runCommand('find.open', {}, 'keybinding');
+        return;
+      }
       if (ctrl && e.key === 'i') {
         e.preventDefault();
         runCommand('import.openSheet', {}, 'keybinding');
@@ -181,6 +198,7 @@ function Content(): React.JSX.Element {
           <Route path="/diagnostics" component={Diagnostics} />
           <Route path="/tools" component={Tools} />
           <Route path="/downloads" component={Downloads} />
+          <Route path="/find" component={FindMusic} />
           <Route path="/about" component={About} />
           {__NUSIC_FLAVOR__ !== 'release' && <Route path="/gallery" component={Gallery} />}
           <Route>

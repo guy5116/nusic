@@ -3,6 +3,7 @@ import {
   DotsThreeIcon,
   DownloadSimpleIcon,
   FolderSimpleIcon,
+  GlobeSimpleIcon,
   MagnifyingGlassIcon,
   MicrophoneStageIcon,
   MusicNotesIcon,
@@ -31,6 +32,7 @@ const items: [path: string, key: string, icon: ReactNode][] = [
   ['/genres', 'nav.genres', <TagIcon key="i" />],
   ['/folder-tree', 'nav.folderTree', <FolderSimpleIcon key="i" />],
   ['/recent', 'nav.recent', <ClockCounterClockwiseIcon key="i" />],
+  ['/find', 'nav.find', <GlobeSimpleIcon key="i" />],
   ['/downloads', 'nav.downloads', <DownloadSimpleIcon key="i" />],
 ];
 

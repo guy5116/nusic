@@ -90,6 +90,17 @@ export async function installFakeYtdlp(userData: string): Promise<void> {
 }
 
 /**
+ * A managed Deno that is never run: YouTube links need one installed (ADR-012), and the fake
+ * yt-dlp only receives its path.
+ */
+export async function installFakeDeno(userData: string): Promise<void> {
+  await installManaged(userData, 'deno', '2.9.9', { deno: exe('deno') }, (root) => {
+    mkdirSync(root, { recursive: true });
+    writeFileSync(join(root, exe('deno')), 'not run in tests\n');
+  });
+}
+
+/**
  * The folder of the real ffmpeg and ffprobe the tests tag with: NUSIC_TEST_FFMPEG_DIR, else
  * /usr/bin on POSIX, else the build Chocolatey unpacked on Windows (CI's `choco install ffmpeg`).
  * CI must have one: tests skipped there would leave `[auto]` criteria unproven while green.

@@ -1,13 +1,15 @@
 // npm run shot -- <view>... [--theme <id>] [--scheme light|dark] [--size 1440x900]
 //   [--library <dir> | --no-library]
-//   [--play <trackId>] [--search <query>] [--playlists <n>]
+//   [--play <trackId>] [--search <query>] [--playlists <n>] [--find <query>]
 // Launches the app with the generated library (testing.md §7), opens each view and writes PNGs to
 // .artifacts/shots/. The library defaults to tests/fixtures/generated/library-2000 when present.
-import { existsSync, mkdirSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import type { ElectronApplication, Page } from '@playwright/test';
 import { launch, uiWindow } from '../tests/e2e/launch';
+import { installFakeYtdlp } from '../tests/fixtures/fake-tools/install';
 
 const { values, positionals } = parseArgs({
   allowPositionals: true,
@@ -28,6 +30,11 @@ const { values, positionals } = parseArgs({
     playlists: { type: 'string' },
     /** Opens the import sheet with this link waiting on its card ('' for an empty sheet). */
     import: { type: 'string' },
+    /**
+     * Searches Find music for this query with the fake yt-dlp (its captured search, ADR-144); the
+     * `find` view shows the results. Their thumbnails are fetched from YouTube's image host.
+     */
+    find: { type: 'string' },
   },
 });
 const views = positionals.length > 0 ? positionals : ['shell'];
@@ -61,8 +68,12 @@ async function addLibrary(app: ElectronApplication, ui: Page, dir: string): Prom
   throw new Error('library scan did not finish within 60 s');
 }
 
+const userData =
+  values['user-data'] ??
+  (values.find === undefined ? undefined : mkdtempSync(join(tmpdir(), 'nusic-shot-')));
+if (values.find !== undefined && userData) await installFakeYtdlp(userData);
 const app = await launch({
-  ...(values['user-data'] ? { userData: values['user-data'] } : {}),
+  ...(userData ? { userData } : {}),
   env: { NUSIC_SHOT: '1' },
 });
 try {
@@ -107,6 +118,15 @@ try {
         window.nusic.commands.dispatch({ id: 'nav.search', args: { query }, origin: 'menu' }),
       values.search,
     );
+  }
+  if (values.find !== undefined) {
+    await page.evaluate(() => {
+      window.location.hash = '#/find';
+    });
+    await page.locator('[data-ui="find-field"] input').fill(values.find);
+    await page.keyboard.press('Enter');
+    await page.waitForSelector('[data-ui="find-card"]');
+    await page.waitForTimeout(3000); // the thumbnails
   }
   for (const view of views) {
     await page.evaluate((v) => {
