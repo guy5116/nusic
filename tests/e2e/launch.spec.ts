@@ -11,3 +11,23 @@ test('the app launches into the shell', async () => {
     await app.close();
   }
 });
+
+test('UI commands still arrive after hash navigation (shell panel, import dialog)', async () => {
+  const app = await launch();
+  try {
+    const ui = await uiWindow(app);
+    await expect(ui.locator('[data-ui="sidebar-item"][data-state="active"]')).toHaveAttribute(
+      'href',
+      '#/songs',
+    );
+    await ui.getByRole('link', { name: 'Albums' }).click();
+    await ui.getByRole('button', { name: 'Up next' }).click();
+    await expect(ui.locator('[data-ui="right-panel"]')).toBeVisible();
+    await ui.getByRole('button', { name: 'Paste a link' }).click();
+    await expect(ui.locator('[data-ui="import-sheet"]')).toBeVisible();
+    await ui.keyboard.press('Escape');
+    await expect(ui.locator('[data-ui="import-sheet"]')).toHaveCount(0);
+  } finally {
+    await app.close();
+  }
+});

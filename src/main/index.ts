@@ -288,7 +288,11 @@ function openUi(): BrowserWindow {
 
 function track(kind: 'ui' | 'engine', win: BrowserWindow): void {
   const wc = win.webContents;
-  wc.on('did-start-loading', () => ready.delete(kind));
+  // A new document (load, reload, crash recovery) is not ready until it finishes loading.
+  // Hash routing is same-document and must not clear readiness.
+  wc.on('did-start-navigation', (details) => {
+    if (details.isMainFrame && !details.isSameDocument) ready.delete(kind);
+  });
   wc.on('did-finish-load', () => {
     ready.add(kind);
     for (const c of pending[kind].splice(0)) wc.send(EVENT_CHANNEL, 'commands.run', c);
