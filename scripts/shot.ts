@@ -22,7 +22,7 @@ const { values, positionals } = parseArgs({
     search: { type: 'string' },
     /** Makes this many playlists of library songs first (`playlist/1` shows the first). */
     playlists: { type: 'string' },
-    /** Opens the import sheet with this link in it ('' for an empty one). */
+    /** Opens the import sheet with this link waiting on its card ('' for an empty sheet). */
     import: { type: 'string' },
   },
 });

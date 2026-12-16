@@ -12,7 +12,10 @@ async function expectOnlyImportSheet(args: string[]): Promise<void> {
   const app = await launch({ args });
   try {
     const ui = await uiWindow(app);
-    await expect(ui.getByLabel('Link')).toHaveValue('https://music.youtube.com/watch?v=abc');
+    // The link waits on its card: nothing is looked up until the user confirms (ADR-131).
+    const card = ui.locator('[data-ui="import-card"]');
+    await expect(card).toHaveAttribute('data-state', 'waiting');
+    await expect(card).toContainText('https://music.youtube.com/watch?v=abc');
     const engine = await engineWindow(app);
     const state = await engine.evaluate(() => window.nusicEngineDebug.state());
     expect(state.paused).toBe(true);

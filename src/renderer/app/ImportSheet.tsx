@@ -143,11 +143,12 @@ function ImportBody({ close }: { close: () => void }): React.JSX.Element {
           autoFocus
           data-ui="import-url-field"
           onKeyDown={(e) => {
-            // Enter looks up; Shift+Enter starts another line.
+            // Enter looks up; Shift+Enter starts another line. React Aria stops every key here
+            // unless told otherwise, and Escape must still close the sheet.
             if (e.key === 'Enter' && !e.shiftKey) {
               e.preventDefault();
               void look();
-            }
+            } else e.continuePropagation();
           }}
         />
         <Button

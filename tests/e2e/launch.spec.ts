@@ -27,6 +27,9 @@ test('UI commands still arrive after hash navigation (shell panel, import dialog
     await expect(ui.locator('[data-ui="import-sheet"]')).toBeVisible();
     await ui.keyboard.press('Escape');
     await expect(ui.locator('[data-ui="import-sheet"]')).toHaveCount(0);
+    // Ctrl+I opens it from anywhere (keybindings.md).
+    await ui.keyboard.press('Control+i');
+    await expect(ui.locator('[data-ui="import-sheet"]')).toBeVisible();
   } finally {
     await app.close();
   }
