@@ -4,7 +4,7 @@ _Last updated: 2026-12-15_
 
 ## Current position
 
-Phase 0 — Foundation, security baseline and spikes · milestones **0.1–0.4 code-complete**, next **0.5 Security baseline and packaging**
+Phase 0 — Foundation, security baseline and spikes · milestones **0.1–0.5 code-complete**, next **0.6 Spikes S1–S7**
 
 ## Decisions for the maintainer
 
@@ -37,13 +37,17 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
 - Fixed: main marked the UI "not ready" on in-page hash navigation, which queued every UI command forever after the first route change (new E2E test).
 - Looked at `npm run shot -- songs`, the open menu, the Up next panel with the import dialog, and `#/gallery`; no console errors.
 
+- **0.5 Security baseline and packaging:** the shell items of security.md §2–§5 were already in place from 0.1–0.3. New: third-party license notices generated at build time (`scripts/licenses.ts`, a Vite plugin over every bundled module plus the production `dependencies` closure and Electron) into `resources/licenses/third-party.json`, shipped as an extra resource and shown on `#/about` (version, runtime, source link through `openExternalSafe`, per-package license text). Dropped the empty `resources/fonts` extra resource. Scrollbars follow the tokens. `npm audit --omit=dev` is clean; dev-tool findings triaged in ADR-028.
+- Verified this session: unpackaged E2E 13 pass / 1 skip; packaged e2e flavor 14 pass; `fuses:check` on both flavors; `npm run smoke` on the release flavor; AppImage, pacman and deb build. Security checklist (§9) walked: new channels `diagnostics.get` and `about.licenses` go through the router's zod and origin checks and have E2E coverage; no new hosts, no child processes, no writes outside `userData`.
+- CI: Ubuntu was green on 0.3 (check, E2E, packaging, fuses, smoke). Windows failed one Linux-only unit test, now limited to Linux.
+
 ## In progress (exact next step)
 
-- 0.5 Security baseline and packaging: read its section in phase-0-foundation.md, then start with license notices into `resources/licenses` (including the three font OFL texts) and the About stub.
+- 0.6 Spikes S1–S7: run them in parallel, each ending in an ADR and the spec updates it implies.
 
 ## Next up
 
-- 0.6 spikes S1–S7, then the Phase 0 gate with the `phase-reviewer` subagent.
+- The Phase 0 gate with the `phase-reviewer` subagent, then Phase 1 (1.1 scanner).
 
 ## Awaiting maintainer (`[manual]` checks)
 

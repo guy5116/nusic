@@ -140,3 +140,9 @@ Confirms manual Range handling and CORS for `nusic-media://` under Web Audio, an
 **Context.** architecture.md requires bundled fonts and no font CDNs.
 **Decision.** `@fontsource-variable/{instrument-sans,fraunces,jetbrains-mono}` as devDependencies (justification: OFL variable WOFF2 files, bundled by Vite into the renderer and served from `nusic-app://` under `font-src 'self'`; no runtime code). Fraunces uses the optical-size axis. Atkinson Hyperlegible Next is added with the accessibility font option (6.6). License texts ship with the notices in 0.5.
 **Consequences.** 280 KB of fonts (10 WOFF2 subsets) in the renderer bundle; tokens list the `… Variable` family first and the plain name second, so theme packs can use either.
+
+## ADR-028 — npm audit triage (milestone 0.5)
+
+**Context.** security.md §9 asks for `npm audit` clean or triaged. `npm audit --omit=dev` reports 0 vulnerabilities. The full audit reports 17 (16 moderate, 1 high), all in build tooling: electron-builder's chain (`tar` ≤ 8.0.1 via `app-builder-lib` and `node-gyp`; `glob`, `minimatch`, `semver`, `@electron/asar`) and drizzle-kit's `@esbuild-kit` loader (old `esbuild` dev-server CORS issue). `npm audit signatures`: 175 verified attestations, no failures.
+**Decision.** Accept for now. None of these packages ship in the app. `tar` only extracts Electron headers and our own build output at package time; the esbuild issue needs its dev server, which drizzle-kit's `generate` never starts. The suggested "fixes" are downgrades (electron-builder 26.0.20, drizzle-kit 0.18.1) or a `tar` major electron-builder does not accept. `npm audit fix` applied the compatible updates.
+**Consequences.** Re-run at every milestone gate; revisit when electron-builder moves to `tar` 8.
