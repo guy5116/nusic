@@ -283,7 +283,9 @@
       "failed": "Couldn’t write the tags.",
       "unsupported": "Tags can’t be written to this kind of file.",
       "readonly": "This file can’t be changed.",
-      "tooLarge": "This file is too large to tag in this location."
+      "tooLarge": "This file is too large to tag in this location.",
+      "outside": "This file is outside the folders {{app}} may change, so its tags weren’t written.",
+      "timeout": "Writing the tags took too long."
     },
     "ipc": {
       "forbidden": "That request is not allowed here.",

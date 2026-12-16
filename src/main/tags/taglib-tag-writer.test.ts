@@ -44,7 +44,8 @@ function setup(spawnChild: () => TaggerChild = inProcessTagger) {
       spawned.push(c);
       return c;
     },
-    folders: () => [root, staging],
+    roots: () => [root],
+    staging,
     idleMs: 100,
   });
   const opts: WriteOptions = {
@@ -102,7 +103,8 @@ describe('taglib TagWriter (main)', () => {
     const before = readFileSync(file);
     const outside = join(dir, 'elsewhere');
     mkdirSync(outside);
-    for (const within of [outside, dir, join(dir, 'userData'), join(dir, 'missing')])
+    const staging = join(dir, 'userData', 'staging'); // only a job's folder in it
+    for (const within of [outside, dir, join(dir, 'userData'), staging, join(dir, 'missing')])
       expect(await writer.write(file, TAGS, { ...opts, within })).toMatchObject({
         ok: false,
         error: { code: 'SECURITY_PATH' },

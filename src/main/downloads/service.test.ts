@@ -127,7 +127,8 @@ function setup(
     sqlite,
     tagWriter: createTaglibTagWriter({
       spawn: inProcessTagger,
-      folders: () => [root, join(userData, 'staging')],
+      roots: () => [root],
+      staging: join(userData, 'staging'),
     }),
     // The tasks window's crop is an Electron page; here the thumbnail comes back as it is.
     squareArt: (bytes) => {

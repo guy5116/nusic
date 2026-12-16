@@ -378,7 +378,8 @@ async function start(): Promise<void> {
       utilityProcess.fork(join(import.meta.dirname, 'tagger.js'), [], {
         serviceName: `${APP_NAME} tagger`,
       }),
-    folders: () => [join(userData, 'staging'), ...roots.active().map((r) => r.path)],
+    roots: () => roots.active().map((r) => r.path),
+    staging: join(userData, 'staging'),
   });
   const downloads = createDownloads({
     userData,

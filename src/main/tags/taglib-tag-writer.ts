@@ -1,7 +1,8 @@
 // The TagWriter (ADR-009, ADR-127): taglib-wasm in the `tagger` utility process, never in main,
 // because writing tags means parsing untrusted bytes (security.md §1 #4). Main checks that the
-// folder a write is confined to lies inside a registered library root or the staging folder;
-// the tagger resolves the file, re-asserts that it is inside that folder and writes atomically
+// folder a write is confined to is a registered library root (or inside one) or a job's folder
+// in staging, and sends its real path; the tagger resolves the file, re-asserts that it is
+// inside that folder and writes atomically
 // (src/utility/tag-core.ts). The process starts on demand and is closed after 60 s idle
 // (architecture.md §1).
 import { realpath } from 'node:fs/promises';
@@ -24,7 +25,7 @@ const CODES = [
 export type TagError = (typeof CODES)[number];
 
 const MESSAGES: Record<TagError, string> = {
-  SECURITY_PATH: 'error.download.securityPath',
+  SECURITY_PATH: 'error.tags.outside',
   TAGS_READONLY: 'error.tags.readonly',
   TAGS_UNSUPPORTED: 'error.tags.unsupported',
   TAGS_TOO_LARGE: 'error.tags.tooLarge',
@@ -53,17 +54,29 @@ export interface TaggerChild {
 
 export interface TaglibTagWriterDeps {
   spawn: () => TaggerChild;
-  /** The folders a write may happen in: every active library root, and the staging folder. */
-  folders: () => string[];
+  /** Every active library root: a write may happen in one, or in any folder inside it. */
+  roots: () => string[];
+  /** The staging folder: a write may happen in a job's folder inside it. */
+  staging: string;
   idleMs?: number;
 }
 
 const fail = (code: TagError): Result<never> => err(code, MESSAGES[code]);
 const CANCELED = err('CANCELED', 'error.download.canceled');
-const TIMEOUT = err('TIMEOUT', 'error.download.timeout');
+const TIMEOUT = err('TIMEOUT', 'error.tags.timeout');
 
-const insideOrAt = (path: string, folder: string): boolean =>
-  relative(folder, path) === '' || isInside(path, folder);
+/** `within`'s real path, if it is a library root, inside one, or a job's folder in staging. */
+async function allowed(within: string, deps: TaglibTagWriterDeps): Promise<string | null> {
+  const real = await realpath(within).catch(() => null);
+  if (!real) return null;
+  const staging = await realpath(deps.staging).catch(() => null);
+  if (staging && isInside(real, staging)) return real;
+  for (const root of deps.roots()) {
+    const r = await realpath(root).catch(() => null);
+    if (r && (relative(r, real) === '' || isInside(real, r))) return real;
+  }
+  return null;
+}
 
 export function createTaglibTagWriter(deps: TaglibTagWriterDeps): TagWriter {
   interface Tagger {
@@ -107,9 +120,8 @@ export function createTaglibTagWriter(deps: TaglibTagWriterDeps): TagWriter {
   return {
     async write(path, tags, o) {
       if (o.signal.aborted) return CANCELED;
-      const within = await realpath(o.within).catch(() => null);
-      const folders = await Promise.all(deps.folders().map((f) => realpath(f).catch(() => null)));
-      if (!within || !folders.some((f) => f !== null && insideOrAt(within, f))) {
+      const within = await allowed(o.within, deps);
+      if (!within) {
         log.warn('refused a tag write outside every library root and staging');
         return fail('SECURITY_PATH');
       }
@@ -127,7 +139,7 @@ export function createTaglibTagWriter(deps: TaglibTagWriterDeps): TagWriter {
           clearTimeout(timer);
           resolve(result);
         });
-        t.child.postMessage({ id, path, within: o.within, tags, id3v2Version: o.id3v2Version });
+        t.child.postMessage({ id, path, within, tags, id3v2Version: o.id3v2Version });
       });
       if (current === t && t.pending.size === 0) {
         idle = setTimeout(() => {

@@ -191,7 +191,11 @@ describe('download contract (ytdlp-runner.md, against the installed yt-dlp)', ()
 
     // The tasks window's square crop needs Electron; the test embeds a generated cover as it is.
     const audio = join(staging, staged[0] ?? '');
-    const writer = createTaglibTagWriter({ spawn: inProcessTagger, folders: () => [staging] });
+    const writer = createTaglibTagWriter({
+      spawn: inProcessTagger,
+      roots: () => [],
+      staging: join(userData, 'staging'),
+    });
     const tag = await writer.write(
       audio,
       {
