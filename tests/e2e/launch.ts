@@ -23,13 +23,24 @@ export async function launch(opts: LaunchOptions = {}): Promise<ElectronApplicat
   const env = { ...inherited, NUSIC_USER_DATA: userData, ...opts.env };
   const cmd = appCommand(opts.args ?? []);
   // The Chromium sandbox stays on in tests (platform-notes.md §CI).
-  return electron.launch({
+  const app = await electron.launch({
     ...(cmd.packaged ? { executablePath: cmd.exe } : {}),
     args: cmd.args,
     env,
     chromiumSandbox: true,
   });
+  // The last lines the app wrote to stderr, for a window that never appears (CI logs need a
+  // login; an error message doesn't).
+  const tail: string[] = [];
+  app.process().stderr?.on('data', (b: Buffer) => {
+    tail.push(...b.toString('utf8').split('\n').filter(Boolean));
+    tail.splice(0, Math.max(0, tail.length - 15));
+  });
+  stderrTails.set(app, tail);
+  return app;
 }
+
+const stderrTails = new WeakMap<ElectronApplication, string[]>();
 
 /** The executable and arguments for the build under test, for tests that spawn it themselves. */
 export function appCommand(args: string[]): { exe: string; args: string[]; packaged: boolean } {
@@ -62,7 +73,14 @@ export async function windowByUrl(
       await found.waitForLoadState('domcontentloaded');
       return found;
     }
-    if (Date.now() > deadline) throw new Error(`no window matching ${part}`);
+    if (Date.now() > deadline) {
+      const seen = app.windows().map((w) => w.url());
+      const exit = app.process().exitCode;
+      throw new Error(
+        `no window matching ${part}; windows: [${seen.join(', ')}]; exit code: ${String(exit)}; ` +
+          `stderr: ${(stderrTails.get(app) ?? []).join(' | ')}`,
+      );
+    }
     await new Promise((r) => setTimeout(r, 100));
   }
 }
