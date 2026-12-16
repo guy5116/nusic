@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { DOWNLOAD_FORMATS, MAX_CONCURRENCY, MP3_QUALITIES } from './downloads';
 import { UserKeymapSchema } from './keymap';
 import { DEFAULT_COLUMNS, TrackColumnsSchema } from './library';
+import { CROSSFADE_MAX_SECONDS } from './player';
 import { DEFAULT_ALBUM_TEMPLATE, DEFAULT_SINGLES_TEMPLATE, parseTemplate } from './naming';
 import { DEFAULT_THEME, ThemeIdSchema } from './theme/theme';
 import { ToolBinarySchema } from './tools';
@@ -73,8 +74,9 @@ export const settingList = [
     descriptionKey: 'set.timeOfDay.desc',
   }),
   defineSetting({
+    // Equal-power, between tracks that are not one album in order (phase-4 §4.1, ADR-220).
     id: 'playback.crossfadeSeconds',
-    schema: z.number().min(0).max(12),
+    schema: z.number().min(0).max(CROSSFADE_MAX_SECONDS),
     default: 0,
     scope: 'profile',
     category: 'playback',
@@ -118,6 +120,38 @@ export const settingList = [
     category: 'playback',
     labelKey: 'set.analysisPauseOnBattery.label',
     descriptionKey: 'set.analysisPauseOnBattery.desc',
+  }),
+  defineSetting({
+    // `album`: a gapless run is consecutive tracks of one album in order; `always`: every join
+    // without a crossfade is attempted gapless (phase-4 §4.1, ADR-220).
+    id: 'playback.gapless',
+    schema: z.enum(['album', 'always']),
+    default: 'album',
+    scope: 'profile',
+    category: 'playback',
+    labelKey: 'set.gapless.label',
+    descriptionKey: 'set.gapless.desc',
+  }),
+  defineSetting({
+    // Leading and trailing silence the analyzer found (4.2) is skipped at playback time, outside
+    // gapless runs; files are untouched (ADR-224).
+    id: 'playback.skipSilence',
+    schema: z.boolean(),
+    default: false,
+    scope: 'profile',
+    category: 'playback',
+    labelKey: 'set.skipSilence.label',
+    descriptionKey: 'set.skipSilence.desc',
+  }),
+  defineSetting({
+    // Decoded gapless buffers, current + next track (ADR-008, testing.md §8). 0 never decodes.
+    id: 'playback.bufferCapMb',
+    schema: z.number().int().min(0).max(4096),
+    default: 300,
+    scope: 'app',
+    category: 'playback',
+    labelKey: 'set.bufferCap.label',
+    descriptionKey: 'set.bufferCap.desc',
   }),
   defineSetting({
     id: 'playback.clearQueueOnPlay',

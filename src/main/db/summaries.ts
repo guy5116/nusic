@@ -2,7 +2,8 @@
 // cover by track ID.
 import type Database from 'better-sqlite3';
 import { t } from '../../shared/i18n';
-import type { TrackMeta, TrackSummary } from '../../shared/player';
+import type { TrackSummary } from '../../shared/player';
+import type { Playback } from '../player/join';
 
 // The track's own cover wins over its album's; either only once its thumbnails exist.
 const SQL = `
@@ -22,21 +23,38 @@ WHERE t.id IN (SELECT value FROM json_each(?))`;
 const APPROXIMATE_SEEK = /Layer 3|Vorbis/;
 
 /**
- * What the deck needs from the library; an unknown track gets no duration, exact seeks and no
- * metadata.
+ * What the engine needs from the library; an unknown track gets no duration, exact seeks, no
+ * metadata, no album position and no silence offsets.
  */
-export function playbackInfo(
-  sqlite: Database.Database,
-  id: number,
-): { durationMs: number | null; approximateSeek: boolean; meta: TrackMeta | null } {
+export function playbackInfo(sqlite: Database.Database, id: number): Playback {
   const row = sqlite
-    .prepare('SELECT NULLIF(duration_ms, 0) AS durationMs, codec FROM tracks WHERE id = ?')
-    .get(id) as { durationMs: number | null; codec: string | null } | undefined;
+    .prepare(
+      `SELECT NULLIF(duration_ms, 0) AS durationMs, codec, album_id AS albumId, disc_no AS disc,
+         track_no AS track, silence_start_ms AS startMs, silence_end_ms AS endMs
+       FROM tracks WHERE id = ?`,
+    )
+    .get(id) as
+    | {
+        durationMs: number | null;
+        codec: string | null;
+        albumId: number | null;
+        disc: number | null;
+        track: number | null;
+        startMs: number | null;
+        endMs: number | null;
+      }
+    | undefined;
   const s = trackSummaries(sqlite, [id])[0];
   return {
     durationMs: row?.durationMs ?? null,
     approximateSeek: APPROXIMATE_SEEK.test(row?.codec ?? ''),
     meta: s ? { title: s.title, artist: s.artist, album: s.album, art: s.art } : null,
+    album:
+      row?.albumId != null && row.track != null
+        ? { id: row.albumId, disc: row.disc ?? 1, track: row.track }
+        : null,
+    // 4.2's analyzer fills these (ADR-224); unanalyzed tracks have none.
+    silence: row?.startMs != null ? { startMs: row.startMs, endMs: row.endMs } : null,
   };
 }
 

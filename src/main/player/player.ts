@@ -7,11 +7,12 @@ import {
   UP_NEXT_LIMIT,
   type ContextSource,
   type DeckReport,
+  type Next,
   type QueueSnapshot,
   type Repeat,
-  type TrackMeta,
 } from '../../shared/player';
 import { onMainCommand } from '../commands/dispatcher';
+import { joinFor, startOf, type JoinSettings, type Playback } from './join';
 import * as q from './queue';
 
 /** The deck part of the session, saved on every report. */
@@ -25,6 +26,7 @@ export type DeckMemo = z.output<typeof DeckMemoSchema>;
 
 export interface PlayerDeps {
   load(p: EventPayload<'player.load'>): void;
+  next(p: EventPayload<'player.next'>): void;
   output(p: EventPayload<'player.output'>): void;
   publish(s: QueueSnapshot): void;
   saveQueue(s: q.QueueState): void;
@@ -32,15 +34,14 @@ export interface PlayerDeps {
   notify(n: EventPayload<'app.notice'>): void;
   clearManualOnActivate(): boolean;
   volumeCap(): number;
+  bufferCapMb(): number;
+  /** Crossfade, gapless and skip silence (phase-4 §4.1). */
+  joinSettings(): JoinSettings;
   /**
-   * From the library: duration_ms when known, whether seeks in its format are approximate, and
-   * what OS media controls show.
+   * From the library: duration_ms when known, whether seeks in its format are approximate, what
+   * OS media controls show, the album position and the silence offsets.
    */
-  playback(trackId: number): {
-    durationMs: number | null;
-    approximateSeek: boolean;
-    meta: TrackMeta | null;
-  };
+  playback(trackId: number): Playback;
   now(): number;
   rng: q.Rng;
 }
@@ -58,6 +59,10 @@ export class Player {
   private failures = 0;
   /** False until the engine page has loaded, and again after it dies. */
   private engineUp = false;
+  /** The step a finished track takes, computed once per queue state so a reshuffle is stable. */
+  private pending: { from: q.QueueState; step: q.Step } | null = null;
+  /** The `next` the engine last got, as JSON, to send only changes. */
+  private sentNext = '';
 
   constructor(private readonly deps: PlayerDeps) {}
 
@@ -107,7 +112,12 @@ export class Player {
    */
   engineReady(): void {
     this.engineUp = true;
-    this.deps.output({ volume: this.volume, muted: this.muted, cap: this.deps.volumeCap() });
+    this.deps.output({
+      volume: this.volume,
+      muted: this.muted,
+      cap: this.deps.volumeCap(),
+      bufferCapMb: this.deps.bufferCapMb(),
+    });
     const play = this.resumeOnReady || this.deck.playing;
     this.resumeOnReady = false;
     this.load(this.queue.current?.trackId ?? null, this.deck.position, play);
@@ -140,9 +150,63 @@ export class Player {
       playing: state.playing && r.event !== 'error',
     };
     this.saveDeck();
-    if (r.event === 'ended') this.apply(q.next(this.queue, { auto: true, rng: this.deps.rng }));
+    if (r.event === 'ended') this.apply(this.nextStep());
+    else if (r.event === 'advanced') this.advanced(state.trackId);
     else if (r.event === 'error') this.failed(intended);
     else if (r.event === 'started') this.failures = 0;
+  }
+
+  /**
+   * The engine joined into the `next` it was given (ADR-220). The queue takes the same step;
+   * the engine gets a new `seq` and what follows. If the queue changed in between, main's
+   * track wins and is loaded.
+   */
+  private advanced(trackId: number | null): void {
+    const step = this.nextStep();
+    if (trackId === null || upcomingId(step) !== trackId) {
+      this.apply(step);
+      return;
+    }
+    this.setQueue(step.state, false);
+    this.seq += 1;
+    this.sendNext(true);
+  }
+
+  /** Settings that change how tracks join (crossfade, gapless, skip silence). */
+  joinSettingsChanged(): void {
+    this.sendNext();
+  }
+
+  private nextStep(): q.Step {
+    if (this.pending?.from !== this.queue)
+      this.pending = {
+        from: this.queue,
+        step: q.next(this.queue, { auto: true, rng: this.deps.rng }),
+      };
+    return this.pending.step;
+  }
+
+  /** What follows the current track and how they join, or null at the end of the queue. */
+  private upcoming(): Next | null {
+    const cur = this.queue.current?.trackId;
+    const id = upcomingId(this.nextStep());
+    if (cur === undefined || id === null) return null;
+    const { album: _a, silence: _s, ...item } = this.deps.playback(id);
+    return {
+      item: { trackId: id, ...item },
+      ...joinFor(this.deps.playback(cur), this.deps.playback(id), this.deps.joinSettings()),
+    };
+  }
+
+  /** Tells the engine what follows its current track, when that changed (or `force`). */
+  private sendNext(force = false): void {
+    const trackId = this.queue.current?.trackId;
+    if (!this.engineUp || trackId === undefined || trackId !== this.deck.trackId) return;
+    const next = this.upcoming();
+    const json = JSON.stringify([trackId, next]);
+    if (!force && json === this.sentNext) return;
+    this.sentNext = json;
+    this.deps.next({ seq: this.seq, trackId, next });
   }
 
   /**
@@ -222,10 +286,14 @@ export class Player {
 
   private load(trackId: number | null, position: number, play: boolean): void {
     this.seq += 1;
+    const known = trackId === null ? null : this.deps.playback(trackId);
+    // Skip silence: a track started from the top starts where its sound does (ADR-224).
+    if (position === 0 && known && this.deps.joinSettings().skipSilence) position = startOf(known);
     this.deck = { trackId, position, at: this.deps.now(), playing: play };
     // Until the engine is up, engineReady sends the latest of these instead.
     if (!this.engineUp) return;
-    const known = trackId === null ? null : this.deps.playback(trackId);
+    const next = trackId === null ? null : this.upcoming();
+    this.sentNext = JSON.stringify([trackId, next]);
     this.deps.load({
       seq: this.seq,
       trackId,
@@ -234,15 +302,18 @@ export class Player {
       durationMs: known?.durationMs ?? null,
       approximateSeek: known?.approximateSeek ?? false,
       meta: known?.meta ?? null,
+      next,
     });
     this.saveDeck();
   }
 
-  private setQueue(s: q.QueueState): void {
+  /** A new queue state; the engine hears if what follows changed (unless a load follows). */
+  private setQueue(s: q.QueueState, tellEngine = true): void {
     if (s === this.queue) return;
     this.queue = s;
     this.deps.saveQueue(s);
     this.deps.publish(this.snapshot());
+    if (tellEngine) this.sendNext();
   }
 
   private saveDeck(): void {
@@ -253,6 +324,12 @@ export class Player {
       muted: this.muted,
     });
   }
+}
+
+/** The track a step plays, or null when it stops. */
+function upcomingId(step: q.Step): number | null {
+  const play = step.action === 'play' || step.action === 'restart';
+  return play ? (step.state.current?.trackId ?? null) : null;
 }
 
 /** Main-target player commands; transport commands go straight to the engine (ADR-040). */

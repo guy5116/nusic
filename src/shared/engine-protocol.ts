@@ -16,15 +16,16 @@ export const PreviewMessageSchema = z.object({
   failed: z.boolean(),
 });
 
-/** `window.nusicEngineDebug`: read-only hooks for E2E tests. */
+/** `window.nusicEngineDebug`: hooks for E2E tests; compiled out of release builds. */
 export interface EngineDebug {
   /** Peak level after the limiter, 0..1. */
   level(): number;
-  /** The deck's output, for measuring what it plays (seek accuracy, ADR-018). */
+  /** The mix bus: every deck before the master volume (seek accuracy, ADR-018, ADR-045). */
   tap(): AudioNode;
   state(): {
     paused: boolean;
     seeking: boolean;
+    /** The current deck's position. */
     currentTime: number;
     /** The deck's duration (the library's when known) and the element's own estimate. */
     duration: number;
@@ -41,7 +42,31 @@ export interface EngineDebug {
     preview: { paused: boolean; src: string };
     /** The MediaSession anchor (ADR-007): plays with the transport, never muted. */
     anchor: { paused: boolean; muted: boolean; loop: boolean; src: string };
+    /** Engine v2 (4.1): the current deck's kind, decoded buffers held, and what happened. */
+    deck: 'element' | 'buffer';
+    buffers: number[];
+    bytes: number;
+    peakBytes: number;
+    handoffs: { frame: number; offset: number; peak: number }[];
+    joins: { at: number; fade: number; kind: string; trackId: number }[];
+    sampleRate: number;
+    /** When the last `player.load` arrived: audio clock and wall clock (timeOrigin + now). */
+    lastLoad: { ctx: number; wall: number } | null;
   };
+  /** The next `frames` frames of the mix (mono) on the engine's worklet tap. */
+  capture(frames: number): Promise<{ start: number; samples: number[] }>;
+  /** The audio-clock frame of the next mix frame louder than `level`. */
+  onset(level: number): Promise<number>;
+  /**
+   * Two tracks decoded and joined gapless in an OfflineAudioContext at `rate`, through the
+   * engine's graph and its BufferDeck scheduling (testing.md §4). Returns channel 0 from
+   * `seam − before` to `seam + after`, and each track's decoded length in frames.
+   */
+  renderGapless(
+    ids: [number, number],
+    rate: number,
+    window: { before: number; after: number },
+  ): Promise<{ seam: number; samples: number[]; frames: number[] }>;
 }
 
 export type FromEngine =

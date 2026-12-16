@@ -24,6 +24,7 @@ import {
   MediaActionSchema,
   QueueEntrySchema,
   QueueSnapshotSchema,
+  NextSchema,
   TrackMetaSchema,
   TrackSummarySchema,
 } from '../player';
@@ -318,6 +319,8 @@ export const events = {
       approximateSeek: z.boolean(),
       /** For OS media controls; null for a track the library does not know. */
       meta: TrackMetaSchema.nullable(),
+      /** What follows, so the engine can join without asking (ADR-220). */
+      next: NextSchema.nullable(),
     }),
     windows: ['engine'],
   },
@@ -335,12 +338,28 @@ export const events = {
     }),
     windows: ['engine'],
   },
-  /** Output state for a (re)started engine: restored volume and mute, and the device cap. */
+  /**
+   * What follows `trackId` changed (the queue or a setting), or the engine `advanced` into
+   * `trackId` and gets a new `seq`. An engine no longer on `trackId` ignores it.
+   */
+  'player.next': {
+    payload: z.object({
+      seq: z.number().int().nonnegative(),
+      trackId: z.number().int().positive(),
+      next: NextSchema.nullable(),
+    }),
+    windows: ['engine'],
+  },
+  /**
+   * Output state for a (re)started engine: restored volume and mute, the device cap, and the
+   * decoded-buffer cap (ADR-008).
+   */
   'player.output': {
     payload: z.object({
       volume: z.number().min(0).max(1),
       muted: z.boolean(),
       cap: z.number().min(0).max(1),
+      bufferCapMb: z.number().int().nonnegative(),
     }),
     windows: ['engine'],
   },

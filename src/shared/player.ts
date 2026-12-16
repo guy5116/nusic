@@ -58,8 +58,12 @@ export const DeckStateSchema = z.object({
 export type DeckState = z.output<typeof DeckStateSchema>;
 
 export const DeckReportSchema = z.object({
-  /** `started`: audio is actually flowing (the element's `playing` event), unlike `play`. */
-  event: z.enum(['state', 'started', 'ended', 'error']),
+  /**
+   * `started`: audio is actually flowing (the element's `playing` event), unlike `play`.
+   * `advanced`: the engine joined into the `next` main gave it (gapless or crossfade, ADR-220);
+   * `state.trackId` is that track.
+   */
+  event: z.enum(['state', 'started', 'advanced', 'ended', 'error']),
   /** Echoes the `player.load` it belongs to, so main can ignore stale reports. */
   seq: z.number().int().nonnegative(),
   state: DeckStateSchema,
@@ -90,6 +94,38 @@ export const TrackMetaSchema = TrackSummarySchema.pick({
   art: true,
 });
 export type TrackMeta = z.output<typeof TrackMetaSchema>;
+
+/** A track as main hands it to the engine (architecture.md §7). */
+export const PlayItemSchema = z.object({
+  trackId,
+  /** The library's duration, which wins over the element's estimate (ADR-018). */
+  durationMs: z.number().int().positive().nullable(),
+  /** VBR MP3 or Vorbis: positions after a seek are approximate (ADR-018, ADR-046). */
+  approximateSeek: z.boolean(),
+  /** For OS media controls; null for a track the library does not know. */
+  meta: TrackMetaSchema.nullable(),
+});
+export type PlayItem = z.output<typeof PlayItemSchema>;
+
+/** Crossfade lengths the setting allows, in seconds (phase-4 §4.1). */
+export const CROSSFADE_MAX_SECONDS = 12;
+
+/**
+ * What plays after the current track, and how the engine joins them (ADR-220). Main decides;
+ * the engine joins on its own, then reports `advanced`.
+ */
+export const NextSchema = z.object({
+  item: PlayItemSchema,
+  /** `gapless`: sample-exact on decoded buffers; `crossfade`: equal-power over `fade`; `cut`. */
+  join: z.enum(['gapless', 'crossfade', 'cut']),
+  /** Crossfade seconds; 0 unless `join` is `crossfade`. */
+  fade: z.number().min(0).max(CROSSFADE_MAX_SECONDS),
+  /** Skip silence: where the current track stops, in seconds; null for its real end. */
+  outAt: z.number().nonnegative().nullable(),
+  /** Skip silence: where the next track starts, in seconds. */
+  inAt: z.number().nonnegative(),
+});
+export type Next = z.output<typeof NextSchema>;
 
 /**
  * An OS media control action as the engine's MediaSession handler received it (ADR-007). Main

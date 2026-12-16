@@ -141,6 +141,12 @@ let analysisSetting = (_id: string): void => undefined;
 let analysis: AnalysisQueue | undefined;
 /** The tool manager has looked for ffmpeg; analysis waits until then. */
 let toolsUp = false;
+/** Settings that change how tracks join; main tells the engine what follows again. */
+const JOIN_SETTINGS = new Set([
+  'playback.crossfadeSeconds',
+  'playback.gapless',
+  'playback.skipSilence',
+]);
 const DEVICE_KEY = 'default'; // the engine reports real output devices from 4.3
 
 if (!app.requestSingleInstanceLock()) {
@@ -240,6 +246,7 @@ async function start(): Promise<void> {
       if (!settingById.get(id)?.hidden) emit('settings.changed', { id, value });
       downloadsSetting(id);
       analysisSetting(id);
+      if (JOIN_SETTINGS.has(id)) player.joinSettingsChanged();
     },
   );
   await settings.load();
@@ -259,6 +266,9 @@ async function start(): Promise<void> {
       if (p.trackId !== null) emit('player.analysis', analysisFor(p.trackId));
       emit('player.load', p);
     },
+    next: (p) => {
+      emit('player.next', p);
+    },
     output: (p) => {
       emit('player.output', p);
     },
@@ -275,6 +285,12 @@ async function start(): Promise<void> {
     notify,
     clearManualOnActivate: () => settings.get('playback.clearQueueOnPlay'),
     volumeCap: () => settings.get('device.volumeCap'),
+    bufferCapMb: () => settings.get('playback.bufferCapMb'),
+    joinSettings: () => ({
+      crossfadeSeconds: settings.get('playback.crossfadeSeconds'),
+      gapless: settings.get('playback.gapless'),
+      skipSilence: settings.get('playback.skipSilence'),
+    }),
     playback: (id) => playbackInfo(sqlite, id),
     now: Date.now,
     rng: Math.random,

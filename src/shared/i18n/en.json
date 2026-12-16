@@ -133,6 +133,18 @@
       "label": "Pause analysis on battery",
       "desc": "Loudness analysis waits while the computer runs on battery."
     },
+    "gapless": {
+      "label": "Gapless playback",
+      "desc": "Join tracks of one album played in order without a gap, or try every track change that has no crossfade."
+    },
+    "skipSilence": {
+      "label": "Skip silence",
+      "desc": "Skip the silence at the start and end of tracks once {{app}} has analyzed them. Albums played in order are left alone, and your files are never changed."
+    },
+    "bufferCap": {
+      "label": "Gapless memory",
+      "desc": "Megabytes {{app}} may use to hold the playing and next track decoded. Over it, tracks are joined with a short crossfade instead."
+    },
     "namingTemplate": {
       "label": "File naming: album tracks",
       "desc": "How downloaded songs from an album are named inside the managed folder."

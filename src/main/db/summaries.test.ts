@@ -70,17 +70,31 @@ it('returns title, ordered artists, album and ready cover for known IDs and skip
     durationMs: 1000,
     approximateSeek: true,
     meta: { title: 'Song', artist: 'Ana, Bo', album: 'Night', art: A },
+    album: null,
+    silence: null,
   });
   expect(playbackInfo(sqlite, 6)).toEqual({
     durationMs: null,
     approximateSeek: false,
     meta: { title: 'Bare', artist: '', album: '', art: null },
+    album: null,
+    silence: null,
   });
+  // Album position and the analyzer's silence offsets (4.1's joins, ADR-224).
+  sqlite.exec(`UPDATE tracks SET track_no = 3, silence_start_ms = 250, silence_end_ms = 900
+    WHERE id = 5; UPDATE tracks SET track_no = 4, disc_no = 2 WHERE id = 8;`);
+  expect(playbackInfo(sqlite, 5)).toMatchObject({
+    album: { id: 1, disc: 1, track: 3 },
+    silence: { startMs: 250, endMs: 900 },
+  });
+  expect(playbackInfo(sqlite, 8)).toMatchObject({ album: { id: 1, disc: 2, track: 4 } });
   expect(playbackInfo(sqlite, 7)).toMatchObject({ durationMs: null, approximateSeek: false });
   expect(playbackInfo(sqlite, 99)).toEqual({
     durationMs: null,
     approximateSeek: false,
     meta: null,
+    album: null,
+    silence: null,
   });
   sqlite.close();
 });

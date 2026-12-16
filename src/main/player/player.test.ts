@@ -1,16 +1,20 @@
 import { describe, expect, it } from 'vitest';
 import type { EventPayload } from '../../shared/ipc/contract';
 import type { DeckState } from '../../shared/player';
+import type { JoinSettings } from './join';
 import { Player, type PlayerDeps } from './player';
 import type { QueueState } from './queue';
 
 function setup(ready = true) {
   let now = 1_000;
   const loads: EventPayload<'player.load'>[] = [];
+  const nexts: EventPayload<'player.next'>[] = [];
   const notices: string[] = [];
+  const join: JoinSettings = { crossfadeSeconds: 0, gapless: 'album', skipSilence: false };
   let saved: QueueState | null = null;
   const deps: PlayerDeps = {
     load: (p) => loads.push(p),
+    next: (p) => nexts.push(p),
     output: () => undefined,
     publish: () => undefined,
     saveQueue: (s) => {
@@ -20,10 +24,15 @@ function setup(ready = true) {
     notify: (n) => notices.push(n.messageKey),
     clearManualOnActivate: () => false,
     volumeCap: () => 1,
+    bufferCapMb: () => 300,
+    joinSettings: () => join,
+    // Tracks 1–3 are album 10 in order; 4 has silence at both ends (4.2's offsets).
     playback: (id) => ({
       durationMs: id === 1 ? 180_024 : null,
       approximateSeek: id === 1,
       meta: id === 1 ? { title: 'One', artist: 'Ana', album: 'A', art: null } : null,
+      album: id <= 3 ? { id: 10, disc: 1, track: id } : null,
+      silence: id === 4 ? { startMs: 1_500, endMs: 170_000 } : null,
     }),
     now: () => now,
     rng: () => 0.5,
@@ -39,6 +48,7 @@ function setup(ready = true) {
       durationMs: null,
       approximateSeek: false,
       meta: null,
+      next: null,
     };
   const state = (over: Partial<DeckState> = {}): DeckState => ({
     trackId: last().trackId,
@@ -53,6 +63,8 @@ function setup(ready = true) {
   return {
     player,
     loads,
+    nexts,
+    join,
     notices,
     last,
     state,
@@ -187,5 +199,88 @@ describe('Player', () => {
     t.player.activate(album, [1], 0);
     t.player.report({ event: 'ended', seq: t.last().seq, state: t.state({ playing: false }) });
     expect(t.last()).toMatchObject({ trackId: 1, position: 0, play: false });
+  });
+
+  it('tells the engine what follows and how it joins, and follows it when it advances', () => {
+    const t = setup();
+    t.player.activate(album, [1, 2, 4, 3], 0);
+    // 1 → 2 is the album in order: gapless.
+    expect(t.last()).toMatchObject({
+      trackId: 1,
+      next: { item: { trackId: 2 }, join: 'gapless', fade: 0, outAt: null, inAt: 0 },
+    });
+    const seq = t.last().seq;
+    t.player.report({ event: 'advanced', seq, state: t.state({ trackId: 2, position: 0.1 }) });
+    // No new load: the engine is already playing 2. It gets a new seq and what follows.
+    expect(t.last().trackId).toBe(1);
+    expect(t.player.snapshot().current).toBe(2);
+    expect(t.nexts.at(-1)).toMatchObject({
+      seq: seq + 1,
+      trackId: 2,
+      next: { item: { trackId: 4 }, join: 'cut' },
+    });
+    // Reports carry the new seq; one for the old one is stale.
+    t.player.report({ event: 'ended', seq, state: t.state({ trackId: 2, playing: false }) });
+    expect(t.player.snapshot().current).toBe(2);
+
+    // A setting change re-sends; skip silence trims both sides outside gapless runs.
+    t.join.crossfadeSeconds = 4;
+    t.join.skipSilence = true;
+    t.player.joinSettingsChanged();
+    expect(t.nexts.at(-1)).toMatchObject({
+      trackId: 2,
+      next: { item: { trackId: 4 }, join: 'crossfade', fade: 4, outAt: null, inAt: 1.5 },
+    });
+    const sent = t.nexts.length;
+    t.player.joinSettingsChanged();
+    expect(t.nexts).toHaveLength(sent); // unchanged: nothing sent
+    t.player.report({ event: 'advanced', seq: seq + 1, state: t.state({ trackId: 4 }) });
+    // 4 → 3 crosses albums: a crossfade, out where 4's trailing silence starts.
+    expect(t.nexts.at(-1)).toMatchObject({
+      trackId: 4,
+      next: { item: { trackId: 3 }, join: 'crossfade', outAt: 170, inAt: 0 },
+    });
+
+    // A queue change while 4 plays re-sends what follows.
+    t.player.enqueue([1], true);
+    expect(t.nexts.at(-1)).toMatchObject({ trackId: 4, next: { item: { trackId: 1 } } });
+  });
+
+  it('loads the queue’s track when the engine advanced into another one', () => {
+    const t = setup();
+    t.player.activate(album, [1, 2, 3], 0);
+    t.player.report({ event: 'advanced', seq: t.last().seq, state: t.state({ trackId: 3 }) });
+    expect(t.last()).toMatchObject({ trackId: 2, play: true });
+  });
+
+  it('a reshuffled repeat-all cycle plays the track the engine was told about', () => {
+    const t = setup();
+    t.player.repeat('all');
+    t.player.shuffle(true);
+    t.player.activate(album, [1, 2, 3, 5, 6], 0);
+    for (let i = 0; i < 4; i++) {
+      const next = t.nexts.at(-1)?.next ?? t.last().next;
+      t.player.report({
+        event: 'advanced',
+        seq: t.nexts.at(-1)?.seq ?? t.last().seq,
+        state: t.state({ trackId: next?.item.trackId ?? null }),
+      });
+    }
+    // The end of the cycle: what the engine was told is what plays, though a reshuffle follows.
+    const told = t.nexts.at(-1)?.next?.item.trackId;
+    t.player.report({
+      event: 'advanced',
+      seq: t.nexts.at(-1)?.seq ?? -1,
+      state: t.state({ trackId: told ?? null }),
+    });
+    expect(t.player.snapshot().current).toBe(told);
+    expect(t.loads.filter((l) => l.trackId !== null)).toHaveLength(1);
+  });
+
+  it('skip silence starts a track from the top where its sound starts', () => {
+    const t = setup();
+    t.join.skipSilence = true;
+    t.player.activate(album, [4], 0);
+    expect(t.last()).toMatchObject({ trackId: 4, position: 1.5, next: null });
   });
 });
