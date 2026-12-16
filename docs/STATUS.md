@@ -15,8 +15,9 @@ _Last updated: 2026-12-16_
   - 2.1 (tool manager) is done (ADR-090–099), and on main.
   - 2.2 (one URL to a playable file) is done (ADR-100–109), and on main.
   - 2.3 (job system and rate budget) is done (ADR-110–116), and on main.
-  - 2.4 (post-processing) is built (ADR-120–129). Tags are written by the taglib-wasm tagger utility, and the tag round-trip criterion passes.
-  - 2.5 (import UX) is built (ADR-130–139). Next: 2.6, Find music.
+  - 2.4 (post-processing) is on main; its taglib-wasm tagger is built (ADR-120–129). Tags are written by the taglib-wasm tagger utility, and the tag round-trip criterion passes.
+  - 2.5 (import UX) is done (ADR-130–139), and on main.
+  - 2.6 (Find music) is built (ADR-140–144). Next: 2.7, errors.
 - **Phase 6:** 6.1 (theme engine) is built (ADR-380–388), ahead of order (ADR-388).
 - **Parallel tracks:** the maintainer allowed anything that speeds things up. 4.1, 4.2 and 5.2 are being built alongside Phase 2; each merges only on green CI.
 
@@ -253,6 +254,24 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
     - bidi marks in uploader names show as text, as for tags (sanitize.ts);
     - MusicBrainz's release lock is in memory, so a restart partway through a playlist can lose it.
   - **Not verified:** Windows; a real thumbnail in a card; YouTube Music albums against the real site (the `[local]` criterion).
+- **2.6, Find music** (ADR-140–144).
+  - **The view:** Find music in the sidebar, Ctrl+Shift+F or `find.open`. It searches only when you press Search or Enter.
+  - **Search:** one yt-dlp process runs a query hinted toward YouTube's art tracks plus the plain query. That costs two YouTube tokens and two Network Activity rows (ADR-140).
+  - **Ranking (ADR-141):** art tracks come first and each video appears once. Versions the query didn't ask for (live, remix and so on, from matching.md §2's markers) rank lower and show "Other version". Cards also show Song or Video, and "In library".
+  - **Cache:** results are kept in memory for the session, until 3.2's `match_cache` exists (ADR-142).
+  - **Preview (ADR-143):** 15 seconds, from 0:30, played on the preview deck, which ducks the mix. It needs the download notice and a YouTube token. Main fetches only a video ID that a search in this session offered and that matches YouTube's ID pattern. It is downloaded by yt-dlp into `cache/previews`, which is emptied at launch, and served as `nusic-media://preview/<random token>`. The CSP is unchanged.
+  - **Download** sends the link through 2.5's import sheet and the 2.3 queue.
+  - **Verified:** 739 unit tests; E2E 69 passed before the rebase. I read screenshots of results in Nightshift and Paper.
+  - **Five live queries** (yt-dlp 2026.12.12, about 1.4 s each):
+    - "bohemian rhapsody": Queen twice, then covers.
+    - "radiohead": eight Radiohead songs.
+    - "kind of blue miles davis": the album's tracks.
+    - "YOASOBI アイドル": アイドル and Idol first, then other YOASOBI songs; a live version eighth.
+    - "daft punk get lucky live": only videos that day, official audio first, then live performances.
+  - **Known limits:**
+    - The variant markers are matching.md's list, so "Drumless Edition" isn't marked as another version.
+    - A search waiting for rate tokens can't be canceled.
+  - **Not verified:** yt-dlp search on Windows; whether a preview changes what the OS media controls show.
 - **6.1, theme engine** (ADR-380–388). Built ahead of order with the maintainer's leave (ADR-388).
   - **Tokens:** new ones for states, focus, selection, depth (shadows, two translucency levels), weights, tracking and numerals. Layout tokens are left for 6.5 (ADR-383).
   - **Theme files:** versioned JSON checked by `ThemeFileSchema`, with `extends`, light and dark variants and assets. Colors are OKLCH only, and values come from an allowlist with no `url()`, escapes or declaration breaks. They are applied one property at a time through the CSSOM (ADR-382, security.md §7). Assets and `custom.css` are validated but not applied until 6.2 and 6.4.
@@ -270,11 +289,11 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
 
 ## In progress (exact next step)
 
-- Merge `m2.4b-taglib` (2.4 plus the approved dependency), then `m2.5-import-ux`, into main once each is green on Ubuntu and Windows.
+- Merge the stack `m2.4c-tagger` → `m6.1-themes` → `m2.6-find-music` into main once it's green on Ubuntu and Windows.
 
 ## Next up
 
-- 2.6: Find music (search by name). 2.7: errors.
+- 2.7: errors. Then Phase 3.
 - Phase 1's open items are your decisions, not gates (rule 3).
 
 ## Awaiting maintainer (`[manual]` checks)
@@ -287,6 +306,7 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
 | 0.6 | A physical media-key press on Hyprland controls playback (ADR-007) | Press play/pause and next on the keyboard |
 | 0.6 | On Windows, the permission spike shows labeled outputs, working `setSinkId` and no microphone access (ADR-011) | `node_modules/.bin/electron spikes/s7/main.cjs`, see `spikes/s7/README.md` |
 | 2.1 | The first-run consent and install flow reads clearly | Open Download tools, read each card, install yt-dlp |
+| 2.6 | `[local]` Are the five live queries' results sensible? (listed under 2.6 above) | Search them in Find music |
 | 6.1 | The look of the built-in themes (Paper, Terminal, Vapor, Oxide, Follow System) | Pick each from the app menu's Theme submenu |
 | 2.4 | Tags written on Windows, in the packaged build: download one song, then check its tags and cover in another player (ADR-127, ADR-129) | Download from Import; open the file in Explorer's properties or another player |
 | 2.2 | A real YouTube download: a pasted link becomes a tagged, playable MP3 (ADR-108). Not run here: CI and `test:net` use a CC0 Internet Archive track and a metadata-only YouTube resolve | Paste a link you may download; play the result |
@@ -316,6 +336,10 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
   - Elapsed time always shows; the right-hand time switches between length and time left (ADR-072).
 - Decision #4 (MP3 V0 default): VBR MP3 seeks are approximate (ADR-018). Opus or M4A seek exactly, if that matters to you.
 - ADR-029: the whole yt-dlp tree (148 files) is verified against its manifest before the first spawn in each session. It takes about 285 ms on this machine (ADR-083, ADR-098).
+- 2.6 choices to confirm:
+  - **ADR-140:** a search costs two requests. Downloading a result costs a search, a look-up and a resolve.
+  - **ADR-142:** results are cached in memory until 3.2's `match_cache`.
+  - **ADR-143:** the preview joins after the mix, so the duck doesn't lower it.
 - 6.1 choices to confirm:
   - **ADR-382:** theme files hold tokens only and live in `src/shared/theme/builtin/`.
   - **ADR-383:** layout tokens can't be themed until 6.5.
