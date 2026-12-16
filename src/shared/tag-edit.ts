@@ -2,7 +2,7 @@
 // the fields it edits, the edit it sends, the case fixer, tags from a file name and a file name
 // from tags. Every value is text the UI renders as text (security.md threat 1).
 import { z } from 'zod';
-import { previewPath, type TrackInfo } from './naming';
+import { previewPath, templateFor, type TrackInfo } from './naming';
 import { tagText } from './sanitize';
 import { MAX_TAG_LENGTH, RelPathSchema } from './scanner-protocol';
 
@@ -239,7 +239,7 @@ export function renamed(
     year: v.year,
     genres: v.genres,
   };
-  const to = previewPath(info, info.album ? templates.album : templates.singles, extOf(rel));
+  const to = previewPath(info, templateFor(info, templates.album, templates.singles), extOf(rel));
   return to.normalize('NFC').toLowerCase() === rel.normalize('NFC').toLowerCase() ? null : to;
 }
 
