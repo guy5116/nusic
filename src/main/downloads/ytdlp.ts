@@ -20,6 +20,8 @@ export interface DownloadOptions extends CommonOptions {
   tmp: string;
   /** Bytes; MAX_FILESIZE unless the user confirmed a larger item (ADR-113). */
   maxFilesize?: number;
+  /** Only this part (`*30-45`), for a preview clip: no thumbnail (ytdlp-runner.md §1). */
+  section?: string;
 }
 
 /** yt-dlp's own size cap per download (security.md §8); past it the user is asked (ADR-113). */
@@ -114,9 +116,9 @@ export const downloadArgs = (o: DownloadOptions & FormatOptions, url: string): s
   ...(o.format === 'mp3'
     ? ['--audio-format', 'mp3', '--audio-quality', QUALITY[o.mp3Quality]]
     : []),
-  '--write-thumbnail',
-  '--convert-thumbnails',
-  'jpg',
+  ...(o.section
+    ? ['--download-sections', o.section]
+    : ['--write-thumbnail', '--convert-thumbnails', 'jpg']),
   ...(o.sponsorblock ? ['--sponsorblock-remove', 'music_offtopic'] : ['--no-sponsorblock']),
   ...(o.splitChapters ? ['--split-chapters'] : []),
   // `?`: an item without a live status (most sites but YouTube) passes (ADR-101).

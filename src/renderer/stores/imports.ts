@@ -43,6 +43,10 @@ window.nusic.on('import.previewed', (preview) => {
   }));
 });
 
+/** Main has opened Download tools or Library folders to fix this: the sheet gets out of the way. */
+export const sendsAway = (code: string | null): boolean =>
+  code !== null && (/^TOOLS?_/u.test(code) || code === 'NO_MANAGED_FOLDER');
+
 /** The http(s) links in dropped text, each once, at most MAX_LINKS; a sentence's end is not. */
 export function linksIn(text: string): string[] {
   const found = text.match(/https?:\/\/[^\s<>"']+/giu) ?? [];

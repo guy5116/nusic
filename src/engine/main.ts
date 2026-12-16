@@ -8,6 +8,7 @@ import { volumeGain, type DeckReport, type DeckState } from '../shared/player';
 import { MediaElementDeck } from './deck';
 import { createGraph, peakLevel } from './graph';
 import { createAnchor, reportActions, showPlayback, showTrack } from './media-session';
+import { createPreviewDeck } from './preview';
 
 // OS media shells show the page title until the first metadata (ADR-007).
 document.title = APP_NAME;
@@ -44,6 +45,13 @@ function state(): DeckState {
 
 // UI: over the port, throttled for position.
 let ui: MessagePort | undefined;
+// Find music's clips (ADR-143): the UI hears when one plays and stops.
+const preview = createPreviewDeck(ctx, graph, (playing) => {
+  ui?.postMessage({ type: 'preview', playing } satisfies FromEngine);
+});
+window.nusic.on('preview.load', ({ url }) => {
+  preview.load(url);
+});
 let lastPost = 0;
 function post(force = true): void {
   const now = performance.now();
@@ -231,6 +239,8 @@ if (__NUSIC_FLAVOR__ !== 'release') {
       volume,
       muted,
       gain: graph.master.gain.value,
+      mix: graph.mix.gain.value,
+      preview: { paused: preview.element.paused, src: preview.element.src },
       anchor: { paused: anchor.paused, muted: anchor.muted, loop: anchor.loop, src: anchor.src },
     }),
   };

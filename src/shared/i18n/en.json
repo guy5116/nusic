@@ -85,6 +85,12 @@
       "pause": "Pause downloads",
       "resume": "Resume downloads",
       "move": "Move a download in the queue"
+    },
+    "find": {
+      "open": "Find music",
+      "search": "Find music: search",
+      "preview": "Preview a Find music result",
+      "stopPreview": "Stop the preview"
     }
   },
   "set": {
@@ -418,6 +424,10 @@
     },
     "import": {
       "declined": "Not looked up yet."
+    },
+    "find": {
+      "empty": "Type a song, artist or album to search for.",
+      "unknown": "That result is from an earlier session. Search again to preview it."
     }
   },
   "notice": {
@@ -492,7 +502,8 @@
     "newPlaylist": "New playlist…",
     "tools": "Download tools",
     "downloads": "Downloads",
-    "theme": "Theme"
+    "theme": "Theme",
+    "find": "Find music"
   },
   "diagnostics": {
     "title": "Diagnostics",
@@ -936,5 +947,23 @@
     "vapor": "Vapor",
     "oxide": "Oxide",
     "follow-system": "Follow System"
+  },
+  "find": {
+    "title": "Find music",
+    "field": "Song, artist or album",
+    "placeholder": "Daft Punk Get Lucky",
+    "search": "Search",
+    "hint": "{{app}} searches YouTube only when you press Search, and each search counts toward its hourly limit. Download opens the import sheet, where you choose how to save it.",
+    "searching": "Searching YouTube…",
+    "none": "Nothing found for “{{query}}”.",
+    "results": "Results for “{{query}}”",
+    "kind": {
+      "song": "Song",
+      "video": "Video"
+    },
+    "variant": "Other version",
+    "preview": "Preview 15 seconds of {{title}}",
+    "stop": "Stop the preview",
+    "download": "Download…"
   }
 }

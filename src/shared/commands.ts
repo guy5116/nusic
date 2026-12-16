@@ -1,5 +1,6 @@
 // Command registry metadata (architecture.md §5). Handlers live in the owning process.
 import { z } from 'zod';
+import { QUERY_MAX, VIDEO_ID } from './find';
 import { ChosenOptionsSchema, MAX_ENTRIES, URL_MAX } from './import';
 import { ItemTargetSchema, PlaylistNameSchema } from './library';
 import { CONTEXT_MAX, ContextSourceSchema, QueueKeySchema, RepeatSchema } from './player';
@@ -424,6 +425,43 @@ export const commandList = [
     target: 'main',
     when: 'always',
     needsVisibleUi: false,
+  }),
+  defineCommand({
+    // Find music (phase-2 §2.6): YouTube's candidates for a song, artist or album, sent as a
+    // `find.results` event. Spends two requests of YouTube's budget, so it runs only when asked:
+    // a press of Search, never a keystroke (ADR-140).
+    id: 'find.search',
+    titleKey: 'cmd.find.search',
+    args: z.object({ query: z.string().trim().min(1).max(QUERY_MAX) }),
+    target: 'main',
+    when: 'always',
+    needsVisibleUi: false,
+  }),
+  defineCommand({
+    // A 15-second clip of a video the last searches offered, on the preview deck (ADR-143).
+    id: 'find.preview',
+    titleKey: 'cmd.find.preview',
+    args: z.object({ id: z.string().regex(VIDEO_ID) }),
+    target: 'main',
+    when: 'always',
+    needsVisibleUi: false,
+  }),
+  defineCommand({
+    id: 'find.stopPreview',
+    titleKey: 'cmd.find.stopPreview',
+    args: none,
+    target: 'main',
+    when: 'always',
+    needsVisibleUi: false,
+  }),
+  defineCommand({
+    // Opens Find music with the field focused; a query fills it in, and nothing is searched.
+    id: 'find.open',
+    titleKey: 'cmd.find.open',
+    args: z.object({ query: z.string().max(QUERY_MAX).optional() }),
+    target: 'ui',
+    when: 'always',
+    needsVisibleUi: true,
   }),
   defineCommand({
     // A queued or running job, or one waiting for an answer (phase-2 §2.3).

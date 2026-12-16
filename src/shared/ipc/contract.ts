@@ -3,6 +3,7 @@
 import { z } from 'zod';
 import { ArtIdSchema, ArtResultSchema, CoverHashSchema, CoverResultSchema } from '../covers';
 import { DownloadJobSchema, LOG_KEPT, QueueStateSchema } from '../downloads';
+import { FindResultsSchema } from '../find';
 import { PreviewSchema } from '../import';
 import {
   AlbumDetailSchema,
@@ -349,6 +350,18 @@ export const events = {
   'downloads.queue': { payload: QueueStateSchema, windows: ['ui'] },
   /** A link the import sheet asked about, resolved; again once its thumbnail is cached. */
   'import.previewed': { payload: PreviewSchema, windows: ['ui'] },
+  /** Find music's candidates for a query; again once their thumbnails are cached. */
+  'find.results': { payload: FindResultsSchema, windows: ['ui'] },
+  /** Main → engine: the preview deck plays this clip, or stops (null). */
+  'preview.load': {
+    payload: z.object({
+      url: z
+        .string()
+        .regex(/^nusic-media:\/\/preview\/[0-9a-f]{32}$/u)
+        .nullable(),
+    }),
+    windows: ['engine'],
+  },
 } as const satisfies Record<string, EventDef>;
 
 export type Requests = typeof requests;

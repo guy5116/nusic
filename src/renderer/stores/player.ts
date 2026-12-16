@@ -2,7 +2,7 @@
 // display metadata for track IDs, fetched in batches.
 import { useEffect } from 'react';
 import { create } from 'zustand';
-import { DeckMessageSchema } from '../../shared/engine-protocol';
+import { DeckMessageSchema, PreviewMessageSchema } from '../../shared/engine-protocol';
 import { t } from '../../shared/i18n';
 import { PORT_MESSAGE } from '../../shared/ipc/contract';
 import type { DeckState, QueueSnapshot, TrackSummary } from '../../shared/player';
@@ -14,6 +14,8 @@ interface PlayerStore {
   tracks: Partial<Record<number, TrackSummary | null>>;
   /** The last track change, for the polite live region. */
   announcement: string;
+  /** The preview deck is playing a Find music clip. */
+  previewing: boolean;
 }
 
 export const usePlayer = create<PlayerStore>()(() => ({
@@ -38,6 +40,7 @@ export const usePlayer = create<PlayerStore>()(() => ({
   },
   tracks: {},
   announcement: '',
+  previewing: false,
 }));
 
 // Deck state over the engine port; a recreated engine brings a new port.
@@ -51,6 +54,8 @@ window.addEventListener('message', (e: MessageEvent<unknown>) => {
   port.onmessage = (m: MessageEvent<unknown>) => {
     const parsed = DeckMessageSchema.safeParse(m.data);
     if (parsed.success) usePlayer.setState({ deck: parsed.data.state });
+    const preview = PreviewMessageSchema.safeParse(m.data);
+    if (preview.success) usePlayer.setState({ previewing: preview.data.playing });
   };
 });
 

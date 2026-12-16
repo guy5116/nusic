@@ -18,6 +18,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { fakeTree, testFfmpegDir } from '../../../tests/fixtures/fake-tools/install';
 import { inProcessTagger } from '../../../tests/fixtures/tagger';
 import type { DownloadJob, JobStatus, QueueState } from '../../shared/downloads';
+import type { FindResults } from '../../shared/find';
 import type { ChosenOptions, Preview } from '../../shared/import';
 import { err, ok } from '../../shared/result';
 import type { ToolsStatus } from '../../shared/tools';
@@ -105,6 +106,8 @@ function setup(
   const changed: ((id: string) => void)[] = [];
   const requests: string[] = [];
   const previews: Preview[] = [];
+  const found: FindResults[] = [];
+  const clips: (string | null)[] = [];
   /** Playlists created for imports, and the tracks appended to each (the next ID is 7). */
   const lists: { name: string; tracks: number[] }[] = [];
   const rootsAsked: (number | null)[] = [];
@@ -152,6 +155,8 @@ function setup(
       append: (id, tracks) => lists[id - 7]?.tracks.push(...tracks),
     },
     previewed: (p) => previews.push(p),
+    found: (r) => found.push(r),
+    playClip: (url) => clips.push(url),
     library: {
       managedRoot: (id?: number | null) => {
         rootsAsked.push(id ?? null);
@@ -237,6 +242,8 @@ function setup(
     outside,
     requests,
     previews,
+    found,
+    clips,
     lists,
     rootsAsked,
     start,
@@ -923,5 +930,153 @@ describe.skipIf(!ffmpegDir)('imports', () => {
     expect(last()).toContain('--split-chapters');
     expect(last()).toContain('--no-sponsorblock');
     expect(s.rows.filter((r) => r.host === 'sponsor.ajay.app')).toHaveLength(1);
+  });
+});
+
+// Find music (phase-2 §2.6): the candidate search and the preview clips, against the search the
+// fake yt-dlp replays (ok.search, captured from yt-dlp 2026.12.12; ADR-144).
+describe.skipIf(!ffmpegDir)('find music', () => {
+  const runs = (userData: string, mode: string): string[] => {
+    const file = join(userData, 'toolhome', 'fake-yt-dlp.log');
+    return existsSync(file)
+      ? readFileSync(file, 'utf8')
+          .trim()
+          .split('\n')
+          .filter((l) => l.split(' ')[1] === mode)
+      : [];
+  };
+  const search = (query: string) => dispatch('find.search', { query }, 'menu');
+  const preview = (id: string) => dispatch('find.preview', { id }, 'menu');
+
+  it('runs one search with both queries, without Deno, ranks it, then adds thumbnails', async () => {
+    const s = setup();
+    expect(await search('daft punk get lucky')).toEqual({ ok: true, value: {} });
+    const [ran, ...more] = runs(s.userData, 'search');
+    expect(more).toEqual([]);
+    expect(ran).toContain(
+      '--no-js-runtimes --cache-dir ' +
+        `${join(s.userData, 'cache', 'yt-dlp')} --socket-timeout 30 ` +
+        '--extractor-args youtubetab:skip=webpage --flat-playlist -J -- ' +
+        'ytsearch10:daft punk get lucky "provided to youtube by" ytsearch10:daft punk get lucky',
+    );
+    // Two targets, two requests: two tokens and two Network Activity rows (ADR-111).
+    expect(s.rows.map((r) => [r.host, r.purpose])).toEqual([
+      ['www.youtube.com', 'yt-dlp'],
+      ['www.youtube.com', 'yt-dlp'],
+    ]);
+    const [first] = s.found;
+    expect(first?.query).toBe('daft punk get lucky');
+    expect(first?.candidates).toHaveLength(20);
+    expect(first?.candidates[0]).toEqual({
+      id: '4D7u5KF7SP8',
+      title: 'Get Lucky (feat. Pharrell Williams and Nile Rodgers)',
+      artists: ['Daft Punk', 'Pharrell Williams'],
+      durationS: 370,
+      kind: 'song',
+      variant: false,
+      inLibrary: false,
+      thumb: null,
+    });
+    // A video's artist is its channel.
+    expect(first?.candidates.find((c) => c.kind === 'video')?.artists).toEqual(['Daft Punk']);
+    // Thumbnails come from the image host through the net client; here every request fails.
+    await waitFor(() => {
+      expect(s.found).toHaveLength(2);
+    });
+    expect(new Set(s.requests.filter((u) => u.startsWith('https://i.ytimg.com/'))).size).toBe(20);
+    expect(s.found[1]?.candidates.every((c) => c.thumb === null)).toBe(true);
+    expect(readdirSync(join(s.userData, 'staging'))).toEqual([]);
+  });
+
+  it('answers a repeated query from the session cache, with "in library" asked again', async () => {
+    const s = setup();
+    await search('daft punk get lucky');
+    await waitFor(() => {
+      expect(s.found).toHaveLength(2);
+    });
+    s.sqlite
+      .prepare(
+        `INSERT INTO tracks (id, root_id, rel_path, size, mtime_ms, title, sort_key)
+         VALUES (1, 1, 'a.mp3', 1, 1, 'a', 'a')`,
+      )
+      .run();
+    s.sqlite
+      .prepare(
+        `INSERT INTO track_sources (track_id, kind, source_id, url, downloaded_at)
+         VALUES (1, 'youtube', '4D7u5KF7SP8', 'u', 1)`,
+      )
+      .run();
+    expect(await search('  Daft  Punk GET lucky ')).toEqual({ ok: true, value: {} });
+    expect(runs(s.userData, 'search')).toHaveLength(1);
+    expect(s.rows).toHaveLength(2);
+    expect(s.found[2]?.query).toBe('Daft  Punk GET lucky');
+    expect(s.found[2]?.candidates[0]).toMatchObject({ id: '4D7u5KF7SP8', inLibrary: true });
+  });
+
+  it('refuses offline and empty searches before anything runs', async () => {
+    const s = setup();
+    s.settings.set('network.offline', true);
+    expect(await search('get lucky')).toMatchObject({ ok: false, error: { code: 'NET_OFFLINE' } });
+    s.settings.set('network.offline', false);
+    expect(await search('  ')).toMatchObject({ ok: false, error: { code: 'CMD_INVALID_ARGS' } });
+    expect(await search('\u0000\u0001')).toMatchObject({
+      ok: false,
+      error: { code: 'FIND_EMPTY' },
+    });
+    expect([runs(s.userData, 'search'), s.rows, s.found]).toEqual([[], [], []]);
+  });
+
+  it('a bot check pauses YouTube: the next search fails at once, running nothing', async () => {
+    const s = setup();
+    expect(await search('nusic-botcheck')).toMatchObject({
+      ok: false,
+      error: { code: 'YT_BOT_CHECK' },
+    });
+    expect(await search('daft punk get lucky')).toMatchObject({
+      ok: false,
+      error: { code: 'RATE_LIMITED' },
+    });
+    expect(runs(s.userData, 'search')).toHaveLength(1);
+    expect(s.found).toEqual([]);
+  });
+
+  it('previews only a video a search offered: 15 seconds, its own codec, no thumbnail', async () => {
+    const s = setup({ deno: true });
+    expect(await preview('4D7u5KF7SP8')).toMatchObject({
+      ok: false,
+      error: { code: 'FIND_UNKNOWN' },
+    });
+    await search('daft punk get lucky');
+    s.rows.length = 0;
+    expect(await preview('4D7u5KF7SP8')).toEqual({ ok: true, value: {} });
+    const [dl, ...more] = runs(s.userData, 'download');
+    expect(more).toEqual([]);
+    expect(dl).toContain('--download-sections *30-45');
+    expect(dl).toContain('-- https://www.youtube.com/watch?v=4D7u5KF7SP8');
+    expect(dl).not.toContain('--write-thumbnail');
+    expect(dl).not.toContain('--audio-format');
+    expect(s.rows.map((r) => r.host)).toEqual(['www.youtube.com']);
+    // The playing clip stops first, then the new one plays from the session's clip cache.
+    expect(s.clips).toHaveLength(2);
+    expect(s.clips[0]).toBeNull();
+    const url = s.clips[1] ?? '';
+    expect(url).toMatch(/^nusic-media:\/\/preview\/[0-9a-f]{32}$/u);
+    const target = s.service.clip(url.split('/').at(-1) ?? '');
+    expect(target?.root).toBe(join(s.userData, 'cache', 'previews'));
+    expect(existsSync(target?.path ?? '')).toBe(true);
+    // Again: the same clip, no second run.
+    expect(await preview('4D7u5KF7SP8')).toEqual({ ok: true, value: {} });
+    expect([runs(s.userData, 'download').length, s.clips.at(-1)]).toEqual([1, url]);
+    expect(await dispatch('find.stopPreview', {}, 'menu')).toEqual({ ok: true, value: {} });
+    expect(s.clips.at(-1)).toBeNull();
+    expect(s.service.clip('0'.repeat(32))).toBeNull();
+  });
+
+  it('a preview asks the legal notice first; declined, nothing runs', async () => {
+    const s = setup({ deno: true, accept: false });
+    await search('daft punk get lucky');
+    expect(await preview('4D7u5KF7SP8')).toEqual({ ok: true, value: {} });
+    expect(s.asked).toEqual(['Before you download']);
+    expect(runs(s.userData, 'download')).toEqual([]);
   });
 });

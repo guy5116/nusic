@@ -7,7 +7,15 @@ import { MAX_LINKS, type ChosenOptions, type Preview } from '../../shared/import
 import { PLAYLIST_NAME_MAX } from '../../shared/library';
 import { parseTemplate, previewPath, templateFor, type TrackInfo } from '../../shared/naming';
 import { useNewestJob } from '../stores/downloads';
-import { addLinks, lookUp, pick, removeCard, useImports, type Card } from '../stores/imports';
+import {
+  addLinks,
+  lookUp,
+  pick,
+  removeCard,
+  sendsAway,
+  useImports,
+  type Card,
+} from '../stores/imports';
 import { usePlaylists } from '../stores/playlists';
 import { setSetting, useSetting } from '../stores/settings';
 import { useUi } from '../stores/ui';
@@ -40,10 +48,6 @@ export function ImportSheet(): React.JSX.Element {
     </Dialog>
   );
 }
-
-/** Main has opened Download tools or Library folders to fix this: the sheet gets out of the way. */
-const sendsAway = (code: string | null): boolean =>
-  code !== null && (/^TOOLS?_/u.test(code) || code === 'NO_MANAGED_FOLDER');
 
 function ImportBody({ close }: { close: () => void }): React.JSX.Element {
   const cards = useImports((s) => s.cards);

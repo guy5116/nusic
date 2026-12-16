@@ -129,6 +129,8 @@ const outsideUrls = new Set<string>();
 let downloadsSetting = (_id: string): void => undefined;
 /** Preview thumbnails for `nusic-media://thumb/…` (phase-2 §2.5), once downloads exist. */
 let downloadsThumb = (_id: string): MediaTarget | null => null;
+/** Find music's preview clips for `nusic-media://preview/…` (phase-2 §2.6). */
+let downloadsClip = (_token: string): MediaTarget | null => null;
 const DEVICE_KEY = 'default'; // the engine reports real output devices from 4.3
 
 if (!app.requestSingleInstanceLock()) {
@@ -404,6 +406,12 @@ async function start(): Promise<void> {
     previewed: (p) => {
       emit('import.previewed', p);
     },
+    found: (r) => {
+      emit('find.results', r);
+    },
+    playClip: (url) => {
+      emit('preview.load', { url });
+    },
     publishQueue: (queue) => {
       emit('downloads.queue', queue);
     },
@@ -411,6 +419,7 @@ async function start(): Promise<void> {
     ...testSpacing(),
   });
   downloadsThumb = (id) => downloads.thumb(id);
+  downloadsClip = (token) => downloads.clip(token);
   downloadsSetting = (id) => {
     downloads.settingChanged(id);
   };
@@ -695,6 +704,7 @@ function mediaResolver(): MediaResolver {
     if (kind === 'track') return tracks(kind, id);
     if (kind === 'art') return library?.resolveArt(id) ?? null;
     if (kind === 'thumb') return downloadsThumb(id);
+    if (kind === 'preview') return downloadsClip(id);
     return null;
   };
 }

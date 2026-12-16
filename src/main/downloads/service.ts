@@ -6,6 +6,7 @@
 // filing step's atomic move. Each run gets a fresh staging folder, removed whatever happens; a
 // job caught by a quit or a crash restarts at the next launch (JobStore.recover).
 // Electron specifics (native dialogs, IPC events, navigation) are injected by src/main/index.ts.
+import { randomBytes } from 'node:crypto';
 import { mkdir, readdir, readFile, rm, stat, statfs } from 'node:fs/promises';
 import { dirname, extname, join } from 'node:path';
 import type Database from 'better-sqlite3';
@@ -17,7 +18,9 @@ import {
   type DownloadJob,
   type QueueState,
 } from '../../shared/downloads';
+import { SCHEME_MEDIA } from '../../shared/constants';
 import { COVER_MAX_BYTES, imageMime, type ArtResult } from '../../shared/covers';
+import { CANDIDATES_MAX, watchUrl, type Candidate, type FindResults } from '../../shared/find';
 import { t } from '../../shared/i18n';
 import type { ChosenOptions, Preview, PreviewEntry } from '../../shared/import';
 import { pathFor, templateFor } from '../../shared/naming';
@@ -40,11 +43,12 @@ import { toolEnv } from '../tools/env';
 import type { ToolManager } from '../tools/manager';
 import { logger, redact } from '../util/logger';
 import { bucketOf, burstOf, HOUR, RateBudget, SPACING } from './budget';
+import { cleanQuery, findQueries, rank, searchArgs, splitPages } from './candidates';
 import { fileInto } from './filing';
 import { forUi, JobStore, ulid, type JobChoices, type JobPatch, type JobRecord } from './jobs';
 import { trackInfo, type TrackInfo } from './metadata';
 import { createMusicBrainz } from './musicbrainz';
-import { downloadUrl, resolveUrl, TIMEOUTS, type Timeouts } from './runner';
+import { downloadUrl, resolveUrl, searchUrls, TIMEOUTS, type Timeouts } from './runner';
 import { Scheduler, type JobContext } from './scheduler';
 import { createThumbs } from './thumbs';
 import {
@@ -99,6 +103,10 @@ export interface DownloadsDeps {
   publish: (jobs: DownloadJob[]) => void;
   /** A link the import sheet asked about, resolved (and again with its thumbnail). */
   previewed: (p: Preview) => void;
+  /** Find music's candidates for a query (and again with their thumbnails). */
+  found: (r: FindResults) => void;
+  /** The preview deck plays this `nusic-media://preview/…` clip, or stops (null). */
+  playClip: (url: string | null) => void;
   /** The queue's pause, offline state or pacing changed. */
   publishQueue: (queue: QueueState) => void;
   /** Opens a view in the UI (Download tools, Library folders). */
@@ -123,6 +131,8 @@ export interface Downloads {
   stop(): void;
   /** `nusic-media://thumb/<id>`: a preview card's cached thumbnail. */
   thumb(id: string): MediaTarget | null;
+  /** `nusic-media://preview/<token>`: a Find music preview clip. */
+  clip(token: string): MediaTarget | null;
 }
 
 interface Tools {
@@ -157,6 +167,9 @@ const CANCELED = fail('CANCELED', 'error.download.canceled');
 const DECLINED: Result<never> = { ok: false, error: fail('DECLINED', 'error.import.declined') };
 const errno = (e: unknown): string | undefined => (e as NodeJS.ErrnoException | null)?.code;
 const youtube = (source: string): boolean => bucketOf(source) === 'youtube';
+/** Network Activity's host for a search or a preview clip: both ask YouTube. */
+const YOUTUBE_HOST = 'www.youtube.com';
+const clipUrl = (token: string): string => `${SCHEME_MEDIA}://preview/${token}`;
 
 /** What yt-dlp may leave in staging: the audio in each format it extracts to, and a thumbnail. */
 const AUDIO = new Set(['.mp3', '.m4a', '.opus', '.ogg', '.flac', '.wav']);
@@ -227,8 +240,20 @@ export function createDownloads(deps: DownloadsDeps): Downloads {
   });
   /** "Other (experimental)" links the user confirmed in this session (ADR-131). */
   const tried = new Set<string>();
-  /** Lookups in flight, stopped at quit. */
+  /** Lookups, searches and preview clips in flight, stopped at quit. */
   const looking = new Set<AbortController>();
+  /** Searches answered this session, by normalized query: a repeat costs nothing (ADR-142). */
+  const searches = new Map<string, Candidate[]>();
+  /** Every video a search offered this session, with its length: the only ones a preview takes. */
+  const offered = new Map<string, number | null>();
+  /** Preview clips (ADR-143): kept for the session, the folder emptied at launch. */
+  const clipsRoot = join(userData, 'cache', 'previews');
+  const clipsCleared = rm(clipsRoot, { recursive: true, force: true }).catch(() => undefined);
+  /** Each clip's file by its token, and each video's token. */
+  const clips = new Map<string, string>();
+  const clipOf = new Map<string, string>();
+  /** The preview being fetched: the next one, or Stop, aborts it. */
+  let previewing: AbortController | null = null;
   // Staging is cleaned at launch (security.md §8); recovered jobs start with fresh folders.
   const cleaned = rm(stagingRoot, { recursive: true, force: true }).catch(() => undefined);
   const budget = new RateBudget({ hourly: () => settings.get('downloads.hourlyLimit'), spacing });
@@ -326,14 +351,15 @@ export function createDownloads(deps: DownloadsDeps): Downloads {
     deps.publishQueue(queueState());
   };
 
-  /** Each binary the download needs, verified. With `guide`, a missing one opens Download tools. */
-  async function findTools(forYoutube: boolean, guide: boolean): Promise<Result<Tools>> {
-    const need: ToolBinary[] = [
-      'yt-dlp',
-      'ffmpeg',
-      'ffprobe',
-      ...(forYoutube ? ['deno' as const] : []),
-    ];
+  /**
+   * Each binary the download needs, verified; a search needs yt-dlp alone (ADR-012). With
+   * `guide`, a missing one opens Download tools.
+   */
+  async function findTools(forYoutube: boolean | 'search', guide: boolean): Promise<Result<Tools>> {
+    const need: ToolBinary[] =
+      forYoutube === 'search'
+        ? ['yt-dlp']
+        : ['yt-dlp', 'ffmpeg', 'ffprobe', ...(forYoutube ? ['deno' as const] : [])];
     await deps.toolsReady;
     const found = new Map<ToolBinary, string>();
     const toTools = (binary: ToolBinary, missing: boolean): void => {
@@ -356,7 +382,7 @@ export function createDownloads(deps: DownloadsDeps): Downloads {
     }
     // yt-dlp is given one ffmpeg folder and looks for ffprobe there too.
     const [ffmpeg = '', ffprobe = ''] = [found.get('ffmpeg'), found.get('ffprobe')];
-    if (dirname(ffmpeg) !== dirname(ffprobe)) {
+    if (forYoutube !== 'search' && dirname(ffmpeg) !== dirname(ffprobe)) {
       toTools('ffprobe', false);
       return err('TOOLS_APART', 'error.download.toolsApart');
     }
@@ -382,6 +408,56 @@ export function createDownloads(deps: DownloadsDeps): Downloads {
   /** Already in the library: the item, or its first chapter. */
   const known = (kind: string, id: string): boolean =>
     q.known.get(kind, id) !== undefined || q.known.get(kind, `${id}#1`) !== undefined;
+
+  /**
+   * Before a yt-dlp run outside the queue (a look-up, a search, a preview): one token per request
+   * from the site's budget, waited for, and one Network Activity row each, which the HTTP client
+   * never sees (ADR-109, ADR-111). A site that asked to slow down isn't asked again until it said
+   * (§2.3): that fails at once.
+   */
+  async function contact(
+    source: string,
+    host: string,
+    requests: number,
+    signal: AbortSignal,
+  ): Promise<Result<void>> {
+    const bucket = bucketOf(source);
+    if (budget.resumeAt(bucket) !== null) return err('RATE_LIMITED', 'error.download.rateLimited');
+    for (let i = 0; i < requests; i++) {
+      while (!budget.take(bucket)) {
+        await new Promise((r) => setTimeout(r, budget.tokenWait(bucket)));
+        if (signal.aborted) return err('CANCELED', 'error.download.canceled');
+      }
+      deps.record({
+        at: Date.now(),
+        host,
+        purpose: 'yt-dlp',
+        bytesOut: 0,
+        bytesIn: 0,
+        status: null,
+      });
+    }
+    return ok(undefined);
+  }
+
+  /** A bot check or HTTP 429 pauses the site for look-ups, searches and jobs alike (§2.3). */
+  function slowDown(e: AppError, source: string): void {
+    if (!SLOW_DOWN.has(e.code)) return;
+    budget.backoff(bucketOf(source));
+    interrupt(bucketOf(source));
+  }
+
+  /** The one-time legal notice (ADR-104), before anything is downloaded. */
+  async function agreed(): Promise<boolean> {
+    if (settings.get('downloads.noticeAccepted')) return true;
+    const yes = await deps.ask({
+      message: t('download.notice.title'),
+      detail: t('download.notice.detail'),
+      yes: t('download.notice.agree'),
+    });
+    if (yes) await settings.set('downloads.noticeAccepted', true);
+    return yes;
+  }
 
   /**
    * "Other (experimental)": a site that isn't a known extractor is confirmed per link in a native
@@ -428,22 +504,8 @@ export function createDownloads(deps: DownloadsDeps): Downloads {
     looking.add(abort);
     const dir = join(stagingRoot, `lookup-${ulid()}`);
     try {
-      const bucket = bucketOf(source);
-      // A site that asked to slow down isn't asked again until it said (§2.3).
-      if (budget.resumeAt(bucket) !== null)
-        return err('RATE_LIMITED', 'error.download.rateLimited');
-      while (!budget.take(bucket)) {
-        await new Promise((r) => setTimeout(r, budget.tokenWait(bucket)));
-        if (abort.signal.aborted) return err('CANCELED', 'error.download.canceled');
-      }
-      deps.record({
-        at: Date.now(),
-        host,
-        purpose: 'yt-dlp',
-        bytesOut: 0,
-        bytesIn: 0,
-        status: null,
-      });
+      const allowed = await contact(source, host, 1, abort.signal);
+      if (!allowed.ok) return allowed;
       await cleaned;
       await mkdir(dir, { recursive: true });
       const r = await resolveUrl(
@@ -453,14 +515,10 @@ export function createDownloads(deps: DownloadsDeps): Downloads {
         timeouts,
       );
       if (!r.ok) {
-        // A bot check or HTTP 429 pauses the site for look-ups and its jobs alike (§2.3).
-        if (SLOW_DOWN.has(r.error.code)) {
-          budget.backoff(bucket);
-          interrupt(bucket);
-        }
+        slowDown(r.error, source);
         return r;
       }
-      budget.succeeded(bucket);
+      budget.succeeded(bucketOf(source));
       if (isLive(r.value)) return err('LIVE', 'error.download.live');
       const preview = previewOf(link, screened.value, r.value);
       if (stopped) return ok(undefined);
@@ -475,6 +533,166 @@ export function createDownloads(deps: DownloadsDeps): Downloads {
     } finally {
       looking.delete(abort);
       await rm(dir, { recursive: true, force: true }).catch(() => undefined);
+    }
+  }
+
+  /**
+   * Find music (phase-2 §2.6, ADR-140): YouTube's candidates for a typed query, ranked (ADR-141)
+   * and sent as `find.results`; thumbnails follow. One yt-dlp run with two targets, so two tokens
+   * from YouTube's budget. Only an explicit search runs: nothing searches as the user types.
+   */
+  async function search(raw: string): Promise<Result<void>> {
+    const q = cleanQuery(raw);
+    if (q === '') return err('FIND_EMPTY', 'error.find.empty');
+    if (settings.get('network.offline')) return err('NET_OFFLINE', 'error.net.offline');
+    const key = normalize(q);
+    // "In library" is asked again each time: a download may have landed since.
+    const send = (candidates: Candidate[]): void => {
+      if (stopped) return;
+      deps.found({
+        query: raw,
+        candidates: candidates.map((c) => ({ ...c, inLibrary: known('youtube', c.id) })),
+      });
+    };
+    const remember = (candidates: Candidate[]): void => {
+      searches.delete(key);
+      searches.set(key, candidates);
+      // ponytail: kept for the session, the newest 100; 3.2's match_cache keeps them 30 days.
+      for (const old of searches.keys()) if (searches.size > 100) searches.delete(old);
+    };
+    const hit = searches.get(key);
+    if (hit) {
+      remember(hit);
+      send(hit);
+      return ok(undefined);
+    }
+    const tools = await findTools('search', true);
+    if (!tools.ok) return tools;
+    const abort = new AbortController();
+    looking.add(abort);
+    const dir = join(stagingRoot, `search-${ulid()}`);
+    try {
+      const queries = findQueries(q);
+      const allowed = await contact('youtube', YOUTUBE_HOST, queries.length, abort.signal);
+      if (!allowed.ok) return allowed;
+      await cleaned;
+      await mkdir(dir, { recursive: true });
+      const r = await searchUrls(
+        tools.value.ytdlp,
+        searchArgs({ cacheDir: join(userData, 'cache', 'yt-dlp') }, queries),
+        { cwd: dir, env: toolEnv({ userData, tmpDir: dir, toolDirs: [] }), signal: abort.signal },
+        timeouts,
+      );
+      if (!r.ok) {
+        slowDown(r.error, 'youtube');
+        return r;
+      }
+      budget.succeeded('youtube');
+      const { hinted, plain } = splitPages(r.value);
+      const ranked = rank(q, hinted, plain).slice(0, CANDIDATES_MAX);
+      for (const f of ranked) offered.set(f.id, f.durationS);
+      let candidates: Candidate[] = ranked.map((f) => ({
+        id: f.id,
+        title: f.title,
+        artists: f.artists.length > 0 ? f.artists.slice(0, 20) : f.channel ? [f.channel] : [],
+        durationS: f.durationS,
+        kind: f.artTrack ? 'song' : 'video',
+        variant: f.variant,
+        inLibrary: false,
+        thumb: null,
+      }));
+      remember(candidates);
+      send(candidates);
+      // The cards show now; their thumbnails follow, from the image host (not the site's budget).
+      void Promise.all(
+        ranked.map((f) => (f.thumbnail ? thumbs.cache(f.thumbnail) : Promise.resolve(null))),
+      ).then((urls) => {
+        candidates = candidates.map((c, i) => ({ ...c, thumb: urls[i] ?? null }));
+        remember(candidates);
+        send(candidates);
+      });
+      return ok(undefined);
+    } finally {
+      looking.delete(abort);
+      await rm(dir, { recursive: true, force: true }).catch(() => undefined);
+    }
+  }
+
+  /**
+   * A 15-second clip of a video a search offered, for the preview deck (phase-2 §2.6, ADR-143):
+   * a download of one section, the original codec, into the session's clip cache. A video's clip
+   * is fetched once; the newest preview wins, and the one before it is stopped.
+   */
+  async function preview(id: string): Promise<Result<void>> {
+    if (!offered.has(id)) return err('FIND_UNKNOWN', 'error.find.unknown');
+    previewing?.abort();
+    const abort = new AbortController();
+    previewing = abort;
+    const had = clipOf.get(id);
+    if (had) {
+      deps.playClip(clipUrl(had));
+      return ok(undefined);
+    }
+    // The clip playing now stops while the next one is fetched.
+    deps.playClip(null);
+    if (settings.get('network.offline')) return err('NET_OFFLINE', 'error.net.offline');
+    if (!(await agreed())) return ok(undefined);
+    const tools = await findTools(true, true);
+    if (!tools.ok) return tools;
+    // A newer preview, or Stop, came while the notice or the tools were being asked about.
+    if (abort.signal.aborted) return err('CANCELED', 'error.download.canceled');
+    looking.add(abort);
+    const token = randomBytes(16).toString('hex');
+    const dir = join(clipsRoot, token);
+    const tmp = join(dir, '.tmp');
+    try {
+      const allowed = await contact('youtube', YOUTUBE_HOST, 1, abort.signal);
+      if (!allowed.ok) return allowed;
+      await clipsCleared;
+      await mkdir(tmp, { recursive: true });
+      const durationS = offered.get(id) ?? null;
+      const r = await downloadUrl(
+        tools.value.ytdlp,
+        downloadArgs(
+          {
+            deno: tools.value.deno,
+            cacheDir: join(userData, 'cache', 'yt-dlp'),
+            ffmpegDir: dirname(tools.value.ffmpeg),
+            staging: dir,
+            tmp,
+            format: 'original',
+            mp3Quality: 'v0',
+            // ytdlp-runner.md §1: 0:30–0:45, or the first 15 s of a song shorter than that.
+            section: durationS !== null && durationS < 45 ? '*0-15' : '*30-45',
+          },
+          watchUrl(id),
+        ),
+        {
+          cwd: dir,
+          env: toolEnv({ userData, tmpDir: tmp, toolDirs: [] }),
+          signal: abort.signal,
+          durationS: 15,
+          onStage: () => undefined,
+        },
+        timeouts,
+      );
+      if (!r.ok) {
+        slowDown(r.error, 'youtube');
+        return r;
+      }
+      budget.succeeded('youtube');
+      const [file] = (await staged(dir)).audio;
+      if (!file) return err('NOTHING_DOWNLOADED', 'error.download.nothing');
+      clips.set(token, file);
+      clipOf.set(id, token);
+      if (!stopped && previewing === abort) deps.playClip(clipUrl(token));
+      return ok(undefined);
+    } finally {
+      looking.delete(abort);
+      if (previewing === abort) previewing = null;
+      await rm(clips.has(token) ? tmp : dir, { recursive: true, force: true }).catch(
+        () => undefined,
+      );
     }
   }
 
@@ -562,15 +780,7 @@ export function createDownloads(deps: DownloadsDeps): Downloads {
         items.set(es.value.href, es.value); // the same entry twice is queued once
     }
     if (items.size === 0) return err('IMPORT_URL_INVALID', 'error.importUrl.invalid');
-    if (!settings.get('downloads.noticeAccepted')) {
-      const agreed = await deps.ask({
-        message: t('download.notice.title'),
-        detail: t('download.notice.detail'),
-        yes: t('download.notice.agree'),
-      });
-      if (!agreed) return ok(undefined);
-      await settings.set('downloads.noticeAccepted', true);
-    }
+    if (!(await agreed())) return ok(undefined);
     const tools = await findTools(
       [...items.values()].some((i) => youtube(i.source)),
       true,
@@ -1132,6 +1342,17 @@ export function createDownloads(deps: DownloadsDeps): Downloads {
     lookups = next.catch(() => undefined);
     return next;
   });
+  // Searches share the look-ups' line: each is a yt-dlp run against a site, asked for by the user.
+  onMainCommand('find.search', ({ query }) => {
+    const next = lookups.then(() => search(query));
+    lookups = next.catch(() => undefined);
+    return next;
+  });
+  onMainCommand('find.preview', ({ id }) => preview(id));
+  onMainCommand('find.stopPreview', () => {
+    previewing?.abort();
+    deps.playClip(null);
+  });
   onMainCommand('downloads.cancel', ({ id }) => {
     const job = live.get(id) ?? store.get(id);
     if (!job || !canCancel(job.status))
@@ -1198,5 +1419,9 @@ export function createDownloads(deps: DownloadsDeps): Downloads {
       for (const a of looking) a.abort();
     },
     thumb: (id) => thumbs.resolve(id),
+    clip: (token) => {
+      const path = clips.get(token);
+      return path ? { path, root: clipsRoot } : null;
+    },
   };
 }

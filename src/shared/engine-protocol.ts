@@ -8,6 +8,8 @@ export type ToEngine = { type: 'viz.subscribe' } | { type: 'viz.unsubscribe' };
 
 /** Deck state: on every discrete change, and position at most every 200 ms while playing. */
 export const DeckMessageSchema = z.object({ type: z.literal('state'), state: DeckStateSchema });
+/** The preview deck started or stopped playing a clip (phase-2 §2.6). */
+export const PreviewMessageSchema = z.object({ type: z.literal('preview'), playing: z.boolean() });
 
 /** `window.nusicEngineDebug`: read-only hooks for E2E tests. */
 export interface EngineDebug {
@@ -28,6 +30,10 @@ export interface EngineDebug {
     muted: boolean;
     /** Master gain after the perceptual curve. */
     gain: number;
+    /** The decks' mix: below 1 while a preview ducks it. */
+    mix: number;
+    /** The preview deck (ADR-143). */
+    preview: { paused: boolean; src: string };
     /** The MediaSession anchor (ADR-007): plays with the transport, never muted. */
     anchor: { paused: boolean; muted: boolean; loop: boolean; src: string };
   };
@@ -35,6 +41,7 @@ export interface EngineDebug {
 
 export type FromEngine =
   | z.output<typeof DeckMessageSchema>
+  | z.output<typeof PreviewMessageSchema>
   | {
       type: 'viz';
       t: number;
