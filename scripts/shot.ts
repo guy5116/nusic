@@ -1,4 +1,5 @@
-// npm run shot -- <view>... [--theme <name>] [--size 1440x900] [--library <dir> | --no-library]
+// npm run shot -- <view>... [--theme <id>] [--scheme light|dark] [--size 1440x900]
+//   [--library <dir> | --no-library]
 //   [--play <trackId>] [--search <query>] [--playlists <n>]
 // Launches the app with the generated library (testing.md §7), opens each view and writes PNGs to
 // .artifacts/shots/. The library defaults to tests/fixtures/generated/library-2000 when present.
@@ -11,7 +12,10 @@ import { launch, uiWindow } from '../tests/e2e/launch';
 const { values, positionals } = parseArgs({
   allowPositionals: true,
   options: {
+    /** A theme ID (src/shared/theme/builtin), switched through `view.setTheme`. */
     theme: { type: 'string' },
+    /** The system's light or dark preference, for Follow System. */
+    scheme: { type: 'string' },
     size: { type: 'string', default: '1440x900' },
     'user-data': { type: 'string' },
     library: { type: 'string' },
@@ -59,11 +63,20 @@ async function addLibrary(app: ElectronApplication, ui: Page, dir: string): Prom
 
 const app = await launch({
   ...(values['user-data'] ? { userData: values['user-data'] } : {}),
-  env: { NUSIC_SHOT: '1', ...(values.theme ? { NUSIC_THEME: values.theme } : {}) },
+  env: { NUSIC_SHOT: '1' },
 });
 try {
   const page = await uiWindow(app);
   await page.setViewportSize({ width, height });
+  if (values.scheme === 'light' || values.scheme === 'dark')
+    await page.emulateMedia({ colorScheme: values.scheme });
+  if (values.theme) {
+    await page.evaluate(
+      (id) => window.nusic.commands.dispatch({ id: 'view.setTheme', args: { id }, origin: 'menu' }),
+      values.theme,
+    );
+    await page.waitForFunction((id) => document.documentElement.dataset.theme === id, values.theme);
+  }
   if (library) await addLibrary(app, page, library);
   if (values.play) {
     await page.evaluate(
@@ -113,7 +126,7 @@ try {
     await page.waitForTimeout(800);
     const file = join(
       outDir,
-      `${view.replaceAll('/', '-')}${values.theme ? `-${values.theme}` : ''}-${String(width)}x${String(height)}.png`,
+      `${view.replaceAll('/', '-')}${values.theme ? `-${values.theme}` : ''}${values.scheme ? `-${values.scheme}` : ''}-${String(width)}x${String(height)}.png`,
     );
     await page.screenshot({ path: file });
     console.log(file);

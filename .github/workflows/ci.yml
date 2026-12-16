@@ -10,6 +10,10 @@ on:
         description: Run network tests (test:net)
         type: boolean
         default: false
+      snapshots:
+        description: Record the theme snapshot baselines on Linux and upload them (ADR-387)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -67,6 +71,18 @@ jobs:
         shell: bash
         run: |
           if [ "$RUNNER_OS" = "Linux" ]; then xvfb-run -a npm run test:e2e; else npm run test:e2e; fi
+
+      # Linux CI is the reference renderer for theme snapshots: commit what this uploads to
+      # tests/e2e/themes.spec.ts-snapshots/.
+      - name: Record theme snapshots (manual dispatch only)
+        if: runner.os == 'Linux' && github.event_name == 'workflow_dispatch' && inputs.snapshots
+        run: xvfb-run -a npx playwright test themes.spec.ts --update-snapshots=all
+      - name: Upload theme snapshots
+        if: runner.os == 'Linux' && github.event_name == 'workflow_dispatch' && inputs.snapshots
+        uses: actions/upload-artifact@v7
+        with:
+          name: theme-snapshots
+          path: tests/e2e/themes.spec.ts-snapshots/
 
       - name: Package e2e flavor
         run: npm run package:e2e -- --publish never
