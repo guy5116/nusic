@@ -30,7 +30,8 @@ const CROCKFORD = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
 /** A ULID (data-model.md: jobs use ULID text IDs): 48-bit time, then 80 random bits. */
 export function ulid(now = Date.now()): string {
   let time = '';
-  for (let t = now, i = 0; i < 10; i++, t = Math.floor(t / 32)) time = (CROCKFORD[t % 32] ?? '') + time;
+  for (let t = now, i = 0; i < 10; i++, t = Math.floor(t / 32))
+    time = (CROCKFORD[t % 32] ?? '') + time;
   const rand = [...randomBytes(16)].map((b) => CROCKFORD[b % 32]).join('');
   return time + rand;
 }
@@ -272,14 +273,16 @@ export class JobStore {
 
   /** Every failed job back to the queue, in one transaction. */
   retryFailed(): JobRecord[] {
-    return this.sqlite.transaction(() =>
-      (this.q.ofStatus.all('failed') as Row[]).map((r) =>
-        this.requeue(r.id, {
-          keep: false,
-          patch: { attempts: 0, nextAttemptAt: 0, error: null, stage: null },
-        }),
-      ),
-    )().filter((j): j is JobRecord => j !== undefined);
+    return this.sqlite
+      .transaction(() =>
+        (this.q.ofStatus.all('failed') as Row[]).map((r) =>
+          this.requeue(r.id, {
+            keep: false,
+            patch: { attempts: 0, nextAttemptAt: 0, error: null, stage: null },
+          }),
+        ),
+      )()
+      .filter((j): j is JobRecord => j !== undefined);
   }
 
   /** Moves a queued job just before another queued job, or to the end when `before` is null. */

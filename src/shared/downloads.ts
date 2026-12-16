@@ -20,7 +20,13 @@ export const WORK_STAGES = [
 ] as const;
 export type WorkStage = (typeof WORK_STAGES)[number];
 
-export const TERMINAL = ['done', 'failed', 'canceled', 'skipped_duplicate', 'needs_review'] as const;
+export const TERMINAL = [
+  'done',
+  'failed',
+  'canceled',
+  'skipped_duplicate',
+  'needs_review',
+] as const;
 export const JOB_STATUSES = ['queued', ...WORK_STAGES, ...TERMINAL] as const;
 export type JobStatus = (typeof JOB_STATUSES)[number];
 

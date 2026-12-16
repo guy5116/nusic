@@ -20,7 +20,10 @@ function open(): { jobs: JobStore; file: string } {
 }
 
 const urls = (n: number) =>
-  Array.from({ length: n }, (_, i) => ({ url: `https://youtu.be/${String(i)}`, source: 'youtube' }));
+  Array.from({ length: n }, (_, i) => ({
+    url: `https://youtu.be/${String(i)}`,
+    source: 'youtube',
+  }));
 const order = (jobs: JobStore) => jobs.queued().map((q) => jobs.get(q.id)?.url.slice(-1));
 
 describe('the job store', () => {
@@ -146,7 +149,10 @@ describe('the job store', () => {
     const [a] = jobs.add(urls(1));
     jobs.set(a?.id ?? '', { status: 'teleporting' as never });
     expect(jobs.get(a?.id ?? '')?.status).toBe('failed');
-    jobs.setLog(a?.id ?? '', Array.from({ length: 50 }, (_, i) => `line ${String(i)}`));
+    jobs.setLog(
+      a?.id ?? '',
+      Array.from({ length: 50 }, (_, i) => `line ${String(i)}`),
+    );
     expect(jobs.log(a?.id ?? '')).toHaveLength(LOG_KEPT);
     expect(jobs.log(a?.id ?? '').at(-1)).toBe('line 49');
     expect(jobs.log('nope')).toEqual([]);

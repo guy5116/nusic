@@ -455,7 +455,10 @@ export const commandList = [
     // Reprioritize: a queued job moves before another, or to the end when `before` is null.
     id: 'downloads.move',
     titleKey: 'cmd.downloads.move',
-    args: z.object({ id: z.string().min(1).max(100), before: z.string().min(1).max(100).nullable() }),
+    args: z.object({
+      id: z.string().min(1).max(100),
+      before: z.string().min(1).max(100).nullable(),
+    }),
     target: 'main',
     when: 'always',
     needsVisibleUi: false,
