@@ -30,7 +30,7 @@ const TAGS: Tags = {
   title: 'Hostile <script>"/../x" = ; # \\ ✓ Ünïcode',
   artists: ['Alpha', 'Beta'],
   album: 'The Album',
-  albumArtists: ['Alpha'],
+  albumArtists: ['Alpha', 'Gamma'],
   track: { no: 3, total: 12 },
   disc: { no: 1, total: 2 },
   year: 2021,
@@ -126,11 +126,12 @@ describe.skipIf(!ffmpegDir)('ffmpeg TagWriter', () => {
       const c = m.common;
       expect(c.title).toBe(TAGS.title);
       expect(c.album).toBe('The Album');
-      expect(c.albumArtist).toBe('Alpha');
       expect([c.trackNumber, c.trackTotal, c.discNumber, c.discTotal]).toEqual([3, 12, 1, 2]);
       expect(c.year).toBe(2021);
       // Until values can be stored apart, they share one field (ADR-120).
       expect(c.artist).toBe(TAGS.artists.join(JOIN));
+      expect(c.albumArtist).toBe(TAGS.albumArtists.join(JOIN));
+      expect(c.genres).toEqual([TAGS.genres.join(JOIN)]);
       const [cover, ...more] = c.picture ?? [];
       expect(more).toEqual([]);
       expect(Buffer.from(cover?.data ?? []).equals(JPEG)).toBe(true);
@@ -208,6 +209,18 @@ describe.skipIf(!ffmpegDir)('ffmpeg TagWriter', () => {
     const m = await parseFile(file);
     expect(m.format.tagTypes).toEqual(['ID3v2.3']);
     expect(native(m, 'TYER')).toEqual(['2021']);
+  });
+
+  it('removes an ID3v1 tag the MP3 came with', async () => {
+    const { dir, opts, write } = setup();
+    const file = join(dir, 'v1.mp3');
+    const src = join(fixtures, 'audio', 'sine-vbr-xing.mp3');
+    ffmpegSync(['-v', 'error', '-i', src, '-c', 'copy', '-write_id3v1', '1', file]);
+    const v1 = (f: string): string => readFileSync(f).subarray(-128, -125).toString('latin1');
+    expect(v1(file)).toBe('TAG');
+    expect((await write(file, TAGS, opts)).ok).toBe(true);
+    expect(v1(file)).not.toBe('TAG');
+    expect((await parseFile(file)).format.tagTypes).toEqual(['ID3v2.4']);
   });
 
   it('keeps the MP3 Xing/LAME header, so gapless playback still works', async () => {

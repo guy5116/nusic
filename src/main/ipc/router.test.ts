@@ -68,4 +68,21 @@ describe('the tasks window', () => {
     expect(done({ hash, ok: true, width: 1, height: 1, thumbs: [] })).toBe(false);
     expect(done({ hash: '../x', ok: false, reason: 'crashed' })).toBe(false);
   });
+
+  it("reports a download's square art only from the tasks window, validated", () => {
+    expect(checkSender(tasks, 'art.done', allowed).ok).toBe(true);
+    expect(checkSender({ ...tasks, kind: 'ui' }, 'art.done', allowed).ok).toBe(false);
+    const id = '0f8fad5b-d9cb-469f-a165-70867728950e';
+    const jpeg = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0, 0]);
+    const done = (v: unknown): boolean => parseInput('art.done', v).ok;
+    expect(done({ id, ok: true, side: 600, bytes: jpeg })).toBe(true);
+    expect(done({ id, ok: false, reason: 'timeout' })).toBe(true);
+    expect(done({ id, ok: true, side: 499, bytes: jpeg })).toBe(false);
+    expect(done({ id, ok: true, side: 1401, bytes: jpeg })).toBe(false);
+    expect(done({ id, ok: true, side: 600, bytes: new Uint8Array([0x89, 0x50, 0x4e]) })).toBe(
+      false,
+    );
+    expect(done({ id, ok: true, side: 600, bytes: 'not bytes' })).toBe(false);
+    expect(done({ id: '../../x', ok: false, reason: 'timeout' })).toBe(false);
+  });
 });

@@ -47,6 +47,8 @@ function setup(
     dir?: string;
     stallMs?: number;
     hourly?: number;
+    /** The tasks window's crop fails: it can't start, or it answers `timeout`. */
+    art?: 'reject' | 'timeout';
   } = {},
 ) {
   const dir = o.dir ?? mkdtempSync(join(tmpdir(), 'nusic-downloads-'));
@@ -114,6 +116,9 @@ function setup(
     // The tasks window's crop is an Electron page; here the thumbnail comes back as it is.
     squareArt: (bytes) => {
       art.push(bytes.byteLength);
+      if (o.art === 'reject') return Promise.reject(new Error('tasks window closed before use'));
+      if (o.art === 'timeout')
+        return Promise.resolve({ id: randomUUID(), ok: false, reason: 'timeout' });
       return Promise.resolve({ id: randomUUID(), ok: true, side: 500, bytes });
     },
     tools: {
@@ -310,6 +315,18 @@ describe.skipIf(!ffmpegDir)('downloads service', () => {
     expect(a.common.genres).toEqual(['Test; Electronic']);
     expect(a.common.picture).toHaveLength(1);
     expect(files(s.root)).toHaveLength(1);
+  });
+
+  it('a thumbnail the tasks window could not crop still ends done, without it (ADR-123)', async () => {
+    for (const art of ['reject', 'timeout'] as const) {
+      const s = setup({ art });
+      await s.start('https://archive.org/details/nusic-song');
+      expect((await s.settle()).at(-1)?.status, art).toBe('done');
+      expect(s.art, art).toHaveLength(1);
+      const m = await parseFile(join(s.root, 'Nusic Test Band', 'Singles', 'Song of Tests.mp3'));
+      expect(m.common.title).toBe('Song of Tests');
+      expect(m.common.picture?.[0]?.data.byteLength, art).not.toBe(s.art[0]);
+    }
   });
 
   it('declining the legal notice queues nothing, and asks again next time', async () => {
