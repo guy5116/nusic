@@ -15,6 +15,8 @@ export interface JsonFile<T> {
   write(value: T): void;
   /** Resolves once nothing is waiting to be written. */
   flushed(): Promise<void>;
+  /** A write is in flight or waiting. */
+  readonly busy: boolean;
 }
 
 export function jsonFile<S extends z.ZodType>(path: string, schema: S): JsonFile<z.output<S>> {
@@ -51,5 +53,8 @@ export function jsonFile<S extends z.ZodType>(path: string, schema: S): JsonFile
       running ??= drain();
     },
     flushed: () => running ?? Promise.resolve(),
+    get busy() {
+      return running !== null;
+    },
   };
 }

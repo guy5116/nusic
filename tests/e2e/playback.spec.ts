@@ -28,9 +28,11 @@ const engineState = (engine: Page) => engine.evaluate(() => window.nusicEngineDe
 
 async function start(
   userData?: string,
+  args: string[] = [],
 ): Promise<{ app: ElectronApplication; ui: Page; engine: Page }> {
   const app = await launch({
     env: { NUSIC_FIXTURE_DIR: fixtureDir },
+    args,
     ...(userData ? { userData } : {}),
   });
   return { app, ui: await uiWindow(app), engine: await engineWindow(app) };
@@ -291,7 +293,7 @@ for (const file of files.filter((f) => f.startsWith('clicks'))) {
   });
 }
 
-test('the queue, position and volume survive a restart, paused', async () => {
+test('the queue, position and volume survive a restart, paused; a cold --next plays', async () => {
   const userData = mkdtempSync(join(tmpdir(), 'nusic-e2e-session-'));
   const tracks = [id('clicks.flac'), id('sine.wav'), id('sine.ogg')];
   const first = await start(userData);
@@ -305,7 +307,7 @@ test('the queue, position and volume survive a restart, paused', async () => {
     await run(first.ui, 'queue.add', { trackIds: [id('sine.m4a')] });
     await run(first.ui, 'player.volume', { to: 0.6 });
     await run(first.ui, 'player.seek', { to: 4 });
-    await run(first.ui, 'playback.pause', {});
+    // Still playing at quit: the position saved is the one at quit, not the last report (4 s).
     await first.ui.waitForTimeout(1_000); // volume reports are debounced by 500 ms
   } finally {
     await first.app.close();
@@ -320,11 +322,22 @@ test('the queue, position and volume survive a restart, paused', async () => {
     await expect
       .poll(() => engineState(second.engine))
       .toMatchObject({ trackId: tracks[0], paused: true, volume: 0.6 });
-    expect((await engineState(second.engine)).currentTime).toBeCloseTo(4, 0);
+    const { currentTime } = await engineState(second.engine);
+    expect(currentTime).toBeGreaterThan(4.5);
+    expect(currentTime).toBeLessThan(6.5);
     await second.ui.waitForTimeout(500);
     expect((await engineState(second.engine)).paused).toBe(true);
   } finally {
     await second.app.close();
+  }
+  // `--next` at launch arrives before the engine may be up; the play intent must survive.
+  const third = await start(userData, ['--next']);
+  try {
+    await expect
+      .poll(() => engineState(third.engine), { timeout: 10_000 })
+      .toMatchObject({ trackId: id('sine.m4a'), paused: false });
+  } finally {
+    await third.app.close();
   }
 });
 

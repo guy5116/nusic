@@ -228,6 +228,21 @@ async function start(): Promise<void> {
   });
   player.restore(await queueFile.read(), await deckFile.read());
   registerPlayerCommands(player);
+  // Quit waits (up to 2 s) for the session files, with the position as of now.
+  let flushing = false;
+  app.on('before-quit', (e) => {
+    if (flushing) return;
+    player.persist();
+    if (!queueFile.busy && !deckFile.busy) return;
+    flushing = true;
+    e.preventDefault();
+    void Promise.race([
+      Promise.all([queueFile.flushed(), deckFile.flushed()]),
+      new Promise((resolve) => setTimeout(resolve, 2_000)),
+    ]).finally(() => {
+      app.quit();
+    });
+  });
 
   registerIpc({
     'app.info': () =>
