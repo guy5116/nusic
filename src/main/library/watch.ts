@@ -1,7 +1,8 @@
 // Watching library roots (phase-1 §1.1, platform-notes.md §Files): chokidar, debounced into an
 // incremental rescan of the root. Network mounts, and roots where the OS watch limit is hit,
-// fall back to a periodic rescan; Diagnostics says which and why.
-import { readFile } from 'node:fs/promises';
+// fall back to a periodic rescan; Diagnostics says which and why. Each root is also checked
+// every 30 s for a drive being unplugged or plugged back in, which no watcher reports.
+import { readFile, stat } from 'node:fs/promises';
 import { basename } from 'node:path';
 import { watch, type FSWatcher } from 'chokidar';
 import { isAudioName } from '../../shared/scanner-protocol';
@@ -12,6 +13,7 @@ const log = logger('watch');
 const QUIET_MS = 2000;
 const MAX_WAIT_MS = 30_000;
 export const PERIODIC_MS = 15 * 60_000;
+const REACH_POLL_MS = 30_000;
 
 export type WatchStatus =
   { mode: 'native' } | { mode: 'periodic'; reason: 'network' | 'limit' } | { mode: 'off' };
@@ -58,7 +60,20 @@ async function isNetworkPath(path: string): Promise<boolean> {
   }
 }
 
+/** Which folder the root path is now: changes when a drive is unplugged or mounted over it. */
+async function identity(path: string): Promise<string | null> {
+  try {
+    const st = await stat(path);
+    return st.isDirectory() ? `${String(st.dev)}:${String(st.ino)}` : null;
+  } catch {
+    return null;
+  }
+}
+
 interface Entry {
+  identity?: string | null;
+  poll?: NodeJS.Timeout;
+  checking?: boolean;
   watcher?: FSWatcher;
   periodic?: NodeJS.Timeout;
   debounce?: NodeJS.Timeout;
@@ -69,7 +84,10 @@ interface Entry {
 export class RootWatcher {
   private readonly entries = new Map<number, Entry>();
 
-  constructor(private readonly onChange: (rootId: number) => void) {}
+  constructor(
+    private readonly onChange: (rootId: number) => void,
+    private readonly pollMs = REACH_POLL_MS,
+  ) {}
 
   status(rootId: number): WatchStatus {
     return this.entries.get(rootId)?.status ?? { mode: 'off' };
@@ -89,10 +107,19 @@ export class RootWatcher {
   private async add(id: number, path: string): Promise<void> {
     const entry: Entry = { status: { mode: 'native' } };
     this.entries.set(id, entry);
+    entry.identity = await identity(path);
+    if (this.entries.get(id) !== entry) return; // unwatched meanwhile
+    entry.poll = setInterval(() => void this.recheck(id, path, entry), this.pollMs);
+    entry.poll.unref();
+    if (entry.identity === null) {
+      entry.status = { mode: 'off' }; // not there now; the poll notices when it is back
+      return;
+    }
     if (await isNetworkPath(path)) {
       this.periodic(id, entry, 'network');
       return;
     }
+    if (this.entries.get(id) !== entry) return;
     const watcher = watch(path, {
       ignoreInitial: true,
       followSymlinks: false, // the scanner decides which links stay inside the root
@@ -114,6 +141,19 @@ export class RootWatcher {
         this.periodic(id, entry, 'limit');
       } else log.warn('watcher error', code ?? 'unknown');
     });
+  }
+
+  /** A root that appeared, vanished or was remounted is watched afresh and rescanned. */
+  private async recheck(id: number, path: string, entry: Entry): Promise<void> {
+    if (entry.checking) return; // a stat stuck on a dead mount holds one thread, not more
+    entry.checking = true;
+    const now = await identity(path);
+    entry.checking = false;
+    if (now === entry.identity || this.entries.get(id) !== entry) return;
+    log.info(now === null ? 'a library folder went away' : 'a library folder is back');
+    this.unwatch(id);
+    await this.add(id, path);
+    this.onChange(id); // restores its tracks, or marks them missing
   }
 
   private periodic(id: number, entry: Entry, reason: 'network' | 'limit'): void {
@@ -142,6 +182,7 @@ export class RootWatcher {
     if (!e) return;
     clearTimeout(e.debounce);
     clearInterval(e.periodic);
+    clearInterval(e.poll);
     void e.watcher?.close();
     this.entries.delete(id);
   }
