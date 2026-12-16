@@ -102,7 +102,10 @@ export class RateBudget {
     const b = this.bucket(key);
     const step = Math.min(BACKOFF.maxMs, BACKOFF.baseMs * 2 ** b.strikes);
     b.strikes += 1;
-    b.resumeAt = Math.max(b.resumeAt, this.now() + step / 2 + (this.random() * step) / 2);
+    b.resumeAt = Math.max(
+      b.resumeAt,
+      Math.round(this.now() + step / 2 + (this.random() * step) / 2),
+    );
     return b.resumeAt;
   }
 

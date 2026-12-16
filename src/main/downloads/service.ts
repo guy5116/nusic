@@ -11,6 +11,7 @@ import {
   canCancel,
   canRetry,
   LOG_KEPT,
+  WORK_STAGES,
   type DownloadJob,
   type QueueState,
 } from '../../shared/downloads';
@@ -157,6 +158,11 @@ export function createDownloads(deps: DownloadsDeps): Downloads {
       JOIN track_artists ta ON ta.track_id = t.id AND ta.role = 'primary'
       JOIN artists a ON a.id = ta.artist_id
       WHERE t.missing_since IS NULL AND t.duration_ms BETWEEN ? AND ?`),
+    pending: sqlite.prepare(
+      `SELECT 1 FROM download_jobs WHERE url = ? AND status IN (${['queued', ...WORK_STAGES]
+        .map((x) => `'${x}'`)
+        .join(', ')})`,
+    ),
     source: sqlite.prepare(`INSERT OR IGNORE INTO track_sources
       (track_id, kind, source_id, url, tool_version, downloaded_at) VALUES (?, ?, ?, ?, ?, ?)`),
   };
@@ -322,6 +328,8 @@ export function createDownloads(deps: DownloadsDeps): Downloads {
       ...(deps.lookup ? { lookup: deps.lookup } : {}),
     });
     if (!checked.ok) return checked;
+    // The same link twice at once would download twice: the duplicate guard looks at the library.
+    if (q.pending.get(checked.value.href)) return err('DOWNLOAD_PENDING', 'error.download.pending');
     emit(store.add([{ url: checked.value.href, source }]));
     scheduler.pump();
     return ok(undefined);
@@ -465,6 +473,8 @@ export function createDownloads(deps: DownloadsDeps): Downloads {
         const until = budget.backoff(bucket);
         log.warn('a site asked to slow down; pausing it until', new Date(until).toISOString());
         emit([store.requeue(id, { keep: true, patch: { error: e } })]);
+        // The site's other jobs wait in their places too, rather than hold a slot until then.
+        interrupt(bucket);
         return;
       }
       if (TRANSIENT.has(e.code) && !filed && job.attempts + 1 < MAX_ATTEMPTS) {
@@ -473,7 +483,11 @@ export function createDownloads(deps: DownloadsDeps): Downloads {
         emit([
           store.requeue(id, {
             keep: true,
-            patch: { error: e, attempts: job.attempts + 1, nextAttemptAt: Date.now() + wait },
+            patch: {
+              error: e,
+              attempts: job.attempts + 1,
+              nextAttemptAt: Math.round(Date.now() + wait),
+            },
           }),
         ]);
         return;
@@ -641,10 +655,14 @@ export function createDownloads(deps: DownloadsDeps): Downloads {
     }
   }
 
-  /** Jobs still contacting a site go back to the queue (pause, offline mode). */
-  const interrupt = (): void => {
+  /** Jobs still contacting a site (`bucket`, or any) go back to their places in the queue. */
+  const interrupt = (bucket?: string): void => {
     for (const j of live.values())
-      if (j.status === 'resolving' || j.status === 'downloading') scheduler.abort(j.id, INTERRUPT);
+      if (
+        (j.status === 'resolving' || j.status === 'downloading') &&
+        (bucket === undefined || bucketOf(j.source) === bucket)
+      )
+        scheduler.abort(j.id, INTERRUPT);
   };
 
   // One start at a time: the confirmations are dialogs, and the notice is asked once.

@@ -23,7 +23,14 @@ const link = (scenario: string): string => `https://archive.org/details/nusic-${
 const TERMINAL: JobStatus[] = ['done', 'failed', 'canceled', 'skipped_duplicate', 'needs_review'];
 
 function setup(
-  o: { managed?: boolean; accept?: boolean; deno?: boolean; dir?: string; stallMs?: number } = {},
+  o: {
+    managed?: boolean;
+    accept?: boolean;
+    deno?: boolean;
+    dir?: string;
+    stallMs?: number;
+    hourly?: number;
+  } = {},
 ) {
   const dir = o.dir ?? mkdtempSync(join(tmpdir(), 'nusic-downloads-'));
   const userData = join(dir, 'userData');
@@ -57,7 +64,7 @@ function setup(
     ['network.offline', false],
     ['downloads.noticeAccepted', o.accept !== false],
     ['downloads.concurrency', 2],
-    ['downloads.hourlyLimit', 240],
+    ['downloads.hourlyLimit', o.hourly ?? 240],
     ['downloads.diskFloorMb', 100],
     ['downloads.lookalikes', 'ask'],
     ['downloads.paused', false],
@@ -383,15 +390,27 @@ describe.skipIf(!ffmpegDir)('downloads service', () => {
     });
   });
 
-  it('a bot check pauses the site and keeps the job queued; a stall is retried by itself', async () => {
+  it('a bot check pauses the site and keeps its jobs queued; a stall is retried by itself', async () => {
     const s = setup();
     await s.start(link('botcheck'));
-    await s.settle(() => s.only().error?.code === 'YT_BOT_CHECK');
-    expect(s.only()).toMatchObject({ status: 'queued', attempts: 0 });
+    await s.start(link('slow-1'));
+    const [bot, other] = s.jobs();
+    await s.settle(
+      () => bot?.id !== undefined && s.latest.get(bot.id)?.error?.code === 'YT_BOT_CHECK',
+    );
+    // The site's other download goes back to its place too, instead of holding a slot.
+    await s.settle(() => s.statusOf(other?.id ?? '') === 'queued');
+    expect(s.jobs()).toMatchObject([
+      { status: 'queued', attempts: 0, error: { code: 'YT_BOT_CHECK' } },
+      { status: 'queued', error: null },
+    ]);
     const site = s.queues.at(-1)?.sources.find((x) => x.bucket === 'internet-archive');
     expect(site?.resumeAt).toBeGreaterThan(Date.now() + 2 * 60_000);
+    expect(Number.isInteger(site?.resumeAt)).toBe(true);
     expect(site?.etaS).toBeGreaterThan(2 * 60);
-    expect(s.rows).toHaveLength(2); // nothing more until the pause ends
+    const runs = s.rows.length;
+    await new Promise((r) => setTimeout(r, 500));
+    expect(s.rows).toHaveLength(runs); // nothing more until the pause ends
 
     const stalled = setup({ stallMs: 500 });
     await stalled.start(link('stall'));
@@ -407,6 +426,26 @@ describe.skipIf(!ffmpegDir)('downloads service', () => {
       t: number;
     };
     expect(t - Date.now()).toBeGreaterThan(10_000);
+    expect(Number.isInteger(t)).toBe(true);
+  });
+
+  it('after a restart, the last hour of yt-dlp runs still counts against the budget', async () => {
+    const first = setup();
+    const run = first.sqlite.prepare(
+      "INSERT INTO net_log (at, host, purpose, bytes_out, bytes_in, status) VALUES (?, 'archive.org', 'yt-dlp', 0, 0, NULL)",
+    );
+    for (let i = 0; i < 12; i++) run.run(Date.now() - 60_000 + i);
+    first.sqlite.close();
+    first.service.stop();
+
+    // 12 an hour, and 12 runs a minute ago: the next waits about an hour.
+    const second = setup({ dir: first.dir, hourly: 12 });
+    await second.start(link('slow-1'));
+    await new Promise((r) => setTimeout(r, 500));
+    expect(second.only().status).toBe('queued');
+    expect(second.rows).toEqual([]);
+    expect(second.queues.at(-1)?.sources[0]?.etaS).toBeGreaterThan(50 * 60);
+    second.service.stop();
   });
 
   it('asks before a long item or a lookalike; skips excluded sources; remembers the choice', async () => {
@@ -483,6 +522,9 @@ describe.skipIf(!ffmpegDir)('downloads service', () => {
       (await dispatch('downloads.move', { id: c?.id ?? '', before: a?.id ?? '' }, 'menu')).ok,
     ).toBe(true);
     expect(s.jobs().map((j) => j.url.slice(-1))).toEqual(['3', '1', '2']);
+    // The same link again while it waits would download twice.
+    expect(await s.start(link('slow-1'))).toMatchObject({ error: { code: 'DOWNLOAD_PENDING' } });
+    expect(s.jobs()).toHaveLength(3);
     expect(await dispatch('downloads.move', { id: 'nope', before: null }, 'menu')).toMatchObject({
       ok: false,
       error: { code: 'DOWNLOAD_NOT_MOVABLE' },

@@ -303,7 +303,8 @@
       "long": "This item is over 4 hours long.",
       "large": "This item is bigger than 1 GB.",
       "notRetryable": "That download can’t be retried now.",
-      "notMovable": "Only waiting downloads can be moved."
+      "notMovable": "Only waiting downloads can be moved.",
+      "pending": "That link is already downloading or waiting in the queue."
     }
   },
   "notice": {
