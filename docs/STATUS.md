@@ -10,7 +10,9 @@ _Last updated: 2026-12-16_
   - **Phase 1 is not closed.** The whole-phase review found every `[auto]` criterion tested, but two §8 budgets are open for your decision (scroll at 144 Hz, memory; see Blockers) and the `[manual]` checks are waiting.
   - Milestones ran in parallel where they don't depend on each other.
   - The memory budget is met at steady state and missed in the first ~30 s at 20k tracks (ADR-051, see Blockers).
-- **Phase 2 foundations** (pulled forward under rule 2, no features): the net client, import-URL screening and the tool-integrity core are built on `m2-foundations` (ADR-080–087), not yet merged.
+- **Phase 2:**
+  - Foundations: the net client, import-URL screening and the tool-integrity core (ADR-080–087), pulled forward under rule 2.
+  - 2.1 (tool manager) is done (ADR-090–099). Next: 2.2, the one-URL slice.
 
 ## Decisions for the maintainer
 
@@ -140,20 +142,40 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
   - **M3U8 export:** writes only to the file the user picks, with paths relative to it. It refuses other extensions and asks before overwriting.
   - **Verified:** 267 unit tests; E2E 45 + 2 skipped. 1.6 review: no blockers; should-fix items fixed.
 - **Phase 0 leftover F13:** the engine's test hook and `#/gallery` are compiled out of release builds, and `fuses:check` asserts it on each `app.asar`.
-- **Screenshot review (rule 5):** I read Albums, Songs and the playlist page with a track playing, at 1440×900:
+- **Phase 0 leftovers F10 and F11:**
+  - Strings name the app as `{{app}}`, filled from `APP_NAME`; a test refuses the literal name.
+  - Font sizes come from a type scale in tokens.css. Stylelint refuses raw sizes. No size changed.
+- **M3U8 export fix:** paths are relative to the save folder's real path. Through a symlink, junction or 8.3 name they used to detour through ancestor folders.
+- **2.1 Tool manager** (ADR-090–099), on the Phase 2 foundations.
+  - **Installs:**
+    - yt-dlp: the unpacked build, stable or nightly;
+    - Deno;
+    - on Windows, ffmpeg: yt-dlp's FFmpeg-Builds, or gyan.dev as the option.
+    - Linux uses the distro's ffmpeg.
+  - **Download path:** downloads stream through the net client with a size cap, and the SHA-256 is checked before unpacking.
+  - **Zip reader:** written on the standard library, so no new dependency. It refuses traversal, symlinks, zip64 and encryption, and enforces size, count and CRC limits (ADR-091).
+  - **Switching:** an atomic version switch, keeping the previous version for rollback.
+  - **Updates:** a daily check that notifies only; auto-update is opt-in; offline mode blocks everything.
+  - **Consent:** a native dialog before any install. Plus a Download tools page (`#/tools`) and a Tools section in Diagnostics.
+  - **Integrity:** checksums only, no signatures; adding an OpenPGP library needs approval (ADR-097).
+  - **GitHub assets** now download from `release-assets.githubusercontent.com`. services.md and the registry list it.
+  - **`npm run test:net` (real installs, this machine):** 4/4 pass.
+    - yt-dlp 2026.12.12 installs in 2.0 s, Deno 2.9.9 in 1.6 s.
+    - Tree verify takes 285 ms. Running yt-dlp leaves its tree unchanged, so ADR-029 holds on Linux (ADR-098).
+  - **Verified:** 478 unit tests; E2E 49 + 2 skipped. Phase review: one blocker, fixed. A failed Verify could be masked by an earlier pass cached in the session.
+- **Screenshot review (rule 5):** I read these at 1440×900: Albums, Songs, the playlist page with a track playing, album, folders, about, Download tools and Diagnostics.
   - art, placeholders, the virtualized tables, the sidebar playlists and the now-playing bar render correctly;
   - non-Latin titles render;
   - untagged tracks sort first under Artist (ADR-060, below).
 
 ## In progress (exact next step)
 
-- Merge `m1.6-playlists` into main once CI is green. It already contains 1.5, the memory work and F13.
-- Then merge `m2-foundations`, regenerating its `net_log` migration as 0006.
+- Merge `m2.1-tools` into main once CI is green. It contains 1.6, the Phase 2 foundations, the Phase 0 leftovers and 2.1. `net_log` is migration 0006.
 
 ## Next up
 
-- Phase-0 review leftovers: font-size tokens (F11) and `{{app}}` in `en.json` (F10).
-- Phase 2 from 2.1 (tool manager), building on `m2-foundations`. Phase 1's open items are your decisions, not gates (rule 3).
+- 2.2: one URL to a playable file (the vertical slice). It needs the tools from 2.1.
+- Phase 1's open items are your decisions, not gates (rule 3).
 
 ## Awaiting maintainer (`[manual]` checks)
 
@@ -164,6 +186,8 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
 | 0.6 | Windows media overlay (SMTC) shows title, artist and art (S1) | Procedure in `spikes/s1/README.md` |
 | 0.6 | A physical media-key press on Hyprland controls playback (ADR-007) | Press play/pause and next on the keyboard |
 | 0.6 | On Windows, the permission spike shows labeled outputs, working `setSinkId` and no microphone access (ADR-011) | `node_modules/.bin/electron spikes/s7/main.cjs`, see `spikes/s7/README.md` |
+| 2.1 | The first-run consent and install flow reads clearly | Open Download tools, read each card, install yt-dlp |
+| 2.1 | `[local]` on Windows: the unpacked yt-dlp starts; record `--version` time; its tree stays unchanged after a run (ADR-098) | Install from Download tools, then Verify in Diagnostics |
 | 1.3 | Screen-reader pass over the Songs view with Orca (Linux) and NVDA (Windows) (ADR-010) | Arrow through rows, sort a column, select with Shift |
 | 1.1 | Unplugging and reconnecting a library drive marks tracks missing, then restores them | Add a folder on a USB drive, unplug it, plug it back |
 
@@ -190,7 +214,12 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
   - Elapsed time always shows; the right-hand time switches between length and time left (ADR-072).
 - Decision #4 (MP3 V0 default): VBR MP3 seeks are approximate (ADR-018). Opus or M4A seek exactly, if that matters to you.
 - CLAUDE.md's stack table still says React Aria handles "virtualized tables" and doesn't list taglib-wasm. I left CLAUDE.md alone; update it if you approve the two dependencies (ADR-009, ADR-010).
-- ADR-029 (from the 0.6 review): the whole yt-dlp tree (about 150 files) is verified against its manifest before the first spawn in each session. The cost is hashing about 96 MB once per session, not yet measured; 2.1 measures it.
+- ADR-029: the whole yt-dlp tree (148 files) is verified against its manifest before the first spawn in each session. It takes about 285 ms on this machine (ADR-083, ADR-098).
+- 2.1 choices to confirm:
+  - **ADR-091:** tool archives are unpacked in main. The bytes must match the publisher's checksum and are the program Nusic then runs, so a utility process would add no protection.
+  - **ADR-093:** consent is a native dialog asked whenever a tool is missing. The first-run page opens from 2.5's import flow.
+  - **ADR-096:** macOS has no usable ffmpeg, because Homebrew's install is user-owned and the ownership rule refuses it.
+  - **ADR-097:** checksums only. Signature checks would need an OpenPGP library (your approval).
 - ADR-018: on MP3 libraries without Xing headers, `duration: true` counts every frame (about 8 ms per 4.5 MB), which may miss the ≥ 300 files/s pass-1 budget. The perf runs will measure it.
 - ADR-019: dev builds add a fixed style nonce to the CSP so Vite can inject styles. Please confirm this dev-only exception is acceptable.
 - ADR-009: taglib-wasm (MIT, one dependency) is the proposed tag writer. It's a new runtime dependency, so it needs your approval (rule 8). It isn't installed; 2.4 is the first milestone that needs it.
