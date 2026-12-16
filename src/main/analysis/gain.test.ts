@@ -13,6 +13,7 @@ describe('gainDb', () => {
     expect(gainDb(-14, -8, null)).toBe(-6);
     expect(gainDb(-14, -14, null)).toBe(0);
     expect(gainDb(-14, null, -1)).toBe(0);
+    expect(gainDb(-14, 182, null)).toBe(-80); // a garbage ReplayGain tag (−18 − −200)
   });
 
   it('boosts only as far as the true peak allows, and not at all with an unknown peak', () => {

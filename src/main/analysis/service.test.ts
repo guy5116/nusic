@@ -149,6 +149,21 @@ it('waits without marking anything while ffmpeg is missing, and while on battery
   sqlite.close();
 });
 
+it('tries a file that could not be opened again at the next launch', async () => {
+  const sqlite = db();
+  const first = setup(sqlite, { workers: () => 1 });
+  first.queue.kick();
+  await first.finish(6, { ok: false, error: { code: 'ANALYSIS_MISSING', messageKey: '' } });
+  expect(first.started).toEqual([6, 5]); // not again this session
+  first.queue.stop();
+
+  const second = setup(sqlite, { workers: () => 1 });
+  second.queue.kick();
+  expect(second.started).toEqual([6]);
+  second.queue.stop();
+  sqlite.close();
+});
+
 it('resumes after a restart: what was running at quit runs again', async () => {
   const sqlite = db();
   const first = setup(sqlite);

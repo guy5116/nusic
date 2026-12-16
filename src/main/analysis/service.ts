@@ -68,6 +68,14 @@ export function createAnalysis(deps: AnalysisDeps): AnalysisQueue {
       count(*) FILTER (WHERE analyzed_mtime IS mtime_ms AND analysis_error IS NOT NULL) AS failed
       FROM tracks WHERE missing_since IS NULL`),
   };
+  // A file that couldn't be opened (a drive or share offline) gets another try each launch.
+  // ponytail: not when it comes back mid-session; a root-reachability event could clear these.
+  sqlite
+    .prepare(
+      `UPDATE tracks SET analyzed_mtime = NULL, analysis_error = NULL
+       WHERE analysis_error = 'ANALYSIS_MISSING'`,
+    )
+    .run();
   const running = new Map<number, AbortController>();
   let stopped = false;
   /** ffmpeg is missing or refused: wait for the next kick (the tools changed). */

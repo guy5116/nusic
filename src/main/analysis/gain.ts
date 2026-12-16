@@ -29,10 +29,13 @@ export const measuredLufs = (l: Loudness): number | null =>
 export const peakDb = (l: Loudness): number | null =>
   l.truePeak ?? (l.rgPeak !== null && l.rgPeak > 0 ? 20 * Math.log10(l.rgPeak) : null);
 
+/** The deepest cut: a nonsense ReplayGain tag must not mute a track (player.analysis's floor). */
+const MAX_CUT_DB = -80;
+
 /** dB to apply. Unknown loudness gets none; an unknown peak gets no boost. */
 export function gainDb(target: number, lufs: number | null, peak: number | null): number {
   if (lufs === null) return 0;
-  let g = target - lufs;
+  let g = Math.max(MAX_CUT_DB, target - lufs);
   if (g > 0) g = Math.max(0, Math.min(g, MAX_BOOST_DB, peak === null ? 0 : PEAK_CEILING_DB - peak));
   return Math.round(g * 100) / 100;
 }
