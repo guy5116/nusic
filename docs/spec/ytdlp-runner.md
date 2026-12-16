@@ -93,6 +93,7 @@ Notes:
 | `DENO_NO_UPDATE_CHECK` | `1` | No background update check |
 | `LANG` | `C.UTF-8` | Stable text handling |
 | `PYTHONDONTWRITEBYTECODE` | `1` | A verified tool tree never changes under itself (ADR-029, ADR-085) |
+| `PYTHONNOUSERSITE` | `1` | A system yt-dlp never loads code from the user site-packages under `HOME` (ADR-085) |
 | `SystemRoot` (Windows only) | The system's own value | Windows processes cannot start sockets or the crypto provider without it (ADR-085) |
 | Proxy variables | Only if the user configured a proxy in settings | |
 
