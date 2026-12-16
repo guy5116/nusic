@@ -7,15 +7,16 @@ import { constants } from 'node:fs';
 import { access, mkdir } from 'node:fs/promises';
 import { delimiter, isAbsolute, join } from 'node:path';
 import { err, ok, type Result } from '../../shared/result';
+import type { ToolBinaryName } from '../../shared/tools';
 import { toolEnv } from './env';
 import { DETACHED, killTree } from './kill';
 import { readInstall, type InstallName } from './layout';
 import { checkSystemBinary } from './ownership';
 
-export type ToolBinary = 'yt-dlp' | 'ffmpeg' | 'ffprobe' | 'deno';
+export type ToolBinary = ToolBinaryName;
 export type ToolOrigin = 'managed' | 'configured' | 'path';
 
-const INSTALL_OF: Record<ToolBinary, InstallName> = {
+export const INSTALL_OF: Record<ToolBinary, InstallName> = {
   'yt-dlp': 'yt-dlp',
   ffmpeg: 'ffmpeg',
   ffprobe: 'ffmpeg',

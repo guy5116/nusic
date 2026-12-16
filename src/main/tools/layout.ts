@@ -8,14 +8,15 @@ import { readdir, readFile, rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { z } from 'zod';
 import { err, ok, type Result } from '../../shared/result';
+import { TOOL_INSTALLS, type ToolInstall } from '../../shared/tools';
 import { writeFileAtomic } from '../util/atomic';
 import { logger } from '../util/logger';
 
 const log = logger('tools');
 
 /** What Nusic installs. ffprobe ships inside the ffmpeg install. */
-export const INSTALLS = ['yt-dlp', 'ffmpeg', 'deno'] as const;
-export type InstallName = (typeof INSTALLS)[number];
+export const INSTALLS = TOOL_INSTALLS;
+export type InstallName = ToolInstall;
 
 // A directory name that cannot escape the install folder or collide with the layout's own files.
 const VersionSchema = z
