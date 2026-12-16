@@ -26,3 +26,9 @@ export const TEMP_FILE_PREFIX = '.nusic-tmp-';
 
 export const MINI_WINDOW_TITLE = 'Nusic Mini';
 export const READY_SENTINEL = 'NUSIC_READY';
+
+/**
+ * The AcoustID application key: a public identifier apps embed (services.md §2). The maintainer
+ * registers it; while it is empty, fingerprint lookups are unavailable (ADR-275).
+ */
+export const ACOUSTID_KEY: string = '';
