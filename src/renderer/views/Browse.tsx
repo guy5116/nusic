@@ -176,7 +176,7 @@ export function Albums(): React.JSX.Element {
   );
 }
 
-const minutes = (ms: number): string =>
+export const minutes = (ms: number): string =>
   t('browse.minutes', { count: Math.max(1, Math.round(ms / 60_000)) });
 
 export function AlbumPage({ id }: { id: number }): React.JSX.Element | null {

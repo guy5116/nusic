@@ -55,6 +55,21 @@
   color: var(--text-2);
 }
 
+/* An empty playlist takes songs dropped on it. */
+.dropZone {
+  margin: 0;
+  padding: calc(var(--space-unit) * 10) calc(var(--space-unit) * 6);
+  border: 2px dashed var(--surface-3);
+  border-radius: var(--radius-2);
+  color: var(--text-2);
+  text-align: center;
+}
+
+.dropZone[data-drop-target] {
+  border-color: var(--accent);
+  color: var(--text-1);
+}
+
 /* Album and artist pages: art (or monogram) with the credits beside it. */
 .hero {
   display: flex;

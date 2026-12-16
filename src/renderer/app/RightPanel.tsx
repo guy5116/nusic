@@ -149,12 +149,17 @@ function UpNext({ line }: { line: DropLine | null }): React.JSX.Element {
         >
           {t('queue.clear')}
         </Button>
-        {/* queue.saveAsPlaylist is registered; its handler arrives with playlists (ADR-043). */}
-        <span title={t('queue.saveAsPlaylistLater')}>
-          <Button variant="icon" aria-label={t('queue.saveAsPlaylistLater')} isDisabled>
-            <PlaylistIcon />
-          </Button>
-        </span>
+        {/* Saves the playing track and Up Next, named in a dialog (ADR-077). */}
+        <Button
+          variant="icon"
+          aria-label={t('queue.saveAsPlaylist')}
+          isDisabled={current === null && empty}
+          onPress={() => {
+            useUi.getState().askName({ kind: 'saveQueue' });
+          }}
+        >
+          <PlaylistIcon />
+        </Button>
       </header>
       {source && (
         <p className={styles.context} data-ui="queue-context">

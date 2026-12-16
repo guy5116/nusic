@@ -18,6 +18,7 @@ import { t } from '../../shared/i18n';
 import { runCommand } from '../commands';
 import { useUi } from '../stores/ui';
 import { Button, MenuButton, MenuItem } from '../ui/controls';
+import { SidebarPlaylists } from './SidebarPlaylists';
 import styles from './Sidebar.module.css';
 
 const items: [path: string, key: string, icon: ReactNode][] = [
@@ -39,6 +40,7 @@ export function Sidebar(): React.JSX.Element {
     location === '/'
       ? '/songs'
       : ((section === undefined ? undefined : parent[section]) ?? location);
+  const playlist = /^\/playlist\/(\d+)$/.exec(location)?.[1];
   return (
     <aside className={styles.sidebar} data-ui="sidebar">
       <div className={styles.head}>
@@ -77,12 +79,7 @@ export function Sidebar(): React.JSX.Element {
           </Link>
         ))}
       </nav>
-      <section className={styles.section} aria-labelledby="playlists-heading">
-        <h2 id="playlists-heading" className={styles.sectionTitle}>
-          {t('nav.playlists')}
-        </h2>
-        <p className={styles.hint}>{t('nav.noPlaylists')}</p>
-      </section>
+      <SidebarPlaylists current={playlist === undefined ? null : Number(playlist)} />
       <div className={styles.foot}>
         <Button
           onPress={() => {

@@ -20,10 +20,12 @@ import { Diagnostics } from '../views/Diagnostics';
 import { FolderTree } from '../views/FolderTree';
 import { Gallery } from '../views/Gallery';
 import { LibraryFolders } from '../views/LibraryFolders';
+import { PlaylistPage } from '../views/Playlist';
 import { Search } from '../views/Search';
 import { ImportSheet } from './ImportSheet';
 import { Notices } from './Notices';
 import { NowPlayingBar } from './NowPlayingBar';
+import { PlaylistNameDialog } from './PlaylistNameDialog';
 import { RightPanel } from './RightPanel';
 import { Sidebar } from './Sidebar';
 import { Titlebar } from './Titlebar';
@@ -70,11 +72,19 @@ export function App(): React.JSX.Element {
       }),
     [],
   );
-  // keybindings.md: Ctrl+F, or `/` outside text fields. The remappable keymap arrives in 5.2.
+  // keybindings.md: Ctrl+F, or `/` outside text fields; Ctrl+Z outside text fields. The
+  // remappable keymap arrives in 5.2.
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
-      const ctrlF = (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key === 'f';
+      const ctrl = (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey;
+      const ctrlF = ctrl && e.key === 'f';
       const slash = e.key === '/' && !e.ctrlKey && !e.metaKey && !e.altKey;
+      const undo = ctrl && e.key === 'z' && !isTextInput(e.target);
+      if (undo) {
+        e.preventDefault();
+        runCommand('edit.undo', {}, 'keybinding');
+        return;
+      }
       if (!ctrlF && !(slash && !isTextInput(e.target))) return;
       e.preventDefault();
       runCommand('nav.search', {}, 'keybinding');
@@ -93,6 +103,7 @@ export function App(): React.JSX.Element {
         <RightPanel />
         <NowPlayingBar />
         <ImportSheet />
+        <PlaylistNameDialog />
         <Notices />
         <ContextMenuHost />
       </div>
@@ -118,6 +129,9 @@ function Content(): React.JSX.Element {
           <Route path="/artist/:id">{({ id }) => <ArtistPage key={id} id={Number(id)} />}</Route>
           <Route path="/genres" component={Genres} />
           <Route path="/genre/:code">{({ code }) => <GenrePage key={code} code={code} />}</Route>
+          <Route path="/playlist/:id">
+            {({ id }) => <PlaylistPage key={id} id={Number(id)} />}
+          </Route>
           <Route path="/folder-tree" component={FolderTree} />
           <Route path="/recent" component={Recent} />
           <Route path="/search" component={Search} />

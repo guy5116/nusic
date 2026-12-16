@@ -1,5 +1,5 @@
 // npm run shot -- <view>... [--theme <name>] [--size 1440x900] [--library <dir> | --no-library]
-//   [--play <trackId>] [--search <query>]
+//   [--play <trackId>] [--search <query>] [--playlists <n>]
 // Launches the app with the generated library (testing.md §7), opens each view and writes PNGs to
 // .artifacts/shots/. The library defaults to tests/fixtures/generated/library-2000 when present.
 import { existsSync, mkdirSync } from 'node:fs';
@@ -20,6 +20,8 @@ const { values, positionals } = parseArgs({
     play: { type: 'string' },
     /** Typed into the search field first (the `search` view shows its results). */
     search: { type: 'string' },
+    /** Makes this many playlists of library songs first (`playlist/1` shows the first). */
+    playlists: { type: 'string' },
   },
 });
 const views = positionals.length > 0 ? positionals : ['shell'];
@@ -71,6 +73,18 @@ try {
         }),
       Number(values.play),
     );
+  }
+  for (let i = 1; i <= Number(values.playlists ?? 0); i++) {
+    await page.evaluate(async (n) => {
+      const sort = { by: 'title', desc: false } as const;
+      const r = await window.nusic.library.list({ source: { kind: 'all', sort } });
+      const ids = r.ok ? r.value.ids : [];
+      await window.nusic.commands.dispatch({
+        id: 'playlist.create',
+        args: { name: `Playlist ${String(n)}`, trackIds: ids.slice(n * 7, n * 7 + 12 * n) },
+        origin: 'menu',
+      });
+    }, i);
   }
   if (values.search !== undefined) {
     await page.evaluate(

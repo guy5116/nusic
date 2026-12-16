@@ -1,9 +1,11 @@
 // What the browse views do with tracks, always through registered commands (architecture.md §5).
 import { t } from '../../shared/i18n';
-import type { ListSource, TrackRow } from '../../shared/library';
+import type { ItemTarget, ListSource, PlaylistRow, TrackRow } from '../../shared/library';
 import { CONTEXT_MAX, type ContextSource } from '../../shared/player';
 import { runCommand } from '../commands';
-import type { MenuEntry } from '../ui/ContextMenu';
+import { usePlaylists } from '../stores/playlists';
+import { useUi } from '../stores/ui';
+import type { MenuEntry, Submenu } from '../ui/ContextMenu';
 
 type Origin = 'menu' | 'keybinding';
 
@@ -14,7 +16,12 @@ export function playList(
   index: number,
   origin: Origin = 'menu',
 ): void {
-  if (ids.length === 0) return;
+  // A playlist row whose track is gone is 0: it is skipped.
+  if (ids.includes(0)) {
+    index = ids.slice(0, index).filter((id) => id > 0).length;
+    ids = ids.filter((id) => id > 0);
+  }
+  if (index >= ids.length) return;
   // ponytail: a list over the context cap (100,000) plays from the activated track on.
   const start = ids.length > CONTEXT_MAX ? index : 0;
   runCommand(
@@ -36,7 +43,44 @@ export const goTo = (view: string): void => {
   runCommand('nav.go', { view });
 };
 
-/** Play, play next and add to queue, plus "go to" for a single track. */
+export function addToPlaylist(id: number, ids: readonly number[], at?: ItemTarget): void {
+  if (ids.length > 0)
+    runCommand('playlist.add', {
+      id,
+      trackIds: ids.slice(0, CONTEXT_MAX),
+      ...(at === undefined ? {} : { at }),
+    });
+}
+
+type WithIds = (run: (ids: number[]) => void) => () => void;
+
+/** "Add to playlist": a new playlist, then every playlist. `withIds` supplies the tracks. */
+function addToPlaylistMenu(withIds: WithIds): Submenu {
+  const lists = usePlaylists.getState().list;
+  return {
+    id: 'addTo',
+    label: t('playlist.addTo'),
+    entries: [
+      {
+        id: 'new',
+        label: t('playlist.newWith'),
+        run: withIds((trackIds) => {
+          useUi.getState().askName({ kind: 'create', trackIds: trackIds.slice(0, CONTEXT_MAX) });
+        }),
+      },
+      ...(lists.length > 0 ? ['separator' as const] : []),
+      ...lists.map((p) => ({
+        id: `playlist-${String(p.id)}`,
+        label: p.name,
+        run: withIds((trackIds) => {
+          addToPlaylist(p.id, trackIds);
+        }),
+      })),
+    ],
+  };
+}
+
+/** Play, play next, add to queue and add to playlist, plus "go to" for a single track. */
 export function trackMenu(ids: readonly number[], play: () => void, row?: TrackRow): MenuEntry[] {
   const entries: MenuEntry[] = [
     { id: 'play', label: t('menu.play'), run: play },
@@ -54,6 +98,9 @@ export function trackMenu(ids: readonly number[], play: () => void, row?: TrackR
         addToQueue(ids);
       },
     },
+    addToPlaylistMenu((run) => () => {
+      run([...ids]);
+    }),
   ];
   if (!row) return entries;
   const { albumId, artistId } = row;
@@ -112,9 +159,9 @@ export const context = (
   name: name.slice(0, 300),
 });
 
-/** Play, play next and add to queue for a whole collection, fetched when chosen. */
+/** Play, play next, add to queue and add to playlist for a whole collection, fetched when chosen. */
 export function collectionMenu(list: ListSource, ctx: ContextSource): MenuEntry[] {
-  const withIds = (run: (ids: number[]) => void) => () => {
+  const withIds: WithIds = (run) => () => {
     void window.nusic.library.list({ source: list }).then((r) => {
       if (r.ok) run(r.value.ids);
     });
@@ -140,6 +187,45 @@ export function collectionMenu(list: ListSource, ctx: ContextSource): MenuEntry[
       run: withIds((ids) => {
         addToQueue(ids);
       }),
+    },
+    addToPlaylistMenu(withIds),
+  ];
+}
+
+/** A playlist's menu (sidebar and its page): play it, then rename, duplicate, export, delete. */
+export function playlistMenu(p: Pick<PlaylistRow, 'id' | 'name'>): MenuEntry[] {
+  const { id, name } = p;
+  return [
+    ...collectionMenu({ kind: 'playlist', id }, context('playlist', name)),
+    'separator',
+    {
+      id: 'rename',
+      label: t('playlist.rename'),
+      run: () => {
+        useUi.getState().askName({ kind: 'rename', id, name });
+      },
+    },
+    {
+      id: 'duplicate',
+      label: t('playlist.duplicate'),
+      run: () => {
+        runCommand('playlist.duplicate', { id });
+      },
+    },
+    {
+      id: 'export',
+      label: t('playlist.export'),
+      run: () => {
+        runCommand('playlist.export', { id });
+      },
+    },
+    'separator',
+    {
+      id: 'delete',
+      label: t('playlist.deleteMenu'),
+      run: () => {
+        runCommand('playlist.delete', { id });
+      },
     },
   ];
 }

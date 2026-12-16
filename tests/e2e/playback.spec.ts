@@ -379,9 +379,7 @@ test('Up Next lists the queue with its context, and removes and reorders entries
     await expect(panel.locator('[data-ui="queue-context"]')).toHaveText(
       'Playing from Recently added',
     );
-    await expect(
-      panel.getByRole('button', { name: 'Save as playlist (arrives with playlists)' }),
-    ).toBeDisabled();
+    await expect(panel.getByRole('button', { name: 'Save as playlist' })).toBeEnabled();
   } finally {
     await app.close();
   }
