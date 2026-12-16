@@ -215,20 +215,23 @@ window.addEventListener('message', (e: MessageEvent<unknown>) => {
   // Visualizer subscriptions (ToEngine messages) are handled from Phase 7.
 });
 
-window.nusicEngineDebug = {
-  level: () => peakLevel(graph.analysers.left),
-  tap: () => deck.output,
-  state: () => ({
-    paused: el.paused,
-    seeking: el.seeking,
-    currentTime: el.currentTime,
-    duration: deck.duration,
-    elementDuration: el.duration,
-    src: el.src,
-    trackId: deck.trackId,
-    volume,
-    muted,
-    gain: graph.master.gain.value,
-    anchor: { paused: anchor.paused, muted: anchor.muted, loop: anchor.loop, src: anchor.src },
-  }),
-};
+// Test hooks: compiled out of release builds.
+if (__NUSIC_FLAVOR__ !== 'release') {
+  window.nusicEngineDebug = {
+    level: () => peakLevel(graph.analysers.left),
+    tap: () => deck.output,
+    state: () => ({
+      paused: el.paused,
+      seeking: el.seeking,
+      currentTime: el.currentTime,
+      duration: deck.duration,
+      elementDuration: el.duration,
+      src: el.src,
+      trackId: deck.trackId,
+      volume,
+      muted,
+      gain: graph.master.gain.value,
+      anchor: { paused: anchor.paused, muted: anchor.muted, loop: anchor.loop, src: anchor.src },
+    }),
+  };
+}

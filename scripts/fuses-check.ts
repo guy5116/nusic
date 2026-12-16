@@ -1,5 +1,6 @@
-// npm run fuses:check — asserts the fuse matrix (security.md §2) on every built flavor present.
-import { existsSync, readdirSync } from 'node:fs';
+// npm run fuses:check — asserts the fuse matrix (security.md §2) on every built flavor present,
+// and that test hooks are compiled out of release builds.
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { FuseState, FuseV1Options, getCurrentFuseWire } from '@electron/fuses';
 import { APP_NAME, APP_SLUG } from '../src/shared/constants';
@@ -40,6 +41,22 @@ for (const flavor of ['release', 'e2e'] as const) {
         failures++;
         console.error(
           `✗ ${flavor}/${unpacked}: ${name} is ${got ? 'on' : 'off'}, expected ${want ? 'on' : 'off'}`,
+        );
+      }
+    }
+    // asar stores files uncompressed, so the bundles' text can be searched in place. The e2e
+    // flavor must contain the hooks, which proves the search reads the right bytes.
+    const asar = readFileSync(
+      platform === 'darwin'
+        ? join(dir, unpacked, `${APP_NAME}.app`, 'Contents', 'Resources', 'app.asar')
+        : join(dir, unpacked, 'resources', 'app.asar'),
+    );
+    for (const marker of ['nusicEngineDebug', '"/gallery"']) {
+      const present = asar.includes(marker);
+      if (present !== (flavor === 'e2e')) {
+        failures++;
+        console.error(
+          `✗ ${flavor}/${unpacked}: ${marker} is ${present ? 'present' : 'missing'} in app.asar`,
         );
       }
     }
