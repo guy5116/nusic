@@ -58,6 +58,8 @@ export const REACHED_BY: Readonly<Record<string, string>> = {
   'library.removeFolder': 'palette: a library folder',
   'view.setTheme': 'palette: themes',
   'import.lookUp': 'import.openSheet',
+  'import.pasteList': 'import.openSheet',
+  'import.start': 'import.openSheet',
   'find.search': 'find.open',
   'find.preview': 'find.open',
 };
