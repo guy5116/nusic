@@ -258,10 +258,6 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
 
 ## Blockers and questions
 
-- **taglib-wasm (ADR-009, ADR-120)** is a new dependency that needs your approval (rule 8). Until it's approved:
-  - **Blocked:** 4.6, the tag editor, and any tag write outside a download's staging folder. security.md puts those in the `tagger` utility.
-  - **Unticked:** 2.4's tag round-trip criterion.
-- ADR-010: `@tanstack/react-virtual` (MIT, plus `@tanstack/virtual-core`) is a new dependency for the virtualized tables. It's installed and used by 1.3 pending your approval (rule 8). To undo, revert 1.3's `build(deps)` commit.
 - ADR-010 / testing.md §8, scrolling at 144 Hz. In the real Songs view at 50k rows, wheel, fling and slow scroll stay under 6.9 ms at the 99th percentile, with a few isolated 20–32 ms frames. Scrollbar jumps (median 9.4 ms) and 25-rows-per-frame sweeps (median 7.3 ms) miss. The budget is unchanged; relaxing it to a 99th-percentile target is your call.
 - testing.md §8, memory (ADR-050, ADR-051): all processes, 20k tracks, playing.
   - Steady (60 s): 359 MB PSS. Settled (~10 s): 478–482 MB, against 450 MB.

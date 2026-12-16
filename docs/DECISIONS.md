@@ -141,7 +141,7 @@ Evidence: spikes/s2/README.md. `spikes/s2/page/analysis.mjs` is the seam-measure
 - **Atomic writes are required whichever library is used.** Killing the writer during an in-place rewrite of a 9.6 MB MP3 corrupted the audio in 22–23 of 25 trials (taglib-wasm; Node and Electron). With a temp copy plus rename, all 25 files stayed intact for every candidate; the only debris was the temp file.
 - **Fallback (ffmpeg or yt-dlp embedding), rejected:** an ffmpeg remux drops unknown ID3 frames, freeform atoms and FLAC APPLICATION blocks. It can't put a cover in Ogg or Opus, writes multiple artists as one string, rewrites the whole file, and offers nothing to the editor.
 
-**Decision.** Proposed, pending the maintainer's approval of the dependency: `taglib-wasm`, pinned to an exact version, implements `TagWriter`. One-line justification: *the only maintained JavaScript tag writer that round-trips all five formats, unknown frames included, with no native build.*
+**Decision.** Approved by the maintainer on 2026-12-16 and pinned at 2.7.2, the version spike S5 tested: `taglib-wasm` implements `TagWriter`. One-line justification: *the only maintained JavaScript tag writer that round-trips all five formats, unknown frames included, with no native build.*
 - **Process.** It runs in a `tagger` utility process, never in main. The process starts on demand and closes after 60 s idle; init costs about 45 ms. Main resolves each track's path, then sends the path and the new values. The tagger returns the new size and mtime.
 - **Atomic write.**
   1. Resolve symlinks.
@@ -236,7 +236,7 @@ Evidence at 50,000 rows and 5 columns unless noted (RAC → fallback):
   - React Aria's `DropZone` reads it as one text item with those two types, the same types RAC's `useDrag` writes for a single item (it adds only its own JSON copy).
 - **Row height** is fixed per list, taken from a token.
 - **Keyboard and screen-reader route for drags:** every drag action is also a command (Add to queue, Play next, Add to playlist…), reachable from the context menu and the palette.
-- **Dependency:** proposed, pending the maintainer's approval of the dependency: `@tanstack/react-virtual`, pinned to an exact version (MIT; its only dependency is `@tanstack/virtual-core`). One-line justification: *React Aria's `Virtualizer` misses the scroll, memory and latency budgets at 50,000 rows; this is the headless windowing library phase 0 named as the fallback, and it adds no UI or styles.*
+- **Dependency:** approved by the maintainer on 2026-12-16: `@tanstack/react-virtual`, pinned to an exact version (MIT; its only dependency is `@tanstack/virtual-core`). One-line justification: *React Aria's `Virtualizer` misses the scroll, memory and latency budgets at 50,000 rows; this is the headless windowing library phase 0 named as the fallback, and it adds no UI or styles.*
 
 **Consequences.**
 - **Nusic now owns large-list behavior:** grid semantics, the selection model, roving focus and keys for those lists. Each needs tests:

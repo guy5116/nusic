@@ -96,12 +96,12 @@ Create these scripts in milestone 0.1 and keep this table true.
 |---|---|
 | Shell | Electron, latest stable; stay within the three supported majors |
 | Build | electron-vite, TypeScript strict |
-| UI | React 19; React Aria Components for accessible primitives, virtualized tables and drag-and-drop |
+| UI | React 19; React Aria Components for accessible primitives and drag-and-drop; @tanstack/react-virtual for virtualized lists (ADR-010) |
 | State / routing | Zustand / wouter |
 | Styling | CSS Modules + CSS custom properties (tokens); no Tailwind |
 | Animation / icons | Motion + View Transitions / Phosphor |
 | Database | SQLite (better-sqlite3) + Drizzle migrations, WAL, FTS5 |
-| Tags | music-metadata (read); writer chosen by spike S5 behind a `TagWriter` interface |
+| Tags | music-metadata (read); taglib-wasm, pinned, behind a `TagWriter` interface in the tagger utility (write; ADR-009) |
 | Validation / i18n | zod / i18next |
 | Files | chokidar |
 | Tests | Vitest, React Testing Library, fast-check, Playwright (`_electron`) |
