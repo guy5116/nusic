@@ -213,6 +213,7 @@
     "count_one": "{{count, number}} song in your library.",
     "count_other": "{{count, number}} songs in your library.",
     "countHint": "Browsing arrives in a later version.",
+    "recent": "Recently added",
     "folders": {
       "title": "Library folders",
       "body": "Nusic indexes the music in these folders and keeps watching them. Your files stay where they are.",

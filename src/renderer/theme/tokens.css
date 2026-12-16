@@ -19,6 +19,10 @@
   --accent: oklch(0.8 0.14 70);
   --accent-contrast: oklch(0.2 0.02 70);
 
+  /* Album art placeholder: no cover, not ready yet, or one that couldn't be read */
+  --art-placeholder-bg: var(--surface-2);
+  --art-placeholder-fg: var(--text-2);
+
   /* Radius, spacing */
   --radius-1: 6px;
   --radius-2: 10px;

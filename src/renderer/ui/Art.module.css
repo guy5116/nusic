@@ -1,0 +1,16 @@
+.art {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  aspect-ratio: 1;
+  border-radius: var(--radius-art);
+  background: var(--art-placeholder-bg);
+  color: var(--art-placeholder-fg);
+  box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--text-0) 6%, transparent);
+  object-fit: cover;
+}
+
+.icon {
+  width: 34%;
+  height: 34%;
+}
