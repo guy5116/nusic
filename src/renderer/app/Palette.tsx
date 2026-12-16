@@ -29,6 +29,7 @@ import {
 import type { SearchResult } from '../../shared/library';
 import { paletteArgs, REACHED_BY } from '../../shared/palette';
 import { settingList } from '../../shared/settings';
+import { BUILTIN_THEMES } from '../../shared/theme/theme';
 import { onUiCommand } from '../commands';
 import { bindingTitle, keyContext, shortcutOf, useKeymap } from '../keymap';
 import { listAt } from '../lists';
@@ -259,6 +260,16 @@ export function staticEntries(
       title: `${t('cmd.library.removeFolder')}: ${root.name}`,
       run: () => {
         dispatch('library.removeFolder', { rootId: root.id });
+      },
+    });
+  // Each theme, as the menu's Theme submenu offers them (6.1).
+  for (const id of BUILTIN_THEMES.keys())
+    out.push({
+      key: `theme:${id}`,
+      kind: 'command',
+      title: `${t('cmd.view.setTheme')}: ${t(`theme.${id}`)}`,
+      run: () => {
+        dispatch('view.setTheme', { id });
       },
     });
   return out;

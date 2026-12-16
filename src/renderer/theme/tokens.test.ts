@@ -42,6 +42,7 @@ const LAYOUT = [
   '--queue-row-height',
   '--tree-row-height',
   '--sidebar-row-height',
+  '--palette-row-height',
 ];
 
 const variants = [...BUILTIN_THEMES.keys()].flatMap((id) =>

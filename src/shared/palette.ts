@@ -56,4 +56,8 @@ export const REACHED_BY: Readonly<Record<string, string>> = {
   'downloads.move': 'palette: a queued download (Move to top)',
   'nav.go': 'palette: views, albums, artists, playlists, settings',
   'library.removeFolder': 'palette: a library folder',
+  'view.setTheme': 'palette: themes',
+  'import.lookUp': 'import.openSheet',
+  'find.search': 'find.open',
+  'find.preview': 'find.open',
 };
