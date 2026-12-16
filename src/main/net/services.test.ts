@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { NET_SERVICES, serviceFor, sourceOf } from './services';
+import { isStreaming, NET_SERVICES, serviceFor, sourceOf } from './services';
 
 describe('host registry', () => {
   // The net client's hosts must match services.md §1 exactly. Rows for yt-dlp traffic
@@ -22,7 +22,27 @@ describe('host registry', () => {
   it('matches hosts exactly and per purpose', () => {
     expect(serviceFor('archive.org', 'thumbnail')).toBe('thumbnails');
     expect(serviceFor('archive.org', 'cover-art')).toBe('coverArtArchive');
-    expect(serviceFor('ia800.us.archive.org', 'cover-art')).toBeNull();
+    expect(serviceFor('api.github.com', 'lyrics')).toBeNull();
+  });
+
+  // Cover Art Archive images and item thumbnails redirect to archive.org's data nodes (ADR-130).
+  it('reaches archive.org data nodes for covers and thumbnails, and nothing like them', () => {
+    expect(serviceFor('ia801600.us.archive.org', 'cover-art')).toBe('coverArtArchive');
+    expect(serviceFor('dn710004.ca.archive.org', 'cover-art')).toBe('coverArtArchive');
+    expect(serviceFor('ia800.us.archive.org', 'thumbnail')).toBe('thumbnails');
+    for (const host of [
+      'ia800.us.archive.org.evil.example',
+      'evil.us.archive.org',
+      'ia800.archive.org',
+      'xia800.us.archive.org',
+      'ia800.eu.archive.org',
+    ])
+      expect(serviceFor(host, 'cover-art')).toBeNull();
+    expect(serviceFor('ia801600.us.archive.org', 'musicbrainz')).toBeNull();
+    expect(serviceFor('ia801600.us.archive.org', 'tool-download')).toBeNull();
+  });
+
+  it('refuses hosts outside their purpose', () => {
     expect(serviceFor('api.github.com', 'lyrics')).toBeNull();
     expect(serviceFor('API.GITHUB.COM', 'update-check')).toBeNull(); // the URL parser lowercases first
   });
@@ -41,5 +61,18 @@ describe('host registry', () => {
     ['xn--outube-vrf.com', 'other'],
   ])('classifies %s as %s', (host, source) => {
     expect(sourceOf(host)).toBe(source);
+  });
+
+  it.each([
+    ['open.spotify.com', true],
+    ['spotify.link', true],
+    ['music.apple.com', true],
+    ['listen.tidal.com', true],
+    ['www.deezer.com', true],
+    ['apple.com', false],
+    ['notspotify.com', false],
+    ['www.youtube.com', false],
+  ])('%s is a streaming service: %s', (host, yes) => {
+    expect(isStreaming(host)).toBe(yes);
   });
 });

@@ -9,10 +9,10 @@ Every host Nusic or its tools contact is listed here, in the net client's allowl
 | yt-dlp → YouTube, YouTube Music | `youtube.com`, `music.youtube.com`, `googlevideo.com` and related | Downloads, resolving links, candidate search (YouTube web search, one request each; ADR-012) | None (cookies opt-in per job) | Shared budget of 240 requests/hour; job starts 5–10 s apart; backoff | When the user imports or searches |
 | yt-dlp → SoundCloud, Bandcamp, Internet Archive | Their own domains | Downloads | None | Own budget per source | When the user imports |
 | SponsorBlock (via yt-dlp) | `sponsor.ajay.app` | Trimming non-music sections | None; sends a hash prefix of the video ID | One call per video | Asked in onboarding; off until answered |
-| Remote thumbnails | `i.ytimg.com`, `lh3.googleusercontent.com`, `i1.sndcdn.com`, `f4.bcbits.com`, `archive.org` | Preview cards, candidates, fallback cover art | None | 5 MB cap, cached | With imports and search |
+| Remote thumbnails | `i.ytimg.com`, `lh3.googleusercontent.com`, `i1.sndcdn.com`, `f4.bcbits.com`, `archive.org`, and archive.org's numbered data nodes such as ia801600.us.archive.org (ADR-130) | Preview cards, candidates, fallback cover art | None | 5 MB cap, cached | With imports and search |
 | Spotify Web API | `accounts.spotify.com`, `api.spotify.com` | Playlist and library metadata | The user's own Client ID, PKCE | `Retry-After`, caching | Off until connected |
 | MusicBrainz | `musicbrainz.org` | Tag enrichment, ISRC and alias lookup | None | ≤ 1 request/s, identifying User-Agent | Asked in onboarding |
-| Cover Art Archive | `coverartarchive.org`, `archive.org` | Album art | None | Cache permanently | With MusicBrainz |
+| Cover Art Archive | `coverartarchive.org`, `archive.org`, and archive.org's numbered data nodes such as dn710004.ca.archive.org, where its images redirect (ADR-130) | Album art | None | Cache permanently | With MusicBrainz |
 | LRCLIB | `lrclib.net` | Lyrics | None | Identifying User-Agent, cache | Asked in onboarding |
 | AcoustID | `api.acoustid.org` | Identifying untagged files | Application key | ≤ 3 requests/s | Off |
 | ListenBrainz | `api.listenbrainz.org` | Scrobbling, playlists, history import | User token | Batching, offline queue | Off |

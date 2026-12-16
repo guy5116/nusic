@@ -159,6 +159,11 @@ describe('import URL screening: tricky forms', () => {
     ['-o/etc/x', 'IMPORT_URL_INVALID'],
     ['http://0x1ffffffff/', 'IMPORT_URL_INVALID'],
     ['', 'IMPORT_URL_INVALID'],
+    // Streaming services are metadata sources only (CLAUDE.md hard rules), never "Other".
+    ['https://open.spotify.com/track/abc', 'IMPORT_URL_STREAMING'],
+    ['https://music.apple.com/us/album/x/1', 'IMPORT_URL_STREAMING'],
+    ['https://listen.tidal.com/album/1', 'IMPORT_URL_STREAMING'],
+    ['https://www.deezer.com/track/1', 'IMPORT_URL_STREAMING'],
   ])('refuses %s', (raw, expected) => {
     expect(code(screenUrl(raw, false))).toBe(expected);
   });

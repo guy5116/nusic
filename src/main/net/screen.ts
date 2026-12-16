@@ -5,7 +5,7 @@
 import { lookup as dnsLookup } from 'node:dns/promises';
 import { BlockList, isIP } from 'node:net';
 import { err, ok, type Result } from '../../shared/result';
-import { sourceOf, type Source } from './services';
+import { isStreaming, sourceOf, type Source } from './services';
 
 export interface ScreenedUrl {
   href: string;
@@ -100,6 +100,7 @@ export function screenUrl(raw: string, allowLocal: boolean): Result<ScreenedUrl>
   const literal = host.startsWith('[') ? host.slice(1, -1) : host;
   if (isIP(literal) !== 0 && refused(allowLocal, classifyAddress(literal)))
     return err('IMPORT_URL_LOCAL', 'error.importUrl.local');
+  if (isStreaming(host)) return err('IMPORT_URL_STREAMING', 'error.importUrl.streaming');
   return ok({ href: url.href, host, source: sourceOf(host) });
 }
 
