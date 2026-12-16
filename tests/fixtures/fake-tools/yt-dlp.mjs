@@ -14,6 +14,7 @@
 //   thumb <name>  copies thumb.jpg to <name>, when --write-thumbnail was passed
 //   mp3 <line>    runs <line> only when --audio-format mp3 was passed; `original <line>` only
 //                 when no --audio-format was (the Original format, phase-2 §2.4)
+//   split <line>  runs <line> only when --split-chapters was passed
 //   sleep <s>     waits in a child process, so a cancel must kill the whole tree
 //   exit <code>
 //   once <line>   runs <line> only the first time this scenario file runs for this link
@@ -62,7 +63,8 @@ async function main() {
     const converting = args.includes('--audio-format');
     if ((raw.startsWith('mp3 ') && !converting) || (raw.startsWith('original ') && converting))
       continue;
-    const line = raw.replace(/^(?:once|mp3|original) /, '');
+    if (raw.startsWith('split ') && !args.includes('--split-chapters')) continue;
+    const line = raw.replace(/^(?:once|mp3|original|split) /, '');
     const space = line.indexOf(' ');
     const [verb, rest] = space < 0 ? [line, ''] : [line.slice(0, space), line.slice(space + 1)];
     if (verb === 'out') await write(process.stdout, rest);

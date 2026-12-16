@@ -2,7 +2,15 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { helpFlags, YTDLP_FLAGS } from '../tools/ytdlp-flags';
-import { downloadArgs, isLive, isPlaylist, parseLine, ResolveSchema, resolveArgs } from './ytdlp';
+import {
+  downloadArgs,
+  isLive,
+  isPlaylist,
+  MAX_ENTRIES,
+  parseLine,
+  ResolveSchema,
+  resolveArgs,
+} from './ytdlp';
 
 const fixtures = join(import.meta.dirname, '../../../tests/fixtures');
 const scenario = (name: string): string[] =>
@@ -32,7 +40,19 @@ describe('yt-dlp arguments (ytdlp-runner.md §1)', () => {
     downloadArgs(opts, url),
     downloadArgs({ ...opts, deno: '/d/deno' }, url),
     downloadArgs({ ...opts, format: 'original' }, url),
+    downloadArgs({ ...opts, sponsorblock: true, splitChapters: true }, url),
   ];
+
+  it('cut SponsorBlock segments and split by chapters only when asked (phase-2 §2.5)', () => {
+    const plain = downloadArgs(opts, url);
+    expect(plain).toContain('--no-sponsorblock');
+    expect(plain).not.toContain('--split-chapters');
+    expect(plain).not.toContain('--sponsorblock-remove');
+    const both = lists[4] ?? [];
+    expect(both.join(' ')).toContain('--sponsorblock-remove music_offtopic');
+    expect(both).not.toContain('--no-sponsorblock');
+    expect(both).toContain('--split-chapters');
+  });
 
   it('convert to MP3 at the chosen quality, or keep the original stream, with the thumbnail', () => {
     const after = (args: string[], flag: string): string | undefined =>
@@ -126,5 +146,24 @@ describe('parseLine', () => {
     expect([isPlaylist(ok), isLive(ok), ok.duration]).toEqual([false, false, 32.35]);
     expect(isPlaylist(parse('playlist.resolve'))).toBe(true);
     expect(isLive(parse('live.resolve'))).toBe(true);
+  });
+
+  it('reads the entries of a captured playlist and the chapters of an item', () => {
+    const parse = (name: string) => ResolveSchema.parse(JSON.parse(scenario(name)[0] ?? ''));
+    const ia = parse('ia-chopin.resolve');
+    expect(ia.entries).toHaveLength(104);
+    expect(ia.entries?.[0]).toMatchObject({
+      id: 'musopen-chopin/Allegro de Concert Op. 46 in A Major.m4a',
+      track: 'Allegro de concert, Op. 46 in A major',
+    });
+    expect(ia.entries?.[0]?.url).toMatch(/^https:\/\/archive\.org\/download\/musopen-chopin\//);
+    const ch = parse('chapters.resolve');
+    expect(ch.chapters?.map((c) => c.title)).toEqual(['Opening', 'Middle Part', 'Finale']);
+  });
+
+  it('keeps the entries that parse, and at most MAX_ENTRIES', () => {
+    const many = Array.from({ length: MAX_ENTRIES + 5 }, (_, i) => ({ id: `e${i}` }));
+    const r = ResolveSchema.parse({ id: 'p', entries: [{ title: 'no id' }, ...many] });
+    expect(r.entries).toHaveLength(MAX_ENTRIES - 1);
   });
 });

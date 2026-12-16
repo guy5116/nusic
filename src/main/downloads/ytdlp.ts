@@ -48,10 +48,14 @@ export const resolveArgs = (o: CommonOptions, url: string): string[] => [
   url,
 ];
 
-/** What a download is saved as; each job keeps what it was queued with (ADR-121). */
+/** What a download is saved as and how; each job keeps what it was queued with (ADR-121). */
 export interface FormatOptions {
   format: DownloadFormat;
   mp3Quality: Mp3Quality;
+  /** Cut SponsorBlock's non-music sections (phase-2 §2.5): contacts sponsor.ajay.app. */
+  sponsorblock?: boolean;
+  /** One file per chapter (phase-2 §2.4 step 1); only for an item with chapters. */
+  splitChapters?: boolean;
 }
 
 /** yt-dlp's `--audio-quality`: LAME VBR levels, or a constant bitrate. */
@@ -110,7 +114,8 @@ export const downloadArgs = (o: DownloadOptions & FormatOptions, url: string): s
   '--write-thumbnail',
   '--convert-thumbnails',
   'jpg',
-  '--no-sponsorblock',
+  ...(o.sponsorblock ? ['--sponsorblock-remove', 'music_offtopic'] : ['--no-sponsorblock']),
+  ...(o.splitChapters ? ['--split-chapters'] : []),
   // `?`: an item without a live status (most sites but YouTube) passes (ADR-101).
   '--match-filters',
   '!is_live & live_status!=?is_upcoming',
@@ -140,10 +145,38 @@ export const downloadArgs = (o: DownloadOptions & FormatOptions, url: string): s
 
 const text = z.string().max(10_000);
 const num = z.number().nonnegative();
+const texts = z.array(text).max(100);
+const int = z.number().int().nonnegative();
+/**
+ * Every field but the ID only enriches: one that doesn't fit (a fractional track number, a
+ * hundred and one genres) is dropped, never the whole line, so a finished download isn't lost.
+ */
+const meta = <T extends z.ZodType>(s: T) => s.nullish().catch(null);
+
+/** The most playlist entries a preview lists (security.md threat 17). */
+export const MAX_ENTRIES = 5000;
+
+/** One item of a playlist: flat (YouTube: an ID, a link, a title) or full (Internet Archive). */
+const EntrySchema = z.object({
+  id: text,
+  url: meta(text),
+  webpage_url: meta(text),
+  title: meta(text),
+  track: meta(text),
+  duration: meta(num),
+  channel: meta(text),
+  uploader: meta(text),
+});
+export type Entry = z.infer<typeof EntrySchema>;
+
+const ChapterSchema = z.object({ start_time: num, end_time: num, title: meta(text) });
+export type Chapter = z.infer<typeof ChapterSchema>;
 
 /**
- * `-J` output. A playlist's entries are not needed until 2.5. The artist fields feed the fuzzy
- * duplicate guard; `filesize` is there when the item is one file (ADR-113).
+ * `-J` output: one item, or a playlist with its entries. The artist and album fields feed the
+ * guards, the preview card and its naming preview; `filesize` is there when the item is one file
+ * (ADR-113); `chapters` say how an item splits (phase-2 §2.4 step 1). Entries that don't parse
+ * are left out, and at most MAX_ENTRIES are kept.
  */
 export const ResolveSchema = z.object({
   _type: z.string().optional(),
@@ -158,6 +191,28 @@ export const ResolveSchema = z.object({
   filesize: num.nullish(),
   is_live: z.boolean().nullish(),
   live_status: z.string().nullish(),
+  webpage_url: meta(text),
+  album: meta(text),
+  album_artist: meta(text),
+  album_artists: meta(texts),
+  track_number: meta(int),
+  disc_number: meta(int),
+  genre: meta(text),
+  genres: meta(texts),
+  release_year: meta(int),
+  release_date: meta(text),
+  thumbnail: meta(text),
+  thumbnails: meta(z.array(z.object({ url: text })).max(500)),
+  playlist_count: meta(int),
+  chapters: meta(z.array(ChapterSchema).max(1000)),
+  entries: meta(
+    z.array(z.unknown()).transform((xs) =>
+      xs.slice(0, MAX_ENTRIES).flatMap((x) => {
+        const e = EntrySchema.safeParse(x);
+        return e.success ? [e.data] : [];
+      }),
+    ),
+  ),
 });
 export type Resolved = z.infer<typeof ResolveSchema>;
 
@@ -174,13 +229,6 @@ const ProgressSchema = z.object({
   eta: num.nullish(),
 });
 const PpSchema = z.object({ status: z.string(), postprocessor: z.string() });
-const texts = z.array(text).max(100);
-const int = z.number().int().nonnegative();
-/**
- * Every field but the ID only enriches: one that doesn't fit (a fractional track number, a
- * hundred and one genres) is dropped, never the whole line, so a finished download isn't lost.
- */
-const meta = <T extends z.ZodType>(s: T) => s.nullish().catch(null);
 export const DoneSchema = z.object({
   id: text,
   title: meta(text),

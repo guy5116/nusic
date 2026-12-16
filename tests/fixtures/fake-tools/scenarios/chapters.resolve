@@ -1,0 +1,4 @@
+# An item with three chapters, captured from yt-dlp 2026.12.12 (`-J --load-info-json`) on a
+# generated 6 s tone served from 127.0.0.1, so no site was contacted. Only the link is edited.
+out {"_type": "video", "id": "nusicChapters", "title": "Nusic Test Band - Generated Suite (Full Album)", "duration": 6.0, "uploader": "Nusic Test Band", "channel": "Nusic Test Band", "chapters": [{"start_time": 0.0, "end_time": 2.0, "title": "Opening"}, {"start_time": 2.0, "end_time": 4.0, "title": "Middle Part"}, {"start_time": 4.0, "end_time": 6.0, "title": "Finale"}], "extractor": "generic", "extractor_key": "Generic", "webpage_url": "https://archive.org/details/nusic-chapters", "_version": {"version": "2026.12.12"}}
+exit 0

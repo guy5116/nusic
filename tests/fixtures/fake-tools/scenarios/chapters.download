@@ -1,0 +1,21 @@
+# The same item downloaded as MP3 V0 with --split-chapters, captured as above. yt-dlp keeps the
+# unsplit file next to the chapter files; `split` lines run only when --split-chapters was passed.
+thumb nusicChapters.jpg
+audio nusicChapters.mp3
+err NUSIC_PP {"status": "started", "postprocessor": "ThumbnailsConvertor", "_default_template": "ThumbnailsConvertor started"}
+err NUSIC_PP {"status": "finished", "postprocessor": "ThumbnailsConvertor", "_default_template": "ThumbnailsConvertor finished"}
+# The download takes a moment after the thumbnail; without it the two pipes race (ADR-101).
+sleep 0.2
+out NUSIC_PROGRESS {"status": "downloading", "downloaded_bytes": 1024, "total_bytes": 97010, "tmpfilename": "@STAGING@/.tmp/nusicChapters.mp3.part", "filename": "@STAGING@/.tmp/nusicChapters.mp3", "eta": null, "speed": null, "elapsed": 0.0013742446899414062, "ctx_id": null, "_eta_str": "Unknown", "_speed_str": " Unknown B/s", "_percent": 1.0555612823420266, "_percent_str": "  1.1%", "_total_bytes_str": "  94.74KiB", "_total_bytes_estimate_str": "       N/A", "_downloaded_bytes_str": "   1.00KiB", "_elapsed_str": "00:00:00", "_default_template": "  1.1% of   94.74KiB at  Unknown B/s ETA Unknown"}
+out NUSIC_PROGRESS {"downloaded_bytes": 97010, "total_bytes": 97010, "filename": "@STAGING@/.tmp/nusicChapters.mp3", "status": "finished", "elapsed": 0.001888275146484375, "ctx_id": null, "speed": 51374928.16161616, "_speed_str": "48.99MiB/s", "_total_bytes_str": "  94.74KiB", "_elapsed_str": "00:00:00", "_percent": 100.0, "_percent_str": "100.0%", "_default_template": "100% of   94.74KiB in 00:00:00 at 48.99MiB/s"}
+err NUSIC_PP {"status": "started", "postprocessor": "ExtractAudio", "_default_template": "ExtractAudio started"}
+err NUSIC_PP {"status": "finished", "postprocessor": "ExtractAudio", "_default_template": "ExtractAudio finished"}
+split audio nusicChapters.001.mp3
+split audio nusicChapters.002.mp3
+split audio nusicChapters.003.mp3
+split err NUSIC_PP {"status": "started", "postprocessor": "SplitChapters", "_default_template": "SplitChapters started"}
+split err NUSIC_PP {"status": "finished", "postprocessor": "SplitChapters", "_default_template": "SplitChapters finished"}
+err NUSIC_PP {"status": "started", "postprocessor": "MoveFiles", "_default_template": "MoveFiles started"}
+err NUSIC_PP {"status": "finished", "postprocessor": "MoveFiles", "_default_template": "MoveFiles finished"}
+out NUSIC_DONE {"id": "nusicChapters", "title": "Nusic Test Band - Generated Suite (Full Album)", "duration": 6.0, "channel": "Nusic Test Band", "uploader": "Nusic Test Band", "webpage_url": "https://archive.org/details/nusic-chapters", "filepath": "@STAGING@/nusicChapters.mp3"}
+exit 0
