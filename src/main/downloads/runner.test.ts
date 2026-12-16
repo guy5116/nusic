@@ -1,17 +1,19 @@
-// The runner against the fake yt-dlp (ADR-100), which replays captured output from a POSIX shell
-// script, and against the system ffmpeg for tagging. Windows has neither, so these skip there.
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync } from 'node:fs';
+// The runner against the fake yt-dlp (ADR-100), which replays captured output, and against the
+// real ffmpeg for tagging.
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parseFile } from 'music-metadata';
 import { describe, expect, it, vi } from 'vitest';
-import { fakeTree, FAKE_AUDIO } from '../../../tests/fixtures/fake-tools/install';
+import { fakeTree, FAKE_AUDIO, testFfmpegDir } from '../../../tests/fixtures/fake-tools/install';
 import { toolEnv } from '../tools/env';
 import { downloadUrl, resolveUrl, tagMp3, TIMEOUTS, type Timeouts } from './runner';
 import { downloadArgs, resolveArgs } from './ytdlp';
 
-const POSIX = process.platform !== 'win32';
-const FFMPEG = '/usr/bin/ffmpeg';
+const ffmpegDir = testFfmpegDir();
+const FFMPEG = ffmpegDir
+  ? join(ffmpegDir, process.platform === 'win32' ? 'ffmpeg.exe' : 'ffmpeg')
+  : '';
 
 function setup(): {
   exe: string;
@@ -28,7 +30,7 @@ function setup(): {
   mkdirSync(tmp, { recursive: true });
   const env = toolEnv({ userData: dir, tmpDir: tmp, toolDirs: [] });
   const ac = new AbortController();
-  const o = { deno: null, cacheDir: join(dir, 'cache'), ffmpegDir: '/usr/bin', staging, tmp };
+  const o = { deno: null, cacheDir: join(dir, 'cache'), ffmpegDir: ffmpegDir ?? '', staging, tmp };
   return {
     exe,
     staging,
@@ -53,10 +55,11 @@ const alive = (pid: number): boolean => {
   }
 };
 
-const quick: Timeouts = { resolveMs: 5_000, stallMs: 400, ppMinMs: 3_000 };
+// Room for a cold start of the fake's Node.js, which can take a second on Windows CI.
+const quick: Timeouts = { resolveMs: 10_000, stallMs: 1_500, ppMinMs: 8_000 };
 const IA = 'https://archive.org/details/musopen-chopin/Prelude+Op.+28+no.+14.mp3';
 
-describe.skipIf(!POSIX)('downloads runner (fake yt-dlp)', () => {
+describe('downloads runner (fake yt-dlp)', () => {
   it('resolves, then downloads through every stage to the NUSIC_DONE report', async () => {
     const s = setup();
     const resolved = await resolveUrl(s.exe, s.args(IA).resolve, s.ctx);
@@ -102,7 +105,7 @@ describe.skipIf(!POSIX)('downloads runner (fake yt-dlp)', () => {
       s.exe,
       s.args('https://archive.org/details/nusic-slow-pp').download,
       { ...s.ctx, durationS: 1, onStage: () => undefined },
-      quick, // the post-processor is silent for 1 s, over twice the stall timeout
+      quick, // the post-processor is silent for 3 s, twice the stall timeout
     );
     expect(r.ok).toBe(true);
   });
@@ -120,7 +123,7 @@ describe.skipIf(!POSIX)('downloads runner (fake yt-dlp)', () => {
       ok: false,
       error: { code: 'TIMEOUT', messageKey: 'error.download.timeout' },
     });
-    expect(Date.now() - t0).toBeLessThan(5_000);
+    expect(Date.now() - t0).toBeLessThan(10_000);
     const pids = s.log().map((l) => Number(l.split(' ')[0]));
     expect(pids).toHaveLength(2); // the script and its sleep
     await vi.waitFor(() => {
@@ -153,7 +156,7 @@ describe.skipIf(!POSIX)('downloads runner (fake yt-dlp)', () => {
   });
 });
 
-describe.skipIf(!POSIX || !existsSync(FFMPEG))('tagMp3 (system ffmpeg)', () => {
+describe.skipIf(!ffmpegDir)('tagMp3 (real ffmpeg)', () => {
   it('replaces the tags and keeps the audio frames and the Xing/LAME header', async () => {
     const s = setup();
     const out = join(s.staging, 'tagged.mp3');

@@ -30,6 +30,8 @@ const log = logger('downloads');
 
 export interface DownloadsDeps {
   userData: string;
+  /** Settles once the tool manager has looked for every binary at startup. */
+  toolsReady: Promise<void>;
   sqlite: Database.Database;
   tools: Pick<ToolManager, 'resolve' | 'status'>;
   library: Pick<Library, 'managedRoot' | 'index'>;
@@ -99,6 +101,7 @@ export function createDownloads(deps: DownloadsDeps): { stop(): void } {
       'ffprobe',
       ...(youtube ? ['deno' as const] : []),
     ];
+    await deps.toolsReady;
     const found = new Map<ToolBinary, string>();
     for (const binary of need) {
       const r = await deps.tools.resolve(binary);
@@ -209,9 +212,18 @@ export function createDownloads(deps: DownloadsDeps): { stop(): void } {
       };
 
       const resolved = await resolveUrl(tools.ytdlp, resolveArgs(o, url), ctx, timeouts);
-      if (!resolved.ok) { finish(resolved.error); return; }
-      if (isPlaylist(resolved.value)) { finish(fail('PLAYLIST', 'error.download.playlist')); return; }
-      if (isLive(resolved.value)) { finish(fail('LIVE', 'error.download.live')); return; }
+      if (!resolved.ok) {
+        finish(resolved.error);
+        return;
+      }
+      if (isPlaylist(resolved.value)) {
+        finish(fail('PLAYLIST', 'error.download.playlist'));
+        return;
+      }
+      if (isLive(resolved.value)) {
+        finish(fail('LIVE', 'error.download.live'));
+        return;
+      }
       update(c, { stage: 'downloading', title: tagText(resolved.value.title ?? '') || null });
 
       const done = await downloadUrl(
@@ -227,25 +239,43 @@ export function createDownloads(deps: DownloadsDeps): { stop(): void } {
         },
         timeouts,
       );
-      if (!done.ok) { finish(done.error); return; }
+      if (!done.ok) {
+        finish(done.error);
+        return;
+      }
 
       update(c, { stage: 'tagging', progress: null });
       const staged = await stagedMp3(staging);
-      if (!staged) { finish(fail('NOTHING_DOWNLOADED', 'error.download.nothing')); return; }
+      if (!staged) {
+        finish(fail('NOTHING_DOWNLOADED', 'error.download.nothing'));
+        return;
+      }
       const meta = trackMeta(done.value);
       const tagged = join(tmp, 'tagged.mp3');
       const tag = await tagMp3(tools.ffmpeg, staged, tagged, meta, ctx);
-      if (!tag.ok) { finish(tag.error); return; }
-      if (signal.aborted) { finish(CANCELED); return; }
+      if (!tag.ok) {
+        finish(tag.error);
+        return;
+      }
+      if (signal.aborted) {
+        finish(CANCELED);
+        return;
+      }
 
       // From here on the file goes into the library; a cancel no longer applies.
       update(c, { stage: 'filing', title: meta.title, artist: meta.artist || null });
       const filed = await fileInto(root.path, [meta.artist, 'Singles'], meta.title, 'mp3', tagged);
-      if (!filed.ok) { finish(filed.error); return; }
+      if (!filed.ok) {
+        finish(filed.error);
+        return;
+      }
 
       update(c, { stage: 'indexing' });
       const trackId = await deps.library.index(root.id, filed.value.rel);
-      if (trackId === null) { finish(fail('INDEX_FAILED', 'error.download.index')); return; }
+      if (trackId === null) {
+        finish(fail('INDEX_FAILED', 'error.download.index'));
+        return;
+      }
       deps.sqlite
         .prepare(
           `INSERT OR IGNORE INTO track_sources

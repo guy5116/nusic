@@ -146,7 +146,7 @@ export default tseslint.config(
       'src/main/tools/**/*.ts',
       'src/main/downloads/**/*.ts',
       'scripts/**/*.{ts,mjs}',
-      'tests/**/*.ts',
+      'tests/**/*.{ts,mjs}',
     ],
     rules: {
       'no-restricted-imports': ['error', { paths: bannedImports.paths.slice(2) }],

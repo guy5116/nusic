@@ -354,8 +354,12 @@ async function start(): Promise<void> {
   app.on('will-quit', () => {
     tools.stop();
   });
+  let toolsStarted = (): void => undefined;
   const downloads = createDownloads({
     userData,
+    toolsReady: new Promise<void>((resolve) => {
+      toolsStarted = resolve;
+    }),
     sqlite,
     tools,
     library: lib,
@@ -516,9 +520,12 @@ async function start(): Promise<void> {
   }
   await whenReady('ui');
   library.start();
-  tools.start().catch((e: unknown) => {
-    log.error('tool manager failed to start', e);
-  });
+  tools
+    .start()
+    .catch((e: unknown) => {
+      log.error('tool manager failed to start', e);
+    })
+    .finally(toolsStarted);
   await runActions(parseArgv(process.argv));
 }
 
