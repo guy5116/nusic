@@ -8,6 +8,7 @@
 //   npx tsx scripts/perf-browse.ts bare   <userData>         the same for a bare Electron window
 //   npx tsx scripts/perf-browse.ts scroll <userData>         frame work per scroll mode
 //   npx tsx scripts/perf-browse.ts keys   <userData>         keydown → paint per list key
+//   npx tsx scripts/perf-browse.ts analysis <userData>       loudness analysis: rate, CPU per process
 //
 // Frame work is main-thread time per frame: from the rAF timestamp to a MessageChannel task
 // that runs after the paint. Every userData is a scratch profile; never point it at your own.
@@ -22,7 +23,7 @@ import { launch, uiWindow } from '../tests/e2e/launch';
 
 const [mode, userData, arg] = process.argv.slice(2);
 if (!mode || !userData)
-  throw new Error('usage: perf-browse.ts scan|cold|memory|bare|scroll|keys <userData> …');
+  throw new Error('usage: perf-browse.ts scan|cold|memory|bare|scroll|keys|analysis <userData> …');
 
 /**
  * Proportional set size in MB (RSS would count shared pages once per process), split into
@@ -407,7 +408,90 @@ async function keys(): Promise<void> {
   }
 }
 
+/**
+ * Loudness analysis of a scanned library (phase-4 §4.2, [local]): throughput, and the CPU each
+ * app process uses while a track plays on repeat, during the analysis and after it.
+ */
+async function analysis(): Promise<void> {
+  const { app, ui } = await open();
+  try {
+    const all = await ui.evaluate(() =>
+      window.nusic.library.list({ source: { kind: 'all', sort: { by: 'title', desc: false } } }),
+    );
+    if (!all.ok) throw new Error(all.error.code);
+    await ui.evaluate(async (id) => {
+      await window.nusic.commands.dispatch({
+        id: 'player.repeat',
+        args: { mode: 'one' },
+        origin: 'palette',
+      });
+      await window.nusic.commands.dispatch({
+        id: 'playback.playTrack',
+        args: { trackId: id },
+        origin: 'palette',
+      });
+    }, all.value.ids[0] ?? 0);
+    const cpu = (): Promise<Record<string, number>> =>
+      app.evaluate(({ app: a, webContents }) => {
+        const pages = new Map(
+          webContents
+            .getAllWebContents()
+            .map(
+              (w) =>
+                [w.getOSProcessId(), new URL(w.getURL()).pathname.split('/')[1] ?? ''] as const,
+            ),
+        );
+        const out: Record<string, number> = {};
+        for (const m of a.getAppMetrics()) {
+          const kind = m.type === 'Browser' ? 'main' : (pages.get(m.pid) ?? m.name ?? m.type);
+          out[kind] = (out[kind] ?? 0) + m.cpu.percentCPUUsage;
+        }
+        return out;
+      });
+    const status = async () => {
+      const d = await ui.evaluate(() => window.nusic.diagnostics.get({}));
+      if (!d.ok) throw new Error(d.error.code);
+      return d.value.analysis;
+    };
+    const mean = (samples: Record<string, number>[]): Record<string, number> => {
+      const out: Record<string, number> = {};
+      for (const s of samples)
+        for (const [k, v] of Object.entries(s)) out[k] = (out[k] ?? 0) + v / samples.length;
+      return Object.fromEntries(Object.entries(out).map(([k, v]) => [k, +v.toFixed(2)]));
+    };
+    await cpu();
+    const start = await status();
+    const t = Date.now();
+    const during: Record<string, number>[] = [];
+    for (let s = start; s.pending > 0; s = await status()) {
+      await new Promise((r) => setTimeout(r, 5000));
+      during.push(await cpu());
+    }
+    const ms = Date.now() - t;
+    const after: Record<string, number>[] = [];
+    for (let i = 0; i < 6; i++) {
+      await new Promise((r) => setTimeout(r, 5000));
+      after.push(await cpu());
+    }
+    const end = await status();
+    console.log(
+      JSON.stringify({
+        tracks: end.done + end.failed - start.done - start.failed,
+        failed: end.failed,
+        workers: end.workers,
+        ms,
+        perSecond: +((1000 * (end.done - start.done)) / ms).toFixed(1),
+        cpuDuring: mean(during),
+        cpuAfter: mean(after),
+      }),
+    );
+  } finally {
+    await app.close();
+  }
+}
+
 if (mode === 'scan') await scan(arg ?? '');
+else if (mode === 'analysis') await analysis();
 else if (mode === 'cold') await cold(Number(arg ?? 5));
 else if (mode === 'memory') await memory();
 else if (mode === 'bare') await bare();
