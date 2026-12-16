@@ -118,6 +118,7 @@ The joins were measured on rendered and captured samples, by fitting the phase o
 - **Unverified:** M4A files carrying only `iTunSMPB` and no edit list, and Windows. FFmpeg's demuxer is the same on every platform, so Windows trimming should match, but its output latency will differ.
 - **Device latency dominates "audible" start time on Linux.** PipeWire's Pulse server reports 230–260 ms output latency for every `latencyHint` (`interactive` saves about 40 ms over `playback`). No approach can beat that floor, so click → audio budgets are measured to the first frame rendered by the graph, with `outputLatency` recorded separately (testing.md §8).
 - **Seeking.** A seek on a BufferDeck restarts the source at the new offset. A seek on the element before the handoff simply delays the handoff. Speed ≠ 1× still forces the element and disables gapless.
+- **Amended by ADR-018 (2026-12-15).** The ±20 ms window holds only for Exact-class tracks (WAV, FLAC, M4A, Opus) and for any track before its first seek. After a seek, `el.currentTime` can be off from the audio by up to 26 ms (CBR MP3), 0.5 s (Ogg Vorbis), about 1% of the duration (VBR MP3 with a Xing header; +1.37 s measured) or tens of seconds (MP3 without a Xing/VBRI header). After a seek on a Frame or Approximate track, the search window is widened by the class bound. After a seek on an Unbounded track, the handoff is skipped for that track and its boundary uses the crossfade fallback. Capture does not start right at a seek, because the first MP3 frame after one decodes to silence. A wider window costs proportionally more: about 0.6 G multiply-adds for ±3 s at 48 kHz, against 4 M for ±20 ms.
 
 Evidence: spikes/s2/README.md. `spikes/s2/page/analysis.mjs` is the seam-measurement method for the 4.1 tests.
 
@@ -276,9 +277,60 @@ Evidence: spikes/s4/README.md.
 
 **Decision.** CLAUDE.md stays short and points to `docs/spec/` files that are read on demand, not imported, so sessions load only what they need.
 
-## ADR-018 — Media protocol and seek accuracy · _to be decided by spike S3_
+## ADR-018 — Media protocol and seek accuracy
 
-Confirms manual Range handling and CORS for `nusic-media://` under Web Audio, and records the achievable seek accuracy per format (used by Phase 1's exit criteria).
+**Context.** All audio plays in the engine from `nusic-media://track/<id>`, served by a hand-rolled Range handler with a CORS echo, so that the `MediaElementAudioSourceNode` hears real samples (architecture.md §3). Phase 1 needs a seek-accuracy criterion per format.
+
+Spike S3 (`spikes/s3/`) drove the built app (Electron 45.7.0, Chromium 156, Linux, PipeWire) with generated 180 s fixtures. Each fixture has a tone burst at every whole second, and the burst's frequency identifies which second it is. Over the bursts runs a noise bed whose level changes, so VBR bitrates vary as they do in music. In the engine window, an `<audio crossOrigin>` element fed a Web Audio tap. The tap recorded the samples after each seek together with `currentTime`, and the spike compared them with the WAV master; the method's noise is ≤ 0.2 ms. It ran about 1,000 seeks: nine far targets per format, on one element and on fresh elements, plus sweeps in 2 s steps. Evidence:
+
+- **Requests.** Chromium's media loader only sends `GET` with an open-ended `Range: bytes=N-`. It never sends HEAD, closed ranges or multi-range requests.
+  - Small files (the 10 s fixtures, up to 160 KB) are fetched with one request.
+  - A larger file gets `bytes=0-`, then usually one request near the end (FFmpeg reads the MP4 `moov`, the last Ogg page, or trailing tags), then one per seek outside the buffered data. Each aborts the previous one.
+  - All were answered 206 with a correct `Content-Range`. After about 300 requests, half of them aborted, main held no open descriptors on the files.
+- **Edge cases, by `fetch` from the engine origin.** HEAD gets 200 with headers only. `bytes=0-99` gets 206 with 100 bytes. A suffix range gets the tail, and a range past the end is clamped. `bytes=<size>-` gets 416 with `Content-Range: bytes */<size>`. A multi-range request gets 200 with the full body, and an unknown ID gets 404. The page could read `Content-Range`, so the origin echo and the exposed headers work.
+- **`net.fetch('file://…')`** with `Range: bytes=100-199` returns the right 100 bytes, but as **200 with no `Content-Range` and no `Content-Length`**. An unsatisfiable range throws. A media element would take the slice for the whole file.
+- **CORS.** Without `crossOrigin`, the analyser peak is 0 and Chromium logs "MediaElementAudioSource outputs zeroes due to CORS access restrictions". With it, the peak is 0.400, the fixture's amplitude.
+- **Seek accuracy of the element deck.** `currentTime` reports the requested time exactly. The table shows how far it runs ahead of the audible position afterwards; the offset stays until the next seek:
+
+| Format | After a seek | From 0 | `duration` |
+|---|---|---|---|
+| WAV, FLAC, M4A (AAC), Opus | ≤ 0.2 ms | ≤ 0.1 ms (Opus −6.4 ms: pre-skip) | exact |
+| CBR MP3 | +23.0 ms (encoder delay) or −1.0 ms (delay − 1 frame) | ≤ 0.1 ms | exact |
+| VBR MP3, Xing/LAME header | +23 ms where the demuxer has already read the audio. **−149 ms … +1368 ms** on the first jump into unread audio (Xing TOC) | ≤ 0.1 ms | exact |
+| Ogg Vorbis | **depends on history:** −21.3 ms on far jumps; +356 → +64 ms over a run of short forward seeks; +491 ms near the end | ≤ 0.1 ms | exact |
+| VBR MP3, no Xing header | **−20 s … +44 s** | +23 ms (priming not trimmed) | **1003.7 s for a 180 s file** |
+
+- **MP3.** Chromium sets FFmpeg's fast-seek flag for MP3. A seek then jumps to a byte estimate and labels the frame it finds there with the requested time:
+  - With a Xing header, the estimate comes from its 100-entry table of contents, each entry quantized to 1/256 of the file. Without one, the estimate scales the byte offset by a duration guessed from the first frame's bitrate.
+  - The label ignores the encoder delay.
+  - Frames FFmpeg has already demuxed are indexed exactly and take priority. A region first reached by a TOC jump keeps that jump's error.
+
+  `spikes/s3/toc.ts` rebuilds the estimate from the file. It predicts every measured TOC error within 0.5 ms, once a constant one frame is added for interior entries. The web platform has no switch for fast seek.
+- **Render-quantum slips.** Under machine load, the element's clock moved one 128-frame quantum (2.7 ms) ahead of its audio and stayed there. This happened three times in about 1,000 segments, on FLAC and CBR MP3.
+- **Duration.** music-metadata with `duration: true` returns 180.024 s for the no-Xing file, by counting frames in 8 ms for 4.5 MB. Without `duration: true` it returns no duration for that file or for Ogg and Opus. A stream-copy remux (`ffmpeg -i in.mp3 -c:a copy out.mp3`) writes a Xing header with a TOC.
+
+**Decision.**
+1. **The protocol stays as built.** Range is parsed by hand: a single range gets 206 with `Content-Range`, `Content-Length` and `Accept-Ranges: bytes`. An unsatisfiable range gets 416 with `Content-Range: bytes */<size>`. A multi-range request gets 200 with the full body. HEAD gets the headers only. Allowed origins are echoed, with `Vary: Origin` and the range headers exposed, and the engine's media elements set `crossOrigin = 'anonymous'`. `net.fetch('file://…')` is never used to serve media.
+2. **Accuracy classes on the MediaElementDeck:**
+   - **Exact:** WAV, FLAC, M4A/AAC, Opus. Within 0.2 ms, plus rare 2.7 ms slips.
+   - **Frame:** CBR MP3. Within the encoder delay plus one frame (≤ 26 ms).
+   - **Approximate:** VBR MP3 with a Xing header, bounded by its TOC at about 1% of the duration. Also Ogg Vorbis, measured up to 0.5 s and dependent on history.
+   - **Unbounded:** MP3 without a Xing/VBRI header. Neither `duration` nor the position after a seek can be trusted.
+3. **Library duration wins.** The scanner parses with `duration: true`. The deck's `duration`, the progress bar and MediaSession `setPositionState` use the library's `duration_ms` whenever it is known, never the element's estimate.
+4. **Precise positions for Approximate and Unbounded tracks come from decoded audio.** Once a track is on a BufferDeck (ADR-008), seeks and position come from the buffer, which is sample-exact. Until then, the position is approximate within the class bound. Nusic does not try to correct Chromium's estimate: the error depends on FFmpeg internals and on seek history.
+5. **Phase 1 tests the classes** (spec changes below), with a frequency-coded 180 s seek fixture instead of the 10 s identical clicks.
+
+**Consequences.**
+- No handler change is required. Two nits do not affect Chromium, which never sends these ranges:
+  - An invalid range (`bytes=500-100`) or an unknown unit should be ignored and answered 200 (RFC 9110 §14.2), but the handler sends 416.
+  - The range unit is case-insensitive, but the handler treats `Bytes=` as invalid (416).
+- **ADR-008's handoff window does not hold after a seek.** The ±20 ms window around `el.currentTime` misses CBR MP3 (+23 ms), Vorbis (up to 0.5 s) and VBR MP3 (up to 1.4 s, or tens of seconds without Xing). After a seek on those tracks, the search must cover the class bound, or the handoff must be skipped until the next track. At the handoff, the shown position jumps to the true one. Also, the first MP3 frame after a seek decodes to silence (bit reservoir), so capture should not start right at a seek.
+- **Features that rely on position inherit the error until the handoff:** synced lyrics (4.7), A–B loops, resume and MPRIS position. Downloads default to MP3 V0 (STATUS decision #4), which is VBR with Xing, so they fall in the Approximate class. Flagged for the maintainer.
+- **Doctor (4.8) gains a check:** "MP3 without a seek header", fixed by an explicit, previewed lossless remux.
+- **A Chromium update can change MP3 and Vorbis seeking.** The Phase 1 test pins the classes and will notice.
+- **The 10 s identical-click fixtures cannot show errors of 0.5 s or more** (they alias), and they are too short to expose TOC error. They are replaced.
+
+Evidence: spikes/s3/README.md.
 
 ## ADR-019 — Dev-only style nonce for Vite's injected styles
 
@@ -339,6 +391,55 @@ Confirms manual Range handling and CORS for `nusic-media://` under Web Audio, an
 **Context.** security.md §9 asks for `npm audit` clean or triaged. `npm audit --omit=dev` reports 0 vulnerabilities. The full audit reports 17 (16 moderate, 1 high), all in build tooling: electron-builder's chain (`tar` ≤ 8.0.1 via `app-builder-lib` and `node-gyp`; `glob`, `minimatch`, `semver`, `@electron/asar`) and drizzle-kit's `@esbuild-kit` loader (old `esbuild` dev-server CORS issue). `npm audit signatures`: 175 verified attestations, no failures.
 **Decision.** Accept for now. None of these packages ship in the app. `tar` only extracts Electron headers and our own build output at package time; the esbuild issue needs its dev server, which drizzle-kit's `generate` never starts. The suggested "fixes" are downgrades (electron-builder 26.0.20, drizzle-kit 0.18.1) or a `tar` major electron-builder does not accept. `npm audit fix` applied the compatible updates.
 **Consequences.** Re-run at every milestone gate; revisit when electron-builder moves to `tar` 8.
+
+## ADR-030 — Removing a library root keeps its tracks (missing)
+
+**Context.** phase-1 §1.1: removing a root or unplugging a drive must not wipe play stats, and missing files stay until the user confirms removal (Doctor, 4.8). `tracks.root_id` is `NOT NULL`, so a root row cannot simply go.
+**Decision.** `library_roots.removed_at` soft-removes a root: it leaves the folder list, the watcher and `nusic-media://` containment, and its tracks get `missing_since`. Adding the same folder again revives the row, and the rescan clears `missing_since` for every file still there. An unreachable root (unplugged drive, deleted folder) is scanned as "every known file vanished", the same path as files deleted one by one.
+**Consequences.** Play counts, ratings and playlist membership survive both. Missing rows accumulate until the user removes them in 4.8.
+
+## ADR-031 — The managed folder is created on request; every root is watched
+
+**Context.** phase-1 §1.1: `managed` defaults to `~/Music/Nusic`, created only when the user picks managed. Choosing another managed location needs Phase 2's destination options.
+**Decision.** `library.addFolder { mode: 'managed' }` creates `<Music>/Nusic` (Electron's `music` path) and adds it; `watched` opens the native folder picker. The "Create the Nusic folder" button shows only while no managed root exists. Both modes are watched for changes: the mode only governs whether Nusic may reorganize files.
+**Consequences.** Picking a different managed folder waits for Phase 2.
+
+## ADR-032 — Renderers get display-only paths and never send one
+
+**Context.** architecture.md §1: renderers never receive a path they can open. The folder list and the "Couldn't import" list must still tell the user which folder or file is meant.
+**Decision.** `library.roots` returns each root's path with the home directory shown as `~`, and `library.issues` returns paths relative to their root, for display only. No channel or command accepts a path from a renderer: folders come from main's native picker, roots are addressed by ID, audio by track ID through `nusic-media://`. Diagnostics shows folder names, never full paths.
+**Consequences.** A compromised renderer learns folder names it could already see on screen and gains no new file access.
+
+## ADR-033 — The "Couldn't import" list: `scan_issues` plus `tracks.scan_error`
+
+**Context.** phase-1 §1.1: unsupported or corrupt files appear with a reason; nothing is dropped silently. The data model only has `tracks.scan_error`, and a file that never parsed has no track to hang it on.
+**Decision.** Files that never became tracks go into a new `scan_issues` table (root, relative path, size, mtime, reason) so unchanged failures are not retried on every rescan. A track whose file later fails to parse keeps its row and stats and gets `scan_error`. The list shows both. Reasons: `unsupported` (audio extensions Chromium cannot decode: wma, aiff, ape, wv, mpc, dsf/dff, tta, ac3, amr, mka, webm/weba, spx, midi), `not_audio` (magic bytes, or no audio stream), `unreadable`, `folder_unreadable` (a subfolder the walk cannot open, so its files are not silently missing), `corrupt` (the parser threw), `timeout` (30 s), `crashed`. Files with other extensions (images, text, playlists) are not music and are not listed; dot-folders (trash, `.nusic`) and AppleDouble `._` files are skipped.
+**Consequences.** Library queries in 1.3 must filter `missing_since IS NULL` (and may want `scan_error IS NULL`). `.webm` audio becomes supported when 4.4 or the download formats need it.
+
+## ADR-034 — Artist credits: co-artists are primary, ID3v2.3 slashes are not separators
+
+**Context.** data-model.md: split `feat.`, `ft.`, `&`, `,`, `;` with an exceptions list; "the first artist is primary". It does not say what role "B" gets in "A & B". music-metadata splits ID3v2.3 text on `/` by default ("AC/DC" → two artists).
+**Decision.** Names before `feat.`/`ft.`/`featuring` are `primary` (position keeps their order, so the first is position 0); names after it are `featured`; the remixer tag adds `remixer` credits. Exceptions (`src/main/library/artist-exceptions.ts`) are matched as whole runs, longest first. The scanner passes `id3v23Separator: ''` so tags reach Nusic's splitter whole; explicit multi-value artist lists (Vorbis, ID3v2.4) are honored. A track with an album tag but no album artist uses its first primary artist (or "Various Artists" for compilations); one without an album tag has no album.
+**Consequences.** An artist's page (1.3) can list tracks they co-headline. Unit tests cover "AC/DC" in a real ID3v2.3 frame.
+
+## ADR-035 — Scanner process model and change detection
+
+**Context.** architecture.md §10: a dying utility process restarts with backoff, and a file in flight during two crashes is marked and skipped. The watcher must not overwhelm main.
+**Decision.** One scanner utility process per root scan; main queues scans one at a time and kills the process after `done`. The scanner walks first (stat only), reporting the number of folders read every 5 s, then reports vanished files and parses changed files eight at a time, announcing each file before parsing it. After a crash, or 60 s without progress (a walk stuck on a dead mount counts as no progress), main restarts the process (backoff 0.5 s doubling, at most 4 restarts); finished batches are already stored, so the scan resumes. Files in flight are retried one at a time first; a file that crashes the scanner while alone and already suspect is recorded as `crashed`. Watcher events (audio files only) trigger an incremental rescan of the whole root after 2 s of quiet (at most 30 s after the first event). Network mounts (`/proc/self/mounts` filesystem type on Linux, UNC paths on Windows) and roots that hit ENOSPC/EMFILE are rescanned every 15 minutes instead. Every 30 s main also stats each root; when its device and inode change (a drive unplugged, plugged back in or mounted over the folder), the root is watched afresh and rescanned. Removing a root cancels its running scan before its tracks are marked missing. Main stores a track only for a path the walk could return (playable extension, no dot-folder).
+**Consequences.** An unchanged 20,000-track root rescans in about 0.4 s, so whole-root rescans are cheap enough; a per-directory rescan can come later if huge libraries need it. Mapped network drive letters on Windows are not detected (ponytail: needs `GetDriveType`).
+
+## ADR-036 — Move detection: same size and duration, any missing track
+
+**Context.** phase-1 §1.1: a vanished file and a new file with the same size and duration (and `audio_hash` when computed) are the same track.
+**Decision.** For a new path, main looks for a missing track (in any root, removed roots included) with the same size and the same `duration_ms`, preferring the same file name, and moves that row (root, path, tags) instead of inserting. A file with unknown duration never matches. `audio_hash` is not computed yet (4.8), so it does not take part.
+**Consequences.** Renames, moves between folders and moves between roots keep the track ID, stats and playlist membership. If the destination root is scanned before the source root notices the file is gone, the new file is added as a new track and the old one goes missing (the user can merge in 4.8).
+
+## ADR-037 — The default managed folder may not sit inside a watched root
+
+**Context.** phase-1 §1.1 sets the managed default to `~/Music/Nusic` and also says roots may not overlap or nest. The most common setup, `~/Music` added as a watched folder, makes the two collide. The spec does not say which wins.
+**Decision.** Safer reading: the no-overlap rule wins. "Create the Nusic folder" is refused with the overlap message, and an empty folder it just created is removed again. Nothing about existing roots changes.
+**Consequences.** A user who watches `~/Music` cannot add the default managed folder until Phase 2 lets them pick another location. Flagged for the maintainer: allowing a managed root inside a watched one (the watched root skipping that subtree) is a small change if wanted.
+
 
 ## ADR-040 — Queue in main, deck in the engine (milestone 1.4)
 

@@ -143,6 +143,40 @@
   display: none;
 }
 
+/* Progress */
+.progress {
+  width: 100%;
+}
+
+.progressTrack {
+  position: relative;
+  height: 3px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: var(--surface-3);
+}
+
+.progressFill {
+  height: 100%;
+  background: var(--accent);
+  transition: width var(--dur-med) var(--ease-out);
+}
+
+.progressSweep {
+  width: 30%;
+  height: 100%;
+  background: var(--accent);
+  animation: sweep 1.2s var(--ease-out) infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .progressSweep {
+    width: 100%;
+    opacity: 0.5;
+    animation: none;
+  }
+}
+
 /* Menu */
 .popover {
   min-width: 200px;
@@ -261,5 +295,15 @@
   from {
     opacity: 0;
     transform: translateY(4px);
+  }
+}
+
+@keyframes sweep {
+  from {
+    transform: translateX(-100%);
+  }
+
+  to {
+    transform: translateX(340%);
   }
 }

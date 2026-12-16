@@ -282,6 +282,31 @@ export const commandList = [
     needsVisibleUi: true,
   }),
   defineCommand({
+    id: 'library.addFolder',
+    titleKey: 'cmd.library.addFolder',
+    // `watched` asks for a folder; `managed` creates and adds ~/Music/Nusic (ADR-031).
+    args: z.object({ mode: z.enum(['watched', 'managed']) }),
+    target: 'main',
+    when: 'always',
+    needsVisibleUi: false,
+  }),
+  defineCommand({
+    id: 'library.removeFolder',
+    titleKey: 'cmd.library.removeFolder',
+    args: z.object({ rootId: z.number().int().positive() }),
+    target: 'main',
+    when: 'always',
+    needsVisibleUi: false,
+  }),
+  defineCommand({
+    id: 'library.rescan',
+    titleKey: 'cmd.library.rescan',
+    args: z.object({ rootId: z.number().int().positive().optional() }),
+    target: 'main',
+    when: 'always',
+    needsVisibleUi: false,
+  }),
+  defineCommand({
     id: 'view.toggleQueue',
     titleKey: 'cmd.view.toggleQueue',
     args: none,

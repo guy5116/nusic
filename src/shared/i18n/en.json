@@ -42,6 +42,11 @@
       "remove": "Remove from queue",
       "move": "Move in queue",
       "saveAsPlaylist": "Save queue as playlist"
+    },
+    "library": {
+      "addFolder": "Add a folder to the library…",
+      "removeFolder": "Remove folder from the library",
+      "rescan": "Rescan library folders"
     }
   },
   "set": {
@@ -112,6 +117,12 @@
     },
     "about": {
       "licensesMissing": "The license notices file is missing from this build."
+    },
+    "library": {
+      "notFolder": "That is not a folder.",
+      "unreadable": "Nusic can't open that folder.",
+      "exists": "That folder is already in your library.",
+      "overlap": "That folder is inside another library folder, or contains one. Library folders can't overlap."
     }
   },
   "notice": {
@@ -147,7 +158,8 @@
     "import": "Import…",
     "menu": "Nusic menu",
     "quit": "Quit",
-    "about": "About Nusic"
+    "about": "About Nusic",
+    "folders": "Library folders"
   },
   "diagnostics": {
     "title": "Diagnostics",
@@ -169,13 +181,22 @@
     "artists": "Artists",
     "size": "Size",
     "journal": "Journal mode",
-    "backups": "Backups kept"
+    "backups": "Backups kept",
+    "library": "Library folders",
+    "roots": "Folders",
+    "watched": "Watched for changes",
+    "periodicReason": {
+      "network": "Checked every 15 minutes (network folder)",
+      "limit": "Checked every 15 minutes (watch limit reached)"
+    },
+    "watchLimit": "The system's file watch limit was reached. On Linux, raise fs.inotify.max_user_watches to watch every folder."
   },
   "empty": {
     "library": {
       "title": "Bring in your music",
-      "body": "Paste a link from YouTube, SoundCloud or Bandcamp, or a Spotify playlist. Nusic finds the tracks, tags them and files them in your library.",
-      "action": "Paste a link"
+      "body": "Add a folder of music you already have, or paste a link from YouTube, SoundCloud or Bandcamp, or a Spotify playlist. Nusic finds the tracks, tags them and files them in your library.",
+      "action": "Paste a link",
+      "addFolder": "Add a folder"
     },
     "queue": "Nothing queued. Songs you play line up here."
   },
@@ -243,6 +264,51 @@
       "playlist": "{{name}}",
       "search": "search results for “{{name}}”",
       "tracks": "selected tracks"
+    }
+  },
+  "library": {
+    "count_one": "{{count, number}} song in your library.",
+    "count_other": "{{count, number}} songs in your library.",
+    "countHint": "Browsing arrives in a later version.",
+    "folders": {
+      "title": "Library folders",
+      "body": "Nusic indexes the music in these folders and keeps watching them. Your files stay where they are.",
+      "add": "Add a folder…",
+      "addManaged": "Create the Nusic folder",
+      "addManagedHint": "A managed folder in Music, where downloads go and Nusic files them for you.",
+      "none": "No folders yet.",
+      "mode": {
+        "watched": "Watched",
+        "managed": "Managed",
+        "portable": "Portable"
+      },
+      "songs_one": "{{count, number}} song",
+      "songs_other": "{{count, number}} songs",
+      "missing": "{{count, number}} missing",
+      "unavailable": "Not available. Is the drive connected?",
+      "walking": "Looking for music…",
+      "parsing": "Reading {{done, number}} of {{total, number}}",
+      "watching": "Watching for changes",
+      "scanFailed": "Scanning stopped after repeated errors. Try Rescan.",
+      "periodic": {
+        "network": "Network folder: checked every 15 minutes",
+        "limit": "Too many folders to watch: checked every 15 minutes"
+      },
+      "rescan": "Rescan {{name}}",
+      "remove": "Remove {{name}} from the library",
+      "issues": "Couldn't import",
+      "issuesBody": "Nusic couldn't read these files. Songs it read before keep their earlier details. Nothing was changed on disk.",
+      "issuesMore": "Showing the first {{shown, number}} of {{total, number}}.",
+      "noIssues": "Every file was imported."
+    },
+    "issue": {
+      "unsupported": "Format not supported yet",
+      "not_audio": "Not an audio file",
+      "unreadable": "Couldn't be read",
+      "folder_unreadable": "Folder couldn't be opened",
+      "corrupt": "Damaged or unreadable",
+      "timeout": "Took too long to read",
+      "crashed": "Crashed the scanner"
     }
   }
 }

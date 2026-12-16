@@ -7,6 +7,7 @@ import { About } from '../views/About';
 import { Diagnostics } from '../views/Diagnostics';
 import { Gallery } from '../views/Gallery';
 import { Library } from '../views/Library';
+import { LibraryFolders } from '../views/LibraryFolders';
 import { ImportSheet } from './ImportSheet';
 import { Notices } from './Notices';
 import { NowPlayingBar } from './NowPlayingBar';
@@ -59,6 +60,7 @@ export function App(): React.JSX.Element {
                 <Library titleKey={key} />
               </Route>
             ))}
+            <Route path="/folders" component={LibraryFolders} />
             <Route path="/diagnostics" component={Diagnostics} />
             <Route path="/about" component={About} />
             <Route path="/gallery" component={Gallery} />

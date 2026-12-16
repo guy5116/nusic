@@ -13,6 +13,7 @@ import {
   Modal,
   ModalOverlay,
   Popover,
+  ProgressBar as AriaProgressBar,
   Slider as AriaSlider,
   SliderThumb,
   SliderTrack,
@@ -68,6 +69,34 @@ export function Slider(
         )}
       </SliderTrack>
     </AriaSlider>
+  );
+}
+
+/** Determinate when `value` is given, indeterminate otherwise. */
+export function ProgressBar({
+  value,
+  max,
+  label,
+}: {
+  value?: number;
+  max?: number;
+  label: string;
+}): React.JSX.Element {
+  return (
+    <AriaProgressBar
+      className={cls('progress')}
+      aria-label={label}
+      {...(value === undefined ? { isIndeterminate: true } : { value, maxValue: max ?? 100 })}
+    >
+      {({ percentage, isIndeterminate }) => (
+        <div className={cls('progressTrack')}>
+          <div
+            className={cls(isIndeterminate ? 'progressSweep' : 'progressFill')}
+            style={isIndeterminate ? undefined : { width: `${String(percentage ?? 0)}%` }}
+          />
+        </div>
+      )}
+    </AriaProgressBar>
   );
 }
 

@@ -1,0 +1,292 @@
+// Library writes for the scanner (data-model.md): tracks, artists, albums, track_artists,
+// the "Couldn't import" list and the FTS indexes, each batch in one transaction. Main is the
+// only writer (architecture.md §1).
+import type Database from 'better-sqlite3';
+import type { ScanRecord, Tags } from '../../shared/scanner-protocol';
+import { albumIdentity, normalize, sortKey, splitArtists } from './text';
+
+export interface BatchCounts {
+  added: number;
+  updated: number;
+  moved: number;
+  failed: number;
+}
+
+const VARIOUS = 'Various Artists';
+const json = (xs: readonly string[]): string => JSON.stringify(xs);
+const baseName = (rel: string): string => rel.slice(rel.lastIndexOf('/') + 1);
+const stem = (rel: string): string => baseName(rel).replace(/\.[^.]+$/, '') || baseName(rel);
+
+function prepare(db: Database.Database) {
+  const p = (sql: string): Database.Statement => db.prepare(sql);
+  return {
+    knownTracks: p('SELECT rel_path, size, mtime_ms FROM tracks WHERE root_id = ?'),
+    knownIssues: p('SELECT rel_path, size, mtime_ms FROM scan_issues WHERE root_id = ?'),
+    markMissing: p(`UPDATE tracks SET missing_since = @now WHERE root_id = @root
+      AND missing_since IS NULL AND rel_path IN (SELECT value FROM json_each(@list))`),
+    unmarkPresent: p(`UPDATE tracks SET missing_since = NULL WHERE root_id = @root
+      AND missing_since IS NOT NULL AND rel_path NOT IN (SELECT value FROM json_each(@list))`),
+    dropIssues: p(`DELETE FROM scan_issues WHERE root_id = @root
+      AND rel_path IN (SELECT value FROM json_each(@list))`),
+    markRootMissing: p(
+      'UPDATE tracks SET missing_since = ? WHERE root_id = ? AND missing_since IS NULL',
+    ),
+    dropRootIssues: p('DELETE FROM scan_issues WHERE root_id = ?'),
+    byPath: p('SELECT id FROM tracks WHERE root_id = ? AND rel_path = ?'),
+    moveCandidates: p(`SELECT id, rel_path FROM tracks WHERE missing_since IS NOT NULL
+      AND size = @size AND duration_ms = @duration ORDER BY id`),
+    insertTrack: p(`INSERT INTO tracks (root_id, rel_path, size, mtime_ms, duration_ms,
+      container, codec, bitrate, sample_rate, channels, title, sort_key, album_id, track_no,
+      track_total, disc_no, year, genres_json, isrc, mb_recording_id, rg_track_gain,
+      rg_track_peak, has_lyrics, has_synced_lyrics, added_at)
+      VALUES (@root, @rel, @size, @mtime, @duration, @container, @codec, @bitrate, @sampleRate,
+      @channels, @title, @sortKey, @albumId, @trackNo, @trackTotal, @discNo, @year, @genres,
+      @isrc, @mbRecordingId, @rgTrackGain, @rgTrackPeak, @hasLyrics, @hasSyncedLyrics, @now)`),
+    updateTrack: p(`UPDATE tracks SET root_id = @root, rel_path = @rel, size = @size,
+      mtime_ms = @mtime, duration_ms = @duration, container = @container, codec = @codec,
+      bitrate = @bitrate, sample_rate = @sampleRate, channels = @channels, title = @title,
+      sort_key = @sortKey, album_id = @albumId, track_no = @trackNo, track_total = @trackTotal,
+      disc_no = @discNo, year = @year, genres_json = @genres, isrc = @isrc,
+      mb_recording_id = @mbRecordingId, rg_track_gain = @rgTrackGain,
+      rg_track_peak = @rgTrackPeak, has_lyrics = @hasLyrics,
+      has_synced_lyrics = @hasSyncedLyrics, missing_since = NULL, scan_error = NULL
+      WHERE id = @id`),
+    trackError: p(`UPDATE tracks SET size = ?, mtime_ms = ?, scan_error = ?, missing_since = NULL
+      WHERE id = ?`),
+    override: p('SELECT album_id FROM album_overrides WHERE track_id = ?'),
+    insertArtist: p(`INSERT INTO artists (name, name_norm, sort_key) VALUES (?, ?, ?)
+      ON CONFLICT(name_norm) DO NOTHING`),
+    artistId: p('SELECT id FROM artists WHERE name_norm = ?'),
+    insertAlbum: p(`INSERT INTO albums (title, title_norm, album_artist_id, year, is_compilation,
+      mb_release_id, mb_release_group_id, disc_total, rg_album_gain, rg_album_peak,
+      identity_key, added_at)
+      VALUES (@title, @titleNorm, @artistId, @year, @compilation, @mbReleaseId,
+      @mbReleaseGroupId, @discTotal, @rgAlbumGain, @rgAlbumPeak, @key, @now)
+      ON CONFLICT(identity_key) DO NOTHING`),
+    albumId: p('SELECT id FROM albums WHERE identity_key = ?'),
+    names: p('INSERT INTO names_fts (kind, ref_id, name) VALUES (?, ?, ?)'),
+    clearCredits: p('DELETE FROM track_artists WHERE track_id = ?'),
+    credit: p(`INSERT OR IGNORE INTO track_artists (track_id, artist_id, role, position)
+      VALUES (?, ?, ?, ?)`),
+    ftsDelete: p('DELETE FROM tracks_fts WHERE rowid = ?'),
+    ftsInsert: p(
+      'INSERT INTO tracks_fts (rowid, title, artists, album, genres) VALUES (?, ?, ?, ?, ?)',
+    ),
+    triDelete: p('DELETE FROM tracks_tri WHERE rowid = ?'),
+    triInsert: p('INSERT INTO tracks_tri (rowid, title, artists, album) VALUES (?, ?, ?, ?)'),
+    upsertIssue: p(`INSERT INTO scan_issues (root_id, rel_path, size, mtime_ms, reason, at)
+      VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(root_id, rel_path) DO UPDATE SET
+      size = excluded.size, mtime_ms = excluded.mtime_ms, reason = excluded.reason,
+      at = excluded.at`),
+    dropIssue: p('DELETE FROM scan_issues WHERE root_id = ? AND rel_path = ?'),
+    orphanAlbumNames: p(`DELETE FROM names_fts WHERE kind = 'album' AND ref_id IN (
+      SELECT id FROM albums a WHERE NOT EXISTS (SELECT 1 FROM tracks WHERE album_id = a.id)
+      AND NOT EXISTS (SELECT 1 FROM album_overrides WHERE album_id = a.id))`),
+    orphanAlbums: p(`DELETE FROM albums WHERE
+      NOT EXISTS (SELECT 1 FROM tracks WHERE album_id = albums.id)
+      AND NOT EXISTS (SELECT 1 FROM album_overrides WHERE album_id = albums.id)`),
+    orphanArtistNames: p(`DELETE FROM names_fts WHERE kind = 'artist' AND ref_id IN (
+      SELECT id FROM artists r WHERE NOT EXISTS (SELECT 1 FROM track_artists WHERE artist_id = r.id)
+      AND NOT EXISTS (SELECT 1 FROM albums WHERE album_artist_id = r.id))`),
+    orphanArtists: p(`DELETE FROM artists WHERE
+      NOT EXISTS (SELECT 1 FROM track_artists WHERE artist_id = artists.id)
+      AND NOT EXISTS (SELECT 1 FROM albums WHERE album_artist_id = artists.id)`),
+  };
+}
+
+export class LibraryRepo {
+  private readonly s: ReturnType<typeof prepare>;
+
+  constructor(private readonly db: Database.Database) {
+    this.s = prepare(db);
+  }
+
+  /** Every file main already knows under a root (tracks and "Couldn't import" entries). */
+  known(rootId: number): [string, number, number][] {
+    const rows = [
+      ...(this.s.knownTracks.all(rootId) as { rel_path: string; size: number; mtime_ms: number }[]),
+      ...(this.s.knownIssues.all(rootId) as { rel_path: string; size: number; mtime_ms: number }[]),
+    ];
+    return rows.map((r) => [r.rel_path, r.size, r.mtime_ms]);
+  }
+
+  /** After the walk: vanished files go missing (stats kept), files seen again come back. */
+  applyWalk(rootId: number, vanished: readonly string[], now: number): number {
+    const params = { root: rootId, list: json(vanished), now };
+    return this.db.transaction(() => {
+      const missing = this.s.markMissing.run(params).changes;
+      this.s.unmarkPresent.run({ root: rootId, list: params.list });
+      this.s.dropIssues.run({ root: rootId, list: params.list });
+      return missing;
+    })();
+  }
+
+  /** A removed root keeps its tracks as missing, so play counts survive (phase-1 §1.1). */
+  retireRoot(rootId: number, now: number): void {
+    this.db.transaction(() => {
+      this.s.markRootMissing.run(now, rootId);
+      this.s.dropRootIssues.run(rootId);
+    })();
+  }
+
+  applyBatch(rootId: number, records: readonly ScanRecord[], now: number): BatchCounts {
+    const counts: BatchCounts = { added: 0, updated: 0, moved: 0, failed: 0 };
+    const artistIds = new Map<string, number>();
+    this.db.transaction(() => {
+      for (const r of records) {
+        const existing = this.s.byPath.get(rootId, r.rel) as { id: number } | undefined;
+        if (!r.tags) {
+          counts.failed++;
+          if (existing) this.s.trackError.run(r.size, r.mtimeMs, r.error ?? 'corrupt', existing.id);
+          else this.s.upsertIssue.run(rootId, r.rel, r.size, r.mtimeMs, r.error ?? 'corrupt', now);
+          continue;
+        }
+        this.s.dropIssue.run(rootId, r.rel);
+        const moved = existing ? undefined : this.moveCandidate(r);
+        const id = existing?.id ?? moved;
+        this.writeTrack(rootId, r, r.tags, id, now, artistIds);
+        if (existing) counts.updated++;
+        else if (moved !== undefined) counts.moved++;
+        else counts.added++;
+      }
+    })();
+    return counts;
+  }
+
+  /** Drops albums and artists nothing points at any more, with their search entries. */
+  pruneOrphans(): void {
+    this.db.transaction(() => {
+      this.s.orphanAlbumNames.run();
+      this.s.orphanAlbums.run();
+      this.s.orphanArtistNames.run();
+      this.s.orphanArtists.run();
+    })();
+  }
+
+  /**
+   * A vanished file and a new one with the same size and duration are the same track
+   * (phase-1 §1.1). `audio_hash` joins the check once 4.8 computes it for new files.
+   */
+  private moveCandidate(r: ScanRecord): number | undefined {
+    const duration = r.tags?.durationMs;
+    if (duration === null || duration === undefined) return undefined;
+    const rows = this.s.moveCandidates.all({ size: r.size, duration }) as {
+      id: number;
+      rel_path: string;
+    }[];
+    const name = baseName(r.rel);
+    return (rows.find((c) => baseName(c.rel_path) === name) ?? rows[0])?.id;
+  }
+
+  private artist(name: string, sortName: string | null, ids: Map<string, number>): number {
+    const norm = normalize(name);
+    const cached = ids.get(norm);
+    if (cached !== undefined) return cached;
+    const inserted = this.s.insertArtist.run(name, norm, sortKey(name, sortName)).changes > 0;
+    const id = (this.s.artistId.get(norm) as { id: number }).id;
+    if (inserted) this.s.names.run('artist', id, name);
+    ids.set(norm, id);
+    return id;
+  }
+
+  private album(
+    t: Tags,
+    primary: string | undefined,
+    now: number,
+    ids: Map<string, number>,
+  ): number | null {
+    const title = t.album?.trim();
+    if (!title) return null;
+    const albumArtist = t.albumArtist?.trim() || (t.compilation ? VARIOUS : (primary ?? ''));
+    const key = albumIdentity(
+      t.compilation ? 'various artists' : albumArtist,
+      title,
+      t.mbReleaseGroupId,
+    );
+    const artistId = albumArtist ? this.artist(albumArtist, null, ids) : null;
+    const inserted =
+      this.s.insertAlbum.run({
+        title,
+        titleNorm: normalize(title),
+        artistId,
+        year: t.year,
+        compilation: t.compilation ? 1 : 0,
+        mbReleaseId: t.mbReleaseId,
+        mbReleaseGroupId: t.mbReleaseGroupId,
+        discTotal: t.discTotal,
+        rgAlbumGain: t.rgAlbumGain,
+        rgAlbumPeak: t.rgAlbumPeak,
+        key,
+        now,
+      }).changes > 0;
+    const id = (this.s.albumId.get(key) as { id: number }).id;
+    if (inserted) this.s.names.run('album', id, title);
+    return id;
+  }
+
+  private writeTrack(
+    rootId: number,
+    r: ScanRecord,
+    t: Tags,
+    id: number | undefined,
+    now: number,
+    ids: Map<string, number>,
+  ): void {
+    const credits = (t.artists.length > 1 ? t.artists : [t.artist ?? '']).flatMap(splitArtists);
+    const primary = credits[0]?.name;
+    const override =
+      id === undefined ? undefined : (this.s.override.get(id) as { album_id: number } | undefined);
+    const albumId = override?.album_id ?? this.album(t, primary, now, ids);
+    const title = t.title?.trim() || stem(r.rel);
+    const row = {
+      root: rootId,
+      rel: r.rel,
+      size: r.size,
+      mtime: r.mtimeMs,
+      duration: t.durationMs,
+      container: t.container,
+      codec: t.codec,
+      bitrate: t.bitrate,
+      sampleRate: t.sampleRate,
+      channels: t.channels,
+      title,
+      sortKey: sortKey(title, t.titleSort),
+      albumId,
+      trackNo: t.trackNo,
+      trackTotal: t.trackTotal,
+      discNo: t.discNo,
+      year: t.year,
+      genres: json(t.genres),
+      isrc: t.isrc,
+      mbRecordingId: t.mbRecordingId,
+      rgTrackGain: t.rgTrackGain,
+      rgTrackPeak: t.rgTrackPeak,
+      hasLyrics: t.hasLyrics ? 1 : 0,
+      hasSyncedLyrics: t.hasSyncedLyrics ? 1 : 0,
+    };
+    let trackId: number;
+    if (id === undefined) {
+      trackId = Number(this.s.insertTrack.run({ ...row, now }).lastInsertRowid);
+    } else {
+      trackId = id;
+      this.s.updateTrack.run({ ...row, id });
+      this.s.clearCredits.run(id);
+      this.s.ftsDelete.run(id);
+      this.s.triDelete.run(id);
+    }
+    const all = [
+      ...credits,
+      ...t.remixers.flatMap(splitArtists).map((c) => ({ ...c, role: 'remixer' as const })),
+    ];
+    // The artist sort tag names the whole credit, so it only applies to a lone artist.
+    const soleSort = credits.length === 1 ? t.artistSort : null;
+    all.forEach((c, position) => {
+      const artistId = this.artist(c.name, position === 0 ? soleSort : null, ids);
+      this.s.credit.run(trackId, artistId, c.role, position);
+    });
+    const artistText = credits.map((c) => c.name).join(', ');
+    const albumText = t.album?.trim() ?? '';
+    this.s.ftsInsert.run(trackId, title, artistText, albumText, t.genres.join(', '));
+    this.s.triInsert.run(trackId, title, artistText, albumText);
+  }
+}

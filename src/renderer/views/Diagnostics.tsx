@@ -23,7 +23,8 @@ export function Diagnostics(): React.JSX.Element {
   }, []);
   if (!data) return <div className={styles.page} data-ui="diagnostics" />;
   const v = data.versions;
-  const sections: [string, [string, string][]][] = [
+  // [label key or, when a third item is present, the test id] → value [, literal label]
+  const sections: [string, [string, string, string?][]][] = [
     [
       'diagnostics.versions',
       [
@@ -49,7 +50,21 @@ export function Diagnostics(): React.JSX.Element {
         ['diagnostics.backups', String(data.db.backups)],
       ],
     ],
+    [
+      'diagnostics.library',
+      [
+        ['diagnostics.roots', String(data.library.roots)],
+        ['diagnostics.watched', String(data.library.watched)],
+        // Roots rescanned on a timer, by folder name (never a full path).
+        ...data.library.periodic.map((p, i): [string, string, string] => [
+          `diagnostics.periodic.${String(i)}`,
+          t(`diagnostics.periodicReason.${p.reason}`),
+          p.name,
+        ]),
+      ],
+    ],
   ];
+  const limitHit = data.library.periodic.some((p) => p.reason === 'limit');
   return (
     <div className={styles.page} data-ui="diagnostics">
       <h1 className={styles.title}>{t('diagnostics.title')}</h1>
@@ -58,13 +73,18 @@ export function Diagnostics(): React.JSX.Element {
           {t('diagnostics.secretsWeak')}
         </p>
       )}
+      {limitHit && (
+        <p className={styles.warning} role="alert">
+          {t('diagnostics.watchLimit')}
+        </p>
+      )}
       {sections.map(([heading, rows]) => (
         <section key={heading} className={styles.section}>
           <h2 className={styles.heading}>{t(heading)}</h2>
           <dl className={styles.list}>
-            {rows.map(([k, value]) => (
+            {rows.map(([k, value, label]) => (
               <div key={k} className={styles.row}>
-                <dt>{t(k)}</dt>
+                <dt>{label ?? t(k)}</dt>
                 <dd data-testid={k}>{value}</dd>
               </div>
             ))}

@@ -33,12 +33,14 @@ export function Sidebar(): React.JSX.Element {
           icon={<DotsThreeIcon weight="bold" />}
           onAction={(key) => {
             if (key === 'import') runCommand('import.openSheet', {});
+            if (key === 'folders') runCommand('nav.go', { view: 'folders' });
             if (key === 'diagnostics') runCommand('nav.go', { view: 'diagnostics' });
             if (key === 'about') runCommand('nav.go', { view: 'about' });
             if (key === 'quit') runCommand('app.quit', {});
           }}
         >
           <MenuItem id="import">{t('nav.import')}</MenuItem>
+          <MenuItem id="folders">{t('nav.folders')}</MenuItem>
           <MenuItem id="diagnostics">{t('nav.diagnostics')}</MenuItem>
           <MenuItem id="about">{t('nav.about')}</MenuItem>
           <MenuItem id="quit">{t('nav.quit')}</MenuItem>

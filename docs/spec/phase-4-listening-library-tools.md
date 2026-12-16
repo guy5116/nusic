@@ -6,7 +6,7 @@ Read with: architecture.md §7, data-model.md, security.md §8, ADR-008 and ADR-
 
 ## 4.1 Engine v2: gapless and crossfade
 
-- Implement ADR-008: element first, background `decodeAudioData` of the current and next track, cross-correlation-aligned element → buffer handoff mid-track, then buffer → buffer boundaries scheduled on the audio clock. Decoded buffers respect the memory cap (current + next only); over the cap, fall back to a short crossfade.
+- Implement ADR-008: element first, background `decodeAudioData` of the current and next track, cross-correlation-aligned element → buffer handoff mid-track, then buffer → buffer boundaries scheduled on the audio clock. Decoded buffers respect the memory cap (current + next only); over the cap, fall back to a short crossfade. After a seek, the handoff's search window covers the format's seek-error class, and MP3s without a Xing/VBRI header skip the handoff (architecture.md §7, ADR-018).
 - A **gapless run** is consecutive tracks of the same album in order (setting: always attempt).
 - Do not trim encoder delay or padding: `decodeAudioData` already does it for MP3 (Xing/LAME), MP4 (edit list), Opus and Vorbis (ADR-008).
 - **Crossfade** 0–12 s, equal-power. Album-aware: off between consecutive tracks of one album.
@@ -65,6 +65,7 @@ Each check produces a list and a previewed, undoable batch fix:
 - Inconsistent album artists that split one album
 - Suspicious bitrate: a file tagged high-bitrate whose spectrum cuts off low is likely a transcode (show an ffmpeg spectrogram)
 - Clipping; untagged files
+- MP3s without a Xing/VBRI header: their seeking and duration are unreliable in playback (ADR-018). The fix is a lossless stream-copy remux that writes the header (`ffmpeg -c:a copy`), previewed and undoable like every batch fix.
 
 ## 4.9 Stats and scrobbling
 
