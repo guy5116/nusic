@@ -29,5 +29,8 @@ describe('license notices', () => {
     // drizzle-orm's tarball has no LICENSE file; it gets a pointer to the SPDX text.
     const drizzle = notices.packages.find((p) => p.name === 'drizzle-orm');
     expect(notices.texts[drizzle?.text ?? -1]).toContain('spdx.org/licenses/Apache-2.0');
+    // TagLib inside taglib-wasm's .wasm is LGPL; its text lives in legal/ (ADR-009).
+    const taglib = notices.packages.find((p) => p.name === 'taglib-wasm');
+    expect(notices.texts[taglib?.text ?? -1]).toContain('GNU LESSER GENERAL PUBLIC LICENSE');
   });
 });

@@ -70,12 +70,18 @@ export function collectNotices(dirs: Iterable<string>): Notices {
   const byName = new Map<string, Notices['packages'][number]>();
   for (const dir of dirs) {
     const pkg = readPkg(dir);
-    const files = readdirSync(dir)
-      .filter((f) => /^(licen[cs]e|copying|notice)/i.test(f))
-      .sort();
+    // Top-level notices, and those kept in legal/: taglib-wasm's LGPL text for TagLib (ADR-009).
+    const files = [dir, join(dir, 'legal')].flatMap((d) =>
+      existsSync(d)
+        ? readdirSync(d)
+            .filter((f) => /^(licen[cs]e|copying|notice)/i.test(f))
+            .sort()
+            .map((f) => join(d, f))
+        : [],
+    );
     const license = typeof pkg.license === 'string' ? pkg.license : 'UNKNOWN';
     const text =
-      files.map((f) => readFileSync(join(dir, f), 'utf8').trim()).join('\n\n') ||
+      files.map((f) => readFileSync(f, 'utf8').trim()).join('\n\n') ||
       `${pkg.name} is licensed under ${license}. The package ships no license file; the full text is at https://spdx.org/licenses/${license}.html`;
     const hash = createHash('sha256').update(text).digest('hex');
     const ref = index.get(hash) ?? texts.push(text) - 1;
