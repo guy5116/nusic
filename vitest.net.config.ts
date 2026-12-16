@@ -9,4 +9,8 @@ export default defineConfig({
     testTimeout: 120_000,
     passWithNoTests: true,
   },
+  define: {
+    __NUSIC_FLAVOR__: JSON.stringify('dev'),
+    __NUSIC_VERSION__: JSON.stringify('0.0.0-test'),
+  },
 });

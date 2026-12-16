@@ -5,7 +5,7 @@
 // safe relative paths on every OS, no symlinks or special files, no encryption, stored or
 // deflate only, no zip64, and entry-count and size limits. Each file is written once (never
 // over an existing one), stops at its declared size, and must match its CRC-32.
-import { createWriteStream } from 'node:fs';
+import { createReadStream, createWriteStream } from 'node:fs';
 import { mkdir, open, writeFile, type FileHandle } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { pipeline } from 'node:stream/promises';
@@ -176,7 +176,7 @@ export async function extractZip(
           yield chunk;
         }
       };
-      const input = fh.createReadStream({ start, end: start + e.csize - 1, autoClose: false });
+      const input = createReadStream(archive, { start, end: start + e.csize - 1 });
       // 'wx' never replaces anything already there, a symlink included.
       const output = createWriteStream(out, { flags: 'wx', mode });
       try {
