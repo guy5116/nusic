@@ -1363,6 +1363,66 @@ A look-up that meets a bot check or HTTP 429 pauses the site's bucket and sends 
 **Decision.** `playback.normalization` (`off | track | album | auto`, default `auto`) and `playback.targetLufs` (−30 to −5, default −14) are profile settings; `analysis.workers` and `analysis.pauseOnBattery` are app settings. As with ADR-116, they have no page until 6.6; they are validated and can be set over IPC.
 **Consequences.** Normalization is on for new users. To confirm in STATUS.md.
 
+## ADR-320 — The keymap: notation, `when` and user changes in shared code (5.2)
+
+**Context.** keybindings.md defines bindings as `{ key, command, args?, when }` with `&&`, `||`, `!` over six context keys, chords that time out after 800 ms, and conflict detection "within the same `when` scope". It does not fix a key notation, a chord length or how user changes are stored.
+**Decision.** `src/shared/keymap.ts` holds the pure keymap, so main validates the `keys.bindings` setting with the code the UI runs. Keys are written one way: `ctrl+alt+shift+key`, lowercase; Meta (Cmd) counts as Ctrl; Shift is written only with letters and named keys (a shifted symbol is the character typed: `?`, not `shift+/`); a non-Latin layout falls back to the physical letter (`KeyK` → `k`). A chord is at most two strokes separated by a space (`g g`, `ctrl+g u`). `when` is parsed by a small recursive-descent parser; unknown keys or bad syntax are refused. The setting stores only the user's changes, not the whole keymap: a list of up to 500 `{ command, args?, key, when? }`, where an entry replaces the default keys of that command with those args and `key: null` unbinds it. Entries for unknown commands or with invalid args are dropped when the keymap resolves, and refused by the JSON editor.
+**Consequences.** New defaults reach users who changed other keys. Two scopes overlap when some reachable context satisfies both (a truth table over the six keys, where `hasSelection` implies `listFocus`). A conflict is equal keys, or one chord a prefix of the other, in overlapping scopes for a different action. Later bindings win, so a user's key takes over a default it conflicts with; the editor warns first.
+
+## ADR-321 — A user binding inherits its `when`
+
+**Context.** A remap from the recorder gives only keys. keybindings.md gives the default contexts per action, and commands carry their own `when`.
+**Decision.** A user entry without `when` takes the `when` of the action's first default binding, else the command's own `when`. The JSON editor accepts an explicit `when`.
+**Consequences.** Remapping Space to F5 keeps `!textInput && !modalOpen`. A letter bound to a command whose `when` is `always` still never fires in a text field (the typing guard, ADR-322).
+
+## ADR-322 — Who gets a key: controls, text fields, lists, then the keymap
+
+**Context.** ADR-066 left open whether S, R, M and Space or a list's type-ahead win while a list has focus. Focused buttons need Space and Enter; React Aria lists own their navigation keys.
+**Decision.** One window keydown listener in the bubble phase runs the keymap, so anything that handled a key first (`defaultPrevented`) keeps it; synthetic and IME-composing events are ignored. A focused control (button, link, check box, switch, radio, menu item, tab) keeps Space and Enter. A key that types text (Space or one character, with or without Shift) never fires in a text field, whatever the binding's `when`. A focused list keeps its navigation keys (arrows, Page Up/Down, Home/End, their Ctrl and Shift variants, Ctrl+A, Ctrl+Space, Enter, Escape, Shift+F10, Menu) and its type-ahead letters, unless a binding whose `when` requires `listFocus` takes them (Q, Shift+Q, Vim's j/k/G, `g g`, `d d`); every other bound key goes to the keymap. So in a list M, S and R are type-ahead, as ADR-066 read it, and Space plays. A pending chord's second key goes to the keymap. When a chord times out, a binding of the keys so far runs if there is one.
+**Consequences.** A list's navigation keys are not remappable (they are the ARIA grid pattern); Vim mode maps j/k/gg/G onto list commands instead. Ctrl+↑/↓ is volume in lists too, as keybindings.md says; ADR-066's Ctrl+↑/↓ focus move is gone.
+
+## ADR-323 — Default bindings for the commands that exist
+
+**Context.** keybindings.md §2 lists Find music (Ctrl+Shift+F), Love (Ctrl+L) and Stage (F11), whose commands arrive in 2.6, 4.9 and 7.1. Toggle lyrics exists without a panel (ADR-070).
+**Decision.** `DEFAULT_KEYMAP` binds every §2 and §3 row whose command exists; a unit test fails if a default names a missing command or two defaults conflict. Vim's `/` is the global `/`; its Enter is the list's own Enter. `Delete` and Vim's `d d` run `list.remove`, which each list maps to its own removal (Up Next, a playlist's tracks, the sidebar playlists).
+**Consequences.** Find music, Love and Stage add their default rows with their commands; the resolved keymap and the palette pick them up with no other change.
+
+## ADR-324 — The focused list as a registry, and `list.*` commands
+
+**Context.** The interim keys (ADR-066, ADR-075) were handled inside each list. The keymap needs Q, Delete, Alt+↑/↓, F2 and Vim keys to act on whichever list has focus, through registered commands.
+**Decision.** Each list registers its actions with `useListActions(element, { move, hasSelection, tracks?, remove?, shift?, rename? })`; `listAt(document.activeElement)` finds the nearest. Ten UI commands (`list.next`, `list.previous`, `list.first`, `list.last`, `list.addToQueue`, `list.playNext`, `list.remove`, `list.moveUp`, `list.moveDown`, `list.rename`) act on it and do nothing when no list has focus. `listFocus` and `hasSelection` come from the same registry. Vim's j/k move and select one row, like ↑/↓.
+**Consequences.** A new list gets the keymap's list keys by registering. The `list.*` commands are reached by keys, not the palette, whose own field has focus while it is open (ADR-328).
+
+## ADR-325 — The palette: what it offers and how it ranks
+
+**Context.** phase-5 §5.2: fuzzy search over commands, tracks, albums, playlists and settings, reading the registry dynamically.
+**Decision.** Each opening builds its entries from the registry as it is then: every command whose `when` holds where the palette was opened, once for each args choice it can offer without asking (ADR-328), plus views, settings (each jumps to `#/settings/<id>`), playlists, the current playlist's rename, duplicate, delete and export, "Add to playlist" for a selection, and cancel or retry for downloads. Titles match with the fuzzy matcher (ADR-326); a description matches only word for word, below title matches. Albums, artists and songs come from `library.search` (FTS5) and rank among the rest at a fixed score, songs in the search's order, so the renderer never scans the library. Choosing an entry closes the palette, gives focus back to where it was, then runs the command with origin `palette`. The results are a virtualized listbox in the combobox pattern; each command shows its current key.
+**Consequences.** Commands other milestones add appear with their title and key and no palette change. Library results are as good as library search.
+
+## ADR-326 — The fuzzy matcher
+
+**Context.** The brief forbids a new dependency for fuzzy search.
+**Decision.** `src/shared/fuzzy.ts`: case and accents are folded per code point; each word of the query must match on its own, in any order. A contiguous match scores above any scattered one, more at a word start (after a non-letter or at a lower-to-upper case change) and at the start of the text, less the further in. A scattered match takes the shortest window holding the letters in order, scored by word starts and runs, less gaps. Positions are code points, for highlighting.
+**Consequences.** Fast enough for a few hundred entries per keystroke; it is not used on the library.
+
+## ADR-327 — A generated Settings page before 6.6
+
+**Context.** The palette must jump to a setting ("crossfade"), but the settings UI is milestone 6.6.
+**Decision.** 5.2 adds a minimal Settings page generated from `defineSetting`: categories, a switch for booleans, choice buttons for enums, a number field (step from the schema's range), a text field saved on blur or Enter when valid, and a link from `keys.bindings` to Keyboard shortcuts. `#/settings/<id, dots as slashes>` scrolls to the setting, marks it `data-state="target"` and focuses its field. Ctrl+, opens the page.
+**Consequences.** 6.6 replaces the page (search, reset, import, export, profiles) and keeps the route.
+
+## ADR-328 — Orphan commands, and commands the palette reaches another way
+
+**Context.** phase-5 exit criterion: "Every user-facing action is a registered command with a palette entry; a test walks the registry and fails on orphans." Some commands need arguments the palette cannot invent (track IDs, a seek offset).
+**Decision.** `src/main/commands/registry.test.ts` walks `commandList` and fails on a command with no title key, no handler in its target process (found by scanning `src/main`, `src/engine` and `src/renderer` for `onMainCommand('id'`, `case 'id':` and `onUiCommand('id'`), or no palette route. A palette route is args the palette can offer (none needed, or one entry per choice of required enums: `paletteArgs`), a default key binding with args (seek, volume), or an entry in `REACHED_BY` (`src/shared/palette.ts`) naming the palette entry or command that runs it: songs play through `queue.playContext`, a playlist's entries run `playlist.*`, the `list.*` keys run queue and playlist edits on the selection. A command named as a route must itself run from the palette.
+**Consequences.** A new command with required free-form args fails the test until it has a route. Per-item download moves and removing a library folder stay in their views, and `REACHED_BY` says so.
+
+## ADR-329 — The lyrics key says lyrics are coming
+
+**Context.** ADR-070 left `view.toggleLyrics` without a handler until 4.7. Ctrl+Shift+L and the palette now dispatch it, and the orphan test requires a handler.
+**Decision.** Until 4.7, the UI answers `view.toggleLyrics` with an info notice (`notice.lyricsLater`).
+**Consequences.** 4.7 replaces the handler with the panel toggle.
+
 ## ADR-380 — Themes override tokens; tokens.css stays Nightshift
 
 **Context.** phase-6 §6.1 asks for tokens in every category (color, typography, shape, space, depth, motion, art), built-in themes and live switching. Nightshift, the default, must not change.

@@ -31,7 +31,7 @@ Defaults are the "Nightshift" theme in `src/renderer/theme/tokens.css`. A theme 
 | `--art-shadow` | The shadow under the album and artist page art | a soft dark shadow | yes |
 | `--space-unit`, `--density` | Spacing base and density multiplier | `4px`, `1` | `--space-unit` only; density is a layout setting (6.5) |
 | `--titlebar-height`, `--sidebar-width`, `--panel-width`, `--bar-height`, `--bar-art-size` | Layout | `40px`, `232px`, `320px`, `84px`, `56px` | no (6.5) |
-| `--row-height`, `--queue-row-height`, `--tree-row-height`, `--sidebar-row-height` | Row height of track lists, Up Next, the folder tree and the sidebar playlists (lists are virtualized, so rows have one fixed height, read when the list mounts) | `36px`, `48px`, `32px`, `32px`, each times `--density` | no (6.5) |
+| `--row-height`, `--queue-row-height`, `--tree-row-height`, `--sidebar-row-height`, `--palette-row-height` | Row height of track lists, Up Next, the folder tree, the sidebar playlists and the command palette's results (lists are virtualized, so rows have one fixed height, read when the list mounts) | `36px`, `48px`, `32px`, `32px`, `40px`, each times `--density` | no (6.5) |
 | `--grain-opacity` | Film grain on the base layer (`0` turns it off) | `0.05` | yes |
 | `--font-size-2xs` … `--font-size-5xl` | Type scale | `11px`, `12px`, `13px`, `14px` (body), `15px`, `20px`, `22px`, `28px`, `48px`, `64px` | yes |
 | `--font-size-hero`, `--font-size-display` | Album/artist page titles and the empty-library title; scale with the window | `clamp(32px, 4.5vw, 56px)`, `clamp(40px, 6vw, 72px)` | yes |
@@ -103,6 +103,16 @@ Structural elements carry `data-ui="<name>"` and, where useful, `data-state="<st
 | `tools` | The Download tools page (`#/tools`) | |
 | `tool` | One tool on Download tools and in Diagnostics | `ready`, `missing`, `busy`, `problem` |
 | `gallery` | The controls gallery (`#/gallery`) | |
+| `palette` | The command palette (Ctrl+K) | |
+| `palette-input` | Its search field | |
+| `palette-option` | A result; `data-kind` is `command`, `view`, `setting`, `playlist`, `download`, `album`, `artist` or `song`; matched letters are `<mark>` | `active`, `idle` |
+| `settings-view` | The Settings page (`#/settings`) | |
+| `setting` | One setting on it; `data-setting` is its ID | `target` (the one the palette jumped to), `idle` |
+| `shortcuts-view` | The Keyboard shortcuts page (`#/shortcuts`) | |
+| `shortcut` | One action on it; `data-command` is the command and its args | `default`, `changed` (by the user), `recording` |
+| `shortcut-recorder` | The box that records new keys | |
+| `shortcut-conflict` | The warning about keys already bound in an overlapping context | |
+| `shortcuts-json` | The JSON editor for the user's key changes | |
 
 React Aria state attributes (`data-hovered`, `data-pressed`, `data-selected`, `data-focus-visible`, `data-disabled`) are present on controls and may be used too.
 
