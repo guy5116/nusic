@@ -63,8 +63,8 @@ Format options: **MP3 V0** (default) or **Original** (best available stream, no 
 
 A search box inside Nusic for people who don't have a link.
 
-- Type a song, artist or album → candidates from YouTube Music song search through the same candidate fetcher the matcher uses (ADR-012).
-- Each result shows title, artist, album, duration, thumbnail, an "in library" badge, a 15-second preview on the preview deck, and Download.
+- Type a song, artist or album → candidates from YouTube search through the same candidate fetcher the matcher uses (ADR-012). One yt-dlp process runs the art-track-hinted and the plain query; art tracks are listed first, de-duplicated by ID.
+- Each result shows title, artist (art-track artists or channel), duration, thumbnail (cropped square), an "in library" badge, a 15-second preview on the preview deck, and Download. Search results carry no album; it appears once a result is resolved.
 - Counts against the rate budget. Results are cached like matcher queries.
 
 ## 2.7 Error UX and diagnostics
@@ -83,5 +83,6 @@ A search box inside Nusic for people who don't have a link.
 - [ ] `[auto]` Rate budget: 500 queued YouTube jobs never exceed the configured hourly rate in a simulated clock test.
 - [ ] `[auto]` Tool manager installs, verifies, switches and rolls back; a tampered managed binary is refused; a changed system binary is accepted.
 - [ ] `[auto]` Tag round-trips pass on every supported output format (ADR-009).
+- [ ] `[local]` On Windows, the managed unpacked yt-dlp build starts and runs a search; its `--version` startup time is recorded in STATUS.md (ADR-012).
 - [ ] `[local]` `npm run test:net`: a YouTube Music album URL yields `Album Artist/Album/01 - Title.mp3` files with correct tags and square art; Find music returns sensible results for five queries.
 - [ ] `[manual]` The first-run consent and tool install flow reads clearly.

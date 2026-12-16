@@ -56,9 +56,36 @@ Preferred: React Aria Components `Table` + `Virtualizer`. Fallback: `@tanstack/r
 
 The smallest per-window set that allows listing output devices, `setSinkId`, and the installed-font picker.
 
-## ADR-012 — Candidate search and yt-dlp binary flavor · _to be decided by spike S4_
+## ADR-012 — Candidate search and yt-dlp binary flavor
 
-How YouTube Music candidates are fetched, which fields are available without a per-candidate request, and whether Nusic manages the one-file or the unpacked yt-dlp build.
+**Context.** The matcher and Find music need each candidate's title, artist, duration and source type without a request per candidate. A full resolve costs 3–6 requests and 1.4–3.1 s, against a YouTube budget of 240 requests/hour. The spec planned YouTube Music search (`…/search?q=…#songs`, `--flat-playlist -J`) and left open whether Nusic manages yt-dlp's one-file or unpacked build. Spike S4 tested this with yt-dlp 2026.12.12 and Deno 2.9.9 on Linux, using 8 queries (`spikes/s4/README.md`).
+
+**Decision.**
+1. Candidates come from plain YouTube search through yt-dlp: `ytsearch10:<query>` with `--flat-playlist -J --extractor-args youtubetab:skip=webpage`. That is one process and one HTTP request per search. The YouTube Music `#songs` search URL is not used for candidates.
+2. **Art tracks** are YouTube's auto-generated "Provided to YouTube by" uploads, the songs YouTube Music lists. A search entry whose `description` starts with `Provided to YouTube by` is treated as one. The matcher's first query appends `"provided to youtube by"` to steer results toward them.
+3. Nusic manages the official **unpacked** yt-dlp builds (`yt-dlp_linux.zip`, `yt-dlp_win.zip` and their siblings), not the one-file executables.
+4. Deno stays a managed tool for resolve and download. Candidate search does not need it.
+
+**Consequences.**
+- **YTM search entries are bare.** Flat `#songs` entries carry only `id`, `title` and `url` (70/70). yt-dlp reads only the first column of each result row and drops the artist, album and duration that YouTube sent. Their IDs barely overlap plain search results (2/70), so pairing the two searches does not help.
+- **Plain search entries are rich enough.** `ytsearch` entries carry `duration`, `channel`, `thumbnails` (`i.ytimg.com`, 16:9) and `view_count` (80/80). `channel_id` is present 78/80 and a `description` snippet 71/80. `channel_is_verified` appears only when true (31/80) and includes lyric and karaoke channels. They never carry `album` or `artists`.
+- **Album drops out of matching.** It is missing from search entries, and the art-track snippet is cut off after about 120 characters, so scoring renormalizes it away. Duration (within 1 s of the resolved value) is the corroborating signal. Find music shows no album.
+- **The hint is promising but tested once.** Plain search surfaced art tracks in only 4 of 7 queries, 1–3 per 10. With the hint, "Daft Punk Get Lucky" returned 9/10 art tracks, and the top two were YouTube Music's own top two songs, with durations. `golden:eval` in 3.2 must compare Q1 with and without the hint. If the hint loses, amend this ADR. If it stops working, results fall back to ordinary videos that are scored normally.
+- **One request per search.** `skip=webpage` skips the client-config page and halves requests per search (2 → 1) with identical results. If YouTube starts rejecting it, drop it first.
+- **The unpacked build is faster.** Median `--version` was 334 ms warm and 406 ms cold, against 544 and 560 ms for the one-file build. Identical searches took 943 against 1143 ms (n=3).
+- **The one-file build leaks disk.** It extracts 85 MiB (147 files) into `TMPDIR` on every start, and leaves that directory behind when its process tree is killed on cancel or timeout.
+- **Cost of the unpacked build.** It takes about 96 MB per version on Linux, against 41 MB. The tool manager must extract a zip tree, which it already does for Deno's zip. Builds marked "no auto-update" suit hash pinning, and Nusic never runs `-U`.
+- **Windows is not measured.** The README describes `yt-dlp.exe` as a "standalone x64 binary (recommended for Windows)" and `yt-dlp_win.zip` as an "Unpackaged … executable (no auto-update)". Both are PyInstaller bundles. Windows startup is a `[local]` check for 2.1.
+- **Search runs without Deno.** It ran with no JS runtime and printed no warning. yt-dlp starts Deno only to solve challenges, and it ignores a missing `deno:<path>`. Search therefore works before the user consents to installing Deno.
+- **Resolving without Deno is deprecated.** yt-dlp warns "YouTube extraction without a JS runtime has been deprecated, and some formats may be missing". With Deno it runs the bundled yt-dlp-ejs 0.9.0 under `deno run … --no-remote --no-npm --cached-only -`, with no permissions granted.
+- **The old flag is gone.** `--playlist-end`, used by the previous search command, is missing from 2026.12.12's `--help` (README: redundant, use `-I :N`).
+- **Rejected alternatives.**
+  - Resolving each candidate: 3–6 requests apiece.
+  - Calling YouTube Music's private search API from `src/main/net`: a second YouTube client to maintain, which "Update yt-dlp" cannot fix.
+  - Running both searches: twice the requests for title-only extras.
+  - Revisit if yt-dlp starts returning duration for YTM search entries.
+
+Evidence: spikes/s4/README.md.
 
 ## ADR-013 — Per-window Content Security Policy
 

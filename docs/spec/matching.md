@@ -6,7 +6,7 @@ Turns an imported item (title, artists, maybe album, duration, ISRC) into the ri
 
 1. **Library check.** If a library track matches (known source ID, ISRC, or normalized artist + title with duration within 3 s), mark the item `owned`. No search.
 2. **Normalize** both sides (§2).
-3. **Query** (§3) and fetch candidates (yt-dlp, per ADR-012). Cache results by normalized query for 30 days in `match_cache`.
+3. **Query** (§3) and fetch candidates with one yt-dlp YouTube search per query (ytdlp-runner.md §1, ADR-012). Cache results by normalized query for 30 days in `match_cache`.
 4. **Score** each candidate (§4) and store the breakdown.
 5. **Classify** (§5): `auto`, `review`, or `not_found`.
 
@@ -23,6 +23,9 @@ Applied to titles and artist names before comparison:
    - **Featured artists** (`feat.`, `ft.`, `featuring`, `with`) move into the artist set.
    - **Variant markers** are recorded: live, acoustic, remix, mix, edit, version, cover, karaoke, instrumental, sped up, slowed, reverb, nightcore, 8d, demo, unplugged, extended, radio edit.
 4. For candidates, strip the artist name from the front of "Artist - Title" video titles before comparing titles, and strip " - Topic", "VEVO" and "Official" from channel names.
+5. A candidate whose description starts with `Provided to YouTube by` is an **art track** (a YouTube Music song). Its snippet reads `Provided to YouTube by <label> <title> · <artist> · <artist> … <album> ℗ …` and is truncated.
+   - Its artists are the ` · `-separated segments after the title. Compare the last one by prefix, because it runs into the album name.
+   - Its channel name (for example `Release - Topic`) is not an artist.
 
 ## 3. Queries
 
@@ -31,9 +34,11 @@ Stop at the first query that yields a candidate scoring at or above the auto thr
 | Order | Query | Used when |
 |---|---|---|
 | Q0 | The ISRC as a quoted string | The source provided one. Results still go through full scoring |
-| Q1 | `{primary artist} {title}` | Always |
+| Q1 | `{primary artist} {title} "provided to youtube by"` | Always |
 | Q2 | `{title} {all artists}` | Q1 produced nothing above review |
 | Q3 | `{title} {album}` | Album known and Q2 failed |
+
+Q1's quoted phrase steers results toward art tracks (ADR-012); Q0, Q2 and Q3 are plain searches. `golden:eval` compares Q1 with and without the phrase.
 
 ## 4. Scoring
 
@@ -42,10 +47,10 @@ Each component is 0–1.
 | Component | Weight | Value |
 |---|---|---|
 | Title | 0.35 | Token-set similarity (Jaro–Winkler over sorted tokens) of base titles |
-| Artist | 0.25 | Best similarity between any source artist and the candidate's artist or cleaned channel name |
-| Duration | 0.25 | Δ ≤ 2 s → 1.0; ≤ 5 s → 0.85; ≤ 10 s → 0.5; ≤ 20 s → 0.15 |
-| Source type | 0.10 | YouTube Music song result or art-track channel 1.0; official artist channel 0.7; other 0.3 |
-| Album | 0.05 | Similarity of album names |
+| Artist | 0.25 | Best similarity between any source artist and the candidate's artists (art tracks, §2) or its cleaned channel name |
+| Duration | 0.25 | Δ ≤ 2 s → 1.0; ≤ 5 s → 0.85; ≤ 10 s → 0.5; ≤ 20 s → 0.15. Search durations are whole seconds from the displayed length (±1 s) |
+| Source type | 0.10 | Art track (§2) 1.0; verified channel whose cleaned name matches a source artist 0.7; other 0.3 |
+| Album | 0.05 | Similarity of album names. Search results carry no album, so this is usually left out |
 
 Rules:
 
