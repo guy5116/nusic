@@ -1,0 +1,3 @@
+# Transcribed from yt-dlp's YouTube bot check (ytdlp-runner.md §6), on a search.
+err ERROR: [youtube:search] nusic-botcheck: Sign in to confirm you're not a bot. Use --cookies-from-browser or --cookies for the authentication.
+exit 1

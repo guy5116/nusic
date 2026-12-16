@@ -39,6 +39,9 @@ export const PreviewEntrySchema = z.object({
 });
 export type PreviewEntry = z.infer<typeof PreviewEntrySchema>;
 
+/** A cached remote thumbnail: no remote URL reaches a renderer (architecture.md §3). */
+export const ThumbSchema = z.string().regex(/^nusic-media:\/\/thumb\/[0-9a-f]{64}\/[a-z]{3,4}$/);
+
 export const PreviewSchema = z.object({
   /** The link as the sheet sent it, which keys its card. */
   link: z.string().max(URL_MAX),
@@ -51,10 +54,7 @@ export const PreviewSchema = z.object({
   uploader: text.nullable(),
   durationS: seconds,
   /** Always `nusic-media://thumb/…`: no remote URL reaches a renderer. */
-  thumb: z
-    .string()
-    .regex(/^nusic-media:\/\/thumb\/[0-9a-f]{64}\/[a-z]{3,4}$/)
-    .nullable(),
+  thumb: ThumbSchema.nullable(),
   /** One item's tags, for the naming preview; null for a playlist. */
   tags: TrackInfoSchema.nullable(),
   /** The first chapter's tags as splitting would file it, when there are chapters. */

@@ -138,13 +138,13 @@ export const logLine = (tool: string, line: string): void => {
   log.info(`${tool}:`, line.length > 500 ? `${line.slice(0, 500)}…` : line);
 };
 
-/** Runs a resolve (`-J`) and validates what it prints. */
-export async function resolveUrl(
+/** Runs yt-dlp with `-J` under the resolve timeout: its stdout lines, its stderr, how it ended. */
+async function runJson(
   exe: string,
   args: readonly string[],
   ctx: RunContext,
-  timeouts: Timeouts = TIMEOUTS,
-): Promise<Result<Resolved>> {
+  timeouts: Timeouts,
+): Promise<{ out: string[]; errLines: string[]; code: number | null; ending: Ending }> {
   const out: string[] = [];
   const errLines: string[] = [];
   const run = runTool(exe, args, {
@@ -160,7 +160,17 @@ export async function resolveUrl(
       }
     },
   });
-  const { code, ending } = await run.done;
+  return { out, errLines, ...(await run.done) };
+}
+
+/** Runs a resolve (`-J`) and validates what it prints. */
+export async function resolveUrl(
+  exe: string,
+  args: readonly string[],
+  ctx: RunContext,
+  timeouts: Timeouts = TIMEOUTS,
+): Promise<Result<Resolved>> {
+  const { out, errLines, code, ending } = await runJson(exe, args, ctx, timeouts);
   if (ending !== 'exit') return fail(ENDINGS[ending]);
   if (code !== 0) return fail(mapToolError(errLines));
   let json: unknown;
@@ -171,6 +181,30 @@ export async function resolveUrl(
   }
   const parsed = ResolveSchema.safeParse(json);
   return parsed.success ? ok(parsed.data) : err('DOWNLOAD_FAILED', 'error.download.failed');
+}
+
+/**
+ * Runs a search with several targets (ytdlp-runner.md §1): one JSON line per target, in order;
+ * a line that doesn't parse is null. A target that failed still leaves the others' lines, so
+ * only a run with none is an error.
+ */
+export async function searchUrls(
+  exe: string,
+  args: readonly string[],
+  ctx: RunContext,
+  timeouts: Timeouts = TIMEOUTS,
+): Promise<Result<unknown[]>> {
+  const { out, errLines, code, ending } = await runJson(exe, args, ctx, timeouts);
+  if (ending !== 'exit') return fail(ENDINGS[ending]);
+  const pages = out.map((line): unknown => {
+    try {
+      return JSON.parse(line);
+    } catch {
+      return null;
+    }
+  });
+  if (pages.some((p) => p !== null)) return ok(pages);
+  return fail(code === 0 ? ENDINGS.overflow : mapToolError(errLines));
 }
 
 export interface DownloadContext extends RunContext {

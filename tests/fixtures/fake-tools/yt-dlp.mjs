@@ -4,8 +4,9 @@
 // install.ts writes to `yt-dlp.node`.
 //
 // The scenario comes from the URL, the last argument: `nusic-<name>` in it picks
-// scenarios/<name>.<mode>, anything else `ok`. The mode is `resolve` with -J, else `download`;
-// a missing <name>.<mode> falls back to ok.<mode>. A number after the name (`nusic-slow-3`)
+// scenarios/<name>.<mode>, anything else `ok`. The mode is `search` for a `ytsearch` target (the
+// query is the last argument), `resolve` with -J, else `download`; a missing <name>.<mode> falls
+// back to ok.<mode>. A number after the name (`nusic-slow-3`)
 // replaces every `@N@` in the scenario, so several links give distinct IDs and titles.
 // Scenario lines (`#` starts a comment):
 //   out <text>    a line on stdout          err <text>    a line on stderr
@@ -41,7 +42,11 @@ const write = (stream, text) =>
 
 async function main() {
   if (args[0] === '--version') return write(process.stdout, '2026.12.12');
-  const mode = args.includes('-J') ? 'resolve' : 'download';
+  const mode = args.some((a) => a.startsWith('ytsearch'))
+    ? 'search'
+    : args.includes('-J')
+      ? 'resolve'
+      : 'download';
   const m = /nusic-([a-z]+(?:-[a-z]+)*)(?:-(\d+))?/.exec(args.at(-1) ?? '');
   const name = m?.[1] ?? 'ok';
   const n = m?.[2] ?? '';
