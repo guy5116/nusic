@@ -17,7 +17,8 @@ _Last updated: 2026-12-16_
   - 2.3 (job system and rate budget) is done (ADR-110–116), and on main.
   - 2.4 (post-processing) is built (ADR-120–129). Tags are written by the taglib-wasm tagger utility, and the tag round-trip criterion passes.
   - 2.5 (import UX) is built (ADR-130–139). Next: 2.6, Find music.
-- **Parallel tracks:** the maintainer allowed anything that speeds things up. 4.1, 4.2, 5.2 and 6.1 are being built alongside Phase 2; each merges only on green CI.
+- **Phase 6:** 6.1 (theme engine) is built (ADR-380–388), ahead of order (ADR-388).
+- **Parallel tracks:** the maintainer allowed anything that speeds things up. 4.1, 4.2 and 5.2 are being built alongside Phase 2; each merges only on green CI.
 
 ## Decisions for the maintainer
 
@@ -252,6 +253,16 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
     - bidi marks in uploader names show as text, as for tags (sanitize.ts);
     - MusicBrainz's release lock is in memory, so a restart partway through a playlist can lose it.
   - **Not verified:** Windows; a real thumbnail in a card; YouTube Music albums against the real site (the `[local]` criterion).
+- **6.1, theme engine** (ADR-380–388). Built ahead of order with the maintainer's leave (ADR-388).
+  - **Tokens:** new ones for states, focus, selection, depth (shadows, two translucency levels), weights, tracking and numerals. Layout tokens are left for 6.5 (ADR-383).
+  - **Theme files:** versioned JSON checked by `ThemeFileSchema`, with `extends`, light and dark variants and assets. Colors are OKLCH only, and values come from an allowlist with no `url()`, escapes or declaration breaks. They are applied one property at a time through the CSSOM (ADR-382, security.md §7). Assets and `custom.css` are validated but not applied until 6.2 and 6.4.
+  - **Color tools:** OKLCH math, a WCAG contrast checker and a palette generator from 1–3 seeds (Harmonize, Randomize), with no library.
+  - **Built-in themes:** Nightshift, Paper, Terminal, Vapor, Oxide (AAA, tested) and Follow System, with an optional time-of-day switch. They live in `src/shared/theme/builtin/`, not `resources/themes/`.
+  - **Contrast:** every built-in theme passes AA on its text pairs, including selected rows and menus. Nightshift's muted text was raised from L 0.62 to 0.685 to get there (ADR-384).
+  - **Switching:** the `appearance.theme` setting, the `view.setTheme` command and a Theme submenu in the app menu switch the theme live, with no reload.
+  - **Screenshots:** `npm run shot -- <view> --theme <id> --scheme light|dark`. I read Songs in Paper, Terminal, Vapor and Oxide: all render cleanly.
+  - **Snapshot baselines aren't recorded yet:** run CI by hand with `snapshots=true`, then commit the uploaded PNGs to `tests/e2e/themes.spec.ts-snapshots/`. Until then the snapshot test skips. A partly recorded set fails.
+  - **Not verified:** Windows; Follow System against a real OS dark-mode switch (only emulated).
 - **Screenshot review (rule 5):** I read these at 1440×900: Albums, Songs, the playlist page with a track playing, album, folders, about, Download tools and Diagnostics.
   - art, placeholders, the virtualized tables, the sidebar playlists and the now-playing bar render correctly;
   - non-Latin titles render;
@@ -276,6 +287,7 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
 | 0.6 | A physical media-key press on Hyprland controls playback (ADR-007) | Press play/pause and next on the keyboard |
 | 0.6 | On Windows, the permission spike shows labeled outputs, working `setSinkId` and no microphone access (ADR-011) | `node_modules/.bin/electron spikes/s7/main.cjs`, see `spikes/s7/README.md` |
 | 2.1 | The first-run consent and install flow reads clearly | Open Download tools, read each card, install yt-dlp |
+| 6.1 | The look of the built-in themes (Paper, Terminal, Vapor, Oxide, Follow System) | Pick each from the app menu's Theme submenu |
 | 2.4 | Tags written on Windows, in the packaged build: download one song, then check its tags and cover in another player (ADR-127, ADR-129) | Download from Import; open the file in Explorer's properties or another player |
 | 2.2 | A real YouTube download: a pasted link becomes a tagged, playable MP3 (ADR-108). Not run here: CI and `test:net` use a CC0 Internet Archive track and a metadata-only YouTube resolve | Paste a link you may download; play the result |
 | 2.1 | `[local]` on Windows: the unpacked yt-dlp starts; record `--version` time; its tree stays unchanged after a run (ADR-098) | Install from Download tools, then Verify in Diagnostics |
@@ -303,8 +315,12 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
   - After a paused session restore there is no MPRIS player until the first Play, so media keys can't start playback from a fresh launch.
   - Elapsed time always shows; the right-hand time switches between length and time left (ADR-072).
 - Decision #4 (MP3 V0 default): VBR MP3 seeks are approximate (ADR-018). Opus or M4A seek exactly, if that matters to you.
-- CLAUDE.md's stack table still says React Aria handles "virtualized tables" and doesn't list taglib-wasm. I left CLAUDE.md alone; update it if you approve the two dependencies (ADR-009, ADR-010).
 - ADR-029: the whole yt-dlp tree (148 files) is verified against its manifest before the first spawn in each session. It takes about 285 ms on this machine (ADR-083, ADR-098).
+- 6.1 choices to confirm:
+  - **ADR-382:** theme files hold tokens only and live in `src/shared/theme/builtin/`.
+  - **ADR-383:** layout tokens can't be themed until 6.5.
+  - **ADR-384:** Nightshift's muted text is brighter, for AA (L 0.62 → 0.685).
+  - **ADR-388:** 6.1 was built before 2.5–5.7.
 - 2.5 choices to confirm:
   - **ADR-135:** SponsorBlock and MusicBrainz are switches in the import sheet, each with its disclosure, until onboarding (7.6) asks.
   - **ADR-139:** a download costs one more yt-dlp run after the look-up.
@@ -326,7 +342,6 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
   - **ADR-097:** checksums only. Signature checks would need an OpenPGP library (your approval).
 - ADR-018: on MP3 libraries without Xing headers, `duration: true` counts every frame (about 8 ms per 4.5 MB), which may miss the ≥ 300 files/s pass-1 budget. The perf runs will measure it.
 - ADR-019: dev builds add a fixed style nonce to the CSP so Vite can inject styles. Please confirm this dev-only exception is acceptable.
-- ADR-009: taglib-wasm (MIT, one dependency) is the proposed tag writer. It's a new runtime dependency, so it needs your approval (rule 8). It isn't installed; 2.4 is the first milestone that needs it.
 - ADR-037: with `~/Music` watched, "Create the Nusic folder" is refused, because the default managed folder `~/Music/Nusic` would overlap a watched root. Should a managed folder be allowed inside a watched one?
 - ADR-033: files that fail to import are listed only for audio extensions. Is that the scope you want?
 - testing.md §8: click → audio is now measured to the first rendered frame, with `outputLatency` recorded separately. PipeWire reports 230–260 ms of device latency, so the old 150 ms end-to-end budget couldn't be met (S2, ADR-008).
