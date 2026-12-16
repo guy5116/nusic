@@ -164,7 +164,7 @@ describe('magic bytes', () => {
     ).toBe('not_audio');
   });
 
-  it('keeps "AC/DC" whole in an ID3v2.3 artist frame (Nusic splits artists itself)', async () => {
+  it('keeps "AC/DC" whole in an ID3v2.3 artist frame (Nusic splits artists itself), and splits genres on ";"', async () => {
     // ID3v2.3: plain 32-bit frame sizes; "/" is its multi-value separator.
     const frame = (id: string, text: string): Buffer => {
       const body = Buffer.concat([Buffer.from([0]), Buffer.from(text, 'latin1')]);
@@ -172,7 +172,11 @@ describe('magic bytes', () => {
       size.writeUInt32BE(body.length);
       return Buffer.concat([Buffer.from(id, 'latin1'), size, Buffer.from([0, 0]), body]);
     };
-    const frames = Buffer.concat([frame('TIT2', 'Thunderstruck'), frame('TPE1', 'AC/DC')]);
+    const frames = Buffer.concat([
+      frame('TIT2', 'Thunderstruck'),
+      frame('TPE1', 'AC/DC'),
+      frame('TCON', 'Hard Rock; Test'),
+    ]);
     const header = Buffer.from([0x49, 0x44, 0x33, 3, 0, 0, 0, 0, 0, frames.length]);
     const dir = mkdtempSync(join(tmpdir(), 'nusic-id3v23-'));
     const f = join(dir, 'acdc.mp3');
@@ -180,6 +184,7 @@ describe('magic bytes', () => {
     const r = await readFile({ rel: 'acdc.mp3', abs: f, size: 1, mtimeMs: 1 });
     expect(r.tags?.artist).toBe('AC/DC');
     expect(r.tags?.artists.length ?? 0).toBeLessThanOrEqual(1);
+    expect(r.tags?.genres).toEqual(['Hard Rock', 'Test']);
   });
 });
 

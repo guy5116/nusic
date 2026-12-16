@@ -215,7 +215,8 @@ export function toTags(m: IAudioMetadata): Tags {
     discNo: whole(c.discNumber),
     discTotal: whole(c.discTotal),
     year: whole(c.year),
-    genres: clipList(c.genres),
+    // "; " joins several genres in one field, as Nusic's ffmpeg tag writer must (ADR-120).
+    genres: clipList(c.genres?.flatMap((g) => g.split(';').map((s) => s.trim()))),
     compilation: c.compilation === true,
     isrc: idOf(c.isrcs?.[0]),
     mbRecordingId: idOf(c.mbRecordingId),
