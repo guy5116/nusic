@@ -37,8 +37,13 @@ Structural elements carry `data-ui="<name>"` and, where useful, `data-state="<st
 | `library-view` | A library view (Songs, Albums…) | |
 | `empty-state` | The message shown when a view has nothing in it | |
 | `right-panel` | The right-panel slot | `queue` |
-| `now-playing` | The now-playing bar | `idle` |
+| `queue-context` | "Playing from …" under the Up Next title | |
+| `queue-section` | An Up Next section | `now`, `manual` (Next in queue), `context` (Next from …) |
+| `queue-item` | A row in Up Next | `playing` on the now-playing row |
+| `now-playing` | The now-playing bar | `idle`, `playing`, `paused` |
 | `now-playing-art` | Art in the now-playing bar | |
+| `now-playing-title`, `now-playing-artist` | Track title and artists in the bar | |
+| `now-playing-elapsed`, `now-playing-duration` | Time on either side of the seek bar | |
 | `import-sheet` | The import dialog | |
 | `notices` | The notice stack | notices use `info`, `warning`, `error` |
 | `diagnostics` | The Diagnostics page | |

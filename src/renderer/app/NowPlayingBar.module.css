@@ -27,12 +27,34 @@
   font-size: 22px;
 }
 
-.title {
+.idle,
+.title,
+.artist {
   margin: 0;
   overflow: hidden;
-  color: var(--text-2);
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.idle,
+.artist {
+  color: var(--text-2);
+}
+
+.meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.title {
+  color: var(--text-0);
+  font-weight: 500;
+}
+
+.artist {
+  font-size: 13px;
 }
 
 .center {
@@ -51,7 +73,8 @@
   align-items: center;
 }
 
-.transport > :nth-child(2) {
+/* The play button sits between shuffle + previous and next + repeat. */
+.transport > :nth-child(3) {
   width: 36px;
   height: 36px;
   padding: 0;
