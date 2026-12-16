@@ -29,6 +29,13 @@
       "when": 1797394767312,
       "tag": "0003_covers",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "6",
+      "when": 1797420561749,
+      "tag": "0004_net_log",
+      "breakpoints": true
     }
   ]
 }
