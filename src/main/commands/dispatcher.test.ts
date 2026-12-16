@@ -85,4 +85,15 @@ describe('originAllows', () => {
     const all: CommandOrigin[] = ['palette', 'keybinding', 'menu', 'tray'];
     for (const o of all) expect(originAllows(o, 'app.quit')).toBe(true);
   });
+
+  it('lets OS media controls reach transport only (ADR-007)', () => {
+    for (const o of ['mpris', 'smtc'] as const) {
+      expect(originAllows(o, 'playback.toggle')).toBe(true);
+      expect(originAllows(o, 'queue.next')).toBe(true);
+      expect(originAllows(o, 'player.seek')).toBe(true);
+      for (const id of ['player.volume', 'player.shuffle', 'player.repeat', 'queue.clear']) {
+        expect(originAllows(o, id)).toBe(false);
+      }
+    }
+  });
 });
