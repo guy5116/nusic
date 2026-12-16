@@ -573,6 +573,39 @@ Evidence: spikes/s3/README.md.
 **Decision.** Main sends `approximateSeek` with each `player.load`: true when the library codec names MP3 (`Layer 3`) or Vorbis. The deck reports `approximate` while the position follows a seek, or a load that starts past 0 (restore, crash recovery). Playing from the start, or seeking back to 0, is exact again. The now-playing bar's elapsed time then reads "≈1:12" (`player.approximateTime`) with an explanatory title, and carries `data-state="approximate"` for themes. A track the library does not know is shown as exact.
 **Consequences.** CBR MP3, accurate to 26 ms, is marked too, until the scanner stores the codec profile (a schema change, left for when it is needed). A track moves to the exact path once it is on a BufferDeck (4.1, ADR-018 point 4), which should clear the flag.
 
+## ADR-050 — Main bundles drizzle-orm
+
+**Context.** testing.md §8's memory budget was missed, and with an empty library main alone was 209–218 MB PSS against 96 MB for a bare Electron 45 window. 61 MB of that was V8's young generation, holding 11 MB of live heap. Node's ESM loader looks up the package scope of every module file it loads. drizzle-orm's `package.json` is 179 KB, an exports map of several hundred subpaths, and main loaded about 126 of its files. The inspector's sampling heap profiler attributed 66 MB, allocated in the first 300 ms, to `getPackageScopeConfig`. That garbage survived enough scavenges for V8 to double the young generation to its cap (64 MB measured). V8 hands it back only when its memory reducer runs, 20–40 s after main goes idle.
+**Decision.** electron-vite bundles drizzle-orm into `out/main/index.js` (`externalizeDeps: { exclude: ['drizzle-orm'] }`). The other externals stay external: better-sqlite3 is native, and zod, i18next and chokidar have small `package.json` files.
+**Consequences.**
+- Empty library, settled reading (`perf-browse.ts memory`, about 10 s after launch): total 437–461 → 338 MB, main 209–218 → 110 MB.
+- Steady readings and the 20k settled reading barely move. At 20k, chokidar's first walk grows main's young generation again (ADR-051).
+- Cold start at 20k tracks: median 1,075 → 1,025 ms.
+- `out/main/index.js` grows from 177 to 315 KB. drizzle-orm stays in `dependencies`, so it is still in the asar, still audited by `npm audit --omit=dev`, and listed in the license notices.
+
+## ADR-051 — Memory budget: what is measured, where it goes, what meeting it would take
+
+**Status.** Proposed; the maintainer decides which reading the budget uses.
+**Context.** testing.md §8 sets < 450 MB PSS over all processes, 20,000 tracks, element playback, and does not say when to read it. `perf-browse.ts memory` (20k, playing, after a forced GC in every process, after ADR-050) reads 478–482 MB about 10 s after launch (*settled*) and 359 MB at 60 s (*steady*).
+- **Steady, 20k:** main 119, UI 88, engine 52, GPU 52, network service 24, audio service 23.
+- **Settled adds:** main +88 MB, mostly a 64 MB V8 young generation. chokidar's first walk of a 20k-file root allocates about 200 MB of path strings in half a second and keeps about 4 MB, so V8 grows the young generation to its cap. The UI adds +28 MB, mostly its own young generation after the scroll. V8 shrinks both only when its memory reducer runs; `--trace-gc` shows a `reduce_memory` mark-compact about 30 s after launch.
+- **Floor:** a bare Electron 45 window (sandboxed, `about:blank`) reads 223 MB: main 96, GPU 51, network 27, tab 50. Nusic's GPU process is the same size, so the hidden windows add nothing there. The engine is a second near-bare renderer, and playback starts the audio service.
+- **Ruled out:** source maps (off in main), large structures (main's live heap is 10 MB empty and 15 MB at 20k), the tasks window (on demand, closed when the reading is taken), and SQLite mmap (`mmap_size` is 0).
+- **Caveat:** file-backed PSS is shared with any other process that maps the same Electron binary. A second Electron app halves it (one 20k steady run read 273 MB), so the script also reports total anon PSS and should be run alone.
+**Decision.** The script reports both readings. Under rule 7 the settled one, the stricter, stays the budget's reading until the maintainer decides. Not done, with reasons:
+- **Capping main's young generation.** `v8.setFlagsFromString('--semi-space-growth-factor=1')` keeps it at 2 MB through chokidar's walk (`--max-semi-space-size` has no effect once main has started). But Node warns that changing flags after start can crash or lose data, and main is the only database writer. `--js-flags` reaches main only from the real command line, which a desktop launch does not set.
+- **Capping renderer young generations** (`app.commandLine.appendSwitch('js-flags', …)`). It would save up to 25 MB in the UI, in the settled reading only. The cost is more scavenges while scrolling, where the 144 Hz budget is already missed.
+- **SQLite `cache_size` of 2 MB** instead of better-sqlite3's 16 MB default. It saves 5 MB of main anon at 20k, which is not worth risking the 16 ms query budget at 50k.
+- **Network or audio service in the browser process.** About 20 MB each, but it removes their process isolation, against security.md's sandboxing.
+- **One renderer for the UI and the engine, or a renderer process limit.** A UI crash or a long task would stop playback (architecture.md §1, §10).
+- **Creating the engine on demand.** The budget is read while playing, so this saves nothing.
+- **Disabling hardware acceleration.** The GPU process stays, and scrolling gets slower.
+**Consequences.** Meeting the budget takes one of two things:
+- **Read at steady state.** If testing.md §8 says "60 s after launch, after a forced GC", the budget is met: 359 MB at 20k, 321–334 MB empty.
+- **Watch without walking every file.** For the settled reading to pass, main's watcher must stop walking every file. Any watch event already rescans the whole root (watch.ts), so per-file tracking buys nothing. One `fs.watch` per directory, listed by the scanner's walk and refreshed after each scan, would give about 420 MB at 20k (482 minus about 58). This replaces chokidar in the approved stack. It must keep ADR-035's rules: wake only for audio and cover names, fall back to periodic rescans on ENOSPC and on network mounts, follow no symlinks, skip dot-folders.
+
+Four renderers do not fit. Main, GPU, network and audio plus four bare renderers come to about 395 MB before any library data. With today's data, and with the tasks window busy and a mini player (Phase 5) open, the total would be about 470 MB at steady state (estimated; the mini player does not exist yet). 450 MB fits the scenario the budget names, UI and engine while playing, at steady state. If it must also hold with the mini player open, it needs about 500 MB.
+
 ## ADR-055 — Scan pass 2: where a cover comes from, and when it is read again
 
 **Context.** phase-1 §1.2 takes cover bytes from tags or `cover.*`, `folder.*`, `front.*` next to the files. It does not say which wins, what counts as usable, or how a rescan notices a new folder image: pass 1 only re-reads audio files that changed, and the watcher only woke on audio files (ADR-035).

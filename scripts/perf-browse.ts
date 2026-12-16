@@ -4,29 +4,42 @@
 //   npx tsx scripts/gen-library.ts --tracks 20000 --out <dir>
 //   npx tsx scripts/perf-browse.ts scan   <userData> <dir>   add <dir>, wait for scan and covers
 //   npx tsx scripts/perf-browse.ts cold   <userData> [runs]  main start → Songs rows painted
-//   npx tsx scripts/perf-browse.ts memory <userData>         PSS while playing, after a forced GC
+//   npx tsx scripts/perf-browse.ts memory <userData>         PSS per process, settled and steady
+//   npx tsx scripts/perf-browse.ts bare   <userData>         the same for a bare Electron window
 //   npx tsx scripts/perf-browse.ts scroll <userData>         frame work per scroll mode
 //   npx tsx scripts/perf-browse.ts keys   <userData>         keydown → paint per list key
 //
 // Frame work is main-thread time per frame: from the rAF timestamp to a MessageChannel task
 // that runs after the paint. Every userData is a scratch profile; never point it at your own.
-import { readFileSync } from 'node:fs';
-import type { ElectronApplication, Page } from '@playwright/test';
+// Memory: file-backed PSS is split with every process mapping the same Electron binary, so run
+// it with no other Electron app open; `anonMb` does not depend on that.
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { _electron as electron, type ElectronApplication, type Page } from '@playwright/test';
 import { launch, uiWindow } from '../tests/e2e/launch';
 
 const [mode, userData, arg] = process.argv.slice(2);
 if (!mode || !userData)
-  throw new Error('usage: perf-browse.ts scan|cold|memory|scroll|keys <userData> …');
+  throw new Error('usage: perf-browse.ts scan|cold|memory|bare|scroll|keys <userData> …');
 
-/** Proportional set size in MB (RSS would count shared pages once per process). */
-function pss(pid: number): number {
+/**
+ * Proportional set size in MB (RSS would count shared pages once per process), split into
+ * anonymous (heaps), file-backed (mapped code and data) and shared memory.
+ */
+function rollup(pid: number): { pss: number; anon: number; file: number; shmem: number } {
+  let text = '';
   try {
-    const m = /Pss:\s+(\d+) kB/.exec(readFileSync(`/proc/${String(pid)}/smaps_rollup`, 'utf8'));
-    return m ? Number(m[1]) / 1024 : 0;
+    text = readFileSync(`/proc/${String(pid)}/smaps_rollup`, 'utf8');
   } catch {
-    return 0;
+    // the process exited meanwhile
   }
+  const mb = (field: string): number =>
+    Number(new RegExp(`^${field}:\\s+(\\d+) kB`, 'm').exec(text)?.[1] ?? 0) / 1024;
+  return { pss: mb('Pss'), anon: mb('Pss_Anon'), file: mb('Pss_File'), shmem: mb('Pss_Shmem') };
 }
+const pss = (pid: number): number => rollup(pid).pss;
 
 async function open(args: string[] = []): Promise<{ app: ElectronApplication; ui: Page }> {
   const app = await launch({ userData: userData ?? '', args });
@@ -108,35 +121,135 @@ async function cold(runs: number): Promise<void> {
   console.log(JSON.stringify({ runs: all, medianMs: ms[Math.floor(ms.length / 2)] }));
 }
 
+/** Steady state: V8 hands back startup's young generation only when its memory reducer runs. */
+const STEADY_MS = 60_000;
+
+/**
+ * Every process after a forced GC everywhere, by kind: main, GPU, utility services by name and
+ * windows by page (ui, engine, tasks). `mainHeapMb` shows how much of main's PSS is V8 heap,
+ * and how much of that is young generation not yet given back.
+ */
+async function reading(app: ElectronApplication, at: string): Promise<void> {
+  await app.evaluate(async ({ webContents }) => {
+    (globalThis as unknown as { gc?: () => void }).gc?.();
+    await Promise.all(
+      webContents
+        .getAllWebContents()
+        .map((w) => w.executeJavaScript('typeof gc === "function" && gc()')),
+    );
+  });
+  await new Promise((r) => setTimeout(r, 2000));
+  const { procs, heap } = await app.evaluate(({ app: a, webContents }) => {
+    const pages = new Map(
+      webContents
+        .getAllWebContents()
+        .map(
+          (w) =>
+            [
+              w.getOSProcessId(),
+              new URL(w.getURL() || 'about:blank').pathname.split('/')[1] ?? 'page',
+            ] as const,
+        ),
+    );
+    const young = process
+      .getBuiltinModule('node:v8')
+      .getHeapSpaceStatistics()
+      .find((s) => s.space_name === 'new_space');
+    const mu = process.memoryUsage();
+    return {
+      procs: a.getAppMetrics().map((m) => ({
+        pid: m.pid,
+        kind:
+          m.type === 'Browser'
+            ? 'main'
+            : m.type === 'Tab'
+              ? (pages.get(m.pid) ?? 'tab')
+              : (m.name ?? m.serviceName ?? m.type),
+      })),
+      heap: { total: mu.heapTotal, used: mu.heapUsed, young: young?.physical_space_size ?? 0 },
+    };
+  });
+  const rows = procs.map((p) => ({
+    kind: p.kind === 'renderer' ? 'ui' : p.kind,
+    ...rollup(p.pid),
+  }));
+  const mb = Math.round;
+  console.log(
+    JSON.stringify({
+      at,
+      totalMb: mb(rows.reduce((s, r) => s + r.pss, 0)),
+      anonMb: mb(rows.reduce((s, r) => s + r.anon, 0)),
+      mainHeapMb: {
+        total: mb(heap.total / 2 ** 20),
+        used: mb(heap.used / 2 ** 20),
+        young: mb(heap.young / 2 ** 20),
+      },
+      byProcess: rows.map((r) => ({
+        kind: r.kind,
+        pss: mb(r.pss),
+        anon: mb(r.anon),
+        file: mb(r.file),
+        shmem: mb(r.shmem),
+      })),
+    }),
+  );
+}
+
+/** A settled reading (~10 s after launch) and a steady one (STEADY_MS after launch). */
+async function readings(app: ElectronApplication, launched: number): Promise<void> {
+  await new Promise((r) => setTimeout(r, 3000));
+  await reading(app, 'settled');
+  await new Promise((r) => setTimeout(r, Math.max(0, launched + STEADY_MS - Date.now())));
+  await reading(app, 'steady');
+}
+
 async function memory(): Promise<void> {
+  const launched = Date.now();
   const { app, ui } = await open(['--js-flags=--expose-gc']);
   try {
-    await rowsPainted(ui);
-    // Element playback from the Songs view, then a scroll through it.
-    await ui.locator('[data-ui="track-row"]').first().dblclick();
-    await ui.waitForSelector('[data-ui="now-playing"][data-state="playing"]');
-    await ui.evaluate(async () => {
-      const main = document.querySelector<HTMLElement>('[data-ui="content"]');
-      for (let i = 0; i < 200 && main; i++) {
-        main.scrollTop += 2000;
-        await new Promise((r) => requestAnimationFrame(r));
-      }
-    });
-    await ui.waitForTimeout(3000);
-    await app.evaluate(async ({ webContents }) => {
-      (globalThis as unknown as { gc?: () => void }).gc?.();
-      await Promise.all(
-        webContents
-          .getAllWebContents()
-          .map((w) => w.executeJavaScript('typeof gc === "function" && gc()')),
-      );
-    });
-    await ui.waitForTimeout(2000);
-    const procs = await app.evaluate(({ app: a }) =>
-      a.getAppMetrics().map((m) => ({ pid: m.pid, type: m.type })),
-    );
-    const byProcess = procs.map((p) => ({ type: p.type, mb: Math.round(pss(p.pid)) }));
-    console.log(JSON.stringify({ totalMb: byProcess.reduce((s, p) => s + p.mb, 0), byProcess }));
+    const roots = await ui.evaluate(() => window.nusic.library.roots({}));
+    if (roots.ok && roots.value.tracks > 0) {
+      await rowsPainted(ui);
+      // Element playback from the Songs view, then a scroll through it.
+      await ui.locator('[data-ui="track-row"]').first().dblclick();
+      await ui.waitForSelector('[data-ui="now-playing"][data-state="playing"]');
+      await ui.evaluate(async () => {
+        const main = document.querySelector<HTMLElement>('[data-ui="content"]');
+        for (let i = 0; i < 200 && main; i++) {
+          main.scrollTop += 2000;
+          await new Promise((r) => requestAnimationFrame(r));
+        }
+      });
+    }
+    await readings(app, launched);
+  } finally {
+    await app.close();
+  }
+}
+
+/** The floor every Electron app pays: one sandboxed window on about:blank, measured alike. */
+async function bare(): Promise<void> {
+  const dir = mkdtempSync(join(tmpdir(), 'nusic-bare-'));
+  const main = join(dir, 'main.mjs');
+  writeFileSync(
+    main,
+    `import { app, BrowserWindow } from 'electron';
+app.enableSandbox();
+app.setPath('userData', ${JSON.stringify(userData)});
+app.whenReady().then(() =>
+  new BrowserWindow({ width: 1440, height: 900, webPreferences: { sandbox: true, contextIsolation: true } })
+    .loadURL('about:blank'));
+`,
+  );
+  const launched = Date.now();
+  const app = await electron.launch({
+    executablePath: createRequire(import.meta.url)('electron') as string,
+    args: [main, '--js-flags=--expose-gc'],
+    chromiumSandbox: true,
+  });
+  try {
+    await (await app.firstWindow()).waitForLoadState();
+    await readings(app, launched);
   } finally {
     await app.close();
   }
@@ -297,6 +410,7 @@ async function keys(): Promise<void> {
 if (mode === 'scan') await scan(arg ?? '');
 else if (mode === 'cold') await cold(Number(arg ?? 5));
 else if (mode === 'memory') await memory();
+else if (mode === 'bare') await bare();
 else if (mode === 'scroll') await scroll();
 else if (mode === 'keys') await keys();
 else throw new Error(`unknown mode ${mode}`);

@@ -16,6 +16,10 @@ export default defineConfig(({ command }) => ({
       __NUSIC_VERSION__: JSON.stringify(version),
     },
     build: {
+      // drizzle-orm loads ~130 ESM files under a 179 KB package.json, which Node's loader
+      // re-reads for each: ~66 MB of startup garbage that grows main's V8 young generation to its
+      // 64 MB cap for the first half minute. Bundled, Node never reads it (ADR-050).
+      externalizeDeps: { exclude: ['drizzle-orm'] },
       rolldownOptions: {
         input: {
           index: r('src/main/index.ts'),
