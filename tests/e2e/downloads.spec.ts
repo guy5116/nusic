@@ -10,7 +10,7 @@ import { parseFile, type IAudioMetadata } from 'music-metadata';
 import { APP_NAME } from '../../src/shared/constants';
 import { imageSize } from '../../src/tasks/image-size';
 import { installFakeYtdlp, provideFfmpeg } from '../fixtures/fake-tools/install';
-import { launch, uiWindow } from './launch';
+import { launch, stderrOf, uiWindow } from './launch';
 
 interface Seen {
   requests: string[];
@@ -92,7 +92,7 @@ function running(): string {
   ).stdout;
   return out
     .split(/\r?\n/)
-    .filter((l) => /electron|node|yt-dlp|ffmpeg|ffprobe|deno|taskkill/i.test(l))
+    .filter((l) => /electron|nusic|node|yt-dlp|ffmpeg|ffprobe|deno|taskkill/i.test(l))
     .join(' | ');
 }
 
@@ -109,7 +109,7 @@ test.afterEach(async () => {
   clearTimeout(timer);
   if (r !== null) {
     app.process().kill();
-    throw new Error(`app.close() hung for 30 s; running: ${r}`);
+    throw new Error(`app.close() hung for 30 s; running: ${r}; ${stderrOf(app)}`);
   }
 });
 

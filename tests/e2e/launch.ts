@@ -46,6 +46,12 @@ export async function launch(opts: LaunchOptions = {}): Promise<ElectronApplicat
 
 const stderrTails = new WeakMap<ElectronApplication, { errors: string[]; tail: string[] }>();
 
+/** The app's stderr error lines and last lines, for a failure message. */
+export function stderrOf(app: ElectronApplication): string {
+  const out = stderrTails.get(app);
+  return `stderr errors: ${out?.errors.join(' | ') ?? ''}; stderr tail: ${out?.tail.join(' | ') ?? ''}`;
+}
+
 /** The executable and arguments for the build under test, for tests that spawn it themselves. */
 export function appCommand(args: string[]): { exe: string; args: string[]; packaged: boolean } {
   if (process.env.NUSIC_E2E_TARGET === 'packaged') {
