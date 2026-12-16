@@ -2,15 +2,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { helpFlags, YTDLP_FLAGS } from '../tools/ytdlp-flags';
-import {
-  downloadArgs,
-  isLive,
-  isPlaylist,
-  parseLine,
-  ResolveSchema,
-  resolveArgs,
-  trackMeta,
-} from './ytdlp';
+import { downloadArgs, isLive, isPlaylist, parseLine, ResolveSchema, resolveArgs } from './ytdlp';
 
 const fixtures = join(import.meta.dirname, '../../../tests/fixtures');
 const scenario = (name: string): string[] =>
@@ -19,7 +11,15 @@ const scenario = (name: string): string[] =>
     .filter((l) => /^(out|err) /.test(l))
     .map((l) => l.slice(4));
 
-const opts = { deno: null, cacheDir: '/c', ffmpegDir: '/usr/bin', staging: '/s', tmp: '/s/.tmp' };
+const opts = {
+  deno: null,
+  cacheDir: '/c',
+  ffmpegDir: '/usr/bin',
+  staging: '/s',
+  tmp: '/s/.tmp',
+  format: 'mp3',
+  mp3Quality: 'v0',
+} as const;
 const url = 'https://www.youtube.com/watch?v=abc';
 
 /** The options in an argument list: everything before `--` that starts with a dash. */
@@ -31,7 +31,25 @@ describe('yt-dlp arguments (ytdlp-runner.md §1)', () => {
     resolveArgs(opts, url),
     downloadArgs(opts, url),
     downloadArgs({ ...opts, deno: '/d/deno' }, url),
+    downloadArgs({ ...opts, format: 'original' }, url),
   ];
+
+  it('convert to MP3 at the chosen quality, or keep the original stream, with the thumbnail', () => {
+    const after = (args: string[], flag: string): string | undefined =>
+      args[args.indexOf(flag) + 1];
+    const q = (mp3Quality: 'v0' | 'v2' | '320'): string | undefined =>
+      after(downloadArgs({ ...opts, mp3Quality }, url), '--audio-quality');
+    expect([q('v0'), q('v2'), q('320')]).toEqual(['0', '2', '320K']);
+    expect(after(downloadArgs(opts, url), '--audio-format')).toBe('mp3');
+    const original = downloadArgs({ ...opts, format: 'original' }, url);
+    expect(original).not.toContain('--audio-format');
+    expect(original).not.toContain('--audio-quality');
+    for (const args of [original, downloadArgs(opts, url)]) {
+      expect(args).toContain('--extract-audio');
+      expect(after(args, '--convert-thumbnails')).toBe('jpg');
+      expect(args).toContain('--write-thumbnail');
+    }
+  });
 
   it('use only flags in YTDLP_FLAGS, and the recorded --help lists each (ADR-099)', () => {
     const help = helpFlags(readFileSync(join(fixtures, 'ytdlp-help.txt'), 'utf8'));
@@ -90,22 +108,5 @@ describe('parseLine', () => {
     expect([isPlaylist(ok), isLive(ok), ok.duration]).toEqual([false, false, 32.35]);
     expect(isPlaylist(parse('playlist.resolve'))).toBe(true);
     expect(isLive(parse('live.resolve'))).toBe(true);
-  });
-});
-
-describe('trackMeta', () => {
-  it('prefers structured fields, then the channel without " - Topic", then the uploader', () => {
-    expect(
-      trackMeta({ id: 'x', title: 'Song (Official Video)', track: 'Song', artists: ['A', 'B'] }),
-    ).toEqual({
-      title: 'Song',
-      artist: 'A, B',
-    });
-    expect(trackMeta({ id: 'x', title: 'T', channel: 'Band - Topic', uploader: 'u' })).toEqual({
-      title: 'T',
-      artist: 'Band',
-    });
-    expect(trackMeta({ id: 'x', uploader: 'u\u0000' })).toEqual({ title: 'x', artist: 'u' });
-    expect(trackMeta({ id: 'x' })).toEqual({ title: 'x', artist: '' });
   });
 });

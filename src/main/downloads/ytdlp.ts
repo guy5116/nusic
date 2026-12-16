@@ -3,7 +3,7 @@
 // each is validated with zod, and anything else is log text. Paths that yt-dlp prints are never
 // used: the pipeline enumerates the staging folder itself (phase-2 §2.4 step 1).
 import { z } from 'zod';
-import { tagText } from '../util/sanitize';
+import type { DownloadFormat, Mp3Quality } from '../../shared/downloads';
 
 export interface CommonOptions {
   /** Managed Deno to solve YouTube's challenges, or null for no JavaScript runtime at all. */
@@ -48,8 +48,45 @@ export const resolveArgs = (o: CommonOptions, url: string): string[] => [
   url,
 ];
 
-/** Download one item as MP3 V0 into the staging folder, under ID-based names (ADR-004). */
-export const downloadArgs = (o: DownloadOptions, url: string): string[] => [
+/** What a download is saved as; each job keeps what it was queued with (ADR-121). */
+export interface FormatOptions {
+  format: DownloadFormat;
+  mp3Quality: Mp3Quality;
+}
+
+/** yt-dlp's `--audio-quality`: LAME VBR levels, or a constant bitrate. */
+const QUALITY: Record<Mp3Quality, string> = { v0: '0', v2: '2', '320': '320K' };
+
+/** The fields NUSIC_DONE carries: what the tags and the file name are built from (§2.4). */
+const DONE_FIELDS = [
+  'id',
+  'title',
+  'track',
+  'artist',
+  'artists',
+  'album',
+  'album_artist',
+  'album_artists',
+  'track_number',
+  'disc_number',
+  'genre',
+  'genres',
+  'release_year',
+  'release_date',
+  'duration',
+  'channel',
+  'channel_id',
+  'uploader',
+  'webpage_url',
+  'filepath',
+].join(',');
+
+/**
+ * Download one item into the staging folder, under ID-based names (ADR-004), with its thumbnail
+ * for the cover. MP3 at the chosen quality (a source already in MP3 is copied, not re-encoded:
+ * yt-dlp's ExtractAudio does that), or Original: the best audio stream as it is.
+ */
+export const downloadArgs = (o: DownloadOptions & FormatOptions, url: string): string[] => [
   ...common(o),
   '--no-playlist',
   '--ffmpeg-location',
@@ -67,10 +104,12 @@ export const downloadArgs = (o: DownloadOptions, url: string): string[] => [
   '--format',
   'bestaudio/best',
   '--extract-audio',
-  '--audio-quality',
-  '0',
-  '--audio-format',
-  'mp3',
+  ...(o.format === 'mp3'
+    ? ['--audio-format', 'mp3', '--audio-quality', QUALITY[o.mp3Quality]]
+    : []),
+  '--write-thumbnail',
+  '--convert-thumbnails',
+  'jpg',
   '--no-sponsorblock',
   // `?`: an item without a live status (most sites but YouTube) passes (ADR-101).
   '--match-filters',
@@ -94,7 +133,7 @@ export const downloadArgs = (o: DownloadOptions, url: string): string[] => [
   '--progress-template',
   'postprocess:NUSIC_PP %(progress)j',
   '--print',
-  'after_move:NUSIC_DONE %(.{id,title,track,artist,artists,album,release_year,duration,channel,channel_id,uploader,webpage_url,filepath})j',
+  `after_move:NUSIC_DONE %(.{${DONE_FIELDS}})j`,
   '--',
   url,
 ];
@@ -135,13 +174,23 @@ const ProgressSchema = z.object({
   eta: num.nullish(),
 });
 const PpSchema = z.object({ status: z.string(), postprocessor: z.string() });
+const texts = z.array(text).max(100);
+const int = z.number().int().nonnegative();
 export const DoneSchema = z.object({
   id: text,
   title: text.nullish(),
   track: text.nullish(),
   artist: text.nullish(),
-  artists: z.array(text).max(100).nullish(),
+  artists: texts.nullish(),
   album: text.nullish(),
+  album_artist: text.nullish(),
+  album_artists: texts.nullish(),
+  track_number: int.nullish(),
+  disc_number: int.nullish(),
+  genre: text.nullish(),
+  genres: texts.nullish(),
+  release_year: int.nullish(),
+  release_date: text.nullish(),
   duration: num.nullish(),
   channel: text.nullish(),
   uploader: text.nullish(),
@@ -194,20 +243,4 @@ export function parseLine(line: string): Line {
   }
   const d = DoneSchema.safeParse(json);
   return d.success ? { kind: 'done', info: d.data } : log;
-}
-
-/**
- * Title and artist for the tags and the file name. 2.4's rules engine replaces this: structured
- * fields first (YouTube Music's `track` and `artists`), then the uploader, with " - Topic"
- * (YouTube's auto-generated artist channels) removed.
- */
-export function trackMeta(d: Done | Resolved): { title: string; artist: string } {
-  const title = tagText(d.track ?? d.title ?? d.id);
-  const artist =
-    (d.artists?.length ? d.artists.join(', ') : null) ??
-    d.artist ??
-    d.channel?.replace(/ - Topic$/u, '') ??
-    d.uploader ??
-    '';
-  return { title, artist: tagText(artist) };
 }

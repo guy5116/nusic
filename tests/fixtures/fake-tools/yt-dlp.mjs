@@ -9,7 +9,11 @@
 // replaces every `@N@` in the scenario, so several links give distinct IDs and titles.
 // Scenario lines (`#` starts a comment):
 //   out <text>    a line on stdout          err <text>    a line on stderr
-//   audio <name>  copies audio.mp3 to <name> in the working directory (the job's staging)
+//   audio <name>  copies audio.<ext of name> (else audio.mp3) to <name> in the working directory
+//                 (the job's staging)
+//   thumb <name>  copies thumb.jpg to <name>, when --write-thumbnail was passed
+//   mp3 <line>    runs <line> only when --audio-format mp3 was passed; `original <line>` only
+//                 when no --audio-format was (the Original format, phase-2 §2.4)
 //   sleep <s>     waits in a child process, so a cancel must kill the whole tree
 //   exit <code>
 //   once <line>   runs <line> only the first time this scenario file runs for this link
@@ -24,7 +28,7 @@ import {
   readFileSync,
   writeFileSync,
 } from 'node:fs';
-import { join } from 'node:path';
+import { extname, join } from 'node:path';
 
 const here = import.meta.dirname;
 const args = process.argv.slice(2);
@@ -55,12 +59,19 @@ async function main() {
 
   for (const raw of readFileSync(file, 'utf8').replaceAll('@N@', n).split(/\r?\n/)) {
     if (raw.startsWith('once ') && !first) continue;
-    const line = raw.startsWith('once ') ? raw.slice(5) : raw;
+    const converting = args.includes('--audio-format');
+    if ((raw.startsWith('mp3 ') && !converting) || (raw.startsWith('original ') && converting))
+      continue;
+    const line = raw.replace(/^(?:once|mp3|original) /, '');
     const space = line.indexOf(' ');
     const [verb, rest] = space < 0 ? [line, ''] : [line.slice(0, space), line.slice(space + 1)];
     if (verb === 'out') await write(process.stdout, rest);
     else if (verb === 'err') await write(process.stderr, rest);
-    else if (verb === 'audio') copyFileSync(join(here, 'audio.mp3'), join(process.cwd(), rest));
+    else if (verb === 'audio') {
+      const own = join(here, `audio${extname(rest)}`);
+      copyFileSync(existsSync(own) ? own : join(here, 'audio.mp3'), join(process.cwd(), rest));
+    } else if (verb === 'thumb' && args.includes('--write-thumbnail'))
+      copyFileSync(join(here, 'thumb.jpg'), join(process.cwd(), rest));
     else if (verb === 'sleep') {
       const ms = Number(rest) * 1000;
       const child = spawn(process.execPath, ['-e', `setTimeout(() => {}, ${String(ms)})`], {

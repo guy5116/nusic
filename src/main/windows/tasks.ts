@@ -1,7 +1,8 @@
 // Main ↔ tasks window for cover thumbnails (architecture.md §1, §10; ADR-057). One cover at a
 // time. The tasks window decodes untrusted bytes, so its answer is validated by the IPC router
 // (zod, `covers.done`) and only accepted for the cover main is waiting on.
-import type { CoverResult } from '../../shared/covers';
+import { randomUUID } from 'node:crypto';
+import type { ArtResult, CoverResult } from '../../shared/covers';
 import { EVENT_CHANNEL } from '../../shared/ipc/contract';
 import { tasksWindow } from './create';
 
@@ -40,4 +41,40 @@ export async function decodeCover(hash: string, bytes: Uint8Array): Promise<Cove
 /** The tasks window's `covers.done`, already validated by the router. */
 export function coverDecoded(result: CoverResult): void {
   if (waiting?.hash === result.hash) waiting.finish(result);
+}
+
+const art = new Map<string, (r: ArtResult) => void>();
+
+/**
+ * Has the tasks window crop a download's thumbnail to a square JPEG (phase-2 §2.4 step 4).
+ * Several can be in flight, one per running download. A crash or a hang ends in `crashed` or
+ * `timeout`; rejects only when the window could not be started.
+ */
+export async function squareArt(bytes: Uint8Array): Promise<ArtResult> {
+  const win = await tasksWindow();
+  if (win.isDestroyed()) throw new Error('tasks window closed before use');
+  const id = randomUUID();
+  return new Promise((resolve) => {
+    const finish = (r: ArtResult): void => {
+      clearTimeout(timer);
+      win.off('closed', gone);
+      art.delete(id);
+      resolve(r);
+    };
+    const gone = (): void => {
+      finish({ id, ok: false, reason: 'crashed' });
+    };
+    const timer = setTimeout(() => {
+      finish({ id, ok: false, reason: 'timeout' });
+      win.destroy();
+    }, DECODE_TIMEOUT_MS);
+    win.once('closed', gone);
+    art.set(id, finish);
+    win.webContents.send(EVENT_CHANNEL, 'art.square', { id, bytes });
+  });
+}
+
+/** The tasks window's `art.done`, already validated by the router. */
+export function artSquared(result: ArtResult): void {
+  art.get(result.id)?.(result);
 }

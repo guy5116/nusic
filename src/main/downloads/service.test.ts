@@ -1,10 +1,19 @@
 // The downloads service with the fake yt-dlp (ADR-100) and the real ffmpeg, through the real
 // command dispatcher and a real database: the checks before a link is queued, the persisted
 // queue, each job's pipeline and its guards, and what is left behind.
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, writeFileSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import Database from 'better-sqlite3';
+import { parseFile } from 'music-metadata';
 import { describe, expect, it, vi } from 'vitest';
 import { fakeTree, testFfmpegDir } from '../../../tests/fixtures/fake-tools/install';
 import type { DownloadJob, JobStatus, QueueState } from '../../shared/downloads';
@@ -14,6 +23,8 @@ import { dispatch } from '../commands/dispatcher';
 import { openDatabase } from '../db/database';
 import type { NetLogRow } from '../net/client';
 import type { ToolBinary } from '../tools/discover';
+import { defaultSettings } from '../../shared/settings';
+import { createFfmpegTagWriter } from '../tags/ffmpeg-tag-writer';
 import { createDownloads, type Downloads } from './service';
 
 const ffmpegDir = testFfmpegDir();
@@ -66,6 +77,7 @@ function setup(
     ...(o.deno ? { deno: '/opt/deno' } : {}),
   };
   const settings = new Map<string, unknown>([
+    ...Object.entries(defaultSettings()),
     ['network.allowLocalSources', false],
     ['network.offline', false],
     ['downloads.noticeAccepted', o.accept !== false],
@@ -82,6 +94,7 @@ function setup(
   const asked: string[] = [];
   const rows: NetLogRow[] = [];
   const views: string[] = [];
+  const art: number[] = [];
   const outside = new Set<string>();
   const changed: ((id: string) => void)[] = [];
   const set = (id: string, value: unknown) => {
@@ -89,15 +102,22 @@ function setup(
     for (const f of changed) f(id);
     return Promise.resolve(ok(value));
   };
+  const resolve = (b: ToolBinary) => {
+    const p = paths[b];
+    return Promise.resolve(p ? ok(p) : err('TOOL_NOT_INSTALLED', 'error.tool.notInstalled'));
+  };
   const service: Downloads = createDownloads({
     userData,
     toolsReady: Promise.resolve(),
     sqlite,
+    tagWriter: createFfmpegTagWriter({ tools: { resolve }, userData }),
+    // The tasks window's crop is an Electron page; here the thumbnail comes back as it is.
+    squareArt: (bytes) => {
+      art.push(bytes.byteLength);
+      return Promise.resolve({ id: randomUUID(), ok: true, side: 500, bytes });
+    },
     tools: {
-      resolve: (b) => {
-        const p = paths[b];
-        return Promise.resolve(p ? ok(p) : err('TOOL_NOT_INSTALLED', 'error.tool.notInstalled'));
-      },
+      resolve,
       status: () =>
         Promise.resolve({
           tools: [{ binaries: [{ binary: 'yt-dlp', found: { version: '2026.12.12' } }] }],
@@ -174,6 +194,7 @@ function setup(
     asked,
     rows,
     views,
+    art,
     outside,
     start,
     jobs,
@@ -239,6 +260,55 @@ describe.skipIf(!ffmpegDir)('downloads service', () => {
     await s.settle();
     expect(s.statusOf(dup?.id ?? '')).toBe('done');
     expect(files(s.root)).toHaveLength(2);
+  });
+
+  it('post-processing: tags parsed from the title, the thumbnail as cover, the naming templates', async () => {
+    const s = setup();
+    await s.start('https://archive.org/details/nusic-song');
+    const [song] = await s.settle();
+    expect(song).toMatchObject({
+      status: 'done',
+      title: 'Song of Tests',
+      artist: 'Nusic Test Band, Guest Singer',
+    });
+    // Singles: {artist}/Singles/{title}.{ext}, MP3 by default.
+    const mp3 = join(s.root, 'Nusic Test Band', 'Singles', 'Song of Tests.mp3');
+    const m = await parseFile(mp3);
+    expect([m.common.title, m.common.artist, m.common.album]).toEqual([
+      'Song of Tests',
+      'Nusic Test Band; Guest Singer',
+      undefined,
+    ]);
+    // The thumbnail went to the tasks window (here it comes back as it was) and into the file.
+    expect(s.art).toEqual([m.common.picture?.[0]?.data.byteLength]);
+    expect(m.native['ID3v2.4']?.find((t) => t.id === 'TXXX:NUSIC_SOURCE')?.value).toBe(
+      'https://archive.org/details/nusic-song',
+    );
+    const args = readFileSync(join(s.userData, 'toolhome', 'fake-yt-dlp.log'), 'utf8')
+      .trim()
+      .split('\n')
+      .at(-1);
+    expect(args).toContain('--audio-format mp3 --audio-quality 0');
+
+    // Original, chosen before queueing: the album track stays AAC in M4A, filed by the album
+    // template, and a later change of the setting doesn't touch a queued job (ADR-121).
+    await s.set('downloads.format', 'original');
+    await s.set('tags.writeSource', false);
+    await s.start('https://archive.org/details/nusic-album');
+    await s.set('downloads.format', 'mp3');
+    const album = (await s.settle()).at(-1);
+    expect(album?.status).toBe('done');
+    const m4a = join(s.root, 'Nusic Test Band', 'Generated Album', '03 - Third Song.m4a');
+    const a = await parseFile(m4a);
+    expect([a.common.album, a.common.albumArtist, a.common.trackNumber, a.common.year]).toEqual([
+      'Generated Album',
+      'Nusic Test Band',
+      3,
+      2024,
+    ]);
+    expect(a.common.genres).toEqual(['Test; Electronic']);
+    expect(a.common.picture).toHaveLength(1);
+    expect(files(s.root)).toHaveLength(1);
   });
 
   it('declining the legal notice queues nothing, and asks again next time', async () => {

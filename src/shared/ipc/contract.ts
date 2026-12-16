@@ -1,7 +1,7 @@
 // The one typed IPC contract (architecture.md §4). Preload APIs are generated from it, and main
 // validates every request against it. `windows` is each channel's per-window allowlist.
 import { z } from 'zod';
-import { CoverHashSchema, CoverResultSchema } from '../covers';
+import { ArtIdSchema, ArtResultSchema, CoverHashSchema, CoverResultSchema } from '../covers';
 import { DownloadJobSchema, LOG_KEPT, QueueStateSchema } from '../downloads';
 import {
   AlbumDetailSchema,
@@ -174,6 +174,8 @@ export const requests = {
   },
   /** The tasks window's thumbnails (or failure) for the cover main sent it. */
   'covers.done': { input: CoverResultSchema, output: empty, windows: ['tasks'] },
+  /** The tasks window's square cover for a download's thumbnail (phase-2 §2.4 step 4). */
+  'art.done': { input: ArtResultSchema, output: empty, windows: ['tasks'] },
   /** The "Couldn't import" list across active roots. */
   'library.issues': {
     input: z.object({ offset: int.min(0), limit: int.min(1).max(500) }),
@@ -316,6 +318,14 @@ export const events = {
   },
   'library.scan': { payload: ScanProgressSchema, windows: ['ui'] },
   /** Main → tasks window: decode these original cover bytes and make thumbnails. */
+  /** Main → tasks window: crop this thumbnail to a square JPEG for a download's cover. */
+  'art.square': {
+    payload: z.object({
+      id: ArtIdSchema,
+      bytes: z.custom<Uint8Array>((b) => b instanceof Uint8Array),
+    }),
+    windows: ['tasks'],
+  },
   'covers.decode': {
     payload: z.object({
       hash: CoverHashSchema,

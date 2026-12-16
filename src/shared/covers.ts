@@ -72,3 +72,29 @@ export const CoverResultSchema = z.discriminatedUnion('ok', [
   }),
 ]);
 export type CoverResult = z.output<typeof CoverResultSchema>;
+
+/** A download's cover: its thumbnail, center-cropped to a square of this many px (§2.4 step 4). */
+export const ART_MIN_SIDE = 500;
+export const ART_MAX_SIDE = 1400;
+/** Cap on the JPEG the tasks window returns (a 1400 px JPEG is well under it). */
+export const ART_MAX_BYTES = 4 * 1024 * 1024;
+/** One request to the tasks window; main keeps several in flight (one per running download). */
+export const ArtIdSchema = z.string().regex(/^[0-9a-f-]{36}$/);
+
+/** The tasks window's square JPEG for one thumbnail. Untrusted, like CoverResult. */
+export const ArtResultSchema = z.discriminatedUnion('ok', [
+  z.object({
+    id: ArtIdSchema,
+    ok: z.literal(true),
+    side: z.number().int().min(ART_MIN_SIDE).max(ART_MAX_SIDE),
+    bytes: z
+      .custom<Uint8Array>((b) => b instanceof Uint8Array)
+      .refine((b) => b.byteLength <= ART_MAX_BYTES && imageMime(b) === 'image/jpeg'),
+  }),
+  z.object({
+    id: ArtIdSchema,
+    ok: z.literal(false),
+    reason: z.enum(['too_large', 'undecodable', 'crashed', 'timeout']),
+  }),
+]);
+export type ArtResult = z.output<typeof ArtResultSchema>;

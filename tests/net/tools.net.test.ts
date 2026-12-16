@@ -7,7 +7,14 @@
 // Set NUSIC_RECORD_YTDLP=1 to refresh the fake yt-dlp's ok.resolve and ok.download from it.
 // The audio stays in the temp folder (rule 10).
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readdirSync, realpathSync, writeFileSync } from 'node:fs';
+import {
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -20,14 +27,10 @@ import { ToolManager } from '../../src/main/tools/manager';
 import { verifyTreeOffThread } from '../../src/main/tools/verify';
 import { helpFlags, YTDLP_FLAGS } from '../../src/main/tools/ytdlp-flags';
 import { fileInto } from '../../src/main/downloads/filing';
-import { downloadUrl, resolveUrl, tagMp3 } from '../../src/main/downloads/runner';
-import {
-  downloadArgs,
-  isLive,
-  isPlaylist,
-  resolveArgs,
-  trackMeta,
-} from '../../src/main/downloads/ytdlp';
+import { trackInfo } from '../../src/main/downloads/metadata';
+import { downloadUrl, resolveUrl } from '../../src/main/downloads/runner';
+import { createFfmpegTagWriter } from '../../src/main/tags/ffmpeg-tag-writer';
+import { downloadArgs, isLive, isPlaylist, resolveArgs } from '../../src/main/downloads/ytdlp';
 import { parseFile } from 'music-metadata';
 
 const WORKER = fileURLToPath(new URL('../../src/main/tools/tree.ts', import.meta.url));
@@ -172,7 +175,9 @@ describe('download contract (ytdlp-runner.md, against the installed yt-dlp)', ()
       ffmpegDir: join(ffmpeg.value, '..'),
       staging,
       tmp,
-    };
+      format: 'mp3',
+      mp3Quality: 'v0',
+    } as const;
 
     const resolved = await timed('resolve', () =>
       resolveUrl(ytdlp.value, resolveArgs(o, CC0_TRACK), ctx),
@@ -193,16 +198,38 @@ describe('download contract (ytdlp-runner.md, against the installed yt-dlp)', ()
     );
     if (!done.ok) throw new Error(done.error.code);
     expect([...stages]).toEqual(['downloading', 'postprocessing']);
-    const meta = trackMeta(done.value);
-    expect(meta).toEqual({ title: 'Prelude Op. 28 no. 14', artist: 'aaron@musopen.org' });
+    const meta = trackInfo(done.value);
+    expect([meta.title, meta.artists]).toEqual(['Prelude Op. 28 no. 14', ['aaron@musopen.org']]);
     const staged = readdirSync(staging).filter((f) => f.endsWith('.mp3'));
     expect(staged).toHaveLength(1);
+    // The thumbnail for the cover, under an ID-based name like the audio (ADR-004).
+    const thumbs = readdirSync(staging).filter((f) => f.endsWith('.jpg'));
+    expect(thumbs).toEqual([staged[0]?.replace(/\.mp3$/u, '.jpg')]);
+    const thumb = readFileSync(join(staging, thumbs[0] ?? ''));
+    expect([...thumb.subarray(0, 3)]).toEqual([0xff, 0xd8, 0xff]);
 
-    const tagged = join(tmp, 'tagged.mp3');
-    const tag = await tagMp3(ffmpeg.value, join(staging, staged[0] ?? ''), tagged, meta, ctx);
+    // The tasks window's square crop needs Electron; the test embeds the thumbnail as it is.
+    const audio = join(staging, staged[0] ?? '');
+    const tag = await createFfmpegTagWriter({ tools: manager, userData }).write(
+      audio,
+      {
+        title: meta.title,
+        artists: meta.artists,
+        album: meta.album,
+        albumArtists: meta.albumArtists,
+        track: null,
+        disc: null,
+        year: meta.year,
+        genres: meta.genres,
+        cover: { data: thumb, mime: 'image/jpeg', width: 0, height: 0 },
+        custom: { NUSIC_SOURCE: done.value.webpage_url ?? CC0_TRACK },
+      },
+      { within: staging, id3v2Version: 4, signal: ctx.signal, timeoutMs: 60_000 },
+    );
     expect(tag.ok).toBe(true);
     const root = realpathSync(mkdtempSync(join(tmpdir(), 'nusic-net-library-')));
-    const filed = await fileInto(root, [meta.artist, 'Singles'], meta.title, 'mp3', tagged);
+    const artist = meta.artists[0] ?? '';
+    const filed = await fileInto(root, [artist, 'Singles'], meta.title, 'mp3', audio);
     expect(filed).toMatchObject({
       ok: true,
       value: { rel: 'aaron@musopen.org/Singles/Prelude Op. 28 no. 14.mp3' },
@@ -210,7 +237,8 @@ describe('download contract (ytdlp-runner.md, against the installed yt-dlp)', ()
     const tags = await parseFile(join(root, ...(filed.ok ? filed.value.rel.split('/') : [])), {
       duration: true,
     });
-    expect([tags.common.title, tags.common.artist]).toEqual([meta.title, meta.artist]);
+    expect([tags.common.title, tags.common.artist]).toEqual([meta.title, artist]);
+    expect(tags.common.picture?.[0]?.data.byteLength).toBe(thumb.byteLength);
     expect(tags.format.duration).toBeCloseTo(32.35, 0);
 
     const missing = await resolveUrl(

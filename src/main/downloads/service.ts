@@ -1,11 +1,11 @@
 // Downloads (phase-2 §2.2–2.3): the checks before a link joins the queue, the persisted queue
 // (jobs.ts) that the scheduler (scheduler.ts) starts under the rate budget (budget.ts), and each
-// job's pipeline: resolve → guards → download → tag → file → index. Nothing touches the library
-// before the filing step's atomic move. Each run gets a fresh staging folder, removed whatever
+// job's pipeline: resolve → guards → download → cover and tags (§2.4) → file by the naming
+// template → index. Nothing touches the library before the filing step's atomic move. Each run gets a fresh staging folder, removed whatever
 // happens; a job caught by a quit or a crash restarts at the next launch (JobStore.recover).
 // Electron specifics (native dialogs, IPC events, navigation) are injected by src/main/index.ts.
-import { mkdir, open, readdir, rm, statfs } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { mkdir, readdir, readFile, rm, stat, statfs } from 'node:fs/promises';
+import { dirname, extname, join } from 'node:path';
 import type Database from 'better-sqlite3';
 import {
   canCancel,
@@ -15,17 +15,21 @@ import {
   type DownloadJob,
   type QueueState,
 } from '../../shared/downloads';
+import { COVER_MAX_BYTES, imageMime, type ArtResult } from '../../shared/covers';
 import { t } from '../../shared/i18n';
+import { DEFAULT_ALBUM_TEMPLATE, parseTemplate, renderTemplate } from '../../shared/naming';
 import type { EventPayload } from '../../shared/ipc/contract';
 import { err, ok, type AppError, type Result } from '../../shared/result';
 import type { SettingId, SettingValue } from '../../shared/settings';
 import { TOOL_NAMES } from '../../shared/tools';
 import { onMainCommand } from '../commands/dispatcher';
 import type { Library } from '../library/service';
-import { normalize, splitArtists } from '../library/text';
+import { normalize } from '../library/text';
 import type { NetLogRow } from '../net/client';
 import { screenImportUrl, screenUrl, type Lookup } from '../net/screen';
 import { sourceOf } from '../net/services';
+import { formatOf } from '../tags/ffmpeg-tag-writer';
+import type { Picture, Tags, TagWriter } from '../tags/tag-writer';
 import type { ToolBinary } from '../tools/discover';
 import { toolEnv } from '../tools/env';
 import type { ToolManager } from '../tools/manager';
@@ -33,7 +37,8 @@ import { logger, redact } from '../util/logger';
 import { bucketOf, burstOf, HOUR, RateBudget, SPACING } from './budget';
 import { fileInto } from './filing';
 import { forUi, JobStore, type JobPatch, type JobRecord } from './jobs';
-import { downloadUrl, resolveUrl, tagMp3, TIMEOUTS, type Timeouts } from './runner';
+import { trackInfo, type TrackInfo } from './metadata';
+import { downloadUrl, resolveUrl, TIMEOUTS, type Timeouts } from './runner';
 import { Scheduler, type JobContext } from './scheduler';
 import {
   downloadArgs,
@@ -41,7 +46,7 @@ import {
   isPlaylist,
   MAX_FILESIZE,
   resolveArgs,
-  trackMeta,
+  type Done,
   type Resolved,
 } from './ytdlp';
 
@@ -58,6 +63,10 @@ export interface DownloadsDeps {
     get<Id extends SettingId>(id: Id): SettingValue<Id>;
     set(id: SettingId, value: unknown): Promise<Result<unknown>>;
   };
+  /** Writes a download's tags in staging (ADR-120). */
+  tagWriter: TagWriter;
+  /** The tasks window crops a thumbnail to a square JPEG; main never decodes it (§2.4 step 4). */
+  squareArt: (bytes: Uint8Array) => Promise<ArtResult>;
   /** Network Activity: one row per yt-dlp run, which the HTTP client never sees. */
   record: (row: NetLogRow) => void;
   /** A native dialog (security.md §7); true when the user chose `yes`. */
@@ -120,23 +129,38 @@ const CANCELED = fail('CANCELED', 'error.download.canceled');
 const errno = (e: unknown): string | undefined => (e as NodeJS.ErrnoException | null)?.code;
 const youtube = (source: string): boolean => bucketOf(source) === 'youtube';
 
-/** The one MP3 yt-dlp left in staging, if it really starts like one (security.md threat 5). */
-async function stagedMp3(staging: string): Promise<string | null> {
-  const mp3s = (await readdir(staging, { withFileTypes: true })).filter(
-    (e) => e.isFile() && e.name.endsWith('.mp3'),
-  );
-  const [only] = mp3s;
-  if (mp3s.length !== 1 || !only) return null;
-  const path = join(staging, only.name);
-  const fh = await open(path, 'r');
-  try {
-    const { buffer, bytesRead } = await fh.read(Buffer.alloc(3), 0, 3, 0);
-    const id3 = buffer.toString('latin1') === 'ID3';
-    const frameSync = buffer[0] === 0xff && ((buffer[1] ?? 0) & 0xe0) === 0xe0;
-    return bytesRead === 3 && (id3 || frameSync) ? path : null;
-  } finally {
-    await fh.close();
-  }
+/** What yt-dlp may leave in staging: the audio in each format it extracts to, and a thumbnail. */
+const AUDIO = new Set(['.mp3', '.m4a', '.opus', '.ogg', '.flac', '.wav']);
+const IMAGE = new Set(['.jpg', '.jpeg', '.png', '.webp']);
+
+/**
+ * The one audio file and the thumbnail yt-dlp left in staging. Its own printed paths are never
+ * used (phase-2 §2.4 step 1); the tag writer checks the audio's first bytes before ffmpeg reads
+ * it, and the tasks window the thumbnail's.
+ */
+async function staged(staging: string): Promise<{ audio: string | null; thumb: string | null }> {
+  const files = (await readdir(staging, { withFileTypes: true })).filter((e) => e.isFile());
+  const of = (exts: Set<string>): string[] =>
+    files.filter((e) => exts.has(extname(e.name).toLowerCase())).map((e) => join(staging, e.name));
+  const audio = of(AUDIO);
+  return { audio: audio.length === 1 ? (audio[0] ?? null) : null, thumb: of(IMAGE)[0] ?? null };
+}
+
+/** Folders and a file stem from the naming templates (naming.md §1). */
+function pathFor(info: TrackInfo, template: string): { dirs: string[]; stem: string } {
+  const t = parseTemplate(template) ?? parseTemplate(DEFAULT_ALBUM_TEMPLATE);
+  if (!t) throw new Error('the default naming template does not parse');
+  return renderTemplate(t, {
+    artist: info.artists[0] ?? null,
+    artists: info.artists.join(', '),
+    albumartist: info.albumArtists.join(', '),
+    album: info.album,
+    title: info.title,
+    track: info.track,
+    disc: info.disc,
+    year: info.year,
+    genre: info.genres[0] ?? null,
+  });
 }
 
 export function createDownloads(deps: DownloadsDeps): Downloads {
@@ -330,7 +354,17 @@ export function createDownloads(deps: DownloadsDeps): Downloads {
     if (!checked.ok) return checked;
     // The same link twice at once would download twice: the duplicate guard looks at the library.
     if (q.pending.get(checked.value.href)) return err('DOWNLOAD_PENDING', 'error.download.pending');
-    emit(store.add([{ url: checked.value.href, source }]));
+    // The format is fixed now: changing the setting later doesn't change queued jobs (ADR-121).
+    emit(
+      store.add([
+        {
+          url: checked.value.href,
+          source,
+          format: settings.get('downloads.format'),
+          mp3Quality: settings.get('downloads.mp3Quality'),
+        },
+      ]),
+    );
     scheduler.pump();
     return ok(undefined);
   }
@@ -347,9 +381,9 @@ export function createDownloads(deps: DownloadsDeps): Downloads {
   }
 
   /** A song already in the library with the same title and primary artist, ±3 s (phase-2 §2.3). */
-  function lookalike(meta: { title: string; artist: string }, durationS: number): number | null {
+  function lookalike(meta: TrackInfo, durationS: number): number | null {
     const title = normalize(meta.title);
-    const artist = normalize(splitArtists(meta.artist)[0]?.name ?? '');
+    const artist = normalize(meta.artists[0] ?? '');
     if (!title || !artist) return null;
     const ms = durationS * 1000;
     const rows = q.near.all(ms - 3000, ms + 3000) as {
@@ -367,7 +401,7 @@ export function createDownloads(deps: DownloadsDeps): Downloads {
   function guard(
     job: JobRecord,
     r: Resolved,
-    meta: { title: string; artist: string },
+    meta: TrackInfo,
   ): {
     status: 'skipped_duplicate' | 'needs_review';
     error: AppError;
@@ -411,6 +445,39 @@ export function createDownloads(deps: DownloadsDeps): Downloads {
       };
     return null;
   }
+
+  /**
+   * The cover from the thumbnail yt-dlp wrote, squared by the tasks window (§2.4 step 4). Any
+   * failure means no cover, never a failed download.
+   */
+  async function coverFrom(thumb: string | null): Promise<Picture | null> {
+    if (!thumb) return null;
+    try {
+      if ((await stat(thumb)).size > COVER_MAX_BYTES) return null;
+      const bytes = await readFile(thumb);
+      if (!imageMime(bytes)) return null;
+      const r = await deps.squareArt(bytes);
+      if (r.ok) return { data: r.bytes, mime: 'image/jpeg', width: r.side, height: r.side };
+      log.info('a download has no cover:', r.reason);
+    } catch (e) {
+      log.warn('a download has no cover; the tasks window is unavailable', e);
+    }
+    return null;
+  }
+
+  /** What the file's tags say (§2.4 step 6). */
+  const tagsFor = (info: TrackInfo, done: Done, url: string, cover: Picture | null): Tags => ({
+    title: info.title,
+    artists: info.artists,
+    album: info.album,
+    albumArtists: info.albumArtists,
+    track: info.track ? { no: info.track, total: null } : null,
+    disc: info.disc ? { no: info.disc, total: null } : null,
+    year: info.year,
+    genres: info.genres,
+    cover,
+    custom: settings.get('tags.writeSource') ? { NUSIC_SOURCE: done.webpage_url ?? url } : {},
+  });
 
   /** One job, start to end. The scheduler has taken care of spacing; tokens come per run. */
   async function run(id: string, { signal, acquire }: JobContext): Promise<void> {
@@ -543,8 +610,8 @@ export function createDownloads(deps: DownloadsDeps): Downloads {
         end(fail('LIVE', 'error.download.live'));
         return;
       }
-      const meta = trackMeta(resolved.value);
-      const named = { title: meta.title || null, artist: meta.artist || null };
+      const meta = trackInfo(resolved.value);
+      const named = { title: meta.title || null, artist: meta.artists.join(', ') || null };
       const asked = guard(job, resolved.value, meta);
       if (asked) {
         end(asked.error, { ...named, status: asked.status, trackId: asked.trackId });
@@ -562,7 +629,12 @@ export function createDownloads(deps: DownloadsDeps): Downloads {
       await nextRun();
       const args = downloadArgs(
         // A larger item the user confirmed may take what the disk can spare (ADR-113).
-        job.confirmed ? { ...o, maxFilesize: Math.max(MAX_FILESIZE, Math.floor(free / 2)) } : o,
+        {
+          ...o,
+          format: job.format,
+          mp3Quality: job.mp3Quality,
+          ...(job.confirmed ? { maxFilesize: Math.max(MAX_FILESIZE, Math.floor(free / 2)) } : {}),
+        },
         url,
       );
       const done = await downloadUrl(
@@ -591,26 +663,45 @@ export function createDownloads(deps: DownloadsDeps): Downloads {
       budget.succeeded(bucket);
 
       save({ ...idle, status: 'tagging', stage: 'tagging' });
-      const staged = await stagedMp3(staging);
-      if (!staged) {
+      const files = await staged(staging);
+      const audio = files.audio;
+      if (!audio) {
         end(fail('NOTHING_DOWNLOADED', 'error.download.nothing'));
         return;
       }
-      const m = trackMeta(done.value);
-      const tagged = join(tmp, 'tagged.mp3');
-      const tag = await tagMp3(tools.value.ffmpeg, staged, tagged, m, ctx);
-      if (!tag.ok) {
-        end(tag.error);
-        return;
-      }
+      const info = trackInfo(done.value);
+      // Loudness analysis (§2.4 step 5) is 4.2's analyzer, which takes every track with no
+      // measured loudness, newest first (ADR-124). Nothing to queue before it exists.
+      if (formatOf(audio)) {
+        const cover = await coverFrom(files.thumb);
+        const media = (resolved.value.duration ?? done.value.duration ?? 3600) * 1000;
+        const tag = await deps.tagWriter.write(audio, tagsFor(info, done.value, url, cover), {
+          within: staging,
+          id3v2Version: settings.get('tags.id3v2Version'),
+          signal,
+          // Like a post-processor (ytdlp-runner.md §3): a large file takes a while to copy.
+          timeoutMs: Math.max(timeouts.ppMinMs, 1.5 * media),
+          onLog: keep,
+        });
+        if (!tag.ok) {
+          end(tag.error);
+          return;
+        }
+      } else log.warn('a download in a format with no tag writer is filed untagged');
       if (signal.aborted) {
         end(CANCELED);
         return;
       }
 
       // From here on the file goes into the library; a cancel no longer applies.
-      save({ status: 'filing', stage: 'filing', title: m.title, artist: m.artist || null });
-      const into = await fileInto(root.path, [m.artist, 'Singles'], m.title, 'mp3', tagged);
+      const artist = info.artists.join(', ');
+      save({ status: 'filing', stage: 'filing', title: info.title, artist: artist || null });
+      const where = pathFor(
+        info,
+        settings.get(info.album ? 'library.namingTemplate' : 'library.singlesTemplate'),
+      );
+      const ext = extname(audio).slice(1).toLowerCase();
+      const into = await fileInto(root.path, where.dirs, where.stem, ext, audio);
       if (!into.ok) {
         end(into.error);
         return;

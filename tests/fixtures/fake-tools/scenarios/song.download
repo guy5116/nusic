@@ -1,0 +1,12 @@
+# The thumbnail, then MP3 or the Original stream (Opus, as YouTube serves it). Edited from ok.
+thumb nusicSong01.jpg
+mp3 audio nusicSong01.mp3
+original audio nusicSong01.opus
+out NUSIC_PROGRESS {"status": "downloading", "downloaded_bytes": 1024, "total_bytes": 49000, "eta": 0, "speed": 100000.0}
+out NUSIC_PROGRESS {"status": "finished", "downloaded_bytes": 49000, "total_bytes": 49000, "speed": 100000.0}
+err NUSIC_PP {"status": "started", "postprocessor": "ExtractAudio"}
+err NUSIC_PP {"status": "finished", "postprocessor": "ExtractAudio"}
+err NUSIC_PP {"status": "started", "postprocessor": "MoveFiles"}
+err NUSIC_PP {"status": "finished", "postprocessor": "MoveFiles"}
+out NUSIC_DONE {"id": "nusicSong01", "title": "Nusic Test Band - Song of Tests (Official Video) [feat. Guest Singer] 4K", "duration": 3.0, "channel": "Nusic Test Band", "uploader": "Nusic Test Band", "webpage_url": "https://archive.org/details/nusic-song"}
+exit 0

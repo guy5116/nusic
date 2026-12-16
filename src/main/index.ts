@@ -65,6 +65,7 @@ import { jsonFile } from './player/session';
 import { installFatalHandlers, watchEngine, watchUi } from './recovery';
 import { linuxPasswordStore, SecretStore } from './secrets';
 import { createDownloads } from './downloads/service';
+import { createFfmpegTagWriter } from './tags/ffmpeg-tag-writer';
 import { deviceSettingsBackend, librarySettingsBackend } from './settings/db-backends';
 import { jsonFileBackend, SettingsStore } from './settings/store';
 import { createTools } from './tools/app';
@@ -73,7 +74,7 @@ import { rotatingFileSink } from './util/log-file';
 import { addLogSink, logger } from './util/logger';
 import { createEngineWindow, createUiWindow, tasksWindow } from './windows/create';
 import { getWindow } from './windows/registry';
-import { coverDecoded, decodeCover } from './windows/tasks';
+import { artSquared, coverDecoded, decodeCover, squareArt } from './windows/tasks';
 
 const log = logger('main');
 
@@ -361,6 +362,8 @@ async function start(): Promise<void> {
     tools.stop();
   });
   let toolsStarted = (): void => undefined;
+  // ffmpeg writes tags until taglib-wasm is approved (ADR-009, ADR-120); swapping is this line.
+  const tagWriter = createFfmpegTagWriter({ tools, userData });
   const downloads = createDownloads({
     userData,
     toolsReady: new Promise<void>((resolve) => {
@@ -372,6 +375,8 @@ async function start(): Promise<void> {
     settings,
     ask: confirm,
     record: recordNet,
+    tagWriter,
+    squareArt,
     outside: outsideUrls,
     notify,
     publish: (jobs) => {
@@ -487,6 +492,10 @@ async function start(): Promise<void> {
     'playlists.get': ({ id }) => ok({ playlist: playlists.get(id) }),
     'covers.done': (result) => {
       coverDecoded(result);
+      return ok({});
+    },
+    'art.done': (result) => {
+      artSquared(result);
       return ok({});
     },
   });

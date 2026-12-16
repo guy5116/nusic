@@ -6,8 +6,12 @@ import { randomBytes } from 'node:crypto';
 import type Database from 'better-sqlite3';
 import { z } from 'zod';
 import {
+  DOWNLOAD_FORMATS,
   JOB_STATUSES,
   LOG_KEPT,
+  MP3_QUALITIES,
+  type DownloadFormat,
+  type Mp3Quality,
   WORK_STAGES,
   type DownloadJob,
   type WorkStage,
@@ -21,6 +25,9 @@ export interface JobRecord extends DownloadJob {
   nextAttemptAt: number;
   /** The user chose "Download anyway": the duplicate, length and size questions are answered. */
   confirmed: boolean;
+  /** What it is saved as, fixed when it was queued (ADR-121). */
+  format: DownloadFormat;
+  mp3Quality: Mp3Quality;
 }
 
 /** Finished jobs kept for the history; older ones go at launch. */
@@ -59,7 +66,13 @@ interface Row {
   artist: string | null;
 }
 
-const OptionsSchema = z.object({ confirmed: z.boolean().optional() });
+// Jobs queued before 2.4 have no format: they were MP3 V0.
+const OptionsSchema = z.object({
+  confirmed: z.boolean().optional(),
+  format: z.enum(DOWNLOAD_FORMATS).catch('mp3').default('mp3'),
+  mp3Quality: z.enum(MP3_QUALITIES).catch('v0').default('v0'),
+});
+const NO_OPTIONS = { format: 'mp3', mp3Quality: 'v0' } as const;
 const TrackIdsSchema = z.array(z.number().int().positive());
 const LogSchema = z.array(z.string());
 const StatusSchema = z.enum(JOB_STATUSES);
@@ -73,6 +86,11 @@ const json = <T>(schema: z.ZodType<T>, text: string | null, fallback: T): T => {
     return fallback;
   }
 };
+
+function options(text: string): Pick<JobRecord, 'confirmed' | 'format' | 'mp3Quality'> {
+  const o = json(OptionsSchema, text, NO_OPTIONS);
+  return { confirmed: o.confirmed === true, format: o.format, mp3Quality: o.mp3Quality };
+}
 
 function fromRow(r: Row): JobRecord {
   const stage = StageSchema.safeParse(r.stage);
@@ -102,13 +120,13 @@ function fromRow(r: Row): JobRecord {
     updatedAt: r.updated_at,
     stage: stage.success ? stage.data : null,
     nextAttemptAt: r.next_attempt_at,
-    confirmed: json(OptionsSchema, r.options_json, {}).confirmed === true,
+    ...options(r.options_json),
   };
 }
 
 /** The UI's view of a job: nothing internal crosses IPC. */
 export function forUi(j: JobRecord): DownloadJob {
-  const { stage: _s, nextAttemptAt: _n, confirmed: _c, ...ui } = j;
+  const { stage: _s, nextAttemptAt: _n, confirmed: _c, format: _f, mp3Quality: _q, ...ui } = j;
   return ui;
 }
 
@@ -126,7 +144,11 @@ const params = (j: JobRecord) => ({
   error_code: j.error?.code ?? null,
   error_key: j.error?.messageKey ?? null,
   error_detail: j.error?.detail ?? null,
-  options_json: JSON.stringify(j.confirmed ? { confirmed: true } : {}),
+  options_json: JSON.stringify({
+    ...(j.confirmed ? { confirmed: true } : {}),
+    format: j.format,
+    mp3Quality: j.mp3Quality,
+  }),
   result_track_ids_json: JSON.stringify(j.trackId === null ? [] : [j.trackId]),
   created_at: j.createdAt,
   updated_at: j.updatedAt,
@@ -188,10 +210,13 @@ export class JobStore {
   }
 
   /** Queues new jobs at the end, in one transaction. */
-  add(items: readonly { url: string; source: string }[]): JobRecord[] {
+  add(
+    items: readonly (Pick<JobRecord, 'url' | 'source'> &
+      Partial<Pick<JobRecord, 'format' | 'mp3Quality'>>)[],
+  ): JobRecord[] {
     return this.sqlite.transaction(() => {
       let position = this.nextPosition();
-      return items.map(({ url, source }) => {
+      return items.map(({ url, source, ...o }) => {
         const at = this.now();
         const job: JobRecord = {
           id: ulid(at),
@@ -212,6 +237,8 @@ export class JobStore {
           stage: null,
           nextAttemptAt: 0,
           confirmed: false,
+          ...NO_OPTIONS,
+          ...o,
         };
         this.q.insert.run(params(job));
         return job;

@@ -1,0 +1,3 @@
+# An album track with structured fields, as YouTube Music and Bandcamp give them. Edited from ok.
+out {"_type": "video", "id": "nusicAlbum03", "title": "Third Song", "track": "Third Song", "artists": ["Nusic Test Band", "Guest"], "album": "Generated Album", "duration": 3.0, "uploader": "Nusic Test Band", "webpage_url": "https://archive.org/details/nusic-album", "_version": {"version": "2026.12.12"}}
+exit 0

@@ -1,0 +1,9 @@
+# The thumbnail, then MP3 or the Original stream (AAC in M4A). Edited from ok.
+thumb nusicAlbum03.jpg
+mp3 audio nusicAlbum03.mp3
+original audio nusicAlbum03.m4a
+out NUSIC_PROGRESS {"status": "finished", "downloaded_bytes": 49000, "total_bytes": 49000, "speed": 100000.0}
+err NUSIC_PP {"status": "started", "postprocessor": "ExtractAudio"}
+err NUSIC_PP {"status": "finished", "postprocessor": "ExtractAudio"}
+out NUSIC_DONE {"id": "nusicAlbum03", "title": "Third Song", "track": "Third Song", "artists": ["Nusic Test Band", "Guest"], "album": "Generated Album", "album_artists": ["Nusic Test Band"], "track_number": 3, "disc_number": 1, "genres": ["Test", "Electronic"], "release_year": 2024, "release_date": "20240105", "duration": 3.0, "uploader": "Nusic Test Band", "webpage_url": "https://archive.org/details/nusic-album"}
+exit 0
