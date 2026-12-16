@@ -69,6 +69,14 @@
     "clearQueueOnPlay": {
       "label": "Clear queue when playing a list",
       "desc": "Playing a track from a list also clears the songs you queued yourself."
+    },
+    "offline": {
+      "label": "Offline mode",
+      "desc": "Nusic makes no network requests: no downloads, searches, lookups or update checks."
+    },
+    "allowLocalSources": {
+      "label": "Allow local network sources",
+      "desc": "Let imports use links to this computer or your local network. Off by default, so a link cannot make Nusic probe your network."
     }
   },
   "titlebar": {
@@ -123,6 +131,32 @@
       "unreadable": "Nusic can't open that folder.",
       "exists": "That folder is already in your library.",
       "overlap": "That folder is inside another library folder, or contains one. Library folders can't overlap."
+    },
+    "net": {
+      "offline": "Offline mode is on.",
+      "badUrl": "That address is not valid.",
+      "blocked": "Nusic doesn't contact that address.",
+      "timeout": "The server took too long to answer.",
+      "failed": "Couldn't connect. Check your connection.",
+      "tooLarge": "The server sent more data than expected.",
+      "status": "The server answered with an error.",
+      "rateLimited": "Too many requests for now. Try again later.",
+      "redirect": "The server redirected somewhere Nusic does not follow.",
+      "badBody": "The server sent a response Nusic could not read."
+    },
+    "importUrl": {
+      "invalid": "That isn't a valid link.",
+      "scheme": "Only http and https links can be imported.",
+      "credentials": "Links with a user name or password can't be imported.",
+      "local": "That link points to this computer or your local network. Allow local network sources in Settings to import it.",
+      "unresolved": "Couldn't find that site."
+    },
+    "tool": {
+      "notInstalled": "That tool isn't installed.",
+      "pinInvalid": "The tool's install record is damaged. Reinstall it.",
+      "tampered": "The tool's files changed since it was installed. Reinstall it.",
+      "verifyFailed": "The tool's files couldn't be checked.",
+      "noRollback": "There is no earlier version to go back to."
     }
   },
   "notice": {
