@@ -1708,6 +1708,8 @@ The tests need fixtures and the engine's tap.
 - AcoustID runs only for songs MusicBrainz could not match by their tags.
 **Consequences.** **Blocker for the maintainer:** register an AcoustID application key. The system ffmpeg on the dev machine (Arch, n9.1) has no chromaprint, and which managed builds have it is unchecked, so the fingerprint path has not run end to end. phase-4 §4.6 and phase-2 §2.1 now name ffmpeg instead of fpcalc.
 
+**Open for the maintainer (orchestrator note).** phase-2 §2.1 planned fpcalc as a managed tool ("later fpcalc"), but CLAUDE.md's stack table lists only yt-dlp, ffmpeg and Deno, so the two disagree; the safer reading adds nothing. Arch's ffmpeg has no `chromaprint` muxer, so on Arch, AcoustID needs fpcalc. Adding fpcalc to the tool manager is your call, along with registering the AcoustID key.
+
 ## ADR-320 — The keymap: notation, `when` and user changes in shared code (5.2)
 
 **Context.** keybindings.md defines bindings as `{ key, command, args?, when }` with `&&`, `||`, `!` over six context keys, chords that time out after 800 ms, and conflict detection "within the same `when` scope". It does not fix a key notation, a chord length or how user changes are stored.

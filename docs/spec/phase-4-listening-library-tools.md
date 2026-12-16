@@ -46,7 +46,7 @@ Read with: architecture.md §7, data-model.md, security.md §8, ADR-008 and ADR-
 - Single and bulk edits with a diff preview, "apply to whole album", case fixer, tags from filename, filename from tags.
 - Writes go through `TagWriter` (ADR-009). They are atomic, preserve frames Nusic doesn't understand, and keep an existing ID3v2 tag's version. Each write goes into the undo log with a snapshot of the previous tags.
 - Editing tags on watched-root files is an explicit action and says which files will change.
-- **Auto-tag** (opt-in): MusicBrainz lookup; AcoustID fingerprints for unknown files through ffmpeg's `chromaprint` muxer when the ffmpeg in use has it (no fpcalc, ADR-275). Always proposed as a diff. Release choice follows the rule in phase-2-downloads.md §2.4.
+- **Auto-tag** (opt-in): MusicBrainz lookup; AcoustID fingerprints for unknown files through ffmpeg's `chromaprint` muxer when the ffmpeg in use has it; fpcalc for an ffmpeg without it (Arch's, for one) waits on the maintainer (ADR-275). Always proposed as a diff. Release choice follows the rule in phase-2-downloads.md §2.4.
 
 ## 4.7 Lyrics
 
