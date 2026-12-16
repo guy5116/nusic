@@ -23,8 +23,10 @@ function prepare(db: Database.Database) {
     knownTracks: p('SELECT rel_path, size, mtime_ms FROM tracks WHERE root_id = ?'),
     knownIssues: p('SELECT rel_path, size, mtime_ms FROM scan_issues WHERE root_id = ?'),
     knownArt: p('SELECT rel_path, art_sig FROM tracks WHERE root_id = ? AND scan_error IS NULL'),
-    setCover: p(`UPDATE tracks SET art_sig = @art,
-      cover_hash = (SELECT hash FROM covers WHERE hash = @hash)
+    // A cover whose bytes never got stored leaves art_sig NULL, so the next scan tries again.
+    setCover: p(`UPDATE tracks SET cover_hash = (SELECT hash FROM covers WHERE hash = @hash),
+      art_sig = CASE WHEN @hash IS NULL OR EXISTS (SELECT 1 FROM covers WHERE hash = @hash)
+        THEN @art END
       WHERE root_id = @root AND rel_path = @rel RETURNING album_id`),
     // An album shows the cover of its first track that has one.
     albumCover: p(`UPDATE albums SET cover_hash = (SELECT t.cover_hash FROM tracks t

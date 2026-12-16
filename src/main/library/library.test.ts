@@ -117,6 +117,15 @@ interface Env {
   changes(): number;
 }
 
+/** A cover store whose thumbnails never finish, so it writes nothing after storing originals. */
+const idleCovers = (sqlite: Database.Database, dir: string): Covers =>
+  new Covers({
+    sqlite,
+    dir: join(dir, 'covers'),
+    decode: () => new Promise<CoverResult>(() => undefined),
+    onChanged: () => undefined,
+  });
+
 async function setup(): Promise<Env> {
   const dir = mkdtempSync(join(tmpdir(), 'nusic-lib-'));
   const root = join(dir, 'Music');
@@ -174,6 +183,7 @@ async function setup(): Promise<Env> {
     rootPath: (id) => roots.get(id)?.path ?? null,
     onProgress: () => undefined,
     onChanged: () => undefined,
+    covers: idleCovers(sqlite, dir),
     backoffMs: 1,
   });
   return {
@@ -407,6 +417,7 @@ describe('library scan', () => {
         rootPath: (id) => env.roots.get(id)?.path ?? null,
         onProgress: () => undefined,
         onChanged: () => undefined,
+        covers: idleCovers(env.sqlite, env.dir),
         backoffMs: 1,
         ...deps,
       });
@@ -510,6 +521,15 @@ describe('library scan', () => {
         expect(covers.hashes()).not.toContain(sha(jpg));
         expect(existsSync(join(dir, sha(jpg)))).toBe(false);
         expect(existsSync(join(dir, `${sha(jpg)}.256.webp`))).toBe(false);
+      });
+
+      it('tries a cover again on the next scan when its bytes never got stored', async () => {
+        vi.spyOn(covers, 'store').mockResolvedValueOnce(undefined);
+        await make({ covers }).enqueue(env.rootId);
+        expect(env.track('Album A/01.mp3')).toMatchObject({ art_sig: null, cover_hash: null });
+        await make({ covers }).enqueue(env.rootId);
+        await settle(2);
+        expect(cover('Album A/01.mp3')).toBe(sha(jpg));
       });
 
       it('leaves a track whose cover crashes the scanner twice without one, and keeps it', async () => {

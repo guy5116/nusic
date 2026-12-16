@@ -61,8 +61,8 @@ export interface ScannerDeps {
   rootPath: (rootId: number) => string | null;
   onProgress: (p: ScanProgress) => void;
   onChanged: () => void;
-  /** The cover store (phase-1 §1.2); without it, pass 2 records "no cover". */
-  covers?: {
+  /** The cover store (phase-1 §1.2). */
+  covers: {
     hashes(): string[];
     store(images: readonly CoverImage[]): Promise<void>;
     prune(): Promise<void>;
@@ -197,7 +197,7 @@ export class Scanner {
     if (summary.added + summary.updated + summary.moved + summary.failed + summary.missing > 0) {
       repo.pruneOrphans();
     }
-    if (totalChanges() > changesBefore) await this.deps.covers?.prune();
+    if (totalChanges() > changesBefore) await this.deps.covers.prune();
     summary.changes = totalChanges() - changesBefore;
     summary.ms = this.now() - start;
     this.summaries.set(rootId, summary);
@@ -307,7 +307,7 @@ export class Scanner {
             }
             covers = covers
               .then(async () => {
-                await this.deps.covers?.store(images);
+                await this.deps.covers.store(images);
                 if (!stopped) this.writeCovers(rootId, records);
               })
               .catch((e: unknown) => {
@@ -374,7 +374,7 @@ export class Scanner {
         known: repo.known(rootId),
         isolate,
         art: repo.art(rootId),
-        covers: this.deps.covers?.hashes() ?? [],
+        covers: this.deps.covers.hashes(),
       });
     });
   }
