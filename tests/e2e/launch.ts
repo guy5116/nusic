@@ -16,9 +16,10 @@ export interface LaunchOptions {
 
 export async function launch(opts: LaunchOptions = {}): Promise<ElectronApplication> {
   const userData = opts.userData ?? mkdtempSync(join(tmpdir(), 'nusic-e2e-'));
-  const env = { ...process.env, NUSIC_USER_DATA: userData, ...opts.env } as Record<string, string>;
-  delete env.ELECTRON_RENDERER_URL;
-  delete env.ELECTRON_RUN_AS_NODE;
+  const inherited = { ...process.env } as Record<string, string>;
+  delete inherited.ELECTRON_RENDERER_URL;
+  delete inherited.ELECTRON_RUN_AS_NODE;
+  const env = { ...inherited, NUSIC_USER_DATA: userData, ...opts.env };
   if (process.env.NUSIC_E2E_TARGET === 'packaged') {
     const exe =
       process.platform === 'win32'
@@ -46,6 +47,8 @@ export async function windowByUrl(
     await new Promise((r) => setTimeout(r, 100));
   }
 }
+
+export const fixtureDir = join(repo, 'tests/fixtures/generated/audio');
 
 export const uiWindow = (app: ElectronApplication): Promise<Page> => windowByUrl(app, '/renderer/');
 export const engineWindow = (app: ElectronApplication): Promise<Page> =>
