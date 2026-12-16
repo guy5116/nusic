@@ -384,6 +384,7 @@
     "clear": "Clear search",
     "hint": "Search titles, artists and albums as you type. Narrow it down with filters:",
     "filters": "Search filters",
+    "exactWords": "exact words",
     "none": "Nothing in your library matches “{{query}}”.",
     "showing": "Showing the first {{shown, number}} of {{total, number}} songs."
   }

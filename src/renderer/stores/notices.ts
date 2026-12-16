@@ -23,8 +23,8 @@ const same = (a: EventPayload<'app.notice'>, b: EventPayload<'app.notice'>): boo
   a.messageKey === b.messageKey &&
   JSON.stringify(a.params ?? {}) === JSON.stringify(b.params ?? {});
 
-window.nusic.on('app.notice', (n) => {
-  // An identical notice already on screen is not repeated.
+/** Shows a notice; one identical to a notice already on screen is not repeated. */
+export function showNotice(n: EventPayload<'app.notice'>): void {
   if (useNotices.getState().items.some((m) => same(m, n))) return;
   const id = next++;
   useNotices.setState((s) => ({ items: [...s.items, { ...n, id }].slice(-MAX_SHOWN) }));
@@ -33,4 +33,6 @@ window.nusic.on('app.notice', (n) => {
       useNotices.getState().dismiss(id);
     }, 8000);
   }
-});
+}
+
+window.nusic.on('app.notice', showNotice);

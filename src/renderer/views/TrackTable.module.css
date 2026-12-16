@@ -130,10 +130,6 @@
   color: var(--accent);
 }
 
-.row[data-dragging] {
-  opacity: 0.5;
-}
-
 .cell {
   min-width: 0;
   overflow: hidden;

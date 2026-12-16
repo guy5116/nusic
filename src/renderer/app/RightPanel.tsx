@@ -26,6 +26,8 @@ import styles from './RightPanel.module.css';
 
 type Entry = QueueSnapshot['manual'][number];
 type Section = 'manual' | 'upcoming';
+/** A queue entry by key, and the row it was last seen at. */
+type At = { key: string | null; index: number };
 
 /** Up Next rows dragged within their section. */
 const QUEUE_KEYS_TYPE = 'application/x-nusic-queue-keys';
@@ -261,12 +263,10 @@ function QueueList({
   const [rowH] = useState(() => rowHeight('--queue-row-height'));
   const { at, request } = useEntries(section, first);
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
-  const [anchor, setAnchor] = useState(0);
-  // The focused entry by key (it follows the entry when it moves), and its last known row.
-  const [focusAt, setFocusAt] = useState<{ key: string | null; index: number }>({
-    key: null,
-    index: 0,
-  });
+  // Focus and the range anchor are kept by entry key, so they follow an entry that moves; the
+  // last known row stands in while the entry is not on screen. No anchor: ranges start at focus.
+  const [focusAt, setFocusAt] = useState<At>({ key: null, index: 0 });
+  const [anchorAt, setAnchorAt] = useState<At | null>(null);
   const grid = useRef<HTMLDivElement>(null);
   const body = useRef<HTMLDivElement>(null);
   const scroll = useScrollElement();
@@ -292,9 +292,12 @@ function QueueList({
     request(lo, hi);
   });
 
-  const moved =
-    focusAt.key === null ? undefined : items.find((it) => at(it.index)?.key === focusAt.key);
-  const focus = Math.min(moved?.index ?? focusAt.index, Math.max(0, total - 1));
+  const rowOf = (p: At): number => {
+    const found = p.key === null ? undefined : items.find((it) => at(it.index)?.key === p.key);
+    return Math.min(found?.index ?? p.index, Math.max(0, total - 1));
+  };
+  const focus = rowOf(focusAt);
+  const anchor = anchorAt === null ? focus : rowOf(anchorAt);
   const keyboard = useRef(false);
   useLayoutEffect(() => {
     if (!keyboard.current) return;
@@ -380,10 +383,10 @@ function QueueList({
       if (next.has(key)) next.delete(key);
       else next.add(key);
       setSelected(next);
-      setAnchor(i);
+      setAnchorAt({ key, index: i });
     } else {
       setSelected(new Set([key]));
-      setAnchor(i);
+      setAnchorAt({ key, index: i });
     }
   };
   const onKeyDown = (e: KeyboardEvent): void => {
@@ -394,10 +397,12 @@ function QueueList({
       v.scrollToIndex(i, { align: 'auto' });
       // A row not fetched yet takes focus now; selecting it needs its key, so it waits a key press.
       const key = at(i)?.key ?? null;
-      if (e.shiftKey) setSelected(keysBetween(anchor, i));
-      else if (!(e.ctrlKey || e.metaKey)) {
+      if (e.shiftKey) {
+        if (anchorAt === null) setAnchorAt(focusAt);
+        setSelected(keysBetween(anchor, i));
+      } else if (!(e.ctrlKey || e.metaKey)) {
         setSelected(new Set(key === null ? [] : [key]));
-        setAnchor(i);
+        setAnchorAt({ key, index: i });
       }
       keyboard.current = true;
       setFocusAt({ key, index: i });
@@ -411,7 +416,16 @@ function QueueList({
     else if (e.key === 'Home') move(0);
     else if (e.key === 'End') move(total - 1);
     else if (e.key === 'Delete') remove();
-    else if (e.key === 'ContextMenu' || (e.key === 'F10' && e.shiftKey)) {
+    else if (e.key === 'Escape' && selected.size > 0) setSelected(new Set());
+    else if (e.key === ' ' && (e.ctrlKey || e.metaKey)) {
+      const key = at(focus)?.key;
+      if (key === undefined) return;
+      const next = new Set(selected);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      setSelected(next);
+      setAnchorAt({ key, index: focus });
+    } else if (e.key === 'ContextMenu' || (e.key === 'F10' && e.shiftKey)) {
       const el = grid.current?.querySelector(`[data-index="${String(focus)}"]`);
       if (el) openMenu(focus, pointIn(el));
     } else return;

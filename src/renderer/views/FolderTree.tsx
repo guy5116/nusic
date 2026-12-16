@@ -11,11 +11,9 @@ import { openContextMenu, pointIn } from '../ui/ContextMenu';
 import { collectionMenu, context } from './actions';
 import { PlayButton } from './Browse';
 import { EmptyLibrary } from './Library';
-import { TrackTable } from './TrackTable';
+import { rowHeight, TrackTable } from './TrackTable';
 import { buildTree, visibleNodes, type FolderNode } from './tree';
 import styles from './Browse.module.css';
-
-const ITEM_H = 32;
 
 export function FolderTree(): React.JSX.Element {
   const data = useLibraryData('folders', () => window.nusic.library.folders({}));
@@ -35,11 +33,12 @@ export function FolderTree(): React.JSX.Element {
   );
 
   const pane = useRef<HTMLDivElement>(null);
+  const [itemH] = useState(() => rowHeight('--tree-row-height'));
   const index = selected ? flat.findIndex((n) => n.key === selected.key) : -1;
   const v = useVirtualizer({
     count: flat.length,
     getScrollElement: () => pane.current,
-    estimateSize: () => ITEM_H,
+    estimateSize: () => itemH,
     overscan: 10,
     // The selected folder (the tree's tab stop) stays mounted while scrolled away.
     rangeExtractor: (range) => {

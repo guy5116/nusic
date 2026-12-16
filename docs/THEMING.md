@@ -20,7 +20,7 @@ Defaults are the "Nightshift" theme in `src/renderer/theme/tokens.css`.
 | `--radius-1` / `-2` / `-3` / `--radius-art` | Controls, menus, panels, album art | `6px` / `10px` / `16px` / `8px` |
 | `--space-unit`, `--density` | Spacing base and density multiplier | `4px`, `1` |
 | `--titlebar-height`, `--sidebar-width`, `--panel-width`, `--bar-height`, `--bar-art-size` | Layout | `40px`, `232px`, `320px`, `84px`, `56px` |
-| `--row-height`, `--queue-row-height` | Row height of track lists and of Up Next (lists are virtualized, so rows have one fixed height) | `36px`, `48px` |
+| `--row-height`, `--queue-row-height`, `--tree-row-height` | Row height of track lists, Up Next and the folder tree (lists are virtualized, so rows have one fixed height, read when the list mounts) | `36px`, `48px`, `32px`, each times `--density` |
 | `--grain-opacity` | Film grain on the base layer (`0` turns it off) | `0.05` |
 | `--font-ui`, `--font-display`, `--font-mono` | Instrument Sans, Fraunces, JetBrains Mono, each ending in CJK/Arabic fallbacks | |
 | `--dur-fast`, `--dur-med`, `--ease-out` | Motion | `120ms`, `220ms`, `cubic-bezier(0.2, 0.8, 0.2, 1)` |

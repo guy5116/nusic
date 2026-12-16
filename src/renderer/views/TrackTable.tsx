@@ -57,10 +57,16 @@ const FIND_BY = ['title', 'artist', 'album'] as const;
 const findBy = (c: ColumnId): c is (typeof FIND_BY)[number] =>
   (FIND_BY as readonly ColumnId[]).includes(c);
 
-/** A list's fixed row height: a px token, read when the list mounts. */
+/** A list's fixed row height from its token (any length, `calc` included), read on mount. */
 export function rowHeight(token = '--row-height'): number {
-  const v = getComputedStyle(document.documentElement).getPropertyValue(token);
-  return Number.parseFloat(v) || 36;
+  const probe = document.createElement('div');
+  probe.style.position = 'absolute';
+  probe.style.visibility = 'hidden';
+  probe.style.height = `var(${token})`;
+  document.body.append(probe);
+  const h = probe.getBoundingClientRect().height;
+  probe.remove();
+  return h || 36;
 }
 
 const dateFormat = new Intl.DateTimeFormat(i18n.language, { dateStyle: 'medium' });

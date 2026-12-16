@@ -4,6 +4,7 @@ import { useEffect, useEffectEvent, useState } from 'react';
 import { create } from 'zustand';
 import type { TrackRow } from '../../shared/library';
 import type { Result } from '../../shared/result';
+import { showNotice } from './notices';
 
 interface LibraryStore {
   /** Bumps on `library.changed`: lists reload. */
@@ -75,7 +76,10 @@ export function useLibraryData<T>(key: string, load: () => Promise<Result<T>>): 
   useEffect(() => {
     let live = true;
     void run().then((r) => {
-      if (live && r.ok) setValue(r.value);
+      if (!live) return;
+      if (r.ok) setValue(r.value);
+      // The view keeps what it showed; the failure is said once, as a notice.
+      else showNotice({ level: 'error', messageKey: r.error.messageKey });
     });
     return () => {
       live = false;

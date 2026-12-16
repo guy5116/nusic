@@ -210,7 +210,7 @@
   gap: var(--space-unit);
   align-items: center;
   width: 100%;
-  height: 32px;
+  height: var(--tree-row-height);
   padding-right: calc(var(--space-unit) * 2);
   padding-left: calc(var(--space-unit) * (2 + var(--level) * 4));
   border-radius: var(--radius-1);

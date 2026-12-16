@@ -14,8 +14,8 @@ import { TrackTable } from './TrackTable';
 import styles from './Browse.module.css';
 
 const NONE: SearchResult = { tracks: [], trackTotal: 0, albums: [], artists: [] };
-/** Filter syntax, the same in every language. */
-const FILTERS = ['artist:', 'album:', 'year:1990-1999', 'genre:', '"exact words"'];
+/** Filter syntax, the same in every language; the quoted example is translated. */
+const FILTERS = ['artist:', 'album:', 'year:1990-1999', 'genre:'];
 
 export function Search(): React.JSX.Element {
   const query = useUi((s) => s.search).trim();
@@ -35,7 +35,7 @@ export function Search(): React.JSX.Element {
         <section className={styles.section}>
           <p className={styles.hint}>{t('search.hint')}</p>
           <ul className={styles.chips} aria-label={t('search.filters')}>
-            {FILTERS.map((f) => (
+            {[...FILTERS, `"${t('search.exactWords')}"`].map((f) => (
               <li key={f} className={styles.chip}>
                 {f}
               </li>
