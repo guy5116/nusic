@@ -43,7 +43,9 @@ function truncate(s: string, max: number): string {
 export function sanitizeComponent(input: string, maxBytes = COMPONENT_MAX_BYTES): string {
   // Controls go before NFC: a mark removed after composing could leave a decomposed pair.
   let s = tidy(input.replace(CONTROLS, '').normalize('NFC').replace(FORBIDDEN, '_'));
-  s = s.replace(/^\./u, '_').replace(RESERVED, '$1_');
+  // Shorten first: dropping a long grapheme can leave a bare device name ("CON" + combining
+  // marks). The `_` these add only lengthens the head, so cutting the tail again keeps it.
+  s = tidy(truncate(s, maxBytes)).replace(/^\./u, '_').replace(RESERVED, '$1_');
   s = tidy(truncate(s, maxBytes));
   return s === '' ? 'Unknown' : s;
 }

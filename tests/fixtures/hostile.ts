@@ -22,6 +22,9 @@ export const hostileTitles: readonly string[] = [
   '日本語のタイトル'.repeat(30),
   '\u202Egnp.exe',
   'left\u200Fright\u2066iso\u2069',
+  // A device name followed by one grapheme too long to keep ("Zalgo" text fits a YouTube title).
+  'CON a' + '\u0301'.repeat(120),
+  'nul ' + 'a' + '\u0301'.repeat(120),
   'tab\tnew\nline\u0000nul\u0085next',
   'what?*:"<>|',
   'Привет мир',

@@ -57,11 +57,25 @@ describe('sanitizeComponent (naming.md §2)', () => {
     );
     fc.assert(
       fc.property(
-        fc.array(fc.constantFrom('.', ' ', '/', 'con', 'é', 'é', '‮', 'a', '日'), {
-          maxLength: 80,
-        }),
+        // A grapheme of 120 combining marks is over the budget on its own.
+        fc.array(
+          fc.constantFrom(
+            '.',
+            ' ',
+            '/',
+            'con',
+            'e\u0301',
+            '\u00e9',
+            '\u202e',
+            'a',
+            '\u65e5',
+            `a${'\u0301'.repeat(120)}`,
+          ),
+          { maxLength: 80 },
+        ),
         (parts) => {
           check(sanitizeComponent(parts.join('')));
+          check(fileStem(parts.join(''), 'mp3'));
         },
       ),
       { numRuns: 2000 },
