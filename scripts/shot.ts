@@ -1,8 +1,10 @@
-// npm run shot -- <view> [--theme <name>] [--size 1440x900]
-// Launches the app, opens a view and writes PNGs to .artifacts/shots/ (testing.md §7).
-import { mkdirSync } from 'node:fs';
+// npm run shot -- <view> [--theme <name>] [--size 1440x900] [--library <dir> | --no-library]
+// Launches the app with the generated library (testing.md §7), opens a view and writes PNGs to
+// .artifacts/shots/. The library defaults to tests/fixtures/generated/library-2000 when present.
+import { existsSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
+import type { ElectronApplication, Page } from '@playwright/test';
 import { launch, uiWindow } from '../tests/e2e/launch';
 
 const { values, positionals } = parseArgs({
@@ -11,6 +13,8 @@ const { values, positionals } = parseArgs({
     theme: { type: 'string' },
     size: { type: 'string', default: '1440x900' },
     'user-data': { type: 'string' },
+    library: { type: 'string' },
+    'no-library': { type: 'boolean', default: false },
   },
 });
 const view = positionals[0] ?? 'shell';
@@ -19,6 +23,30 @@ if (!width || !height) throw new Error('--size must look like 1440x900');
 
 const outDir = join(import.meta.dirname, '../.artifacts/shots');
 mkdirSync(outDir, { recursive: true });
+const defaultLibrary = join(import.meta.dirname, '../tests/fixtures/generated/library-2000');
+const library = values['no-library']
+  ? undefined
+  : (values.library ?? (existsSync(defaultLibrary) ? defaultLibrary : undefined));
+
+/** Adds `dir` as a watched folder through the real command and waits for its first scan. */
+async function addLibrary(app: ElectronApplication, ui: Page, dir: string): Promise<void> {
+  await app.evaluate(({ dialog }, folder) => {
+    dialog.showOpenDialog = () => Promise.resolve({ canceled: false, filePaths: [folder] });
+  }, dir);
+  await ui.evaluate(() =>
+    window.nusic.commands.dispatch({
+      id: 'library.addFolder',
+      args: { mode: 'watched' },
+      origin: 'menu',
+    }),
+  );
+  for (const deadline = Date.now() + 60_000; Date.now() < deadline;) {
+    const r = await ui.evaluate(() => window.nusic.library.roots({}));
+    if (r.ok && r.value.roots.every((x) => x.lastScan !== null && x.scan === null)) return;
+    await new Promise((res) => setTimeout(res, 200));
+  }
+  throw new Error('library scan did not finish within 60 s');
+}
 
 const app = await launch({
   ...(values['user-data'] ? { userData: values['user-data'] } : {}),
@@ -27,6 +55,7 @@ const app = await launch({
 try {
   const page = await uiWindow(app);
   await page.setViewportSize({ width, height });
+  if (library) await addLibrary(app, page, library);
   await page.evaluate((v) => {
     window.location.hash = v === 'shell' ? '#/' : `#/${v}`;
   }, view);

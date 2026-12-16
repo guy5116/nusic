@@ -37,3 +37,9 @@
   font-size: 15px;
   line-height: 1.55;
 }
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: calc(var(--space-unit) * 3);
+}

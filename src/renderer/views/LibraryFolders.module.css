@@ -1,0 +1,179 @@
+.page {
+  display: flex;
+  flex-direction: column;
+  max-width: 920px;
+  height: 100%;
+  padding: calc(var(--space-unit) * 8) calc(var(--space-unit) * 10);
+  overflow: auto;
+}
+
+.head {
+  margin-bottom: calc(var(--space-unit) * 6);
+}
+
+.title {
+  margin: 0 0 calc(var(--space-unit) * 2);
+  color: var(--text-0);
+  font-family: var(--font-display);
+  font-size: 28px;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+}
+
+.body,
+.hint,
+.none {
+  max-width: 62ch;
+  margin: 0 0 calc(var(--space-unit) * 4);
+  color: var(--text-2);
+  line-height: 1.55;
+}
+
+.hint {
+  margin-top: calc(var(--space-unit) * 2);
+  font-size: 13px;
+}
+
+.roots {
+  display: flex;
+  flex-direction: column;
+  margin: 0 0 calc(var(--space-unit) * 5);
+  padding: 0;
+  list-style: none;
+}
+
+.root {
+  display: flex;
+  gap: calc(var(--space-unit) * 4);
+  align-items: flex-start;
+  padding: calc(var(--space-unit) * 4) 0;
+  border-bottom: 1px solid var(--surface-2);
+}
+
+.root:first-child {
+  border-top: 1px solid var(--surface-2);
+}
+
+.rootText {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: calc(var(--space-unit) * 1.5);
+  min-width: 0;
+}
+
+.rootName {
+  display: flex;
+  gap: calc(var(--space-unit) * 3);
+  align-items: baseline;
+  color: var(--text-0);
+  font-family: var(--font-display);
+  font-size: 20px;
+  font-weight: 500;
+}
+
+.badge {
+  padding: 1px calc(var(--space-unit) * 2);
+  border: 1px solid var(--surface-3);
+  border-radius: var(--radius-1);
+  color: var(--text-2);
+  font-family: var(--font-ui);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.rootPath {
+  overflow: hidden;
+  color: var(--text-2);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  user-select: text;
+}
+
+.rootMeta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: calc(var(--space-unit) * 4);
+  color: var(--text-1);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.rootMeta > :empty {
+  display: none;
+}
+
+.warn {
+  color: var(--accent);
+}
+
+.rootActions {
+  display: flex;
+  gap: var(--space-unit);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: calc(var(--space-unit) * 3);
+  align-items: center;
+}
+
+.error {
+  margin: 0 0 calc(var(--space-unit) * 4);
+  padding: calc(var(--space-unit) * 3);
+  border-left: 3px solid var(--accent);
+  border-radius: var(--radius-1);
+  background: var(--surface-2);
+  color: var(--text-0);
+}
+
+.issues {
+  display: flex;
+  flex-direction: column;
+  min-height: 240px;
+  margin-top: calc(var(--space-unit) * 10);
+}
+
+.heading {
+  display: flex;
+  gap: calc(var(--space-unit) * 3);
+  align-items: baseline;
+  margin: 0 0 calc(var(--space-unit) * 2);
+  font-family: var(--font-display);
+  font-size: 22px;
+  font-weight: 500;
+}
+
+.count {
+  color: var(--text-2);
+  font-family: var(--font-mono);
+  font-size: 14px;
+}
+
+/* The virtualized list scrolls inside a bounded box. */
+.issues [role='listbox'] {
+  max-height: 360px;
+  overflow: auto;
+}
+
+.issuePath {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-0);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.issueReason {
+  color: var(--text-2);
+  font-size: 13px;
+  white-space: nowrap;
+}
