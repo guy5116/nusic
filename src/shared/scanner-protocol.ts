@@ -1,6 +1,7 @@
 // Messages between main and the scanner utility process (architecture.md §1, phase-1 §1.1).
 // Main validates everything the scanner sends; one bad record never sinks its batch.
 import { z } from 'zod';
+import { TEMP_FILE_PREFIX } from './constants';
 import { COVER_MAX_BYTES, CoverHashSchema } from './covers';
 
 export const SCAN_BATCH_SIZE = 500;
@@ -56,13 +57,17 @@ export const isAudioName = (path: string): boolean => {
   return SUPPORTED_EXT.has(ext) || UNSUPPORTED_EXT.has(ext);
 };
 
-/** A path the walk may return as a track: playable, not in a dot-folder, not an `._` file. */
+/** A file the walk skips: macOS `._` metadata, or a file the app is mid-write on (TEMP_FILE_PREFIX). */
+export const isSkippedFileName = (name: string): boolean =>
+  name.startsWith('._') || name.startsWith(TEMP_FILE_PREFIX);
+
+/** A path the walk may return as a track: playable, not in a dot-folder, not a skipped name. */
 export function isTrackPath(rel: string): boolean {
   const parts = rel.split('/');
   const name = parts.at(-1) ?? '';
   return (
     SUPPORTED_EXT.has(extensionOf(name)) &&
-    !name.startsWith('._') &&
+    !isSkippedFileName(name) &&
     parts.slice(0, -1).every((dir) => !dir.startsWith('.'))
   );
 }

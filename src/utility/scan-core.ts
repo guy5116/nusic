@@ -16,6 +16,7 @@ import {
   type CoverRecord,
   extensionOf,
   isAudioName,
+  isSkippedFileName,
   MAX_TAG_LENGTH,
   MTIME_TOLERANCE_MS,
   SCAN_BATCH_SIZE,
@@ -98,7 +99,7 @@ export async function walk(
           return;
         }
         const cover = covers !== undefined && isCoverFileName(d.name);
-        if (!isFile || d.name.startsWith('._') || !(cover || isAudioName(d.name))) return;
+        if (!isFile || isSkippedFileName(d.name) || !(cover || isAudioName(d.name))) return;
         let st;
         try {
           st = await stat(abs);

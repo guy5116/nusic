@@ -23,6 +23,7 @@ import type { TagError, TagJob } from '../main/tags/taglib-tag-writer';
 import { taggable, type Tags } from '../main/tags/tag-writer';
 import { fsyncFile, fsyncFolder } from '../main/util/atomic';
 import { isInside } from '../main/util/paths';
+import { TEMP_FILE_PREFIX } from '../shared/constants';
 
 const MAX_BUFFER_BYTES = 128 * 2 ** 20;
 
@@ -95,7 +96,7 @@ export async function writeTags(job: TagJob): Promise<TagError | null> {
   );
   if (!writable) return 'TAGS_READONLY';
   const dir = dirname(real);
-  const tmp = join(dir, `.nusic-tmp-${randomUUID()}-${basename(real)}`);
+  const tmp = join(dir, `${TEMP_FILE_PREFIX}${randomUUID()}-${basename(real)}`);
   try {
     await copyFile(real, tmp, constants.COPYFILE_FICLONE | constants.COPYFILE_EXCL);
     const f = await openCopy(await lib(), tmp);

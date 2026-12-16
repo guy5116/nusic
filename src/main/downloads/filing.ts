@@ -17,6 +17,7 @@ import {
   unlink,
 } from 'node:fs/promises';
 import { join, relative, sep } from 'node:path';
+import { TEMP_FILE_PREFIX } from '../../shared/constants';
 import { err, ok, type Result } from '../../shared/result';
 import { fsyncFile, fsyncFolder } from '../util/atomic';
 import { logger } from '../util/logger';
@@ -110,7 +111,7 @@ export async function fileInto(
       if (r === 'cross-device') {
         if (src !== staged) throw new Error('a copy beside the target is on another device');
         // Another drive: copy beside the target under a hidden temp name, flush, then claim.
-        copied = join(dir, `.nusic-tmp-${randomUUID()}`);
+        copied = join(dir, `${TEMP_FILE_PREFIX}${randomUUID()}`);
         await copyFile(src, copied, constants.COPYFILE_EXCL);
         await fsyncFile(copied);
         src = copied;

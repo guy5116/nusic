@@ -28,6 +28,7 @@ describe('walk', () => {
     mkdirSync(join(dir, 'outside'));
     writeFileSync(join(root, 'a/b/song.mp3'), 'x');
     writeFileSync(join(root, 'a/._song.mp3'), 'x');
+    writeFileSync(join(root, 'a/.nusic-tmp-0f3c-song.mp3'), 'x'); // a tag write in progress
     writeFileSync(join(root, '.Trash-1000/gone.mp3'), 'x');
     writeFileSync(join(root, 'notes.txt'), 'x');
     writeFileSync(join(dir, 'outside/secret.mp3'), 'x');

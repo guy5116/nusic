@@ -21,6 +21,8 @@ export const SCHEME_DEEPLINK = 'nusic';
 export const THEME_PACK_EXT = '.nusictheme';
 export const PORTABLE_LIBRARY_DIR = '.nusic';
 export const DEFAULT_MANAGED_DIR_NAME = 'Nusic';
+/** A file being written beside its final name: the scanner never indexes one. */
+export const TEMP_FILE_PREFIX = '.nusic-tmp-';
 
 export const MINI_WINDOW_TITLE = 'Nusic Mini';
 export const READY_SENTINEL = 'NUSIC_READY';
