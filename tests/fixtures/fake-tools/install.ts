@@ -92,8 +92,15 @@ export async function installFakeYtdlp(userData: string): Promise<void> {
 /**
  * The folder of the real ffmpeg and ffprobe the tests tag with: NUSIC_TEST_FFMPEG_DIR, else
  * /usr/bin on POSIX, else the build Chocolatey unpacked on Windows (CI's `choco install ffmpeg`).
+ * CI must have one: tests skipped there would leave `[auto]` criteria unproven while green.
  */
 export function testFfmpegDir(): string | null {
+  const dir = findFfmpegDir();
+  if (!dir && process.env.CI) throw new Error('CI found no ffmpeg for the tests that need it');
+  return dir;
+}
+
+function findFfmpegDir(): string | null {
   const has = (dir: string): boolean =>
     existsSync(join(dir, exe('ffmpeg'))) && existsSync(join(dir, exe('ffprobe')));
   const given = process.env.NUSIC_TEST_FFMPEG_DIR;

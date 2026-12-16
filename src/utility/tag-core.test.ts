@@ -166,6 +166,9 @@ describe.skipIf(!testFfmpegDir())('tagger (taglib-wasm)', () => {
       if (ext !== 'm4a') {
         expect(native(m, vorbis ? 'KEEP_ME' : 'TXXX:KEEP_ME')).toEqual(['kept']);
         expect(native(m, vorbis ? '[STREAM]ODD' : 'TXXX:[STREAM]ODD')).toEqual(['odd']);
+      } else {
+        // ffmpeg's MP4 muxer keeps no custom keys; its own encoder atom is the one it planted.
+        expect(native(m, '©too')).toEqual([expect.stringMatching(/^Lavf/u)]);
       }
       expect(md5(file, false)).toBe(packets);
       expect(tmpFiles(dir)).toEqual([]);
