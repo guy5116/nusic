@@ -217,6 +217,13 @@ test('a playlist reorders by keyboard and drag, removes with Delete, and undoes'
   const grid = ui.getByRole('grid', { name: 'Road trip' });
   const [a, b, c, d] = songs;
   await expect(grid.getByRole('row')).toHaveCount(5); // the header and four songs
+  // The database changes before the grid redraws, and the next key or click reads the grid:
+  // wait for the selection (kept by track) to show at its new row first.
+  const selectedAt = (rowIndex: number) =>
+    expect(grid.locator('[role="row"][aria-selected="true"]').first()).toHaveAttribute(
+      'aria-rowindex',
+      String(rowIndex),
+    );
 
   // Alt+Down moves the focused song one place down, and focus follows it.
   await grid.getByRole('row').nth(1).click();
@@ -232,8 +239,10 @@ test('a playlist reorders by keyboard and drag, removes with Delete, and undoes'
     .click({ modifiers: ['Shift'] });
   await ui.keyboard.press('Alt+ArrowUp');
   await expect.poll(() => tracksOf('Road trip')).toEqual([b, c, d, a]);
+  await selectedAt(3);
   await ui.keyboard.press('Alt+ArrowDown');
   await expect.poll(() => tracksOf('Road trip')).toEqual([b, a, c, d]);
+  await selectedAt(4);
 
   // Dragging the last song onto the top half of the first puts it first.
   await grid.getByRole('row').nth(4).click(); // only that one selected
@@ -242,6 +251,7 @@ test('a playlist reorders by keyboard and drag, removes with Delete, and undoes'
     .nth(4)
     .dragTo(grid.getByRole('row').nth(1), { targetPosition: { x: 40, y: 4 } });
   await expect.poll(() => tracksOf('Road trip')).toEqual([d, b, a, c]);
+  await selectedAt(2);
 
   await grid.getByRole('row').nth(2).click();
   await grid
