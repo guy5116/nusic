@@ -35,8 +35,10 @@ export function toolEnv(o: ToolEnvOptions): Record<string, string> {
     DENO_DIR: join(o.userData, 'tools', 'deno-cache'),
     DENO_NO_UPDATE_CHECK: '1',
     LANG: 'C.UTF-8',
-    // A verified tree must not change under itself (ADR-029).
+    // A verified tree must not change under itself (ADR-029), and a system Python tool must
+    // not load code from the user-writable site-packages under HOME (ADR-085).
     PYTHONDONTWRITEBYTECODE: '1',
+    PYTHONNOUSERSITE: '1',
   };
   // Windows processes cannot start sockets or the crypto provider without it (ADR-085).
   if (platform === 'win32') env.SystemRoot = systemRoot;

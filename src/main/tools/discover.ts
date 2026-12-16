@@ -2,12 +2,13 @@
 // PATH. Every candidate is an absolute path. Binaries Nusic did not install must pass the
 // ownership rule and report a version (`--version`, or `-version` for ffmpeg) under the scrubbed env.
 // Discovery never touches the network.
-import { execFile } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { constants } from 'node:fs';
 import { access, mkdir } from 'node:fs/promises';
 import { delimiter, isAbsolute, join } from 'node:path';
 import { err, ok, type Result } from '../../shared/result';
 import { toolEnv } from './env';
+import { DETACHED, killTree } from './kill';
 import { readInstall, type InstallName } from './layout';
 import { checkSystemBinary } from './ownership';
 
@@ -38,6 +39,7 @@ const VERSION_LINE: Record<ToolBinary, RegExp> = {
 };
 
 export const VERSION_TIMEOUT_MS = 10_000;
+const MAX_VERSION_OUTPUT = 256 * 1024;
 
 export interface FoundTool {
   binary: ToolBinary;
@@ -79,32 +81,50 @@ export function parseVersion(binary: ToolBinary, output: string): string | null 
   return VERSION_LINE[binary].exec(first.trim())?.[1] ?? null;
 }
 
-/** Runs `<path> --version` (or `-version`): argument array, no shell, hidden window, timeout, scrubbed env. */
+/**
+ * Runs `<path> --version` (or `-version`): argument array, no shell, hidden window, scrubbed
+ * env, and a timeout that kills the whole process tree.
+ */
 export async function runVersion(
   binary: ToolBinary,
   path: string,
   userData: string,
+  timeoutMs = VERSION_TIMEOUT_MS,
 ): Promise<Result<string>> {
   const tmpDir = join(userData, 'toolhome', 'tmp');
   await mkdir(tmpDir, { recursive: true });
   return new Promise((resolve) => {
-    execFile(
-      path,
-      [VERSION_ARG[binary]],
-      {
-        shell: false,
-        windowsHide: true,
-        timeout: VERSION_TIMEOUT_MS,
-        killSignal: 'SIGKILL',
-        maxBuffer: 256 * 1024,
-        cwd: tmpDir,
-        env: toolEnv({ userData, tmpDir, toolDirs: [] }),
-      },
-      (error, stdout) => {
-        const version = error ? null : parseVersion(binary, stdout);
-        resolve(version ? ok(version) : err('TOOL_NO_VERSION', 'error.tool.verifyFailed'));
-      },
-    );
+    const fail = (): void => {
+      resolve(err('TOOL_NO_VERSION', 'error.tool.verifyFailed'));
+    };
+    const child = spawn(path, [VERSION_ARG[binary]], {
+      shell: false,
+      windowsHide: true,
+      detached: DETACHED,
+      cwd: tmpDir,
+      env: toolEnv({ userData, tmpDir, toolDirs: [] }),
+      stdio: ['ignore', 'pipe', 'ignore'],
+    });
+    const timer = setTimeout(() => {
+      killTree(child);
+      fail();
+    }, timeoutMs);
+    let out = '';
+    child.stdout.setEncoding('utf8');
+    child.stdout.on('data', (chunk: string) => {
+      out += chunk;
+      if (out.length > MAX_VERSION_OUTPUT) killTree(child);
+    });
+    child.on('error', () => {
+      clearTimeout(timer);
+      fail();
+    });
+    child.on('close', (code) => {
+      clearTimeout(timer);
+      const version = code === 0 ? parseVersion(binary, out) : null;
+      if (version) resolve(ok(version));
+      else fail();
+    });
   });
 }
 

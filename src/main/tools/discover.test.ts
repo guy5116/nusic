@@ -85,6 +85,20 @@ describe('version detection', () => {
     expect((await runVersion('deno', join(dir, 'b'), base)).ok).toBe(false);
     expect((await runVersion('deno', join(dir, 'missing'), base)).ok).toBe(false);
   });
+
+  it.skipIf(!POSIX)('kills the whole process tree when a probe times out', async () => {
+    const dir = join(base, 'bin');
+    mkdirSync(dir, { recursive: true });
+    const tool = join(dir, 'deno');
+    writeFileSync(tool, '#!/bin/sh\nsleep 30 &\necho $! > "$TMPDIR/child.pid"\nwait\n');
+    chmodSync(tool, 0o755);
+    const started = Date.now();
+    expect((await runVersion('deno', tool, base, 300)).ok).toBe(false);
+    expect(Date.now() - started).toBeLessThan(5_000);
+    const grandchild = Number(readFileSync(join(base, 'toolhome', 'tmp', 'child.pid'), 'utf8'));
+    await new Promise((r) => setTimeout(r, 200));
+    expect(() => process.kill(grandchild, 0)).toThrow(); // ESRCH: gone
+  });
 });
 
 describe('the scrubbed environment', () => {
@@ -110,6 +124,7 @@ describe('the scrubbed environment', () => {
       DENO_NO_UPDATE_CHECK: '1',
       LANG: 'C.UTF-8',
       PYTHONDONTWRITEBYTECODE: '1',
+      PYTHONNOUSERSITE: '1',
     });
   });
 
@@ -150,7 +165,7 @@ describe('the ownership rule', () => {
     },
   );
 
-  it('on Windows, trusts only Program Files and the Windows folder, never the profile', () => {
+  it('on Windows, trusts only Program Files, never the Windows folder or the profile', () => {
     const env = {
       ProgramFiles: 'C:\\Program Files',
       'ProgramFiles(x86)': 'C:\\Program Files (x86)',
@@ -161,7 +176,22 @@ describe('the ownership rule', () => {
       true,
     );
     expect(inWindowsSystemLocation('c:\\program files (x86)\\x\\deno.exe', env, home)).toBe(true);
-    expect(inWindowsSystemLocation('C:\\Windows\\System32\\x.exe', env, home)).toBe(true);
+    expect(
+      inWindowsSystemLocation(
+        'D:\\Program Files\\x.exe',
+        { ProgramFiles: 'D:\\Program Files\\' },
+        home,
+      ),
+    ).toBe(true);
+    expect(inWindowsSystemLocation('C:\\Windows\\System32\\x.exe', env, home)).toBe(false);
+    expect(inWindowsSystemLocation('C:\\Windows\\Temp\\ffmpeg.exe', env, home)).toBe(false);
+    expect(
+      inWindowsSystemLocation(
+        'C:\\Users\\me\\x.exe',
+        { ProgramFiles: 'C:\\Users\\me' },
+        'C:\\Other',
+      ),
+    ).toBe(false);
     expect(inWindowsSystemLocation('C:\\Program Files Evil\\ffmpeg.exe', env, home)).toBe(false);
     expect(inWindowsSystemLocation('C:\\ProgramData\\chocolatey\\bin\\ffmpeg.exe', env, home)).toBe(
       false,
