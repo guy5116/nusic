@@ -6,8 +6,9 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test, type ElectronApplication, type Page } from '@playwright/test';
-import { parseFile } from 'music-metadata';
+import { parseFile, type IAudioMetadata } from 'music-metadata';
 import { APP_NAME } from '../../src/shared/constants';
+import { imageSize } from '../../src/tasks/image-size';
 import { installFakeYtdlp, provideFfmpeg } from '../fixtures/fake-tools/install';
 import { launch, uiWindow } from './launch';
 
@@ -185,6 +186,68 @@ test('a pasted link becomes a tagged, filed, playable track', async () => {
       join('aaron@musopen.org', 'Singles', 'Prelude Op. 28 no. 14.mp3'),
     ].sort(),
   );
+});
+
+/** Each format ends tagged, with the thumbnail cropped square by the tasks window (§2.4). */
+test('post-processing: MP3 and Original files end tagged, with square art, named by template', async () => {
+  test.setTimeout(120_000);
+  await start();
+  const job = ui.locator('[data-ui="download-job"]');
+  const sheet = ui.locator('[data-ui="import-sheet"]');
+  const square = async (file: string): Promise<IAudioMetadata> => {
+    const m = await parseFile(file);
+    const [art, ...more] = m.common.picture ?? [];
+    expect(more).toEqual([]);
+    expect(art?.format).toBe('image/jpeg');
+    // The fake's thumbnail is 800×600: its centre square, kept at 600 px (500–1400).
+    expect(imageSize(art?.data ?? new Uint8Array())).toEqual({ width: 600, height: 600 });
+    return m;
+  };
+
+  // MP3 V0 by default; an album track goes {albumartist}/{album}/{track:02} - {title}.
+  await paste('https://archive.org/details/nusic-album');
+  await expect(job).toHaveAttribute('data-state', 'done', { timeout: 60_000 });
+  const mp3 = join(music, APP_NAME, 'Nusic Test Band', 'Generated Album', '03 - Third Song.mp3');
+  const a = await square(mp3);
+  expect(a.format.tagTypes).toEqual(['ID3v2.4']);
+  expect([a.common.title, a.common.album, a.common.albumArtist]).toEqual([
+    'Third Song',
+    'Generated Album',
+    'Nusic Test Band',
+  ]);
+  expect([a.common.trackNumber, a.common.discNumber, a.common.year]).toEqual([3, 1, 2024]);
+  expect(a.native['ID3v2.4']?.find((t) => t.id === 'TXXX:NUSIC_SOURCE')?.value).toBe(
+    'https://archive.org/details/nusic-album',
+  );
+
+  // Original keeps the Opus stream; a title with no structured fields is parsed, and a song
+  // with no album is a single.
+  await sheet.getByRole('button', { name: 'Close', exact: true }).click();
+  await ui.locator('[data-ui="sidebar"]').getByRole('button', { name: 'Import…' }).click();
+  await sheet.locator('[data-ui="import-format"]').getByText('Original', { exact: true }).click();
+  await ui.getByLabel('Link').fill('https://archive.org/details/nusic-song');
+  await ui.getByRole('button', { name: 'Download', exact: true }).click();
+  await expect(job).toContainText('Song of Tests');
+  await expect(job).toHaveAttribute('data-state', 'done', { timeout: 60_000 });
+  const opus = join(music, APP_NAME, 'Nusic Test Band', 'Singles', 'Song of Tests.opus');
+  const s = await square(opus);
+  expect([s.common.title, s.common.artist]).toEqual([
+    'Song of Tests',
+    'Nusic Test Band; Guest Singer',
+  ]);
+  expect(s.native.vorbis?.find((t) => t.id === 'NUSIC_SOURCE')?.value).toBe(
+    'https://archive.org/details/nusic-song',
+  );
+  const downloads = fakeLog().filter((l) => l.split(' ')[1] === 'download');
+  expect(downloads[0]).toContain('--audio-format mp3 --audio-quality 0');
+  expect(downloads[1]).not.toContain('--audio-format');
+  expect(downloads.every((l) => l.includes('--write-thumbnail'))).toBe(true);
+  expect(staged()).toEqual([]);
+  expect((await seen()).requests).toEqual([]);
+
+  // Both are in the library and play.
+  await job.getByRole('button', { name: 'Play' }).click();
+  await expect(ui.locator('[data-ui="now-playing-title"]')).toHaveText('Song of Tests');
 });
 
 test('cancel kills the download and its process tree and adds nothing', async () => {
