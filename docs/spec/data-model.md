@@ -114,8 +114,9 @@ scrobble_queue(id, service, payload_json, attempts, next_attempt_at, created_at)
 
 ```
 download_jobs(id TEXT PK, parent_id, url, source_kind, status, stage, progress,
-              speed_bps, eta_s, attempts, next_attempt_at, error_code, error_detail,
-              options_json, result_track_ids_json, created_at, updated_at)
+              speed_bps, eta_s, attempts, next_attempt_at, error_code, error_key, error_detail,
+              options_json, result_track_ids_json, created_at, updated_at,
+              position REAL, title, artist, log_tail)              -- ADR-110
 
 import_sessions(id TEXT PK, source_kind, source_ref, name, status, created_at)
 

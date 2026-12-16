@@ -947,6 +947,7 @@ Type-ahead: other printable keys add to a buffer that resets after 800 ms (the c
 **Context.** 2.3's job system and rate budget do not exist yet, and the brief forbids pulling them forward.
 **Decision.** `src/main/downloads/service.ts` runs one job at a time (`DOWNLOAD_BUSY` otherwise), keeps it in memory, and emits `downloads.changed`. Stages: resolving, downloading, postprocessing, tagging, filing, indexing, then done, failed or canceled. Staging is `userData/staging/<job id>/` with `.tmp` inside, removed when the job ends; the whole staging folder is cleared at launch, and a running job is killed at quit. Cancel applies until filing starts. No retries, no persistence, no queue UI.
 **Consequences.** 2.3 replaces the service with persisted jobs, the queue and the rate budget, and keeps the runner, filing and stage names.
+**Status.** Superseded by ADR-114 (milestone 2.3).
 
 ## ADR-103 — 2.2 tags with an ffmpeg stream copy; 2.4's TagWriter replaces it
 
@@ -989,3 +990,79 @@ Type-ahead: other printable keys add to a buffer that resets after 800 ms (the c
 **Context.** security.md §4 asks for each child-process run to be logged with its tool and host, and for offline mode to stop all egress, including running downloads.
 **Decision.** Each yt-dlp run (resolve, then download) writes one `net_log` row: the link's host, purpose `yt-dlp`, zero bytes and no status, since the traffic bypasses the HTTP client. Turning offline mode on aborts a job that is resolving or downloading; it ends as failed with `NET_OFFLINE`. Post-processing, tagging and filing are local and finish.
 **Consequences.** Byte counts for yt-dlp traffic are not known; Network Activity shows runs, not volumes.
+**Status.** Offline mode now sends a running job back to the queue instead of failing it (ADR-114).
+
+## ADR-110 — The download_jobs table: what data-model.md leaves open
+
+**Context.** data-model.md lists the job columns but not queue order, the names shown before a job is done, its log, or how long the history lasts.
+**Decision.** Migration 0007 adds `position` (REAL: a move halves the gap, and the queue is renumbered when a gap falls under 1e-6), `title`, `artist`, `error_key` and `log_tail` (the last 20 redacted lines as JSON) to the listed columns, and creates `excluded_sources`. IDs are ULIDs. `stage` mirrors the working status; `options_json` holds `{confirmed}` (ADR-113); `result_track_ids_json[0]` is the track. A status the code doesn't know reads as `failed`. Each state change is one write; progress, speed and ETA are only published to the UI, never written. At launch the history is pruned to the newest 1,000 finished jobs.
+**Consequences.** data-model.md shows the columns. `parent_id` stays unused until Phase 3 sessions.
+
+## ADR-111 — The rate budget: a token bucket whose burst counts against the hour
+
+**Context.** services.md gives YouTube a shared 240 requests an hour and every other site its own budget. A token bucket of capacity C refilling at hourly/3600 per second allows C + hourly requests in one hour.
+**Decision.** Each bucket holds C = max(1, ⌊hourly/12⌋) tokens and refills at (hourly − C) per hour, so no 60-minute window can exceed hourly (C + rate × 1 h = hourly). Each yt-dlp run (resolve, download) takes one token. YouTube and YouTube Music share a bucket; every other site has its own, all with `downloads.hourlyLimit` (12–300, default 240). At launch each bucket is replayed from the last hour of `net_log` rows with purpose `yt-dlp`, starting empty an hour ago, so quitting never refills it. Job starts against one site are 5–10 s apart with uniform jitter; then `downloads.concurrency` (1–4, default 2) caps each site, and at most 4 jobs run across all sites. A fast-check property (any gaps, any restart) and a simulated 500-job YouTube queue test the bound.
+**Consequences.** The replay depends on `net_log` holding an hour of yt-dlp rows; its 5,000-row ring buffer does unless other traffic exceeds about 4,000 rows in an hour.
+
+## ADR-112 — When a site asks to slow down, and which failures retry by themselves
+
+**Context.** §2.3 asks for exponential backoff with jitter on a bot check or HTTP 429; ytdlp-runner.md §3 retries after a timeout "if attempts remain" without saying how many.
+**Decision.** `YT_BOT_CHECK` and `RATE_LIMITED` pause the site's bucket for step/2 plus a random part of step/2, where step is 5 min × 2^strikes, capped at 2 h. A successful download resets the strikes. The job goes back to its place in the queue with its attempts unchanged, and its error stays as its last message. `TIMEOUT` and `OFFLINE` are retried up to 3 attempts in all, waiting 30 s × 2^attempt with the same jitter, without holding up the jobs behind them. Every other failure, and anything after filing, ends the job as failed; the user retries.
+**Consequences.** A bot check that never clears keeps those jobs queued and tried every 2 h or so; the Downloads view says when. Strikes are kept in memory, so a restart forgets them, though the replayed bucket still applies.
+
+## ADR-113 — The guards before a download, and "Download anyway"
+
+**Context.** §2.3 lists the guards but not their order, the size cap, what "confirm" means for a queued job, or how much free space is enough.
+**Decision.** After resolve, in this order:
+1. In `excluded_sources` → `skipped_duplicate` (`EXCLUDED`).
+2. A known `(kind, source_id)` in `track_sources` → `skipped_duplicate` (`DUPLICATE`). YouTube Music IDs count as YouTube.
+3. Over 4 h → `needs_review` (`LONG_ITEM`).
+4. Reported size over 1 GiB → `needs_review` (`LARGE_ITEM`). An unknown size asks nothing, and yt-dlp's `--max-filesize` still stops it.
+5. A lookalike, `downloads.lookalikes` decides: ask → `needs_review`, skip → `skipped_duplicate`, download → go on. A lookalike is a present track with the same normalized title and primary artist and a duration within 3 s.
+
+Retrying a `needs_review` or `skipped_duplicate` job is "Download anyway". It marks the job confirmed, which skips every guard and raises `--max-filesize` to half the free space. "Remember my choice" sets `downloads.lookalikes`. Disk preflight: after `downloads.diskFloorMb` (default 1 GiB) is set aside, the staging and library disks must each hold twice the item. The item's size is its reported size, or its duration × 40 kB/s. If they can't, or anything hits ENOSPC, the job fails `DISK_FULL` and the queue pauses with a notice.
+**Consequences.** A skipped item still costs one resolve token. 2.2's E2E pasted the same link twice and expected two files. It now expects `skipped_duplicate`, then "Download anyway" files "… (2).mp3".
+
+## ADR-114 — Pause, offline mode, quit and recovery
+
+**Context.** ADR-102 kept 2.2's job in memory; ADR-109 failed a running job when offline mode came on. §2.3 asks for jobs that survive a restart and for a global pause.
+**Decision.**
+- **Pause** is the hidden setting `downloads.paused`, so it outlasts a restart; `downloads.pause` and `downloads.resume` set it.
+- **Pause or offline mode** kills jobs that are resolving or downloading, wipes their staging, and puts them back in their place in the queue. Later stages are local and finish. Offline mode no longer fails a job (this supersedes that part of ADR-109).
+- **Quit** kills running jobs and leaves their rows as they were. The database closes earlier in the same `will-quit`, so after `stop()` the service writes and publishes nothing; an error there would raise the fatal dialog and block the quit. At launch, staging is wiped. A job caught before filing goes back to the queue and starts over in a fresh folder. A job caught filing or indexing ends `failed` (`INTERRUPTED`), because its file may already be in the library and a second download would duplicate it.
+- **Test builds** read `NUSIC_TEST_SPACING_MS` to shorten the start spacing. Release builds ignore it.
+
+**Consequences.** ADR-102 is superseded. An interrupted job's resolve runs again and costs a token.
+
+## ADR-115 — How the Downloads view estimates time
+
+**Context.** §2.3 asks for an honest ETA ("about 50 minutes for 200 tracks").
+**Decision.** For each site, the slowest of three limits:
+- the budget: 2 × queued + running − tokens left, over the refill rate;
+- the spacing: queued × the mean spacing;
+- the work: (queued + running) × 30 s ÷ concurrency.
+
+Then two adjustments:
+- add the time until a backoff ends;
+- never less than the last retry delay plus 30 s.
+
+Sites download side by side, so the view shows the largest, rounded up to whole minutes. While the queue is paused or offline it shows why instead of a time. Below it, one line explains the pacing, and a site that asked to slow down says when it resumes.
+**Consequences.** 30 s a song is a guess for a typical song, so long items make the estimate optimistic.
+
+## ADR-116 — What the 2.3 Downloads view covers, and where 2.5 starts
+
+**Context.** §2.3 asks for active, queued and history views. §2.5 builds the import UX.
+**Decision.**
+- **List:** one list virtualized against the content sheet, in three sections:
+  - active: stage, progress, speed, time left;
+  - queued: reordered by dragging, or with "Move to top" from the keyboard;
+  - history: a failed-only switch, "Open source" through the window-open handler, and "Log" with the last 20 redacted lines.
+- **Rows:** carry `data-ui="download-row"` and `data-state=<status>`.
+- **Import sheet:** shows the newest job and links to the view.
+
+Not built:
+- preview cards, several links at once, per-import options (2.5);
+- reordering from the keyboard beyond "Move to top";
+- a settings page for the four new settings (6.6). They exist, are validated, and can be set from IPC.
+
+**Consequences.** 2.5 builds on `JobRow` and the downloads store.
