@@ -1,5 +1,6 @@
 // Playlist commands and reads in main (phase-1 §1.6). Electron specifics (native dialogs, the
 // UI's route) are injected by src/main/index.ts, as for the library (service.ts).
+import { realpath } from 'node:fs/promises';
 import { basename, dirname } from 'node:path';
 import type Database from 'better-sqlite3';
 import { i18n, t } from '../../shared/i18n';
@@ -136,7 +137,10 @@ export function createPlaylists(deps: PlaylistDeps): Playlists {
     if (file === null) return ok({});
     // Only a playlist file: a mistyped name must never replace a song (ADR-078).
     if (!/\.m3u8?$/i.test(file)) return fail('EXPORT_NOT_M3U', 'error.playlist.exportNotM3u');
-    const out = m3u8(name, repo.exportRows(id), dirname(file));
+    // Relative to the folder's real path, as roots are stored: a symlinked or 8.3-named folder
+    // would otherwise give paths that detour through its ancestors.
+    const dir = await realpath(dirname(file)).catch(() => dirname(file));
+    const out = m3u8(name, repo.exportRows(id), dir);
     try {
       await writeFileAtomic(file, out.text, 0o644);
     } catch (e) {
