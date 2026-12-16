@@ -138,7 +138,7 @@ function Content(): React.JSX.Element {
           <Route path="/folders" component={LibraryFolders} />
           <Route path="/diagnostics" component={Diagnostics} />
           <Route path="/about" component={About} />
-          <Route path="/gallery" component={Gallery} />
+          {__NUSIC_FLAVOR__ !== 'release' && <Route path="/gallery" component={Gallery} />}
           <Route>
             <Redirect to="/songs" replace />
           </Route>
