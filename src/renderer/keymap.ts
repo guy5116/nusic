@@ -5,6 +5,7 @@ import { useMemo } from 'react';
 import { commandById } from '../shared/commands';
 import { hasKey, t } from '../shared/i18n';
 import {
+  actionId,
   CHORD_MS,
   isTyping,
   matchKeys,
@@ -185,15 +186,24 @@ export function shortcutOf(
   command: string,
   args?: Readonly<Record<string, unknown>>,
 ): string | undefined {
-  const want = JSON.stringify(args ?? {});
-  const b = keymap.find((x) => x.command === command && JSON.stringify(x.args ?? {}) === want);
+  const want = actionId(command, args);
+  const b = keymap.find((x) => actionId(x.command, x.args) === want);
   return b && formatKeys(b.key);
 }
 
-/** A binding's command title, with its args when it has any ("Seek (by: 5)"). */
+/** A binding's command title, with its args when it has any ("Seek back 5 s"). */
 export function bindingTitle(command: string, args?: Readonly<Record<string, unknown>>): string {
   const view = command === 'nav.go' ? goToTitle(args?.view) : undefined;
   if (view) return view;
+  // A step down or up (seek, volume) reads as words: `keyArgs.<command>_less` and `_more`.
+  const by = args?.by;
+  const context = typeof by === 'number' ? (by < 0 ? 'less' : 'more') : '';
+  if (typeof by === 'number' && hasKey(`keyArgs.${command}_${context}`))
+    return t(`keyArgs.${command}`, {
+      context,
+      by: Math.abs(by),
+      pct: Math.round(Math.abs(by) * 100),
+    });
   const def = commandById.get(command);
   const title = def ? t(def.titleKey) : command;
   const extra = Object.entries(args ?? {})

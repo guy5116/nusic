@@ -1,5 +1,6 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
+import { hasKey } from './i18n';
 import {
   collide,
   compileWhen,
@@ -191,16 +192,28 @@ describe('user bindings', () => {
 
   it('are checked against the registry when written as JSON', () => {
     expect(keymapErrors('[{"command":"palette.open","key":"ctrl+p"}]')).toEqual([]);
-    expect(keymapErrors('{')).toHaveLength(1);
-    expect(keymapErrors('[{"command":"palette.open","key":"shift+/"}]')[0]).toMatch(/^0\.key/);
-    expect(keymapErrors('[{"command":"palette.open","key":"k","when":"bogus"}]')[0]).toMatch(
-      /^0\.when/,
-    );
-    expect(keymapErrors('[{"command":"palette.nope","key":"k"}]')[0]).toMatch(/no command/);
-    expect(keymapErrors('[{"command":"player.seek","args":{"by":"x"},"key":"k"}]')[0]).toMatch(
-      /args/,
-    );
-    expect(keymapErrors('[{"command":"palette.open","key":"k","extra":1}]')).toHaveLength(1);
+    const errors = (json: string) => keymapErrors(json);
+    expect(errors('{')).toEqual([{ at: '', error: 'json' }]);
+    expect(errors('{"command":"palette.open"}')).toEqual([{ at: '', error: 'list' }]);
+    expect(errors('[{"command":"palette.open","key":"shift+/"}]')).toEqual([
+      { at: '0.key', error: 'key' },
+    ]);
+    expect(errors('[{"command":"palette.open","key":"k","when":"bogus"}]')).toEqual([
+      { at: '0.when', error: 'when' },
+    ]);
+    expect(errors('[{"command":"palette.nope","key":"k"}]')).toEqual([
+      { at: '0.command', error: 'unknown', command: 'palette.nope' },
+    ]);
+    expect(errors('[{"command":"player.seek","args":{"by":"x"},"key":"k"}]')).toEqual([
+      { at: '0.args', error: 'args', command: 'player.seek' },
+    ]);
+    expect(errors('[{"command":"palette.open","key":"k","extra":1}]')).toEqual([
+      { at: '0', error: 'extra' },
+    ]);
+    expect(errors('[{"key":"k"}]')).toEqual([{ at: '0.command', error: 'invalid' }]);
+    // Every error has its text.
+    for (const e of ['json', 'list', 'key', 'when', 'extra', 'invalid', 'unknown', 'args'])
+      expect(hasKey(`shortcuts.error.${e}`), e).toBe(true);
   });
 });
 

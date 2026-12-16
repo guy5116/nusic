@@ -11,6 +11,7 @@ import {
   conflictsOf,
   inheritedWhen,
   keymapErrors,
+  type KeymapError,
   MAX_STROKES,
   parseKeys,
   strokeOf,
@@ -175,7 +176,7 @@ export function Shortcuts(): React.JSX.Element {
                 </span>
               </span>
               {clashes.length > 0 && recording !== a.id && (
-                <p className={styles.warning}>
+                <p className={styles.warning} data-ui="shortcut-conflict">
                   {t('shortcuts.conflict', {
                     others: clashes.map((b) => bindingTitle(b.command, b.args)).join(', '),
                   })}
@@ -279,7 +280,7 @@ function Recorder({
 /** The user's changes as JSON: saved only when zod and the registry accept every entry. */
 function JsonEditor({ initial, close }: { initial: string; close: () => void }): React.JSX.Element {
   const [text, setText] = useState(initial);
-  const [errors, setErrors] = useState<string[]>([]);
+  const [errors, setErrors] = useState<KeymapError[]>([]);
   return (
     <div className={styles.row} data-ui="shortcuts-json">
       <AriaTextField value={text} onChange={setText} className={styles.number ?? ''}>
@@ -290,7 +291,9 @@ function JsonEditor({ initial, close }: { initial: string; close: () => void }):
       {errors.length > 0 && (
         <ul className={styles.errors} role="alert">
           {errors.map((e) => (
-            <li key={e}>{e}</li>
+            <li key={`${e.at}:${e.error}`}>
+              {t(`shortcuts.error.${e.error}`, { at: e.at, command: e.command ?? '' })}
+            </li>
           ))}
         </ul>
       )}

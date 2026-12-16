@@ -1101,7 +1101,17 @@
     "cancel": "Cancel",
     "json": "Your changes to the default keys",
     "jsonHint": "A list of entries like {\"command\": \"playback.toggle\", \"key\": \"ctrl+p\"}. A command’s entries replace its default keys; \"key\": null leaves it without one. \"args\" and \"when\" are optional.",
-    "saveJson": "Save"
+    "saveJson": "Save",
+    "error": {
+      "json": "This isn’t valid JSON.",
+      "list": "The changes must be a list of entries, at most 500.",
+      "key": "{{at}}: not a key or a chord of two keys.",
+      "when": "{{at}}: not a valid “when” expression.",
+      "extra": "{{at}}: has a field other than command, args, key and when.",
+      "invalid": "{{at}}: not the expected value.",
+      "unknown": "{{at}}: there is no command “{{command}}”.",
+      "args": "{{at}}: these args don’t fit {{command}}."
+    }
   },
   "keys": {
     "name": {
@@ -1124,6 +1134,14 @@
       "left": "←",
       "right": "→",
       "contextmenu": "Menu"
+    }
+  },
+  "keyArgs": {
+    "player": {
+      "seek_less": "Seek back {{by}} s",
+      "seek_more": "Seek forward {{by}} s",
+      "volume_less": "Volume down {{pct}}%",
+      "volume_more": "Volume up {{pct}}%"
     }
   }
 }

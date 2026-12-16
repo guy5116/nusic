@@ -391,24 +391,35 @@ export function matchKeys(
   return exact ?? 'none';
 }
 
-/** Problems with a keymap the user wrote as JSON, as lines to show; empty when it can be saved. */
-export function keymapErrors(json: string): string[] {
+/** A problem with a keymap written as JSON: where (`0.key`), and which `shortcuts.error.*` text. */
+export interface KeymapError {
+  at: string;
+  error: 'json' | 'list' | 'key' | 'when' | 'extra' | 'invalid' | 'unknown' | 'args';
+  command?: string;
+}
+
+/** Problems with a keymap the user wrote as JSON; empty when it can be saved. */
+export function keymapErrors(json: string): KeymapError[] {
   let raw: unknown;
   try {
     raw = JSON.parse(json);
-  } catch (e) {
-    return [e instanceof Error ? e.message : String(e)];
+  } catch {
+    return [{ at: '', error: 'json' }];
   }
   const parsed = UserKeymapSchema.safeParse(raw);
   if (!parsed.success)
-    return parsed.error.issues.map(
-      (i) => `${i.path.map(String).join('.') || '(top)'}: ${i.message}`,
-    );
-  return parsed.data.flatMap((b, i) => {
+    return parsed.error.issues.map((i): KeymapError => {
+      const at = i.path.map(String).join('.');
+      const field = i.path.at(-1);
+      if (i.path.length === 0) return { at, error: 'list' };
+      if (i.code === 'unrecognized_keys') return { at, error: 'extra' };
+      return { at, error: field === 'key' || field === 'when' ? field : 'invalid' };
+    });
+  return parsed.data.flatMap((b, i): KeymapError[] => {
     const def = commandById.get(b.command);
-    if (!def) return [`${String(i)}.command: no command "${b.command}"`];
+    if (!def) return [{ at: `${String(i)}.command`, error: 'unknown', command: b.command }];
     return def.args.safeParse(b.args ?? {}).success
       ? []
-      : [`${String(i)}.args: not valid for ${b.command}`];
+      : [{ at: `${String(i)}.args`, error: 'args', command: b.command }];
   });
 }
