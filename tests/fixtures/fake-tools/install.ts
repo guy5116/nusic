@@ -1,7 +1,7 @@
 // Puts the fake yt-dlp (yt-dlp.mjs and its launchers, ADR-100) where a test needs it: a plain
 // folder for unit tests, or a managed install in an app's userData for E2E, pinned and verified
 // exactly like a real one. Also finds the real ffmpeg the tests tag with.
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import {
   chmodSync,
   copyFileSync,
@@ -155,4 +155,12 @@ export function ffmpegSync(args: readonly string[]): string {
   const dir = testFfmpegDir();
   if (!dir) throw new Error('these tests need ffmpeg (set NUSIC_TEST_FFMPEG_DIR)');
   return execFileSync(join(dir, exe('ffmpeg')), args, { encoding: 'utf8' });
+}
+
+/** Runs the test ffmpeg and returns both streams, whatever its exit code: for failure messages. */
+export function ffmpegOutput(args: readonly string[]): { stdout: string; stderr: string } {
+  const dir = testFfmpegDir();
+  if (!dir) throw new Error('these tests need ffmpeg (set NUSIC_TEST_FFMPEG_DIR)');
+  const r = spawnSync(join(dir, exe('ffmpeg')), args, { encoding: 'utf8' });
+  return { stdout: r.stdout, stderr: r.stderr };
 }

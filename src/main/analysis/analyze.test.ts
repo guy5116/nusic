@@ -8,7 +8,11 @@ import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { sine, wav } from '../../../scripts/lib/wav';
 import { ok } from '../../shared/result';
-import { ffmpegSync, testFfmpegDir } from '../../../tests/fixtures/fake-tools/install';
+import {
+  ffmpegOutput,
+  ffmpegSync,
+  testFfmpegDir,
+} from '../../../tests/fixtures/fake-tools/install';
 import { analysisArgs, analyzeFile, logParser, type Analysis } from './analyze';
 
 const ffmpegDir = testFfmpegDir();
@@ -21,6 +25,17 @@ const silence = (s: number): Float32Array => new Float32Array(Math.round(s * RAT
 const LEAD_S = 1;
 const TONE_S = 6;
 const TAIL_S = 1.5;
+
+/**
+ * What this ffmpeg prints for a file, for a failure message: its version, the filter lines the
+ * parser reads and the first metadata lines. CI's ffmpeg (6.x on Ubuntu) differs from the local one.
+ */
+function trace(file: string): string {
+  const version = ffmpegSync(['-version']).split('\n')[0];
+  const r = ffmpegOutput(analysisArgs('wav', file, null));
+  const err = r.stderr.split('\n').filter((l) => /Parsed_|Summary|^\s*(I|Peak):/.test(l));
+  return [version, ...err.slice(0, 24), ...r.stdout.split('\n').slice(0, 6)].join(' | ');
+}
 
 function setup() {
   const root = mkdtempSync(join(tmpdir(), 'nusic-analysis-'));
@@ -49,14 +64,15 @@ describe.runIf(ffmpegDir)('one ffmpeg pass', () => {
 
   it('measures loudness, true peak, leading and trailing silence and peaks from a known file', async () => {
     const a = await analyze(root, 'known.wav', deps);
+    const why = trace(join(root, 'known.wav'));
     // The 400 ms blocks that straddle the edges of the tone pull the gated mean down a little.
     expect(a.lufs).toBeGreaterThan(-20.5);
     expect(a.lufs).toBeLessThan(-19.7);
     expect(a.truePeak).toBeCloseTo(-20, 0);
-    expect(Math.abs(a.silenceStartMs - LEAD_S * 1000)).toBeLessThan(30);
-    expect(Math.abs((a.silenceEndMs ?? 0) - (LEAD_S + TONE_S) * 1000)).toBeLessThan(30);
+    expect(Math.abs(a.silenceStartMs - LEAD_S * 1000), why).toBeLessThan(30);
+    expect(Math.abs((a.silenceEndMs ?? 0) - (LEAD_S + TONE_S) * 1000), why).toBeLessThan(30);
     // One peak per 100 ms: silence is 0, the tone is 0.1 of full scale.
-    expect(Math.abs(a.peaks.length - (LEAD_S + TONE_S + TAIL_S) * 10)).toBeLessThanOrEqual(1);
+    expect(Math.abs(a.peaks.length - (LEAD_S + TONE_S + TAIL_S) * 10), why).toBeLessThanOrEqual(1);
     expect(a.peaks[5]).toBe(0);
     expect(Math.abs((a.peaks[40] ?? 0) - AMP * 255)).toBeLessThanOrEqual(1);
     expect(a.peaks.at(-2)).toBe(0);
