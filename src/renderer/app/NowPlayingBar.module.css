@@ -58,7 +58,7 @@
 }
 
 .artist {
-  font-size: 13px;
+  font-size: var(--font-size-sm);
 }
 
 .center {
@@ -83,7 +83,7 @@
   height: 36px;
   padding: 0;
   border-radius: 50%;
-  font-size: 16px;
+  font-size: var(--icon-size-sm);
 }
 
 .progress {
@@ -100,7 +100,7 @@
   background: none;
   color: var(--text-2);
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: var(--font-size-xs);
   font-variant-numeric: tabular-nums;
   text-align: center;
 }
@@ -132,7 +132,7 @@ button.time[data-hovered] {
   background: var(--surface-3);
   color: var(--text-0);
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: var(--font-size-2xs);
   font-variant-numeric: tabular-nums;
   transform: translateX(-50%);
   pointer-events: none;
@@ -156,7 +156,7 @@ button.time[data-hovered] {
 
 .speaker {
   color: var(--text-2);
-  font-size: 18px;
+  font-size: var(--icon-size-md);
 }
 
 .volume {

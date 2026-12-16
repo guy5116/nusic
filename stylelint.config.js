@@ -24,6 +24,11 @@ export default {
     ],
     'selector-pseudo-class-no-unknown': [true, { ignorePseudoClasses: ['global'] }],
     'custom-property-pattern': null,
+    // Type sizes come from the scale in tokens.css (THEMING.md), so themes can change them.
+    'declaration-property-value-allowed-list': [
+      { 'font-size': ['/^var\\(--(font|icon)-size-/', 'inherit'] },
+      { message: 'Use a --font-size-* or --icon-size-* token' },
+    ],
     'value-keyword-case': [
       'lower',
       {
@@ -42,6 +47,7 @@ export default {
         'lightness-notation': null,
         'hue-degree-notation': null,
         'number-max-precision': null,
+        'declaration-property-value-allowed-list': null,
       },
     },
   ],

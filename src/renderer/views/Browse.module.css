@@ -21,14 +21,14 @@
   overflow-wrap: anywhere;
   color: var(--text-1);
   font-family: var(--font-display);
-  font-size: 28px;
+  font-size: var(--font-size-3xl);
   font-weight: 500;
   letter-spacing: -0.01em;
 }
 
 .count {
   color: var(--text-2);
-  font-size: 13px;
+  font-size: var(--font-size-sm);
   font-variant-numeric: tabular-nums;
 }
 
@@ -46,7 +46,7 @@
   margin: 0;
   color: var(--text-1);
   font-family: var(--font-display);
-  font-size: 20px;
+  font-size: var(--font-size-xl);
   font-weight: 500;
 }
 
@@ -92,7 +92,7 @@
 
 .kicker {
   color: var(--text-2);
-  font-size: 12px;
+  font-size: var(--font-size-xs);
   font-weight: 600;
   letter-spacing: 0.04em;
   text-transform: uppercase;
@@ -102,7 +102,7 @@
   margin: 0;
   overflow-wrap: anywhere;
   font-family: var(--font-display);
-  font-size: clamp(32px, 4.5vw, 56px);
+  font-size: var(--font-size-hero);
   font-weight: 400;
   line-height: 1.05;
   letter-spacing: -0.02em;
@@ -177,7 +177,7 @@
   background: var(--art-placeholder-bg);
   color: var(--art-placeholder-fg);
   font-family: var(--font-display);
-  font-size: 48px;
+  font-size: var(--font-size-4xl);
 }
 
 [data-ui='genre-tile'] .monogram {
@@ -197,7 +197,7 @@
 
 .tileSub {
   color: var(--text-2);
-  font-size: 13px;
+  font-size: var(--font-size-sm);
 }
 
 /* Folders: the tree beside the tracks of the selected folder. */
@@ -279,5 +279,5 @@
   background: var(--surface-2);
   color: var(--text-1);
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: var(--font-size-xs);
 }
