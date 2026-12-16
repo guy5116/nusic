@@ -2,6 +2,7 @@
 import { z } from 'zod';
 import { ItemTargetSchema, PlaylistNameSchema } from './library';
 import { CONTEXT_MAX, ContextSourceSchema, QueueKeySchema, RepeatSchema } from './player';
+import { ToolBinarySchema, ToolInstallSchema } from './tools';
 
 export type CommandTarget = 'main' | 'engine' | 'ui';
 export type CommandOrigin =
@@ -319,9 +320,82 @@ const playlists = [
   }),
 ] as const;
 
+const toolArgs = z.object({ tool: ToolInstallSchema });
+const binaryArgs = z.object({ binary: ToolBinarySchema });
+
+/** The tool manager (phase-2 §2.1). Only `tools.install` asks for consent, in a native dialog. */
+const tools = [
+  defineCommand({
+    id: 'tools.install',
+    titleKey: 'cmd.tools.install',
+    args: toolArgs,
+    target: 'main',
+    when: 'always',
+    needsVisibleUi: false,
+  }),
+  defineCommand({
+    id: 'tools.update',
+    titleKey: 'cmd.tools.update',
+    args: toolArgs,
+    target: 'main',
+    when: 'always',
+    needsVisibleUi: false,
+  }),
+  defineCommand({
+    id: 'tools.reinstall',
+    titleKey: 'cmd.tools.reinstall',
+    args: toolArgs,
+    target: 'main',
+    when: 'always',
+    needsVisibleUi: false,
+  }),
+  defineCommand({
+    id: 'tools.rollback',
+    titleKey: 'cmd.tools.rollback',
+    args: toolArgs,
+    target: 'main',
+    when: 'always',
+    needsVisibleUi: false,
+  }),
+  defineCommand({
+    id: 'tools.verify',
+    titleKey: 'cmd.tools.verify',
+    args: toolArgs,
+    target: 'main',
+    when: 'always',
+    needsVisibleUi: false,
+  }),
+  defineCommand({
+    id: 'tools.checkUpdates',
+    titleKey: 'cmd.tools.checkUpdates',
+    args: none,
+    target: 'main',
+    when: 'always',
+    needsVisibleUi: false,
+  }),
+  defineCommand({
+    // Opens main's file dialog; the renderer never sends a path (ADR-032).
+    id: 'tools.choosePath',
+    titleKey: 'cmd.tools.choosePath',
+    args: binaryArgs,
+    target: 'main',
+    when: 'always',
+    needsVisibleUi: false,
+  }),
+  defineCommand({
+    id: 'tools.clearPath',
+    titleKey: 'cmd.tools.clearPath',
+    args: binaryArgs,
+    target: 'main',
+    when: 'always',
+    needsVisibleUi: false,
+  }),
+] as const;
+
 export const commandList = [
   ...player,
   ...playlists,
+  ...tools,
   defineCommand({
     id: 'window.show',
     titleKey: 'cmd.window.show',

@@ -31,6 +31,7 @@ import {
   type EventPayload,
 } from '../shared/ipc/contract';
 import { err, ok } from '../shared/result';
+import { settingById } from '../shared/settings';
 import type { WindowKind } from '../shared/windows';
 import { parseArgv, type CliAction } from './cli';
 import { dispatch, onMainCommand, setDispatchTransport } from './commands/dispatcher';
@@ -48,7 +49,10 @@ import { APP_VERSION, FLAVOR } from './flavor';
 import { emit, registerIpc } from './ipc/router';
 import { createPlaylists } from './library/playlist-service';
 import { Search } from './library/search';
-import { createLibrary, type Library } from './library/service';
+import { createLibrary, displayPath, type Library } from './library/service';
+import { createNetClient } from './net/client';
+import { electronTransport } from './net/electron-transport';
+import { netLogWriter } from './net/net-log';
 import { createAppProtocolHandler } from './security/app-protocol';
 import { cspFor, kindForPath } from './security/csp';
 import { installNavigationGuards, installPermissionHandlers } from './security/guards';
@@ -62,6 +66,8 @@ import { installFatalHandlers, watchEngine, watchUi } from './recovery';
 import { linuxPasswordStore, SecretStore } from './secrets';
 import { deviceSettingsBackend, librarySettingsBackend } from './settings/db-backends';
 import { jsonFileBackend, SettingsStore } from './settings/store';
+import { createTools } from './tools/app';
+import type { ToolManager } from './tools/manager';
 import { rotatingFileSink } from './util/log-file';
 import { addLogSink, logger } from './util/logger';
 import { createEngineWindow, createUiWindow, tasksWindow } from './windows/create';
@@ -107,6 +113,7 @@ let secrets: SecretStore;
 let database: Opened;
 let player: Player;
 let library: Library | undefined;
+let tools: ToolManager;
 let quitting = false;
 const notices: EventPayload<'app.notice'>[] = [];
 const DEVICE_KEY = 'default'; // the engine reports real output devices from 4.3
@@ -205,7 +212,7 @@ async function start(): Promise<void> {
       device: deviceSettingsBackend(sqlite, DEVICE_KEY),
     },
     (id, value) => {
-      emit('settings.changed', { id, value });
+      if (!settingById.get(id)?.hidden) emit('settings.changed', { id, value });
     },
   );
   await settings.load();
@@ -315,6 +322,28 @@ async function start(): Promise<void> {
     lib.stop();
   });
 
+  // The only HTTP client (security.md §4, ADR-080); every exchange lands in Network Activity.
+  const http = createNetClient({
+    transport: electronTransport,
+    isOffline: () => settings.get('network.offline'),
+    record: netLogWriter(sqlite),
+  });
+  tools = createTools({
+    userData,
+    http,
+    settings,
+    notify,
+    changed: () => {
+      if (ready.has('ui')) emit('tools.changed', {});
+    },
+    ui: () => getWindow('ui'),
+    workerFile: join(import.meta.dirname, 'tool-verify.js'),
+    display: displayPath,
+  });
+  app.on('will-quit', () => {
+    tools.stop();
+  });
+
   registerIpc({
     'app.info': () =>
       ok({
@@ -327,9 +356,22 @@ async function start(): Promise<void> {
         flavor: FLAVOR,
       }),
     'commands.dispatch': (input) => dispatch(input.id, input.args, input.origin),
-    'settings.getAll': () => ok(settings.getAll()),
-    'settings.set': (input) => settings.set(input.id, input.value),
-    'settings.reset': (input) => settings.reset(input.id),
+    // Hidden settings hold paths and never cross to a renderer (ADR-032, ADR-095).
+    'settings.getAll': () =>
+      ok(
+        Object.fromEntries(
+          Object.entries(settings.getAll()).filter(([id]) => !settingById.get(id)?.hidden),
+        ),
+      ),
+    'settings.set': (input) =>
+      settingById.get(input.id)?.hidden
+        ? err('SETTING_UNKNOWN', 'error.setting.unknown')
+        : settings.set(input.id, input.value),
+    'settings.reset': (input) =>
+      settingById.get(input.id)?.hidden
+        ? err('SETTING_UNKNOWN', 'error.setting.unknown')
+        : settings.reset(input.id),
+    'tools.status': async () => ok(await tools.status()),
     'about.licenses': () => {
       const file = app.isPackaged
         ? join(process.resourcesPath, 'licenses/third-party.json')
@@ -447,6 +489,9 @@ async function start(): Promise<void> {
   }
   await whenReady('ui');
   library.start();
+  tools.start().catch((e: unknown) => {
+    log.error('tool manager failed to start', e);
+  });
   await runActions(parseArgv(process.argv));
 }
 

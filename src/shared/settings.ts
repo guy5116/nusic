@@ -1,6 +1,7 @@
 // Settings registry (architecture.md §6). The settings UI is generated from this list.
 import { z } from 'zod';
 import { DEFAULT_COLUMNS, TrackColumnsSchema } from './library';
+import { ToolBinarySchema } from './tools';
 
 /** Album grid tile sizes in px (the size slider's range). */
 export const ALBUM_ART_MIN = 120;
@@ -16,6 +17,8 @@ export interface SettingDef<Id extends string = string, S extends z.ZodType = z.
   readonly category: string;
   readonly labelKey: string;
   readonly descriptionKey: string;
+  /** Never sent to or set by a renderer: the value holds file paths (ADR-032, ADR-095). */
+  readonly hidden?: boolean;
 }
 
 export function defineSetting<const Id extends string, S extends z.ZodType>(
@@ -108,6 +111,47 @@ export const settingList = [
     category: 'network',
     labelKey: 'set.allowLocalSources.label',
     descriptionKey: 'set.allowLocalSources.desc',
+  }),
+  defineSetting({
+    // yt-dlp's release channel (phase-2 §2.1).
+    id: 'tools.ytdlpChannel',
+    schema: z.enum(['stable', 'nightly']),
+    default: 'stable',
+    scope: 'app',
+    category: 'tools',
+    labelKey: 'set.ytdlpChannel.label',
+    descriptionKey: 'set.ytdlpChannel.desc',
+  }),
+  defineSetting({
+    // Off: the daily check only notifies (phase-2 §2.1).
+    id: 'tools.autoUpdate',
+    schema: z.boolean(),
+    default: false,
+    scope: 'app',
+    category: 'tools',
+    labelKey: 'set.toolsAutoUpdate.label',
+    descriptionKey: 'set.toolsAutoUpdate.desc',
+  }),
+  defineSetting({
+    // Windows only: yt-dlp's FFmpeg-Builds, or gyan.dev's release builds (phase-2 §2.1).
+    id: 'tools.ffmpegBuild',
+    schema: z.enum(['yt-dlp', 'gyan']),
+    default: 'yt-dlp',
+    scope: 'app',
+    category: 'tools',
+    labelKey: 'set.ffmpegBuild.label',
+    descriptionKey: 'set.ffmpegBuild.desc',
+  }),
+  defineSetting({
+    // Files the user picked per tool, through main's file dialog only (ADR-086, ADR-095).
+    id: 'tools.paths',
+    schema: z.partialRecord(ToolBinarySchema, z.string().min(1).max(4096)),
+    default: {},
+    scope: 'app',
+    category: 'tools',
+    labelKey: 'set.toolPaths.label',
+    descriptionKey: 'set.toolPaths.desc',
+    hidden: true,
   }),
   defineSetting({
     id: 'device.volumeCap',

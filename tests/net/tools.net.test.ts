@@ -70,7 +70,7 @@ const timed = async <T>(label: string, fn: () => Promise<T>): Promise<T> => {
 describe('tool manager against the real releases', () => {
   it('installs yt-dlp (unpacked build)', { timeout: 600_000 }, async () => {
     await manager.start();
-    const r = await timed('install yt-dlp', () => manager.install('yt-dlp', 'install'));
+    const r = await timed('install yt-dlp', () => manager.install('yt-dlp'));
     expect(r).toEqual({ ok: true, value: undefined });
     const active = await readInstall(manager.toolsDir, 'yt-dlp');
     expect(active.ok).toBe(true);
@@ -79,7 +79,7 @@ describe('tool manager against the real releases', () => {
   });
 
   it('installs Deno', { timeout: 600_000 }, async () => {
-    const r = await timed('install deno', () => manager.install('deno', 'install'));
+    const r = await timed('install deno', () => manager.install('deno'));
     expect(r).toEqual({ ok: true, value: undefined });
   });
 
@@ -88,7 +88,7 @@ describe('tool manager against the real releases', () => {
     { timeout: 600_000 },
     async () => {
       if (process.platform === 'win32') {
-        expect(await manager.install('ffmpeg', 'install')).toEqual({ ok: true, value: undefined });
+        expect(await manager.install('ffmpeg')).toEqual({ ok: true, value: undefined });
       }
       const ffmpeg = (await manager.status()).tools.find((t) => t.install === 'ffmpeg');
       for (const b of ffmpeg?.binaries ?? []) {

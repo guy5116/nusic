@@ -64,6 +64,16 @@
     },
     "edit": {
       "undo": "Undo"
+    },
+    "tools": {
+      "install": "Install a download tool…",
+      "update": "Update a download tool",
+      "reinstall": "Reinstall a download tool",
+      "rollback": "Roll back a download tool",
+      "verify": "Verify a download tool's files",
+      "checkUpdates": "Check for tool updates",
+      "choosePath": "Use a different program file for a tool…",
+      "clearPath": "Stop using a chosen tool program"
     }
   },
   "set": {
@@ -106,6 +116,22 @@
     "allowLocalSources": {
       "label": "Allow local network sources",
       "desc": "Let imports use links to this computer or your local network. Off by default, so a link cannot make Nusic probe your network."
+    },
+    "ytdlpChannel": {
+      "label": "yt-dlp release channel",
+      "desc": "Stable releases, or nightly builds with the newest fixes for sites."
+    },
+    "toolsAutoUpdate": {
+      "label": "Update tools automatically",
+      "desc": "Install new tool versions when the daily check finds them. When off, you're told and choose."
+    },
+    "ffmpegBuild": {
+      "label": "ffmpeg builds (Windows)",
+      "desc": "yt-dlp's FFmpeg builds, which carry fixes yt-dlp relies on, or gyan.dev's release builds."
+    },
+    "toolPaths": {
+      "label": "Tool programs",
+      "desc": "Program files you chose for yt-dlp, ffmpeg, ffprobe or Deno."
     }
   },
   "titlebar": {
@@ -193,7 +219,16 @@
       "pinInvalid": "The tool's install record is damaged. Reinstall it.",
       "tampered": "The tool's files changed since it was installed. Reinstall it.",
       "verifyFailed": "The tool's files couldn't be checked.",
-      "noRollback": "There is no earlier version to go back to."
+      "noRollback": "There is no earlier version to go back to.",
+      "archiveInvalid": "The download isn't a valid, safe archive. Nothing was installed.",
+      "checksumMismatch": "The download doesn't match the checksum its project published. Nothing was installed.",
+      "noChecksum": "The release lists no checksum for this download, so nothing was installed.",
+      "noRelease": "Couldn't find a release of this tool for this computer.",
+      "unsupported": "This tool isn't installed by the app here. Use your system's package.",
+      "broken": "The new version didn't start, so nothing changed.",
+      "installFailed": "The install didn't finish. Nothing changed.",
+      "busy": "That tool is already being installed.",
+      "refused": "That program isn't trusted."
     }
   },
   "notice": {
@@ -227,6 +262,11 @@
       "done": "Undid the last change to “{{name}}”.",
       "stale": "That change can’t be undone from here: newer changes came after it. Undo those first, one at a time.",
       "invalid": "That change can’t be undone."
+    },
+    "tools": {
+      "installed": "Installed {{name}} {{version}}.",
+      "available": "{{name}} {{version}} is available. Open Download tools to update it.",
+      "updateFailed": "Updating {{name}} didn't work. The current version is still in use."
     }
   },
   "dialog": {
@@ -255,7 +295,8 @@
     "folders": "Library folders",
     "genres": "Genres",
     "folderTree": "Folders",
-    "newPlaylist": "New playlist…"
+    "newPlaylist": "New playlist…",
+    "tools": "Download tools"
   },
   "diagnostics": {
     "title": "Diagnostics",
@@ -509,6 +550,113 @@
       "renameAction": "Rename",
       "saveAction": "Save",
       "cancel": "Cancel"
+    }
+  },
+  "tools": {
+    "title": "Download tools",
+    "intro": "Downloading music needs three free tools. Nothing is downloaded until you choose Install, and each one comes from its project's own releases.",
+    "verification": "Each download is checked against the SHA-256 checksum its project publishes before it is unpacked. Signatures are not checked.",
+    "largest": "{{name}} is the largest download, about {{size}} MB.",
+    "size": "About {{download}} MB to download and {{disk}} MB on disk. The previous version is kept so you can go back.",
+    "yt-dlp": {
+      "purpose": "Finds and downloads music from YouTube, SoundCloud, Bandcamp and other sites.",
+      "license": "Unlicense. The packaged build bundles Python and GPL code, so as a whole it is GPL-3.0-or-later."
+    },
+    "ffmpeg": {
+      "purpose": "Converts downloads to MP3 or keeps the original audio, and reads audio details. Comes with ffprobe.",
+      "license": "GPL-3.0-or-later"
+    },
+    "deno": {
+      "purpose": "Solves the JavaScript challenges YouTube sends, so yt-dlp can download from it.",
+      "license": "MIT"
+    },
+    "source": {
+      "yt-dlp": {
+        "stable": "github.com/yt-dlp/yt-dlp, stable releases",
+        "nightly": "github.com/yt-dlp/yt-dlp-nightly-builds, nightly releases"
+      },
+      "ffmpeg": {
+        "yt-dlp": "github.com/yt-dlp/FFmpeg-Builds",
+        "gyan": "gyan.dev release builds"
+      },
+      "deno": "github.com/denoland/deno",
+      "system": "Your system's packages"
+    },
+    "consent": {
+      "title": "Install {{name}}?",
+      "source": "Source: {{source}}",
+      "license": "License: {{license}}",
+      "install": "Install"
+    },
+    "label": {
+      "source": "Source",
+      "license": "License",
+      "size": "Size",
+      "version": "Version",
+      "location": "Location",
+      "status": "Status",
+      "origin": "From"
+    },
+    "origin": {
+      "managed": "Installed here",
+      "configured": "A file you chose",
+      "path": "Your system"
+    },
+    "health": {
+      "unchecked": "Not checked yet this session",
+      "ok": "Files verified",
+      "tampered": "Its files changed since it was installed",
+      "failed": "Its files couldn't be checked",
+      "system": "Found"
+    },
+    "missing": "Not installed",
+    "busy": {
+      "resolve": "Finding the newest release…",
+      "download": "Downloading…",
+      "verify": "Checking the checksum…",
+      "extract": "Unpacking…",
+      "check": "Testing it…"
+    },
+    "action": {
+      "install": "Install",
+      "update": "Update to {{version}}",
+      "verify": "Verify",
+      "reinstall": "Reinstall",
+      "rollback": "Roll back to {{version}}",
+      "choose": "Use a different file…",
+      "clear": "Stop using this file",
+      "checkUpdates": "Check for updates"
+    },
+    "linuxFfmpeg": "Install ffmpeg from your distribution. It comes with ffprobe and stays updated with your system.",
+    "distro": {
+      "arch": "sudo pacman -S ffmpeg",
+      "debian": "sudo apt install ffmpeg",
+      "fedora": "sudo dnf install ffmpeg-free",
+      "suse": "sudo zypper install ffmpeg"
+    },
+    "linuxFfmpegGeneric": "Install the ffmpeg package with your distribution's package manager.",
+    "updates": {
+      "title": "Updates",
+      "body": "Once a day, the app looks for new versions of the tools it installed and tells you. It installs them only if you turn that on.",
+      "lastCheck": "Last checked {{date}}.",
+      "never": "Not checked yet.",
+      "nightly": "yt-dlp nightly builds",
+      "auto": "Update automatically",
+      "gyan": "ffmpeg from gyan.dev"
+    },
+    "reason": {
+      "damaged": "Its install record is damaged",
+      "not-absolute": "Not a full path",
+      "missing": "Not found",
+      "not-file": "Not a file",
+      "not-executable": "Not executable",
+      "writable": "You can change this file or a folder above it, so it isn't trusted",
+      "not-system-location": "It isn't inside Program Files, so it isn't trusted",
+      "no-version": "It didn't report a version"
+    },
+    "rejected": "Passed over {{path}}: {{reason}}",
+    "choose": {
+      "title": "Choose the {{name}} program"
     }
   }
 }

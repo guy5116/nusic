@@ -11,7 +11,7 @@ import { dirname, join } from 'node:path';
 import { z } from 'zod';
 import type { EventPayload } from '../../shared/ipc/contract';
 import { err, ok, type Result } from '../../shared/result';
-import { TOOL_BINARIES, type ToolsStatus } from '../../shared/tools';
+import { TOOL_BINARIES, type ToolsStatus, TOOL_NAMES } from '../../shared/tools';
 import type { NetClient } from '../net/client';
 import { writeFileAtomic } from '../util/atomic';
 import { logger } from '../util/logger';
@@ -94,8 +94,6 @@ const UpdatesSchema = z.object({
   held: z.record(z.string(), z.string()),
 });
 type Updates = z.infer<typeof UpdatesSchema>;
-
-export type InstallMode = 'install' | 'update' | 'reinstall';
 
 const without = (r: Record<string, string>, k: string): Record<string, string> =>
   Object.fromEntries(Object.entries(r).filter(([key]) => key !== k));
@@ -269,16 +267,18 @@ export class ToolManager {
   }
 
   /**
-   * Installs the newest release of `install`. A first install asks for consent; an update or a
-   * reinstall is a choice the user (or opt-in auto-update) already made. Declining is not an error.
+   * Installs the newest release of `install` (install, update and reinstall alike). Consent is asked
+   * whenever no managed install exists, whatever the command; updating or reinstalling a tool the
+   * user already agreed to does not ask again. Declining is not an error.
    */
-  async install(install: InstallName, mode: InstallMode, release?: Release): Promise<Result<void>> {
+  async install(install: InstallName, release?: Release): Promise<Result<void>> {
     if (this.busy.has(install)) return err('TOOL_BUSY', 'error.tool.busy');
     if (!managed(install, this.sourceOptions()))
       return err('TOOL_UNSUPPORTED', 'error.tool.unsupported');
     // Before the dialog: there is nothing to agree to while offline.
     if (this.deps.isOffline()) return err('NET_OFFLINE', 'error.net.offline');
-    if (mode === 'install' && !(await this.deps.confirm(install))) {
+    const first = !(await readInstall(this.toolsDir, install)).ok;
+    if (first && !(await this.deps.confirm(install))) {
       log.info('tool install declined', install);
       return ok(undefined);
     }
@@ -390,7 +390,7 @@ export class ToolManager {
     this.deps.notify({
       level: 'info',
       messageKey: 'notice.tools.installed',
-      params: { name: install, version: rel.version },
+      params: { name: TOOL_NAMES[install], version: rel.version },
     });
     return ok(undefined);
   }
@@ -450,18 +450,18 @@ export class ToolManager {
       const fresh = this.updates.available[install] !== version;
       this.updates.available[install] = version;
       if (o.autoUpdate) {
-        const r = await this.install(install, 'update', rel.value);
+        const r = await this.install(install, rel.value);
         if (!r.ok)
           this.deps.notify({
             level: 'warning',
             messageKey: 'notice.tools.updateFailed',
-            params: { name: install },
+            params: { name: TOOL_NAMES[install] },
           });
       } else if (fresh) {
         this.deps.notify({
           level: 'info',
           messageKey: 'notice.tools.available',
-          params: { name: install, version },
+          params: { name: TOOL_NAMES[install], version },
         });
       }
     }
@@ -494,8 +494,8 @@ export class ToolManager {
   /** Checks a file the user picked for `binary` the way discovery would, before it is saved. */
   async checkChosen(binary: ToolBinary, path: string): Promise<Result<string>> {
     const owned = await checkSystemBinary(path);
-    if (!owned.ok) return err('TOOL_REFUSED', `error.tool.reason.${owned.reason}`);
+    if (!owned.ok) return err('TOOL_REFUSED', `tools.reason.${owned.reason}`);
     const v = await runVersion(binary, owned.path, this.deps.userData);
-    return v.ok ? ok(owned.path) : err('TOOL_REFUSED', 'error.tool.reason.no-version');
+    return v.ok ? ok(owned.path) : err('TOOL_REFUSED', 'tools.reason.no-version');
   }
 }

@@ -146,7 +146,7 @@ describe('tool manager: consent and offline', () => {
     ytdlpRelease('2026.12.12');
     answer = false;
     const m = harness();
-    expect(await m.install('yt-dlp', 'install')).toEqual({ ok: true, value: undefined });
+    expect(await m.install('yt-dlp')).toEqual({ ok: true, value: undefined });
     expect(consent).toEqual([false]);
     expect(calls).toEqual([]);
     expect((await readInstall(tools(), 'yt-dlp')).ok).toBe(false);
@@ -156,7 +156,7 @@ describe('tool manager: consent and offline', () => {
     ytdlpRelease('2026.12.12');
     offline = true;
     const m = harness();
-    const r = await m.install('yt-dlp', 'install');
+    const r = await m.install('yt-dlp');
     expect(r.ok ? null : r.error.code).toBe('NET_OFFLINE');
     const u = await m.checkUpdates(true);
     expect(u.ok ? null : u.error.code).toBe('NET_OFFLINE');
@@ -167,7 +167,7 @@ describe('tool manager: consent and offline', () => {
 
   it('leaves ffmpeg to the system package on Linux', async () => {
     const m = harness();
-    const r = await m.install('ffmpeg', 'install');
+    const r = await m.install('ffmpeg');
     expect(r.ok ? null : r.error.code).toBe('TOOL_UNSUPPORTED');
     expect(consent).toEqual([]);
     await m.start();
@@ -189,7 +189,7 @@ describe.skipIf(!POSIX)('tool manager: install, verify, update, rollback', () =>
   it('installs through the redirect, pins every file and activates the version', async () => {
     ytdlpRelease('2026.12.12');
     const m = harness();
-    expect(await m.install('yt-dlp', 'install')).toEqual({ ok: true, value: undefined });
+    expect(await m.install('yt-dlp')).toEqual({ ok: true, value: undefined });
     const active = await readInstall(tools(), 'yt-dlp');
     expect(active.ok && active.value.version).toBe('2026.12.12');
     expect(active.ok && active.value.pin.files.map((f) => f.path)).toEqual([
@@ -212,7 +212,7 @@ describe.skipIf(!POSIX)('tool manager: install, verify, update, rollback', () =>
   it('refuses a download that does not match its published checksum', async () => {
     ytdlpRelease('2026.12.12', { tamper: true });
     const m = harness();
-    const r = await m.install('yt-dlp', 'install');
+    const r = await m.install('yt-dlp');
     expect(r.ok ? null : r.error.code).toBe('TOOL_CHECKSUM_MISMATCH');
     expect((await readInstall(tools(), 'yt-dlp')).ok).toBe(false);
     expect(existsSync(join(tools(), 'yt-dlp'))).toBe(false);
@@ -222,7 +222,7 @@ describe.skipIf(!POSIX)('tool manager: install, verify, update, rollback', () =>
   it('refuses a traversal entry even in an archive whose checksum matches', async () => {
     ytdlpRelease('2026.12.12', { files: [{ name: '../../escaped', data: 'x' }] });
     const m = harness();
-    const r = await m.install('yt-dlp', 'install');
+    const r = await m.install('yt-dlp');
     expect(r.ok ? null : r.error.code).toBe('TOOL_ARCHIVE_INVALID');
     expect(existsSync(join(base, 'escaped'))).toBe(false);
     expect(existsSync(join(tools(), 'escaped'))).toBe(false);
@@ -246,7 +246,7 @@ describe.skipIf(!POSIX)('tool manager: install, verify, update, rollback', () =>
     });
     asset('yt-dlp/yt-dlp', '2026.12.12', 'SHA2-256SUMS', `${sha(zip)}  yt-dlp_linux.zip\n`);
     asset('yt-dlp/yt-dlp', '2026.12.12', 'yt-dlp_linux.zip', zip);
-    const r = await harness().install('yt-dlp', 'install');
+    const r = await harness().install('yt-dlp');
     expect(r.ok ? null : r.error.code).toBe('TOOL_TAMPERED');
     expect((await readInstall(tools(), 'yt-dlp')).ok).toBe(false);
   });
@@ -273,7 +273,7 @@ describe.skipIf(!POSIX)('tool manager: install, verify, update, rollback', () =>
   ])('refuses to hand out a tree with %s, next session', async (_label, tamper) => {
     ytdlpRelease('2026.12.12');
     const m = harness();
-    await m.install('yt-dlp', 'install');
+    await m.install('yt-dlp');
     expect((await m.resolve('yt-dlp')).ok).toBe(true);
     tamper(join(tools(), 'yt-dlp', '2026.12.12'));
     resetVerified(); // a new session
@@ -284,7 +284,7 @@ describe.skipIf(!POSIX)('tool manager: install, verify, update, rollback', () =>
     expect((await next.status()).tools[0]?.managed?.health).toBe('tampered');
     // Diagnostics' verify says the same, and a reinstall repairs it.
     expect((await next.verify('yt-dlp')).ok).toBe(false);
-    expect((await next.install('yt-dlp', 'reinstall')).ok).toBe(true);
+    expect((await next.install('yt-dlp')).ok).toBe(true);
     expect(consent).toEqual([true]); // only the first install asked
     resetVerified();
     expect((await next.resolve('yt-dlp')).ok).toBe(true);
@@ -293,7 +293,7 @@ describe.skipIf(!POSIX)('tool manager: install, verify, update, rollback', () =>
   it('refuses a tampered single-binary install at launch', async () => {
     denoRelease('2.9.9');
     const m = harness();
-    await m.install('deno', 'install');
+    await m.install('deno');
     appendFileSync(join(tools(), 'deno', '2.9.9', 'deno'), '# changed');
     resetVerified();
     const next = harness();
@@ -308,9 +308,9 @@ describe.skipIf(!POSIX)('tool manager: install, verify, update, rollback', () =>
   it('updates, keeps the previous version, rolls back and holds the update', async () => {
     ytdlpRelease('2026.12.12');
     const m = harness();
-    await m.install('yt-dlp', 'install');
+    await m.install('yt-dlp');
     ytdlpRelease('2026.12.20');
-    expect((await m.install('yt-dlp', 'update')).ok).toBe(true);
+    expect((await m.install('yt-dlp')).ok).toBe(true);
     let active = await readInstall(tools(), 'yt-dlp');
     expect(active.ok && [active.value.version, active.value.previous]).toEqual([
       '2026.12.20',
@@ -339,7 +339,7 @@ describe.skipIf(!POSIX)('tool manager: install, verify, update, rollback', () =>
   it('checks for updates at most daily, notifies once, installs only with auto-update', async () => {
     ytdlpRelease('2026.12.12');
     const m = harness();
-    await m.install('yt-dlp', 'install');
+    await m.install('yt-dlp');
     notices = [];
     calls = [];
     await m.checkUpdates(false);
@@ -384,7 +384,7 @@ describe.skipIf(!POSIX)('tool manager: install, verify, update, rollback', () =>
     const repo = 'yt-dlp/yt-dlp-nightly-builds';
     asset(repo, '2026.12.14.235905', 'SHA2-256SUMS', `${sha(zip)}  yt-dlp_linux.zip\n`);
     asset(repo, '2026.12.14.235905', 'yt-dlp_linux.zip', zip);
-    expect((await harness().install('yt-dlp', 'install')).ok).toBe(true);
+    expect((await harness().install('yt-dlp')).ok).toBe(true);
     const active = await readInstall(tools(), 'yt-dlp');
     expect(active.ok && active.value.version).toBe('2026.12.14.235905');
   });
@@ -415,7 +415,7 @@ describe.skipIf(!POSIX)('tool manager: install, verify, update, rollback', () =>
     mkdirSync(join(base, 'home'));
     writeFileSync(mine, '#!/bin/sh\necho 2026.12.12\n', { mode: 0o755 });
     const r = await harness().checkChosen('yt-dlp', mine);
-    expect(r.ok ? null : r.error.messageKey).toBe('error.tool.reason.writable');
+    expect(r.ok ? null : r.error.messageKey).toBe('tools.reason.writable');
   });
 
   it('clears staging left behind by a crash', async () => {

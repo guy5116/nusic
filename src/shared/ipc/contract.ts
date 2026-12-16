@@ -26,6 +26,7 @@ import {
 } from '../player';
 import type { Result } from '../result';
 import { IssueReasonSchema } from '../scanner-protocol';
+import { ToolsStatusSchema } from '../tools';
 import type { WindowKind } from '../windows';
 
 interface RequestDef {
@@ -259,6 +260,8 @@ export const requests = {
     output: z.object({ entries: z.array(QueueEntrySchema), total: int }),
     windows: ['ui'],
   },
+  /** Each tool's install, health and updates (phase-2 §2.1). Paths are display-only. */
+  'tools.status': { input: empty, output: ToolsStatusSchema, windows: ['ui'] },
 } as const satisfies Record<string, RequestDef>;
 
 export const events = {
@@ -311,6 +314,8 @@ export const events = {
     payload: z.object({ kinds: z.array(z.enum(['tracks', 'albums', 'artists', 'playlists'])) }),
     windows: ['ui'],
   },
+  /** Tool status or install progress changed; fetch `tools.status` again. */
+  'tools.changed': { payload: empty, windows: ['ui'] },
 } as const satisfies Record<string, EventDef>;
 
 export type Requests = typeof requests;

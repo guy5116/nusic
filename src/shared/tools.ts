@@ -5,6 +5,13 @@ import { z } from 'zod';
 export const TOOL_INSTALLS = ['yt-dlp', 'ffmpeg', 'deno'] as const;
 export const TOOL_BINARIES = ['yt-dlp', 'ffmpeg', 'ffprobe', 'deno'] as const;
 export const ToolInstallSchema = z.enum(TOOL_INSTALLS);
+/** Product names as their projects write them; not translated. */
+export const TOOL_NAMES = {
+  'yt-dlp': 'yt-dlp',
+  ffmpeg: 'ffmpeg',
+  ffprobe: 'ffprobe',
+  deno: 'Deno',
+} as const;
 export const ToolBinarySchema = z.enum(TOOL_BINARIES);
 export type ToolInstall = z.infer<typeof ToolInstallSchema>;
 export type ToolBinaryName = z.infer<typeof ToolBinarySchema>;
@@ -63,3 +70,16 @@ export const ToolsStatusSchema = z.object({
   distro: z.enum(['arch', 'debian', 'fedora', 'suse']).nullable(),
 });
 export type ToolsStatus = z.infer<typeof ToolsStatusSchema>;
+
+/** The i18n key naming where a tool comes from: its release page, or the system's packages. */
+export function toolSourceKey(
+  install: ToolInstall,
+  channel: 'stable' | 'nightly',
+  build: 'yt-dlp' | 'gyan',
+  installable: boolean,
+): string {
+  if (!installable) return 'tools.source.system';
+  if (install === 'yt-dlp') return `tools.source.yt-dlp.${channel}`;
+  if (install === 'ffmpeg') return `tools.source.ffmpeg.${build}`;
+  return 'tools.source.deno';
+}
