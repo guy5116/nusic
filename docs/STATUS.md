@@ -15,7 +15,7 @@ _Last updated: 2026-12-16_
   - 2.1 (tool manager) is done (ADR-090–099), and on main.
   - 2.2 (one URL to a playable file) is done (ADR-100–109), and on main.
   - 2.3 (job system and rate budget) is done (ADR-110–116), and on main.
-  - 2.4 (post-processing) is built (ADR-120–126). taglib-wasm is approved; the tagger utility that passes the tag round-trip criterion is being built (`m2.4c-tagger`).
+  - 2.4 (post-processing) is built (ADR-120–129). Tags are written by the taglib-wasm tagger utility, and the tag round-trip criterion passes.
   - 2.5 (import UX) is built (ADR-130–139). Next: 2.6, Find music.
 - **Parallel tracks:** the maintainer allowed anything that speeds things up. 4.1, 4.2, 5.2 and 6.1 are being built alongside Phase 2; each merges only on green CI.
 
@@ -219,11 +219,13 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
   - **Cover:** the thumbnail, squared to 500–1400 px by the tasks window; main never decodes it (ADR-123). Loudness waits for 4.2's analyzer.
   - **Naming:** a template parser shared with the UI, with album and singles templates as settings. The album default makes the track number optional; naming.md is updated (ADR-122).
   - **Fix:** yt-dlp converts the thumbnail before the download starts, and that skipped the download stage (ADR-126, ytdlp-runner.md updated).
-  - **`TagWriter`** is ffmpeg until taglib-wasm is approved (ADR-120).
-    - **Writes:** each write stream-copies into a temp sibling, fsyncs and renames. The audio packets are unchanged in all five formats.
-    - **Can't do:** separate values per artist and genre (joined with "; ", which Nusic's scanner splits); NUSIC_SOURCE on M4A; keeping unknown ID3 frames or FLAC blocks; an exact Ogg Vorbis end (≈8 ms added). 9 tests are skipped as "pending taglib-wasm".
-    - **Criterion:** "tag round-trips pass on all five formats" stays unticked.
-    - **Scope:** it writes only inside a download's staging folder. The tag editor (4.6) is blocked until the `tagger` utility exists; see Blockers.
+  - **`TagWriter`** is taglib-wasm 2.7.2, approved, in the `tagger` utility process (ADR-009, ADR-127). It replaced 2.4's interim ffmpeg writer (ADR-120), which is deleted.
+    - **Writes:** an atomic copy, fsync and rename. Main and the tagger both check that the path is inside a library root or a job's staging folder, with symlink escapes tested.
+    - **Criterion:** the 9 "pending taglib-wasm" tests pass, so tag round-trips pass on MP3, M4A, Opus, Ogg Vorbis and FLAC: multi-value artists and genres, NUSIC_SOURCE on M4A, unknown frames kept, covers.
+    - **Scanner:** it no longer splits genres on ";" (ADR-128), and it skips `.nusic-tmp-*` files.
+    - **Packaging:** the `.wasm` loads from inside app.asar, with no `asarUnpack` (ADR-129). CI's packaged run checks this with a tag write. The licence bundle ships taglib-wasm's LGPL text.
+    - **Left for 4.6:** keeping an existing ID3 version (downloads get `tags.id3v2Version`, and MP3s lose ID3v1), undo snapshots, returning size and mtime, and deleting stale `.nusic-tmp-*` files.
+    - **Not verified:** Windows (asar load, fsync and rename retry) and the buffer-mode fallback for UNC paths, which is only simulated.
   - **Moved to 2.5:** MusicBrainz, Cover Art Archive and chapter splitting (ADR-125).
   - **Verified:** 613 unit tests (10 skipped: 9 pending taglib-wasm, 1 as before); E2E 60 passed, 2 skipped. Phase review: no blockers; findings fixed or in ADRs. The import sheet screenshot was read.
   - **Not verified:**
@@ -274,6 +276,7 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
 | 0.6 | A physical media-key press on Hyprland controls playback (ADR-007) | Press play/pause and next on the keyboard |
 | 0.6 | On Windows, the permission spike shows labeled outputs, working `setSinkId` and no microphone access (ADR-011) | `node_modules/.bin/electron spikes/s7/main.cjs`, see `spikes/s7/README.md` |
 | 2.1 | The first-run consent and install flow reads clearly | Open Download tools, read each card, install yt-dlp |
+| 2.4 | Tags written on Windows, in the packaged build: download one song, then check its tags and cover in another player (ADR-127, ADR-129) | Download from Import; open the file in Explorer's properties or another player |
 | 2.2 | A real YouTube download: a pasted link becomes a tagged, playable MP3 (ADR-108). Not run here: CI and `test:net` use a CC0 Internet Archive track and a metadata-only YouTube resolve | Paste a link you may download; play the result |
 | 2.1 | `[local]` on Windows: the unpacked yt-dlp starts; record `--version` time; its tree stays unchanged after a run (ADR-098) | Install from Download tools, then Verify in Diagnostics |
 | 1.3 | Screen-reader pass over the Songs view with Orca (Linux) and NVDA (Windows) (ADR-010) | Arrow through rows, sort a column, select with Shift |
@@ -306,7 +309,8 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
   - **ADR-135:** SponsorBlock and MusicBrainz are switches in the import sheet, each with its disclosure, until onboarding (7.6) asks.
   - **ADR-139:** a download costs one more yt-dlp run after the look-up.
 - 2.4 choices to confirm:
-  - **ADR-120:** ffmpeg writes download tags in its own child process, not in the `tagger` utility security.md describes, and only inside staging. Approve taglib-wasm to get the utility, true multi-value tags and the round-trip criterion.
+  - **ADR-127:** the tagger may write inside library roots before 4.6's safeguards (preview, undo) exist. Today only downloads call it, in staging. A tagger crash fails that write; the job is not requeued (architecture.md §10 says requeue). A new cover replaces every picture in the file.
+  - **ADR-129:** the `.wasm` stays inside app.asar.
   - **ADR-125:** MusicBrainz, Cover Art Archive and chapters move from 2.4 to 2.5.
 - 2.3 choices to confirm:
   - **ADR-111, throughput:** each song costs two requests, resolve and download. The default 240 an hour therefore allows about 110 songs an hour per site. §2.3's own example ("about 50 minutes for 200 tracks") assumes one request a song. Nusic takes the stricter reading; raising the default (the setting allows up to 300) is your call.
