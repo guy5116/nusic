@@ -1,6 +1,6 @@
 // A virtualized grid of tiles (albums, artists, genres): rows of tiles windowed against the
 // content sheet, an ARIA grid with roving focus, arrow keys across and down, Enter to open.
-import { useVirtualizer } from '@tanstack/react-virtual';
+import { defaultRangeExtractor, useVirtualizer } from '@tanstack/react-virtual';
 import {
   useEffect,
   useLayoutEffect,
@@ -69,18 +69,24 @@ export function TileGrid({
   const tileW = width > 0 ? (width - GAP * (cols - 1)) / cols : size;
   const rowH = Math.round(tileW + TEXT_H + GAP);
   const rows = Math.ceil(tiles.length / cols);
+  const f = Math.min(focus, Math.max(0, tiles.length - 1));
   const v = useVirtualizer({
     count: rows,
     getScrollElement: () => scroll,
     estimateSize: () => rowH,
     overscan: 2,
     scrollMargin: margin,
+    // The focused tile's row stays mounted while scrolled away (the grid's tab stop).
+    rangeExtractor: (range) => {
+      const r = defaultRangeExtractor(range);
+      const fr = Math.floor(f / cols);
+      return fr >= range.count || r.includes(fr) ? r : [...r, fr].sort((a, b) => a - b);
+    },
   });
   useEffect(() => {
     v.measure();
   }, [v, rowH]);
 
-  const f = Math.min(focus, Math.max(0, tiles.length - 1));
   const move = (to: number): void => {
     const i = Math.max(0, Math.min(tiles.length - 1, to));
     setFocus(i);

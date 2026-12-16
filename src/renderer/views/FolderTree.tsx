@@ -2,7 +2,7 @@
 // subfolders included. The tree is an ARIA tree, virtualized in its own pane; selection follows
 // focus.
 import { CaretDownIcon, CaretRightIcon } from '@phosphor-icons/react';
-import { useVirtualizer } from '@tanstack/react-virtual';
+import { defaultRangeExtractor, useVirtualizer } from '@tanstack/react-virtual';
 import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { t } from '../../shared/i18n';
 import { ok } from '../../shared/result';
@@ -35,13 +35,20 @@ export function FolderTree(): React.JSX.Element {
   );
 
   const pane = useRef<HTMLDivElement>(null);
+  const index = selected ? flat.findIndex((n) => n.key === selected.key) : -1;
   const v = useVirtualizer({
     count: flat.length,
     getScrollElement: () => pane.current,
     estimateSize: () => ITEM_H,
     overscan: 10,
+    // The selected folder (the tree's tab stop) stays mounted while scrolled away.
+    rangeExtractor: (range) => {
+      const r = defaultRangeExtractor(range);
+      return index < 0 || index >= range.count || r.includes(index)
+        ? r
+        : [...r, index].sort((a, b) => a - b);
+    },
   });
-  const index = selected ? flat.findIndex((n) => n.key === selected.key) : -1;
   useLayoutEffect(() => {
     const el = pane.current?.querySelector<HTMLElement>('[aria-selected="true"]');
     if (el && pane.current?.contains(document.activeElement)) el.focus({ preventScroll: true });
@@ -152,7 +159,7 @@ export function FolderTree(): React.JSX.Element {
                   aria-setsize={n.siblings}
                   aria-expanded={n.children.length > 0 ? isOpen : undefined}
                   aria-selected={isSelected}
-                  tabIndex={isSelected ? 0 : -1}
+                  tabIndex={isSelected || (index < 0 && it.index === 0) ? 0 : -1}
                   data-ui="folder-tree-item"
                   data-state={isSelected ? 'selected' : 'idle'}
                   className={styles.treeItem}

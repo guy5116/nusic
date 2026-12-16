@@ -51,6 +51,11 @@ import styles from './TrackTable.module.css';
 const NUMERIC = new Set<ColumnId>(['year', 'track', 'duration', 'plays', 'added']);
 /** px a resize key press moves a column edge. */
 const RESIZE_STEP = 16;
+/** Type-ahead keeps adding to what was typed until a pause this long (keybindings.md chords). */
+const TYPE_AHEAD_MS = 800;
+const FIND_BY = ['title', 'artist', 'album'] as const;
+const findBy = (c: ColumnId): c is (typeof FIND_BY)[number] =>
+  (FIND_BY as readonly ColumnId[]).includes(c);
 
 /** A list's fixed row height: a px token, read when the list mounts. */
 export function rowHeight(token = '--row-height'): number {
@@ -206,6 +211,22 @@ export function TrackTable({
     setFocusId(id);
     v.scrollToIndex(index, { align: 'auto' });
   };
+  // Type-ahead (ADR-066): jumps to the first row whose sort column (the title in lists without
+  // one) starts with what was typed.
+  const typed = useRef({ text: '', at: 0 });
+  const typeAhead = (key: string): void => {
+    const now = performance.now();
+    const text = (now - typed.current.at < TYPE_AHEAD_MS ? typed.current.text : '') + key;
+    typed.current = { text, at: now };
+    const by = sortable && findBy(settings.sort.by) ? settings.sort.by : 'title';
+    void window.nusic.library.find({ ids: [...ids], by, text }).then((r) => {
+      if (!r.ok || r.value.id === null || typed.current.text !== text) return;
+      const i = ids.indexOf(r.value.id);
+      if (i < 0) return;
+      changeSelection(select(sel, ids, i, 'replace'));
+      focusRow(i);
+    });
+  };
   const play = (index: number, origin: 'menu' | 'keybinding' = 'menu'): void => {
     playList(source, ids, index, origin);
   };
@@ -251,12 +272,22 @@ export function TrackTable({
       } else if (!mod) changeSelection(select(sel, ids, i, 'replace'));
       focusRow(i);
     };
+    // Printable keys type ahead. Space, `/` and Q keep their bindings unless typing is under way.
+    const typing = performance.now() - typed.current.at < TYPE_AHEAD_MS;
+    if (e.key.length === 1 && !mod && !e.altKey && (typing || !' /qQ'.includes(e.key))) {
+      typeAhead(e.key);
+      e.preventDefault();
+      e.stopPropagation();
+      return;
+    }
     switch (e.key) {
       case 'ArrowDown':
         move(f + 1);
         break;
       case 'ArrowUp':
-        move(f - 1);
+        // From the first row, up to the column headers (the table is one tab stop).
+        if (f === 0 && !e.shiftKey && !mod) headerRow.current?.querySelector('button')?.focus();
+        else move(f - 1);
         break;
       case 'PageDown':
         move(f + page);
@@ -316,66 +347,69 @@ export function TrackTable({
       : '';
 
   return (
-    <div
-      ref={grid}
-      role="grid"
-      aria-label={label}
-      aria-rowcount={count + 1}
-      aria-colcount={columns.length}
-      aria-multiselectable="true"
-      aria-describedby={sortState ? descId : undefined}
-      className={cls('table')}
-      data-ui="track-table"
-      style={{ '--cols': template } as CSSProperties}
-      onKeyDown={onKeyDown}
-    >
-      <Header
-        rowRef={headerRow}
-        columns={columns}
-        px={px}
-        settings={settings}
-        sortable={sortable}
-        onResize={setLive}
-        onAnnounce={setAnnouncement}
-      />
+    <>
       <div
-        ref={body}
-        role="rowgroup"
-        className={cls('body')}
-        style={{ height: v.getTotalSize() }}
-        onClick={onClick}
-        onDoubleClick={(e) => {
-          const i = rowIndex(e);
-          if (i !== null) play(i);
-        }}
-        onContextMenu={(e) => {
-          const i = rowIndex(e);
-          if (i === null) return;
-          e.preventDefault();
-          openMenu(i, { x: e.clientX, y: e.clientY });
-        }}
-        onDragStart={(e) => {
-          const i = rowIndex(e);
-          if (i !== null) setTrackDrag(e.dataTransfer, actionTarget(sel, ids, i));
-        }}
+        ref={grid}
+        role="grid"
+        aria-label={label}
+        aria-rowcount={count + 1}
+        aria-colcount={columns.length}
+        aria-multiselectable="true"
+        aria-describedby={sortState ? descId : undefined}
+        className={cls('table')}
+        data-ui="track-table"
+        style={{ '--cols': template } as CSSProperties}
+        onKeyDown={onKeyDown}
       >
-        {items.map((it) => {
-          const id = ids[it.index];
-          if (id === undefined) return null;
-          return (
-            <Row
-              key={id}
-              index={it.index}
-              top={it.start - margin}
-              row={rowOf(id)}
-              columns={columns}
-              selected={sel.keys.has(id)}
-              focused={focus === it.index}
-              current={current === id}
-            />
-          );
-        })}
+        <Header
+          rowRef={headerRow}
+          columns={columns}
+          px={px}
+          settings={settings}
+          sortable={sortable}
+          onResize={setLive}
+          onAnnounce={setAnnouncement}
+        />
+        <div
+          ref={body}
+          role="rowgroup"
+          className={cls('body')}
+          style={{ height: v.getTotalSize() }}
+          onClick={onClick}
+          onDoubleClick={(e) => {
+            const i = rowIndex(e);
+            if (i !== null) play(i);
+          }}
+          onContextMenu={(e) => {
+            const i = rowIndex(e);
+            if (i === null) return;
+            e.preventDefault();
+            openMenu(i, { x: e.clientX, y: e.clientY });
+          }}
+          onDragStart={(e) => {
+            const i = rowIndex(e);
+            if (i !== null) setTrackDrag(e.dataTransfer, actionTarget(sel, ids, i));
+          }}
+        >
+          {items.map((it) => {
+            const id = ids[it.index];
+            if (id === undefined) return null;
+            return (
+              <Row
+                key={id}
+                index={it.index}
+                top={it.start - margin}
+                row={rowOf(id)}
+                columns={columns}
+                selected={sel.keys.has(id)}
+                focused={focus === it.index}
+                current={current === id}
+              />
+            );
+          })}
+        </div>
       </div>
+      {/* Outside the grid, which may own only rows. */}
       <div aria-live="polite" className={cls('srOnly')}>
         {announcement}
       </div>
@@ -384,7 +418,7 @@ export function TrackTable({
           {sortState}
         </span>
       )}
-    </div>
+    </>
   );
 }
 
@@ -585,6 +619,36 @@ function Header({
     };
   };
 
+  const resizeBy = (c: ColumnId, step: number): void => {
+    save({ widths: resized(c, widthOf(c) + step) });
+  };
+  /**
+   * Header keys (headers are not tab stops; ↑ from the first row reaches them): ←/→ and
+   * Home/End move between headers, Shift+←/→ resizes, ↓ returns to the rows, Shift+F10 or the
+   * Menu key opens the column menu. Enter and Space sort (the button's own click).
+   */
+  const onHeaderKey = (e: KeyboardEvent<HTMLButtonElement>, c: ColumnId, ci: number): boolean => {
+    const buttons = rowRef.current?.querySelectorAll('button');
+    const go = (i: number): void => {
+      buttons?.[Math.max(0, Math.min(columns.length - 1, i))]?.focus();
+    };
+    if (e.key === 'ContextMenu' || (e.key === 'F10' && e.shiftKey))
+      columnMenu(c, pointIn(e.currentTarget));
+    else if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && e.shiftKey)
+      resizeBy(c, e.key === 'ArrowRight' ? RESIZE_STEP : -RESIZE_STEP);
+    else if (e.key === 'ArrowLeft') go(ci - 1);
+    else if (e.key === 'ArrowRight') go(ci + 1);
+    else if (e.key === 'Home') go(0);
+    else if (e.key === 'End') go(columns.length - 1);
+    else if (e.key === 'ArrowDown')
+      rowRef.current
+        ?.closest('[role="grid"]')
+        ?.querySelector<HTMLElement>('[role="row"][tabindex="0"]')
+        ?.focus();
+    else return false;
+    return true;
+  };
+
   const onResizeDown = (e: PointerEvent<HTMLDivElement>, c: ColumnId): void => {
     e.preventDefault();
     e.stopPropagation();
@@ -618,6 +682,7 @@ function Header({
                 else cells.current.delete(c);
               }}
               role="columnheader"
+              aria-label={name(c)}
               aria-colindex={ci + 1}
               aria-sort={
                 sortable
@@ -646,11 +711,11 @@ function Header({
                   e.preventDefault();
                   columnMenu(c, { x: e.clientX, y: e.clientY });
                 }}
+                tabIndex={-1}
                 onKeyDown={(e) => {
-                  if (e.key === 'ContextMenu' || (e.key === 'F10' && e.shiftKey)) {
+                  if (onHeaderKey(e, c, ci)) {
                     e.preventDefault();
                     e.stopPropagation();
-                    columnMenu(c, pointIn(e.currentTarget));
                   }
                 }}
               >
@@ -669,7 +734,7 @@ function Header({
                 aria-valuenow={widthOf(c)}
                 aria-valuemin={COLUMN_MIN_WIDTH}
                 aria-valuemax={2000}
-                tabIndex={0}
+                tabIndex={-1}
                 className={cls('resizer')}
                 onPointerDown={(e) => {
                   onResizeDown(e, c);
@@ -682,8 +747,7 @@ function Header({
                   if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
                   e.preventDefault();
                   e.stopPropagation();
-                  const step = e.key === 'ArrowRight' ? RESIZE_STEP : -RESIZE_STEP;
-                  save({ widths: resized(c, widthOf(c) + step) });
+                  resizeBy(c, e.key === 'ArrowRight' ? RESIZE_STEP : -RESIZE_STEP);
                 }}
               />
             </div>
