@@ -216,9 +216,14 @@ test('search is instant, grouped and filterable', async () => {
       ', ',
     )[0] ?? '';
   await field.fill(`artist:"${artist}" year:1000-3000`);
-  await expect(songs.getByRole('row').nth(1)).toBeVisible();
-  for (const cell of await songs.locator('[data-index] [aria-colindex="2"]').all())
-    await expect(cell).toContainText(artist);
+  // Rows re-render as the results arrive, so the check reads every Artist cell afresh each try.
+  const artists = songs.locator('[data-index] [aria-colindex="2"]');
+  await expect
+    .poll(async () => {
+      const texts = await artists.allTextContents();
+      return texts.length > 0 && texts.every((x) => x.includes(artist));
+    })
+    .toBe(true);
   await field.fill('zzzzqx');
   await expect(view.getByRole('status')).toHaveText('Nothing in your library matches “zzzzqx”.');
   await field.fill('');

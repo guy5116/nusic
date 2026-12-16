@@ -115,7 +115,14 @@ test('IPC rejects malformed payloads and channels outside the window allowlist',
   expect(badReset.ok).toBe(false);
 
   // Player channels (1.4): the engine alone may report, the UI alone reads summaries.
-  expect(await ui.evaluate(() => Object.keys(window.nusic.player).sort())).toEqual(['snapshot']);
+  expect(await ui.evaluate(() => Object.keys(window.nusic.player).sort())).toEqual([
+    'snapshot',
+    'upNext',
+  ]);
+  const wideWindow = await ui.evaluate(() =>
+    window.nusic.player.upNext({ section: 'upcoming', offset: 0, limit: 501 }),
+  );
+  expect(wideWindow).toMatchObject({ ok: false, error: { code: 'IPC_INVALID' } });
   const tooMany = await ui.evaluate(() =>
     window.nusic.library.trackSummaries({ ids: Array.from({ length: 501 }, (_, i) => i + 1) }),
   );
