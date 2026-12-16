@@ -1,6 +1,6 @@
 // The seam measurement finds known gaps and overlaps (spike S2's self-check, testing.md §4).
 import { describe, expect, it } from 'vitest';
-import { analyzeJoin, goertzel } from './seam';
+import { analyzeJoin } from './seam';
 
 describe.each([44_100, 48_000])('analyzeJoin at %i Hz', (rate) => {
   const A = 0.125;
@@ -28,10 +28,4 @@ describe.each([44_100, 48_000])('analyzeJoin at %i Hz', (rate) => {
       expect(r.stepRatio).toBeLessThan(1.01);
     }
   });
-});
-
-it('goertzel picks the tone that is there', () => {
-  const rate = 48_000;
-  const x = Float32Array.from({ length: 960 }, (_, n) => Math.sin((2 * Math.PI * 440 * n) / rate));
-  expect(goertzel(x, 0, 960, 440, rate)).toBeGreaterThan(100 * goertzel(x, 0, 960, 660, rate));
 });

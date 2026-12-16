@@ -204,6 +204,44 @@ test('a gapless run hands off to buffers and joins with no gap or click, live', 
   }
 });
 
+test('play, pause and seek on a BufferDeck keep it playing and the next join exact', async () => {
+  // An OS Play while playing must not restart the buffer (ADR-007); a resume or a seek restarts
+  // it on a known frame, so the join queued on its end stays sample-exact (ADR-008).
+  const [a, b] = [id('gapless-1.flac'), id('gapless-2.flac')];
+  await playAll(ui, [a, b]);
+  await expect
+    .poll(async () => {
+      const s = await engineState(engine);
+      return s.trackId === a && s.deck === 'buffer';
+    })
+    .toBe(true);
+  // Well past the handoff, so a restart from the handoff's offset would show.
+  await engine.waitForTimeout(400);
+  const before = (await engineState(engine)).currentTime;
+  await run(ui, 'playback.play', {});
+  await engine.waitForTimeout(200);
+  expect((await engineState(engine)).currentTime).toBeGreaterThan(before + 0.1);
+  await run(ui, 'playback.pause', {});
+  await expect.poll(async () => (await engineState(engine)).paused).toBe(true);
+  await run(ui, 'playback.play', {});
+  await run(ui, 'player.seek', { to: 0.5 });
+  const { start, samples } = await record(engine, 3.5);
+  const s = await engineState(engine);
+  expect(s).toMatchObject({ trackId: b, deck: 'buffer' });
+  const boundary = s.joins.findLast((j) => j.trackId === b);
+  expect(boundary?.kind).toBe('gapless');
+  const j = analyzeJoin(
+    samples,
+    s.sampleRate,
+    Math.round((boundary?.at ?? 0) * s.sampleRate) - start,
+  );
+  test.info().annotations.push({ type: 'join after seek', description: JSON.stringify(j) });
+  expect(Math.abs(j.gapMs)).toBeLessThan(5);
+  expect(j.maxResidRel).toBeLessThan(0.1);
+  expect(j.stepRatio).toBeLessThan(1.5);
+  await quiet(ui, engine);
+});
+
 test('the element → buffer handoff lands within ±1 frame of the element (noise)', async () => {
   // phase-4 exit criterion. Before the handoff the tap hears the element; after it, the buffer.
   // Where each stretch sits in the decoded file must agree, and match the frame the engine chose.
@@ -355,6 +393,36 @@ test('a crossfade is equal-power: out² + in² stays 1 across the fade', async (
   }
 });
 
+test('a seek during a crossfade ends the fade at once (ADR-227)', async () => {
+  const [a, b] = [id('sine.wav'), id('tone-660.wav')];
+  await setting(ui, 'playback.crossfadeSeconds', 1.5);
+  try {
+    const joins = (await engineState(engine)).joins.length;
+    await playAll(ui, [a, b]);
+    await expect
+      .poll(async () => (await engineState(engine)).joins.length, { intervals: [20] })
+      .toBeGreaterThan(joins);
+    await run(ui, 'player.seek', { to: 1 });
+    await engine.waitForTimeout(100);
+    const s = await engineState(engine);
+    // Only the incoming track plays, at full level; the outgoing element has stopped.
+    expect(s).toMatchObject({ trackId: b, elementsPlaying: 1 });
+    expect(s.currentTime).toBeGreaterThanOrEqual(1);
+    const { samples } = await record(engine, 0.3);
+    const win = Math.round(0.2 * s.sampleRate);
+    const out = tone(samples, 0, win, 440, s.sampleRate);
+    const inn = tone(samples, 0, win, 660, s.sampleRate);
+    test.info().annotations.push({
+      type: 'after the seek',
+      description: `440 ${String(out)}, 660 ${String(inn)}`,
+    });
+    expect(out).toBeLessThan(0.02 * inn);
+  } finally {
+    await setting(ui, 'playback.crossfadeSeconds', 0);
+    await quiet(ui, engine);
+  }
+});
+
 test('skip silence starts and ends tracks at the analyzer’s offsets (injected)', async () => {
   // 4.2 supplies the offsets (ADR-224); here they are seeded: sine.flac sounds 1.0–2.0 s,
   // tone-440.wav from 0.5 s.
@@ -373,6 +441,8 @@ test('skip silence starts and ends tracks at the analyzer’s offsets (injected)
     expect(s.currentTime).toBeLessThan(0.8);
     const cut = s.joins.findLast((j) => j.trackId === b);
     expect(cut).toMatchObject({ kind: 'cut' });
+    // The cut stopped the outgoing element.
+    expect(s.elementsPlaying).toBe(1);
     const played = (cut?.at ?? 0) - (s.lastLoad?.ctx ?? 0);
     expect(played).toBeGreaterThan(0.9);
     expect(played).toBeLessThan(1.3);
@@ -390,7 +460,11 @@ test('over the buffer cap a gapless join falls back to a short crossfade', async
     await expect.poll(async () => (await engineState(engine)).trackId, { timeout: 6_000 }).toBe(b);
     const s = await engineState(engine);
     expect(s).toMatchObject({ deck: 'element', buffers: [] });
-    expect(s.joins.findLast((j) => j.trackId === b)).toMatchObject({ kind: 'fallback', fade: 0.3 });
+    const fallback = s.joins.findLast((j) => j.trackId === b);
+    expect(fallback?.kind).toBe('fallback');
+    // 0.3 s (ADR-223), less what a late join timer cost: it never runs past the end (as above).
+    expect(fallback?.fade).toBeGreaterThan(0.25);
+    expect(fallback?.fade).toBeLessThanOrEqual(0.3);
   } finally {
     await setting(ui, 'playback.bufferCapMb', 300);
     await quiet(ui, engine);

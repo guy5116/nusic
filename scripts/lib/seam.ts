@@ -93,22 +93,3 @@ export function analyzeJoin(y: ArrayLike<number>, rate: number, seam: number, fr
     amp: A,
   };
 }
-
-/** Goertzel power of `freq` over x[from, from + len). */
-export function goertzel(
-  x: ArrayLike<number>,
-  from: number,
-  len: number,
-  freq: number,
-  rate: number,
-): number {
-  const c = 2 * Math.cos((2 * Math.PI * freq) / rate);
-  let s1 = 0;
-  let s2 = 0;
-  for (let i = from; i < from + len; i++) {
-    const s0 = (x[i] ?? 0) + c * s1 - s2;
-    s2 = s1;
-    s1 = s0;
-  }
-  return s1 * s1 + s2 * s2 - c * s1 * s2;
-}
