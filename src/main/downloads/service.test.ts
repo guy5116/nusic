@@ -21,6 +21,12 @@ const exe = (name: string): string => (process.platform === 'win32' ? `${name}.e
 const IA = 'https://archive.org/details/musopen-chopin/Prelude+Op.+28+no.+14.mp3';
 const link = (scenario: string): string => `https://archive.org/details/nusic-${scenario}`;
 const TERMINAL: JobStatus[] = ['done', 'failed', 'canceled', 'skipped_duplicate', 'needs_review'];
+/**
+ * vi.waitFor's 1 s default is too short where the fake yt-dlp starts slowly (Windows: a C#
+ * launcher, then Node), so every wait here allows 20 s.
+ */
+const waitFor = (fn: () => void): Promise<void> =>
+  vi.waitFor(fn, { timeout: 20_000, interval: 50 });
 
 function setup(
   o: {
@@ -145,13 +151,10 @@ function setup(
   };
   /** Waits until every job has ended (or `until` holds), and staging is empty. */
   const settle = async (until?: () => boolean): Promise<DownloadJob[]> => {
-    await vi.waitFor(
-      () => {
-        expect(until ? until() : jobs().every((j) => TERMINAL.includes(j.status))).toBe(true);
-      },
-      { timeout: 20_000, interval: 50 },
-    );
-    await vi.waitFor(() => {
+    await waitFor(() => {
+      expect(until ? until() : jobs().every((j) => TERMINAL.includes(j.status))).toBe(true);
+    });
+    await waitFor(() => {
       expect(readdirSync(join(userData, 'staging'))).toEqual([]);
     });
     return jobs();
@@ -301,7 +304,7 @@ describe.skipIf(!ffmpegDir)('downloads service', () => {
     // A running download: cancel kills it, and nothing reaches the library.
     await s.start(link('stall-9'));
     const stall = s.jobs().at(-1)?.id ?? '';
-    await vi.waitFor(() => {
+    await waitFor(() => {
       expect(s.statusOf(stall)).toBe('downloading');
     });
     expect((await dispatch('downloads.cancel', { id: stall }, 'menu')).ok).toBe(true);
@@ -313,7 +316,7 @@ describe.skipIf(!ffmpegDir)('downloads service', () => {
   it('pause sends running downloads back to the queue; resume finishes them', async () => {
     const s = setup();
     for (let i = 1; i <= 3; i++) await s.start(link(`slow-${String(i)}`));
-    await vi.waitFor(() => {
+    await waitFor(() => {
       expect(s.jobs().filter((j) => j.status === 'downloading')).toHaveLength(2);
     });
     expect((await dispatch('downloads.pause', {}, 'menu')).ok).toBe(true);
@@ -332,7 +335,7 @@ describe.skipIf(!ffmpegDir)('downloads service', () => {
   it('offline mode sends a running download back to the queue until it is off again', async () => {
     const s = setup();
     await s.start(link('slow-1'));
-    await vi.waitFor(() => {
+    await waitFor(() => {
       expect(s.only().status).toBe('downloading');
     });
     await s.set('network.offline', true);
@@ -346,14 +349,14 @@ describe.skipIf(!ffmpegDir)('downloads service', () => {
   it('a restart resumes the queue: mid-flight jobs start again with fresh staging', async () => {
     const first = setup();
     for (let i = 1; i <= 3; i++) await first.start(link(`slow-${String(i)}`));
-    await vi.waitFor(() => {
+    await waitFor(() => {
       expect(first.jobs().filter((j) => j.status === 'downloading')).toHaveLength(2);
     });
     // Quit as main does it: the database closes first, then the processes die. The aborted jobs
     // settle after that and must not touch it (Vitest fails on an unhandled rejection).
     first.sqlite.close();
     first.service.stop();
-    await vi.waitFor(() => {
+    await waitFor(() => {
       expect(readdirSync(join(first.userData, 'staging'))).toEqual([]);
     });
     await new Promise((r) => setTimeout(r, 200));
