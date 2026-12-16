@@ -1,6 +1,6 @@
 // The environment every tool runs with (ytdlp-runner.md §2). Built from scratch and never
 // inherited, so user configs, plugins and secrets in the user's environment never reach a tool.
-import { delimiter, join, win32 } from 'node:path';
+import { posix, win32 } from 'node:path';
 
 export interface ToolEnvOptions {
   userData: string;
@@ -15,11 +15,14 @@ export interface ToolEnvOptions {
 
 export function toolEnv(o: ToolEnvOptions): Record<string, string> {
   const platform = o.platform ?? process.platform;
+  // Separators follow the target platform, not the host, so the result is the same anywhere.
+  const path = platform === 'win32' ? win32 : posix;
+  const join = (...parts: string[]): string => path.join(...parts);
   const home = join(o.userData, 'toolhome');
   const systemRoot = process.env.SystemRoot ?? 'C:\\Windows';
   const systemPath =
     platform === 'win32'
-      ? [win32.join(systemRoot, 'System32'), systemRoot]
+      ? [join(systemRoot, 'System32'), systemRoot]
       : ['/usr/local/bin', '/usr/bin', '/bin'];
   const env: Record<string, string> = {
     HOME: home,
@@ -28,7 +31,7 @@ export function toolEnv(o: ToolEnvOptions): Record<string, string> {
     XDG_CACHE_HOME: join(home, 'cache'),
     APPDATA: join(home, 'appdata'),
     LOCALAPPDATA: join(home, 'localappdata'),
-    PATH: [...o.toolDirs, ...systemPath].join(platform === 'win32' ? ';' : delimiter),
+    PATH: [...o.toolDirs, ...systemPath].join(path.delimiter),
     TMPDIR: o.tmpDir,
     TEMP: o.tmpDir,
     TMP: o.tmpDir,
