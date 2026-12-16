@@ -307,7 +307,8 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
   - **Measured (`[local]`):** 20,000 tracks in 357 s (56 tracks/s, 4 workers, a track playing), while other work ran on the machine. CPU during the run: main 3.4%, engine 0.2%, UI 0.2% of one core; afterwards, main 0.04%. Fixture tracks are a few seconds long; real 4-minute MP3s run at 1.3 tracks/s.
   - **Outside 4.2:** a library scan now counts only its own writes, because analysis writes broke the no-op-rescan E2E.
   - **Verified:** 768 unit tests after the rebase; E2E 61 passed before it.
-  - **Not verified:** Windows (idle priority; the symlink test is skipped there); log parsing with CI's Ubuntu ffmpeg 6.x, as only 9.1 was checked locally.
+  - **ffmpeg versions:** Ubuntu CI's ffmpeg 8.0.1 logs silencedetect as `[silencedetect @ …]` instead of 9.1's `[Parsed_silencedetect_1 @ …]`, so leading and trailing silence went unfound. The parser now takes both, and a test feeds it the older lines.
+  - **Not verified:** Windows (idle priority; the symlink test is skipped there).
 - **2.6, Find music** (ADR-140–144).
   - **The view:** Find music in the sidebar, Ctrl+Shift+F or `find.open`. It searches only when you press Search or Enter.
   - **Search:** one yt-dlp process runs a query hinted toward YouTube's art tracks plus the plain query. That costs two YouTube tokens and two Network Activity rows (ADR-140).
