@@ -110,6 +110,25 @@ describe('downloads runner (fake yt-dlp)', () => {
     expect(r.ok).toBe(true);
   });
 
+  it('ignores a progress line that arrives after post-processing began', async () => {
+    const s = setup();
+    const stages: string[] = [];
+    const r = await downloadUrl(
+      s.exe,
+      s.args('https://archive.org/details/nusic-late-progress').download,
+      {
+        ...s.ctx,
+        durationS: 1,
+        onStage: (stage) => {
+          if (stages.at(-1) !== stage) stages.push(stage);
+        },
+      },
+      quick, // then 3 s of silence: twice the stall timeout, inside the post-processor's
+    );
+    expect(r.ok).toBe(true);
+    expect(stages).toEqual(['postprocessing']);
+  });
+
   it('kills a stalled download with its whole process tree', async () => {
     const s = setup();
     const t0 = Date.now();

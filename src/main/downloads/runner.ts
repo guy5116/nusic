@@ -187,6 +187,10 @@ export async function downloadUrl(
   const ppMs = Math.max(timeouts.ppMinMs, 1.5 * media);
   const kept: string[] = [];
   let done = null as Done | null; // set in a callback, so TS must not narrow it to null
+  // Progress is on stdout and NUSIC_PP on stderr (ADR-101): two pipes with no order between them,
+  // so a progress line can arrive after post-processing began. It must not move the stage back,
+  // nor cut a silent post-processor's allowance to the stall timeout.
+  let postprocessing = false;
   const run = runTool(exe, args, {
     ...ctx,
     totalMs: 4 * media + 10 * 60_000,
@@ -195,10 +199,12 @@ export async function downloadUrl(
       const p = parseLine(line);
       switch (p.kind) {
         case 'progress':
+          if (postprocessing) break;
           run.arm(timeouts.stallMs);
           ctx.onStage('downloading', p.fraction);
           break;
         case 'pp':
+          postprocessing = true;
           // A post-processor may be silent for a long time; the next one starts its own clock.
           run.arm(p.status === 'started' ? ppMs : timeouts.stallMs);
           ctx.onStage('postprocessing', null);
