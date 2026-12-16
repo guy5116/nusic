@@ -1,22 +1,49 @@
-.label {
+.form {
+  display: flex;
+  gap: calc(var(--space-unit) * 2);
+  align-items: flex-end;
+}
+
+.form > :first-child {
+  flex: 1;
+}
+
+.notice {
+  margin: calc(var(--space-unit) * 3) 0 calc(var(--space-unit) * 4);
+  color: var(--text-2);
+  font-size: var(--font-size-sm);
+}
+
+.error {
+  margin: calc(var(--space-unit) * 3) 0;
+  padding: calc(var(--space-unit) * 3);
+  border-left: 3px solid var(--accent);
+  border-radius: var(--radius-1);
+  background: var(--surface-2);
+  color: var(--text-0);
+}
+
+.job {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-unit);
+  margin: calc(var(--space-unit) * 4) 0;
+}
+
+.title {
+  margin: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.artist,
+.stage {
   margin: 0;
   color: var(--text-2);
   font-size: var(--font-size-sm);
 }
 
-.url {
-  margin: var(--space-unit) 0 calc(var(--space-unit) * 4);
-  font-family: var(--font-mono);
-  overflow-wrap: anywhere;
-  user-select: text;
-}
-
-.hint {
-  margin: var(--space-unit) 0 calc(var(--space-unit) * 4);
-  color: var(--text-2);
-}
-
-.notice {
-  margin: 0 0 calc(var(--space-unit) * 6);
-  color: var(--text-1);
+.actions {
+  display: flex;
+  gap: calc(var(--space-unit) * 2);
 }

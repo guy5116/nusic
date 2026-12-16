@@ -4,6 +4,7 @@ import '@fontsource-variable/jetbrains-mono';
 import './theme/tokens.css';
 import './theme/global.css';
 import './commands';
+import './stores/downloads';
 import './stores/notices';
 import './stores/player';
 import { createRoot } from 'react-dom/client';
