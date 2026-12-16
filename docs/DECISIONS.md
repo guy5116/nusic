@@ -954,6 +954,7 @@ Type-ahead: other printable keys add to a buffer that resets after 800 ms (the c
 **Context.** §2.2 needs title and artist; the TagWriter is 2.4 (ADR-009).
 **Decision.** After a check that the staged file starts like an MP3, ffmpeg copies the audio stream (`-c copy -map_metadata -1`) and writes title and artist as ID3v2.4 with no ID3v1. The Xing/LAME header and gapless values survive (checked). Title and artist come from structured fields first (`track`, `artists`), then `title`, the channel without " - Topic", and the uploader; no title parsing yet. The file is named `{artist}/Singles/{title}.mp3` (naming.md, singles row) and a `track_sources` row records its source.
 **Consequences.** No album, cover, MusicBrainz or naming template until 2.4. The uploader stands in for the artist on sites without structured fields (the test track files under `aaron@musopen.org`).
+**Status.** Superseded by ADR-120 (milestone 2.4).
 
 ## ADR-104 — The legal notice shows at the first download until onboarding exists
 
@@ -1067,3 +1068,62 @@ Not built:
 - a settings page for the four new settings (6.6). They exist, are validated, and can be set from IPC.
 
 **Consequences.** 2.5 builds on `JobRow` and the downloads store.
+
+## ADR-120 — The TagWriter is the managed ffmpeg until taglib-wasm is approved
+
+**Context.** §2.4 writes tags through `TagWriter`, and ADR-009 proposes taglib-wasm in a `tagger` utility process. That dependency is not approved (CLAUDE.md rule 8), and 2.2's MP3-only stream copy (ADR-103) can't carry albums, numbers or covers.
+**Decision.** `TagWriter` (`src/main/tags/tag-writer.ts`) has one implementation, `createFfmpegTagWriter`, built by one line in `src/main/index.ts`; taglib-wasm replaces that line. Each write resolves symlinks, checks the real path is inside the job's staging folder and writable, checks the first bytes match the extension (MP3, M4A, FLAC, Ogg, Opus) and forces that demuxer with `-protocol_whitelist file`, reads the current tags with ffprobe (JSON, zod), drops the fields Nusic owns and adds the new ones, then stream-copies into `.nusic-tmp-<uuid>-<name>` beside the file with the tags in an ffmetadata file (no tag text on a command line, no length limit), fsyncs, renames over the original and fsyncs the folder. A new cover replaces the pictures; with none, MP3, M4A and FLAC keep theirs. Flags were checked against ffmpeg 9.1's `-h full` (`-id3v2_version`, `-write_id3v1`, `-map_metadata`, `-disposition`, `-protocol_whitelist`; `-write_xing` is left at its default) and are all older than Ubuntu 24.04's 6.1. What the remux does, by format, tested with music-metadata and ffmpeg's packet MD5 in `ffmpeg-tag-writer.test.ts`:
+- **Written:** title, album, album artist, track and disc with totals, year, genre, front cover and NUSIC_SOURCE on MP3 (ID3v2.4 TDRC or v2.3 TYER, TRCK/TPOS `n/N`, APIC type 3, TXXX, no ID3v1), FLAC and Ogg/Opus (Vorbis TRACKNUMBER + TRACKTOTAL and so on, a PICTURE block in FLAC, a `METADATA_BLOCK_PICTURE` comment in Ogg and Opus); M4A gets everything but NUSIC_SOURCE. The audio packets are unchanged in all five; MP3 keeps its Xing/LAME header.
+- **Can't do, and what Nusic does meanwhile** (each has a test skipped as "pending taglib-wasm"):
+  1. *Separate values.* ID3v2.4's null-separated TPE1/TCON, one MP4 `data` atom or one Vorbis field per value: ffmpeg's options hold one value per key. Artists and genres are joined with `; ` in one field; Nusic's scanner splits on `;`, so its library still shows each artist, other players show one string. Test: "stores each artist and genre as its own value" (five formats).
+  2. *MP4 custom field* `----:com.apple.iTunes:NUSIC_SOURCE`: the MP4 muxer writes no freeform atoms, and `-movflags use_metadata_tags` would move every tag into QuickTime `mdta` keys. M4A gets no NUSIC_SOURCE; the source stays in `track_sources`. Test: "M4A keeps NUSIC_SOURCE and a freeform atom it did not write".
+  3. *Fields ffmpeg doesn't map:* ID3 frames other than text and TXXX, MP4 freeform atoms and FLAC APPLICATION blocks are dropped; TXXX frames and Vorbis comments survive (tested). Downloads come straight from yt-dlp with none of these. Test: "an unknown ID3 frame and a FLAC APPLICATION block survive".
+  4. *Ogg Vorbis end trim:* the packets are unchanged, but the Ogg muxer recomputes the last granule position, so the decoded track gains up to one block of padding at the end (372 samples, 8 ms, on the fixture). Opus, MP3, M4A and FLAC decode bit-identical. Only Original downloads from a site that serves Vorbis are affected. Test: "Ogg Vorbis decodes to the same samples".
+  5. *A picture already in an Ogg file* is lost when no new cover is given (ffmpeg turns it into a picture stream the Ogg muxer can't write). A download always gives one or has none.
+  6. *ReplayGain tags* are not written; §2.4 doesn't ask for them (ADR-124).
+- **Not a utility process.** ffmpeg and ffprobe parse the file in their own processes, like yt-dlp; main reads only ffprobe's validated JSON. The `tagger` utility arrives with taglib-wasm.
+
+**Consequences.** The exit criterion "Tag round-trips pass on MP3, M4A, Opus, Ogg Vorbis and FLAC" stays unticked: items 1–4 fail it. Approving taglib-wasm means: add it pinned, write `src/main/tags/taglib-tag-writer.ts` and the tagger utility (ADR-009), change the line in `index.ts`, and un-skip the pending tests. The `; ` joins then become separate values. 2.2's `tagMp3` is gone (ADR-103 is superseded).
+
+## ADR-121 — Download formats, and when the choice is made
+
+**Context.** §2.4 offers MP3 V0 (default) or Original, with V2 and 320 kbps as alternatives, and asks the UI to explain the cost of converting. Per-import options are 2.5.
+**Decision.** Two settings: `downloads.format` (`mp3`, `original`) and `downloads.mp3Quality` (`v0`, `v2`, `320` → yt-dlp's `--audio-quality 0`, `2`, `320K`). Original passes no `--audio-format`, so yt-dlp's ExtractAudio keeps the codec (Opus → `.opus`, AAC → `.m4a`); with MP3, a source already in MP3 is copied, not re-encoded (ExtractAudio does this when the codecs match). Each job stores its format in `options_json` when it is queued, so changing the setting never changes queued jobs; jobs from 2.3 read as MP3 V0. The import sheet shows the choice as "Save as" with the explanation; it sets the two settings, and 2.5 turns it into a per-import option. A WAV that Original keeps is filed untagged, since no writer handles WAV. Every download now also passes `--write-thumbnail --convert-thumbnails jpg` (ytdlp-runner.md §1; ADR-101's item 3 is done).
+**Consequences.** ytdlp-runner.md §1 shows the quality only with MP3. A queued job keeps a format the user later switched away from, which is what a queue should do.
+
+## ADR-122 — Naming templates: the parser, and a default that tolerates a missing track number
+
+**Context.** naming.md §1 defines the syntax and two defaults. The album default puts `{track:02} - ` outside any optional segment, so an album track with no number (common for YouTube Music songs and for every album item before 2.5) would be named `- Title.mp3`. naming.md is silent on invalid templates, on multi-value fields and on how `{discprefix}` learns the disc count, which yt-dlp doesn't report.
+**Decision.**
+- The album default is now `{albumartist|artist}/{album}/{discprefix}[{track:02} - ]{title}.{ext}`: the same name when there is a number, `Title.ext` when there isn't. naming.md is updated.
+- A singles template, `library.singlesTemplate`, holds the second default. The album template applies when the item has an album.
+- `src/shared/naming.ts` parses and renders, so 2.5's live preview matches filing. A template must parse (known fields, balanced braces and brackets, no empty folder, `[` not nested) and end in `.{ext}`, or the setting refuses it. The template is split on `/` before values go in, so a value never adds a folder; each component then goes through 2.2's sanitizer and filing (ADR-106).
+- Values: `artist` is the primary artist, `artists` all of them joined with `, `, `albumartist` the album artists joined the same way, `genre` the first genre. `{discprefix}` renders when the disc total is over 1 or the disc number is (yt-dlp gives no totals).
+**Consequences.** A user template may still name every file the same; filing then adds ` (2)`. A fast-check property shows that hostile values render into components the sanitizer makes safe.
+
+## ADR-123 — A download's cover: the thumbnail, squared by the tasks window
+
+**Context.** §2.4 step 4: the Cover Art Archive when a release is matched (needs MusicBrainz, ADR-125); otherwise the thumbnail, center-cropped to a square by the tasks window, "minimum 500 px, maximum 1400 px". Main never decodes images.
+**Decision.** yt-dlp writes the thumbnail under the item's ID and converts it to JPEG. Main reads it only if it is at most 20 MB and its magic bytes are an image, then sends it to the tasks window (`art.square`), which checks the header against the 10,000 px limit, decodes it, takes the centered square of the shorter side and draws it at that side clamped to 500–1400 px, as a JPEG at quality 0.9. "Minimum 500 px" is read as the output size, so a smaller thumbnail is scaled up rather than dropped: YouTube videos without a high-resolution thumbnail would otherwise have no art. The answer (`art.done`) is validated by the router: JPEG magic, at most 4 MB, a side of 500–1400. Several can be in flight, one per running download. Any failure, a crash or a 30 s timeout means no cover, never a failed download. The cover reaches the library when the scanner reads it from the file (1.2).
+**Consequences.** A 1280×720 YouTube thumbnail becomes a 720 px square of its middle; letterboxed thumbnails keep their bars.
+
+## ADR-124 — Tags from yt-dlp's fields and from titles; loudness waits for the analyzer
+
+**Context.** §2.4 step 2 lists the rules without their edge cases; step 5 says "queue loudness analysis", but the analyzer is milestone 4.2.
+**Decision.**
+- NUSIC_DONE now prints `album_artist(s)`, `track_number`, `disc_number`, `genre(s)` and `release_date` too (ytdlp-runner.md §1 is updated).
+- With `track`, the title is taken as it is and the artists are `artists`, else `artist` split like the scanner splits tags, else a Topic channel's name, the channel or the uploader.
+- Without `track`, the title is cleaned: bracketed noise (official video, audio, lyrics, lyric video, visualizer, HD, HQ, 4K, MV and similar, with or without "official") goes; `(feat. X)`, `[ft. X]` and `(featuring X)` become featured artists; a bare HD, HQ, 4K or MV at the end goes. Then `Artist - Title` (hyphen, en or em dash, with spaces) is split at the first separator, except on a Topic channel, whose titles are song titles.
+- The year comes from `release_year` or `release_date`, never from the upload date, which is often years off for music. Track and disc numbers come without totals; a playlist import (2.5) can add them.
+- No loudness work is queued: the 4.2 analyzer will take every track whose `lufs` is empty, newest first (architecture.md §9), which includes every download. No ReplayGain tags are written.
+
+**Consequences.** Titles whose real name contains a dash and that come from a channel that is not a Topic channel get split wrongly; the tag editor (4.6) and MusicBrainz (ADR-125) are the fixes.
+
+## ADR-125 — What 2.4 leaves for 2.5: MusicBrainz, Cover Art Archive and chapters
+
+**Context.** §2.4 steps 1, 3 and 4 include chapter splitting, MusicBrainz enrichment and Cover Art Archive art. Each is off unless the user turns it on: MusicBrainz is "asked in onboarding" (services.md) and both are per-import options in §2.5, which 2.4 doesn't build.
+**Decision.** Deferred to 2.5, where their options appear:
+- **MusicBrainz enrichment and Cover Art Archive art.** Without the option nothing could turn them on, and their tests need the recording search, the similarity rule and a fake MusicBrainz. The hosts are already in the registry.
+- **Chapter splitting.** yt-dlp's `--split-chapters` is not passed. Splitting also needs a source ID per chapter: `track_sources` is unique on `(kind, source_id)`, and the duplicate guard looks up the video's ID.
+
+**Consequences.** This narrows 2.4 against the spec. The `[local]` exit criterion with a YouTube Music album URL also needs 2.5's playlist expansion, so it stays open. To flag in STATUS.md.

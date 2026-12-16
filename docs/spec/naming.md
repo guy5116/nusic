@@ -10,13 +10,14 @@ Syntax:
 - `{a|b}` falls back to `b` when `a` is empty.
 - `[ … ]` is an optional segment, dropped if any field inside it is empty.
 - `{track:02}` zero-pads.
-- `{discprefix}` renders `<disc>-` only when the album has more than one disc.
+- `{discprefix}` renders `<disc>-` only when the album has more than one disc (a disc total over 1, or a disc number over 1).
+- The last component ends in `.{ext}`; a template that doesn't parse can't be saved (ADR-122).
 
 Defaults (a `library`-scope setting, with a live preview in the UI):
 
 | Case | Template |
 |---|---|
-| Album tracks | `{albumartist|artist}/{album}/{discprefix}{track:02} - {title}.{ext}` |
+| Album tracks | `{albumartist|artist}/{album}/{discprefix}[{track:02} - ]{title}.{ext}` (ADR-122) |
 | Singles (no album) | `{artist}/Singles/{title}.{ext}` |
 
 Fields: `artist` (primary), `artists`, `albumartist`, `album`, `title`, `track`, `disc`, `year`, `genre`, `ext`.

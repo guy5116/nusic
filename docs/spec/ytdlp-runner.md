@@ -45,8 +45,9 @@ const args = [
   '--output', 'chapter:%(id)s.%(section_number)03d.%(ext)s',
 
   '--format', 'bestaudio/best',
-  '--extract-audio', '--audio-quality', opts.mp3Quality,          // '0' = V0
-  ...(opts.format === 'mp3' ? ['--audio-format', 'mp3'] : []),    // omitted = keep the original codec
+  '--extract-audio',
+  ...(opts.format === 'mp3'                                        // omitted = keep the original codec
+    ? ['--audio-format', 'mp3', '--audio-quality', opts.mp3Quality] : []), // '0' V0, '2' V2, '320K' (ADR-121)
   '--write-thumbnail', '--convert-thumbnails', 'jpg',
   ...(opts.sponsorblock ? ['--sponsorblock-remove', 'music_offtopic'] : ['--no-sponsorblock']),
   ...(opts.splitChapters ? ['--split-chapters'] : []),
@@ -60,7 +61,7 @@ const args = [
   '--newline', '--progress', '--progress-delta', '0.5',           // --print implies --quiet; --progress keeps progress
   '--progress-template', 'download:NUSIC_PROGRESS %(progress)j',
   '--progress-template', 'postprocess:NUSIC_PP %(progress)j',
-  '--print', 'after_move:NUSIC_DONE %(.{id,title,track,artist,artists,album,release_year,duration,channel,channel_id,uploader,webpage_url,filepath})j',
+  '--print', 'after_move:NUSIC_DONE %(.{id,title,track,artist,artists,album,album_artist,album_artists,track_number,disc_number,genre,genres,release_year,release_date,duration,channel,channel_id,uploader,webpage_url,filepath})j', // ADR-124
   '--', url,                                                      // already validated: new URL(), http(s), screened
 ];
 spawn(tools.ytdlp, args, { shell: false, windowsHide: true, cwd: stagingDir, env: toolEnv(), detached: isPosix });
