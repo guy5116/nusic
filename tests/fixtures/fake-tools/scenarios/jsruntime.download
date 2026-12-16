@@ -1,0 +1,6 @@
+# Transcribed from yt-dlp 2026.12.06 (_video.py): with no JavaScript runtime the challenges fail as
+# warnings, and the error that follows is their consequence. ytdlp-runner.md §6: JS_RUNTIME.
+err WARNING: [youtube] No supported JavaScript runtime could be found. Only deno is enabled by default; to use another runtime add  --js-runtimes RUNTIME[:PATH]  to your command/config. YouTube extraction without a JS runtime has been deprecated, and some formats may be missing. See  https://github.com/yt-dlp/yt-dlp/wiki/EJS  for details on installing one
+err WARNING: [youtube] nusic-jsruntime: n challenge solving failed: Some formats may be missing. Ensure you have a supported JavaScript runtime and challenge solver script distribution installed. Review any warnings presented before this message. For more details, refer to  https://github.com/yt-dlp/yt-dlp/wiki/EJS
+err ERROR: [youtube] nusic-jsruntime: Requested format is not available. Use --list-formats for a list of available formats
+exit 1

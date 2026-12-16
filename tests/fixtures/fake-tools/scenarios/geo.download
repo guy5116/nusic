@@ -1,0 +1,4 @@
+# Transcribed from yt-dlp 2026.12.06 (_video.py, raise_geo_restricted with YouTube's subreason).
+# ytdlp-runner.md §6: GEO_BLOCKED.
+err ERROR: [youtube] nusic-geo: The uploader has not made this video available in your country
+exit 1

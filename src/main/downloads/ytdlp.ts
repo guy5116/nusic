@@ -144,6 +144,9 @@ export const downloadArgs = (o: DownloadOptions & FormatOptions, url: string): s
   'postprocess:NUSIC_PP %(progress)j',
   '--print',
   `after_move:NUSIC_DONE %(.{${DONE_FIELDS}})j`,
+  // --print implies --quiet, which hides why a download was skipped (the size cap, the live
+  // filter); the job's log needs those lines (ADR-146).
+  '--no-quiet',
   '--',
   url,
 ];

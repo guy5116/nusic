@@ -1,0 +1,7 @@
+# Captured from yt-dlp 2026.12.06 with the runner's download arguments against a local server
+# and --max-filesize 1000: yt-dlp says so on stdout (only under --no-quiet, ADR-146) and exits
+# 0 with nothing downloaded. ytdlp-runner.md §6: TOO_LARGE.
+out [archive.org] Extracting URL: https://archive.org/details/nusic-toolarge
+out [info] nusic-toolarge: Downloading 1 format(s): mpeg
+out [download] File is larger than max-filesize (17462 bytes > 1000 bytes). Aborting.
+exit 0

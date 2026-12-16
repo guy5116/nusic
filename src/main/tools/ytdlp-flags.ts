@@ -36,6 +36,7 @@ export const YTDLP_FLAGS = [
   '--progress-delta',
   '--progress-template',
   '--print',
+  '--no-quiet',
   '--download-sections',
   '--cookies-from-browser',
   '-I',

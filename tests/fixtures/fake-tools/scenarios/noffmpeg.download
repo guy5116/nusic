@@ -1,0 +1,5 @@
+# Captured from yt-dlp 2026.12.06 with --ffmpeg-location pointing at a folder that doesn't exist;
+# the folder is this fixture's. ytdlp-runner.md §6: FFMPEG_MISSING.
+err WARNING: ffmpeg-location /nonexistent/nusic does not exist! Continuing without ffmpeg
+err ERROR: Postprocessing: ffmpeg not found. Please install or provide the path using --ffmpeg-location
+exit 1

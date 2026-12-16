@@ -89,4 +89,38 @@ describe('mapToolError (ytdlp-runner.md §6)', () => {
     ]);
     expect(e.code).toBe('UNAVAILABLE');
   });
+
+  it('lets a warning that names the cause win over the error it caused', () => {
+    // A failed challenge leaves no format; a missing PO token ends in a 403 (yt-dlp 2026.12.06).
+    expect(
+      mapToolError([
+        'WARNING: [youtube] abc: n challenge solving failed: Some formats may be missing.',
+        'ERROR: [youtube] abc: Requested format is not available. Use --list-formats for a list of available formats',
+      ]).code,
+    ).toBe('JS_RUNTIME');
+    expect(
+      mapToolError([
+        'WARNING: [youtube] abc: web_safari client https formats require a GVS PO Token which was not provided. They will be skipped as they may yield HTTP Error 403.',
+        'ERROR: unable to download video data: HTTP Error 403: Forbidden',
+      ]).code,
+    ).toBe('PO_TOKEN');
+    // Without one the error stands, and a warning never overrides an error it didn't cause.
+    expect(
+      mapToolError(['ERROR: unable to download video data: HTTP Error 403: Forbidden']).code,
+    ).toBe('HTTP_403');
+    expect(
+      mapToolError([
+        'WARNING: [youtube] No supported JavaScript runtime could be found.',
+        "ERROR: [youtube] abc: Private video. Sign in if you've been granted access",
+      ]).code,
+    ).toBe('UNAVAILABLE');
+  });
+
+  it('knows the live filter, whose skip yt-dlp prints only under --no-quiet', () => {
+    expect(
+      mapToolError([
+        '[download] Live at noon does not pass filter (!is_live & live_status!=?is_upcoming), skipping ..',
+      ]).code,
+    ).toBe('LIVE');
+  });
 });

@@ -1,0 +1,4 @@
+# Captured from yt-dlp 2026.12.06 against a local server answering 403; the extractor and ID are
+# this fixture's. Unlike flaky, every run fails. ytdlp-runner.md §6: HTTP_403.
+err ERROR: [archive.org] nusic-forbidden: Unable to download webpage: HTTP Error 403: Forbidden (caused by <HTTPError 403: Forbidden>)
+exit 1

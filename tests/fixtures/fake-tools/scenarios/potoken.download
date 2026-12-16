@@ -1,0 +1,5 @@
+# Transcribed from yt-dlp 2026.12.06 (_video.py, _report_pot_format_skipped): a client needs a PO
+# token, and the download then meets a 403. ytdlp-runner.md §5, §6: PO_TOKEN.
+err WARNING: [youtube] nusic-potoken: web_safari client https formats require a GVS PO Token which was not provided. They will be skipped as they may yield HTTP Error 403. You can manually pass a GVS PO Token for this client with --extractor-args "youtube:po_token=web_safari.gvs+XXX". For more information, refer to  https://github.com/yt-dlp/yt-dlp/wiki/PO-Token-Guide
+err ERROR: unable to download video data: HTTP Error 403: Forbidden
+exit 1

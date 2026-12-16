@@ -1,0 +1,4 @@
+# Captured from yt-dlp 2026.12.06 writing to a full device (/dev/full). ytdlp-runner.md §6:
+# DISK_FULL.
+err ERROR: unable to write data: [Errno 28] No space left on device
+exit 1

@@ -1,0 +1,4 @@
+# Captured from yt-dlp 2026.12.06 against a local server answering 429 (phase-2 §2.7); the
+# extractor and ID are this fixture's. ytdlp-runner.md §6: RATE_LIMITED.
+err ERROR: [archive.org] nusic-ratelimit: Unable to download webpage: HTTP Error 429: Too Many Requests (caused by <HTTPError 429: Too Many Requests>)
+exit 1

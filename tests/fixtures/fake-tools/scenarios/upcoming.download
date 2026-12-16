@@ -1,0 +1,4 @@
+# Transcribed: YouTube's reason for a scheduled stream, as yt-dlp 2026.12.06 reports it.
+# ytdlp-runner.md §6: LIVE.
+err ERROR: [youtube] nusic-upcoming: This live event will begin in 3 hours.
+exit 1

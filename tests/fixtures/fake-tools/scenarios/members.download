@@ -1,0 +1,4 @@
+# Transcribed: YouTube's reason for a members-only video, as yt-dlp 2026.12.06 reports it.
+# ytdlp-runner.md §6: MEMBERS_ONLY.
+err ERROR: [youtube] nusic-members: Join this channel to get access to members-only content like this video, and other exclusive perks.
+exit 1
