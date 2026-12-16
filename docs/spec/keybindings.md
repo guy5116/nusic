@@ -41,6 +41,7 @@ Defaults: single-letter and Space bindings require `!textInput && !modalOpen`. A
 | Settings | Ctrl+, | always |
 | Undo | Ctrl+Z | `!textInput` |
 | Remove from queue | Delete | `listFocus && hasSelection` |
+| Move / extend / select all / clear in a track list | ↑ ↓ PageUp PageDown Ctrl+Home Ctrl+End (Shift extends) / Ctrl+A / Escape | `listFocus` |
 
 ## 3. Vim mode (optional)
 

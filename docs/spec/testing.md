@@ -78,7 +78,7 @@ Reference machine: a 6–8-core desktop CPU with an SSD. Record measurements in 
 | Cold start → interactive, 20,000 tracks | ≤ 1.5 s |
 | Library search, 50,000 tracks | ≤ 50 ms |
 | Any single query on main | ≤ 16 ms at 50,000 tracks |
-| Scrolling a 50,000-row list | No dropped frames at 60 Hz and at 144 Hz |
+| Scrolling a 50,000-row list | No dropped frames at 60 Hz and at 144 Hz. Measured as main-thread work per frame (rAF to after paint) during scripted wheel, fling and keyboard scrolling of the Songs view (method: `spikes/s6/README.md`): no frame above 16.7 ms, and no frame above 6.9 ms. Scrollbar drags, which replace every row each frame, are reported separately |
 | Scan pass 1 (tags only, SSD) | ≥ 300 files/s; the 2,000-track CI fixture in ≤ 10 s including process start |
 | Idle CPU while playing, no visualizer | < 2% of one core |
 | Memory, all processes, 20,000-track library, element playback | < 450 MB |

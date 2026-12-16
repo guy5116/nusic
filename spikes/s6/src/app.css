@@ -1,0 +1,170 @@
+/* Spike styling only; Nusic's real table uses tokens (phase-0 §0.4). */
+:root {
+  color-scheme: dark;
+  font:
+    13px/1.2 system-ui,
+    sans-serif;
+  background: #130e0b;
+  color: #f3efe9;
+}
+* {
+  box-sizing: border-box;
+}
+html,
+body,
+#root {
+  margin: 0;
+  height: 100%;
+}
+/* React Aria usePress rule (ADR-026: injection is pre-empted by the meta tag). */
+[data-react-aria-pressable] {
+  touch-action: pan-x pan-y pinch-zoom;
+}
+.app {
+  display: grid;
+  grid-template-columns: 220px 1fr;
+  height: 100%;
+}
+.side {
+  padding: 8px;
+  border-right: 1px solid #3a302a;
+}
+.queue {
+  display: block;
+  height: 100%;
+  padding: 12px;
+  border: 2px dashed #5a4a40;
+  border-radius: 8px;
+}
+.queue[data-drop-target] {
+  border-color: #e8a25c;
+  background: #2a1d14;
+}
+.queue[data-focus-visible] {
+  outline: 2px solid #e8a25c;
+}
+.queue ul {
+  padding-left: 16px;
+}
+.container {
+  height: 100%;
+  width: 100%;
+  overflow: hidden;
+}
+.table {
+  height: 100%;
+  width: 100%;
+  overflow: auto;
+  outline: none;
+  position: relative;
+}
+.col {
+  height: 100%;
+  background: #1d1612;
+  border-bottom: 1px solid #3a302a;
+  font-weight: 600;
+  outline: none;
+  cursor: default;
+}
+.col[data-focus-visible] {
+  outline: 2px solid #e8a25c;
+  outline-offset: -2px;
+}
+.col-inner {
+  display: flex;
+  align-items: center;
+  height: 100%;
+}
+.col-name {
+  flex: 1;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  padding: 0 8px;
+}
+.resizer {
+  width: 6px;
+  height: 60%;
+  background: #3a302a;
+  cursor: col-resize;
+  touch-action: none;
+  flex: none;
+}
+.resizer[data-resizing],
+.resizer[data-hovered] {
+  background: #e8a25c;
+}
+.row {
+  height: 100%;
+  outline: none;
+  cursor: default;
+}
+.row:nth-child(even) {
+  background: #19130f;
+}
+.row[data-selected] {
+  background: #5a3a1e;
+}
+.row[data-focus-visible] {
+  outline: 2px solid #e8a25c;
+  outline-offset: -2px;
+}
+.row[data-dragging] {
+  opacity: 0.5;
+}
+.cell {
+  height: 100%;
+  padding: 0 8px;
+  line-height: 32px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.cell.num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.drag-preview {
+  padding: 6px 10px;
+  background: #e8a25c;
+  color: #130e0b;
+  border-radius: 6px;
+  font-weight: 600;
+}
+.drag-handle {
+  all: unset;
+  width: 14px;
+  margin-right: 4px;
+  color: #8a7a6e;
+  cursor: grab;
+  text-align: center;
+}
+.drag-handle[data-focus-visible] {
+  outline: 2px solid #e8a25c;
+}
+/* impl=tv (fallback) */
+.tv-head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  height: 32px;
+}
+.tv-grid {
+  display: grid;
+  grid-template-columns: var(--cols);
+  height: 32px;
+}
+.tv-row {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+}
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

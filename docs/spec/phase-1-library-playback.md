@@ -26,10 +26,16 @@ Read with: architecture.md (§7 engine, §8 queue, §11 text), data-model.md, ke
 
 ## 1.3 Browse views and search
 
-- Songs: virtualized table (ADR-010) with sortable, resizable, reorderable, hideable columns; state persisted.
+- Songs: `VirtualTable` (ADR-010; windowing by `@tanstack/react-virtual`, pending the maintainer's approval of the dependency) with sortable, resizable, reorderable, hideable columns; state persisted (order, widths in px, hidden set, sort). Limits that every `VirtualTable` follows:
+  - **Fixed row height.** One height per list, read from the density token when the list mounts and when the theme changes. Never measured per row. Cells are one line and clip with an ellipsis.
+  - **Cheap rows.** A row is a memoized component that takes the track, its index, `selected` and `focused`. It holds no React Aria hooks and no per-row event handlers. Clicks, `dragstart` and context menus are delegated to the row group.
+  - **Column widths in px.** Widths go into one `grid-template-columns` custom property on the table, and every track is in px. `fr` widths are resolved to px in JS from the table width (one `ResizeObserver`). Per-row `fr`/`minmax` tracks cost about 2 ms on every scroll frame.
+  - **Selection** is a `Set` of track ids, plus an anchor id and a focused id. It survives sort and filter. Ctrl+A builds the full set (50,000 ids in under 5 ms).
+  - **Focus.** The table is one tab stop with roving focus on rows. The focused row stays mounted while scrolled away (`rangeExtractor`). Keys: ↑/↓, PageUp/PageDown, Ctrl+Home/Ctrl+End (first/last row), each extended with Shift; Ctrl+Space toggles; Ctrl+A selects all; Escape clears; Enter plays; Shift+F10 or the Menu key opens the context menu; type-ahead jumps by the sort column.
+  - **Headers** are focusable buttons that sort on Enter and click. Each resizer is a focusable `separator` that also resizes with ←/→. The column header's accessible name is the column name only.
 - Albums (art grid with a size slider), Album detail, Artists, Artist detail (albums plus top tracks by local plays), Genres, Folders (tree), Recently Added.
 - Search: instant, grouped into tracks, albums and artists; `artist:`, `album:`, `year:`, `genre:` filters. Uses both FTS indexes as described in architecture.md §11.
-- Context menus everywhere, multi-select with Shift and Ctrl, drag tracks to the queue or a playlist.
+- Context menus everywhere, multi-select with Shift and Ctrl, drag tracks to the queue or a playlist. A drag carries one item, `application/x-nusic-track-ids` (a JSON array of ids) plus a `text/plain` summary; drop targets use React Aria's `DropZone`. Every drag action is also a command (Add to queue, Play next, Add to playlist…) in the context menu and the palette, which is the keyboard and screen-reader route.
 
 ## 1.4 Engine v1 and queue
 
@@ -68,6 +74,7 @@ Read with: architecture.md (§7 engine, §8 queue, §11 text), data-model.md, ke
 - [ ] `[auto]` Removing a library root or marking files missing preserves play counts; a moved file keeps its stats.
 - [ ] `[auto]` An oversized or corrupt cover yields a placeholder and never reaches main's decoders.
 - [ ] `[local]` `npm run gen:library -- --tracks 20000`: cold start and scroll budgets from testing.md are met; numbers recorded in STATUS.md.
+- [ ] `[local]` The Songs view with 50,000 generated tracks meets the testing.md §8 scrolling budget, and the memory budget at its stated library size, measured the way `spikes/s6/run.ts` measures (frame work from rAF to after paint; PSS per process).
 - [ ] `[local]` Screenshots of every view reviewed.
 - [ ] `[local]` Linux: during buffer-only playback, pausing and then calling MPRIS `Play` over D-Bus resumes playback. `PlaybackStatus` reads `Paused` in between, and the metadata and art stay present.
 - [ ] `[manual]` Linux: media keys and `playerctl` control playback and show correct metadata. Windows: the media overlay shows title, artist and art.

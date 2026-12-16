@@ -257,7 +257,14 @@ Crash dumps stay local and are off by default. There is no crash reporter upload
 - **Fonts.** Bundled: Fraunces (display), Instrument Sans (UI), JetBrains Mono (numbers), Atkinson Hyperlegible Next (accessibility option). All OFL; ship their license texts. Every font stack ends with script fallbacks (`"Noto Sans CJK JP"`, `"Noto Sans CJK KR"`, `"Noto Sans CJK SC"`, `"Noto Sans Arabic"`, `system-ui`) so non-Latin titles never render as boxes. No font CDNs.
 - **Search.** Two FTS5 indexes over the same text: `unicode61 remove_diacritics 2` with prefix indexes for fast word-prefix search, and `trigram` for substring matches and scripts without spaces. Use trigram when the query contains CJK or is at least 3 characters and the prefix index returns nothing.
 - **Sorting.** `sort_key` columns hold NFKD-normalized, diacritic-stripped, lowercased text with an optional leading-article strip. Tag-provided sort names win. Non-Latin text sorts after Latin by code point.
-- **Accessibility baseline (all phases).** Every control reachable by keyboard with a visible focus ring. React Aria Components supply ARIA semantics; virtualized collections expose row counts and indexes. Track changes announce through a polite live region. Text contrast meets WCAG AA in built-in themes. `prefers-reduced-motion` is honored.
+- **Accessibility baseline (all phases).** Every control reachable by keyboard with a visible focus ring. React Aria Components supply ARIA semantics for controls. `VirtualTable` (ADR-010) implements the grid pattern itself:
+  - `grid` with `aria-rowcount` (rows + 1 header row), `aria-colcount` and `aria-multiselectable`;
+  - rows with `aria-rowindex` (the header row is 1) and `aria-selected`;
+  - a `rowheader` cell for the title;
+  - `aria-sort` on the sorted column header;
+  - announcements in the polite live region for the selection count ("N items selected") and sort changes.
+
+  Track changes announce through a polite live region. Text contrast meets WCAG AA in built-in themes. `prefers-reduced-motion` is honored.
 
 ## 12. Repository layout
 
