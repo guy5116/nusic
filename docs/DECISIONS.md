@@ -1134,3 +1134,82 @@ Not built:
 **Context.** ADR-121 adds `--write-thumbnail --convert-thumbnails jpg`. Running `test:net` against yt-dlp 2026.12.12 showed that `ThumbnailsConvertor` runs as a `before_dl` post-processor: its two `NUSIC_PP` lines come before the first `NUSIC_PROGRESS` line. The runner took any `NUSIC_PP` line as the start of post-processing, so the job skipped the download stage and ignored every progress line after it.
 **Decision.** The runner still arms the post-processor timer for `ThumbnailsConvertor` (a large image may take a while), but doesn't enter the post-processing stage for it. The fake yt-dlp's scenarios print the two lines first, as the real one does, and `thumb-first.download` keeps the download alive past the stall allowance with progress after them. ytdlp-runner.md §3 says so.
 **Consequences.** Should another `before_dl` post-processor be added, it needs the same exception; the stage test fails if it is missed. The CC0 file `test:net` downloads has no thumbnail (yt-dlp: "There are no video thumbnails to download"), so `ok.download` no longer claims one and that job gets no cover; a real site's thumbnail reaching the staging folder under its ID-based name is verified only through the fake yt-dlp until a CC0 source with thumbnails is found.
+
+## ADR-130 — archive.org data nodes for covers and thumbnails; streaming links refused at the screen
+
+**Context.** Cover Art Archive's `front-1200` answers 307 to `archive.org`, which answers 302 to a numbered data node (`dn710004.ca.archive.org`, `ia801600.us.archive.org`); Internet Archive thumbnails do the same. The net client matches hosts exactly, so every cover failed at the last hop. Separately, the hard rules say streaming services are metadata sources only, but a Spotify or Apple Music link fell through to the generic "unsupported" message, and with "Other (experimental)" (§2.5) it would have been offered to yt-dlp.
+**Decision.**
+- `cover-art` and `thumbnail` purposes also accept hosts matching `^(?:ia|dn)\d{1,8}\.(?:us|ca)\.archive\.org$`. No other purpose does, and no wildcard is added.
+- The URL screen refuses `spotify.com`, `spotify.link`, `music.apple.com`, `itunes.apple.com`, `tidal.com`, `tidal.link`, `deezer.com` and Deezer's short links (and their subdomains) with `IMPORT_URL_STREAMING`, before any dialog, DNS lookup or spawn.
+
+**Consequences.** services.md lists the data nodes for both rows. A new archive.org node naming scheme fails closed (no cover). Phase 3's Spotify import uses the API, not the screen, so it is unaffected.
+
+## ADR-131 — Links are looked up into cards; outside, dropped and "Other" links are confirmed natively
+
+**Context.** §2.5 resolves each URL into a preview card, and "URLs that arrive by deep link, clipboard or drop are shown first; resolving waits for the user's confirmation". The sheet is themable, so (as in ADR-107) a confirmation drawn in it could be restyled into a trap. "Other (experimental)" needs "a per-URL confirmation".
+**Decision.**
+- A new main command, `import.lookUp {url, dropped?}`, screens the link, then asks in a native dialog when the link came from outside (deep link, command line) or was dropped, and when its site is not a known extractor ("Try this site?"). A "no" is `DECLINED`, and the card goes back to waiting. Only then are tools found, the host's DNS screened, a token taken and yt-dlp run with `-J`. The answer comes back as an `import.previewed` event (dispatch returns `{}` only).
+- In the sheet, typed or pasted links are looked up when the user presses Look up (that is the confirmation). Links from `import.openSheet` and drops get a waiting card with their own Look up button.
+- A confirmed outside link isn't asked about again when it downloads. A confirmed "Other" link is remembered for the session, and a playlist's entries on the same host are accepted with it; entries on other hosts are left out and counted.
+
+**Consequences.** Each look-up is one yt-dlp run; the download resolves again (ADR-139). The renderer still never decides what is safe: `downloads.start` screens again and asks again for outside links it hasn't seen confirmed.
+
+## ADR-132 — Internet Archive playlist entries link the item page for their file
+
+**Context.** yt-dlp lists an Internet Archive item's files as entries whose `url` is the direct `/download/` link and whose `id` is `<item>/<file>`. A single-file link the user pastes is `/details/<item>/<file>`, and its source ID is the same `<item>/<file>`.
+**Decision.** An Internet Archive entry whose ID contains `/` is downloaded as `https://archive.org/details/<item>/<file>` (each part percent-encoded). Other entries use `url`, else `webpage_url`.
+**Consequences.** Entries and single links share source IDs, so the "already in library" badge and the duplicate guard agree whichever way a file was imported. The direct `/download/` URL is never handed to yt-dlp.
+
+## ADR-133 — The destination is a managed folder, by ID
+
+**Context.** §2.5 lists "destination root" among the per-import options. Watched folders are the user's own files (CLAUDE.md: Nusic never changes a file without an explicit action), and removing a folder deletes its row.
+**Decision.** `downloads.destination` holds a managed root's ID or null. Null, or an ID that is no longer a managed root, means the first managed root. The sheet shows the choice only when there are two or more managed folders. Jobs keep the ID they were queued with and fall back the same way when they run.
+**Consequences.** Downloading into a watched folder isn't possible; add it as managed instead. A folder removed while jobs wait for it sends them to the first managed folder rather than failing them.
+
+## ADR-134 — MusicBrainz and Cover Art Archive: opt-in per import, one clear song, a locked release
+
+**Context.** services.md says MusicBrainz is "asked in onboarding", which is 7.6. §2.4 steps 3–4 give the rule: similarity ≥ 0.9 and duration within 3 s, one result clearly leading, official Album first, earliest first, the source's album kept, and an album import locked to one release.
+**Decision.**
+- `downloads.musicbrainz` (default off) and a switch in the sheet with its disclosure: which host, what is sent (title, artist, length). Onboarding will ask the same setting.
+- One recording search per track (`recording:"t" AND artist:"a"`, 25 results), through the net client with the declared User-Agent, spaced a second apart in one queue. Similarity is Jaro–Winkler over sorted, normalized tokens. A recording fits when its title, one of its artists and its length (±3 s) fit; a track without a length is never enriched. When the fitting recordings name more than one song, nothing is taken.
+- Release: when the source gave an album, only releases with a similar title are used (else the title and artists are still taken, with no release and no cover). Otherwise official before others, Album, then Single, then EP, then the rest (by secondary types), then the earliest date. The first release chosen for a group (a playlist link, or a video's chapters) is reused for the group's other tracks that appear on it.
+- Track and disc numbers come from the medium the recording is on (`track-offset` + 1, `track-count`, `position`, the release's medium count), and only fill what the source left empty.
+- Cover: `front-1200` for the chosen release, cached for good under `cache/caa/<mbid>.img`, only if its bytes are an image; otherwise the thumbnail (ADR-123).
+- Any failure means no enrichment, never a failed download.
+
+**Consequences.** The release lock lives in memory: a restart in the middle of a playlist may put its later tracks on another release (a `ponytail:` note says where to persist it). `test:net` checks the search shape and the redirect chain without downloading any cover.
+
+## ADR-135 — SponsorBlock until onboarding asks: off, a switch with its disclosure, YouTube only
+
+**Context.** §2.5: SponsorBlock "is asked about once in onboarding … Default off until answered". Onboarding is 7.6.
+**Decision.** Safer reading: nothing asks before 7.6. `downloads.sponsorblock` is off; the sheet shows a switch with what it contacts and sends (sponsor.ajay.app, a hash prefix of the video ID). When on, only YouTube and YouTube Music downloads get `--sponsorblock-remove music_offtopic`; every other download passes `--no-sponsorblock`. Because yt-dlp makes the request, main records a Network Activity row for `sponsor.ajay.app` when it starts such a download.
+**Consequences.** Until 7.6 the user finds it in the sheet rather than being asked. Onboarding will set the same setting. The row has no byte counts.
+
+## ADR-136 — Per-import options, and which become defaults
+
+**Context.** §2.5: "Per-import options with defaults in settings". The settings view is 6.6, so the sheet is the only place to change them for now.
+**Decision.**
+- Format, MP3 quality, destination, split by chapters, MusicBrainz and SponsorBlock are settings; changing one in the sheet changes the setting, so it is also the next import's default. Each job keeps the values it was queued with.
+- The naming template applies to this import only: empty means the library's two templates (ADR-122). The sheet shows the path the first card's file would get, live, and refuses a template that doesn't parse.
+- "Add to a playlist": none, an existing playlist, or a new one per playlist link, named after it. `downloads.addToPlaylist` preselects the new one. Tracks are appended as their jobs finish, so the playlist's order is the finishing order.
+- `downloads.start` takes the chosen entries (at most 5,000) and these options; main validates both with zod and re-screens every entry.
+
+**Consequences.** Finishing order is usually queue order but not always (two run at once); sorting the new playlist by track number is the fix if that annoys. A template typed for one import is lost when the sheet closes.
+
+## ADR-137 — Chapters become numbered album tracks with their own source IDs
+
+**Context.** ADR-125 deferred chapter splitting: `track_sources` is unique on `(kind, source_id)`, and yt-dlp keeps the unsplit file beside the chapter files.
+**Decision.** With `downloads.splitChapters` on and more than one chapter, `--split-chapters` is passed. Chapter files (`<id>.NNN.<ext>`) are taken in order and the unsplit file is discarded. Each chapter is a track: its title from the resolve data, the video's album or else its cleaned title as the album, the first artist as album artist, track `n` of `total`. Its source ID is `<id>#<n>`; the duplicate guard and the "already in library" badge look for `<id>#1` too. The preview's naming line shows the first chapter's path when splitting is on.
+**Consequences.** Splitting the same video twice is a duplicate; downloading it whole after splitting it is not (different source IDs).
+
+## ADR-138 — No clipboard watching; preview thumbnails are kept for the session only
+
+**Context.** §2.5 lists the clipboard among the ways a link arrives that must wait. Reading the clipboard unasked is a privacy cost, and nothing in the spec says when Nusic would read it. Preview thumbnails are remote images that must reach the renderer only through `nusic-media://thumb/…`.
+**Decision.** Nusic doesn't read the clipboard by itself in 2.5. A link pasted into the sheet is looked up only when the user presses Look up, which is the confirmation. Preview thumbnails are fetched through the net client (`thumbnail` purpose, 5 MB, image magic checked), saved as `<sha256>.<ext>` under `cache/thumbs`, served by hash, and the folder is emptied at launch.
+**Consequences.** A clipboard prompt, if ever wanted, belongs with the tray and palette work in Phase 5 and must wait the same way. Preview cards re-fetch their thumbnails after a restart.
+
+## ADR-139 — Look-ups run one at a time; a download resolves again
+
+**Context.** A look-up is a yt-dlp run against the site, like a job's resolve. Passing the look-up's resolve data to the job would save one run, but the data would come from the renderer or need a cache keyed by link with its own lifetime.
+**Decision.** Look-ups run one at a time in main, each taking one token from the site's budget and writing a Network Activity row. Jobs resolve again as they always did. Stopping the app aborts look-ups in flight.
+**Consequences.** One extra yt-dlp run per downloaded link (the E2E tests count it). With 240 YouTube requests an hour, looking up 50 links costs 50 of them; a cache is the fix if that is ever felt.

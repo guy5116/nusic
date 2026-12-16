@@ -257,7 +257,7 @@ type Saved = 'mp3-v0' | 'mp3-v2' | 'mp3-320' | 'original';
 
 /**
  * What downloads are saved as (phase-2 §2.4). The sheet's choices are the defaults for the next
- * import too, kept in their settings until the settings view arrives (6.6, ADR-133).
+ * import too, kept in their settings until the settings view arrives (6.6, ADR-136).
  */
 function FormatChoice(): React.JSX.Element {
   const format = useSetting('downloads.format');
