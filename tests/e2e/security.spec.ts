@@ -158,5 +158,6 @@ test('the engine lists labeled outputs, never microphones, and getUserMedia fail
     };
   });
   expect(result.labeledInputs).toBe(0);
-  expect(result.gum).toBe('NotAllowedError');
+  // NotFoundError on machines with no microphone (CI); either way it never resolves.
+  expect(['NotAllowedError', 'NotFoundError']).toContain(result.gum);
 });
