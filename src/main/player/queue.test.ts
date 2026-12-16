@@ -211,6 +211,18 @@ describe('previous', () => {
     expect(drain(back)).toEqual([900, 102, 103]);
   });
 
+  it('back across a reshuffled repeat-all cycle, next returns to the track left', () => {
+    let s = setRepeat(setShuffle(play(ids(6)), true, rng), 'all');
+    while (s.index < s.order.length - 1) s = step(s);
+    const last = cur(s);
+    s = step(s); // wraps: a new shuffled cycle
+    const first = cur(s);
+    const back = previous(s, 0).state;
+    expect(cur(back)).toBe(last);
+    expect(isConsistent(back)).toBe(true);
+    expect(cur(step(back))).toBe(first);
+  });
+
   it('back to a manual track keeps the context position', () => {
     const s = step(step(addToQueue(play(ids(3)), [900]))); // 101, 900, 102
     const back = previous(s, 0).state;
@@ -350,6 +362,21 @@ describe('queue invariants (property)', () => {
         return true;
       }),
       { numRuns: 500 },
+    );
+  });
+
+  it('previous then next is a round trip unless tracks are queued ahead of the context', () => {
+    fc.assert(
+      fc.property(fc.array(op, { maxLength: 40 }), fc.integer(), (ops, seed) => {
+        const r = seeded(seed);
+        const s = ops.reduce((acc, o) => apply(acc, o, r), emptyQueue());
+        const back = previous(s, 0);
+        if (back.action !== 'play') return true;
+        if (!isConsistent(back.state)) return false;
+        if (s.manual.length > 0 && s.current?.ci !== null) return true; // queued tracks come first
+        return cur(next(back.state, { auto: false, rng: r }).state) === cur(s);
+      }),
+      { numRuns: 1000 },
     );
   });
 

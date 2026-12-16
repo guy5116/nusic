@@ -170,9 +170,10 @@ export function previous(s: QueueState, positionSeconds: number): Step {
   // The track we leave becomes the next one again, so previous then next is a round trip.
   if (cur.ci !== null) index -= 1;
   else manual = [{ uid: nextUid++, trackId: cur.trackId }, ...manual];
-  const at = top.ci === null ? -1 : s.order.indexOf(top.ci);
-  if (at >= 0) index = at;
-  const current = at >= 0 ? top : { trackId: top.trackId, ci: null };
+  // The track we go back to keeps its context position only if it sits right at the cursor;
+  // one from an earlier shuffled cycle (or moved since) plays detached, like a manual track.
+  const current =
+    top.ci !== null && s.order[index] === top.ci ? top : { trackId: top.trackId, ci: null };
   return {
     state: { ...s, index, manual, nextUid, current, history: s.history.slice(0, -1) },
     action: 'play',
