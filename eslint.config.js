@@ -45,6 +45,31 @@ const childProcessSyntax = [
   },
 ];
 
+// src/main/net is the only network client in main and utility code (security.md §4, ADR-080).
+const NET_MESSAGE = 'Only src/main/net may talk to the network (security.md §4).';
+// No slashes inside: esquery cannot parse an escaped one. The dot stands in for dns/promises.
+const NET_MODULES = /^(node:)?(https?|http2|net|tls|dgram|dns|dns.promises)$|^undici/;
+const netSyntax = [
+  { selector: "CallExpression[callee.name='fetch']", message: NET_MESSAGE },
+  { selector: "CallExpression[callee.property.name='fetch']", message: NET_MESSAGE },
+  {
+    selector: `CallExpression[callee.name='require'][arguments.0.value=${String(NET_MODULES)}]`,
+    message: NET_MESSAGE,
+  },
+  { selector: `ImportExpression[source.value=${String(NET_MODULES)}]`, message: NET_MESSAGE },
+  {
+    selector: "MemberExpression[object.name='electron'][property.name='net']",
+    message: NET_MESSAGE,
+  },
+];
+const netImportPatterns = [
+  {
+    regex: NET_MODULES.source,
+    message: NET_MESSAGE,
+  },
+];
+const netImportPaths = [{ name: 'electron', importNames: ['net'], message: NET_MESSAGE }];
+
 const bannedImports = {
   paths: [
     {
@@ -111,6 +136,32 @@ export default tseslint.config(
     rules: {
       'no-restricted-imports': ['error', { paths: bannedImports.paths.slice(2) }],
       'no-restricted-syntax': ['error', ...bannedSyntax],
+    },
+  },
+  {
+    // Main and utility code reach the network only through src/main/net.
+    files: ['src/main/**/*.ts', 'src/utility/**/*.ts'],
+    ignores: ['src/main/net/**', 'src/main/tools/**', 'src/main/downloads/**'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        { paths: [...bannedImports.paths, ...netImportPaths], patterns: netImportPatterns },
+      ],
+      'no-restricted-syntax': ['error', ...bannedSyntax, ...childProcessSyntax, ...netSyntax],
+    },
+  },
+  {
+    // The tools and the downloads runner may spawn processes, but still never open a socket.
+    files: ['src/main/tools/**/*.ts', 'src/main/downloads/**/*.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          paths: [...bannedImports.paths.slice(2), ...netImportPaths],
+          patterns: netImportPatterns,
+        },
+      ],
+      'no-restricted-syntax': ['error', ...bannedSyntax, ...netSyntax],
     },
   },
   {
