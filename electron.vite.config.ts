@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { defineConfig } from 'electron-vite';
+import { licenses } from './scripts/licenses';
 import { DEV_STYLE_NONCE } from './src/shared/dev';
 
 const r = (p: string): string => resolve(import.meta.dirname, p);
@@ -8,6 +9,7 @@ const { version } = JSON.parse(readFileSync(r('package.json'), 'utf8')) as { ver
 
 export default defineConfig(({ command }) => ({
   main: {
+    plugins: [licenses(r('.'))],
     define: {
       __NUSIC_FLAVOR__: JSON.stringify(process.env.NUSIC_FLAVOR ?? 'dev'),
       // app.getVersion() is unreliable when unpackaged; the version comes from package.json.
@@ -22,6 +24,7 @@ export default defineConfig(({ command }) => ({
     },
   },
   preload: {
+    plugins: [licenses(r('.'))],
     // Sandboxed preloads must be single CommonJS files with no shared chunks.
     build: {
       isolatedEntries: true,
@@ -37,6 +40,7 @@ export default defineConfig(({ command }) => ({
     },
   },
   renderer: {
+    plugins: [licenses(r('.'))],
     root: r('src'),
     // Lets Vite's dev server inject <style> tags under the strict CSP (ADR-019). Dev only.
     ...(command === 'serve' ? { html: { cspNonce: DEV_STYLE_NONCE } } : {}),

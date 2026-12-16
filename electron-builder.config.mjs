@@ -23,7 +23,6 @@ const config = {
   directories: { output: `release/${flavor}`, buildResources: 'resources/build' },
   files: ['out/**/*', 'package.json', '!**/*.map'],
   extraResources: [
-    { from: 'resources/fonts', to: 'fonts', filter: ['**/*'] },
     { from: 'resources/licenses', to: 'licenses', filter: ['**/*'] },
     { from: 'src/main/db/migrations', to: 'migrations', filter: ['**/*'] },
   ],
