@@ -15,7 +15,7 @@
       "--success": "oklch(0.5 0.12 150)",
       "--warning": "oklch(0.55 0.115 75)",
       "--danger": "oklch(0.5 0.17 27)",
-      "--selection": "color-mix(in oklch, var(--accent) 12%, transparent)",
+      "--selection": "color-mix(in oklch, var(--accent) 10%, transparent)",
       "--hairline": "color-mix(in oklch, var(--text-0) 10%, transparent)",
       "--scrim": "color-mix(in oklch, var(--text-0) 28%, transparent)",
       "--sheet-edge": "0 0 0 1px color-mix(in oklch, var(--text-0) 8%, transparent) inset",

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { commandById } from '../commands';
 import {
   BUILTIN_THEMES,
   isSafeValue,
@@ -158,5 +159,13 @@ describe('resolving and picking a variant', () => {
     expect(pickScheme(['dark', 'light'], true, night, at(23))).toBe('light');
     expect(pickScheme(['dark', 'light'], true, night, at(5, 59))).toBe('light');
     expect(pickScheme(['dark', 'light'], false, night, at(12))).toBe('dark');
+  });
+});
+
+describe('view.setTheme', () => {
+  it('takes only a theme that exists', () => {
+    const args = commandById.get('view.setTheme')?.args;
+    expect(args?.safeParse({ id: 'paper' }).success).toBe(true);
+    expect(args?.safeParse({ id: 'no-such-theme' }).success).toBe(false);
   });
 });

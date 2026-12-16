@@ -16,7 +16,7 @@
       "--warning": "oklch(0.9 0.155 95)",
       "--danger": "oklch(0.8 0.11 25)",
       "--focus-ring": "oklch(0.92 0.165 100)",
-      "--selection": "color-mix(in oklch, var(--accent) 30%, transparent)",
+      "--selection": "color-mix(in oklch, var(--accent) 16%, transparent)",
       "--hairline": "oklch(0.6 0 0)",
       "--sheet-edge": "inset 0 0 0 1px oklch(0.5 0 0)",
       "--shadow-1": "0 0 0 1px oklch(0.6 0 0)",

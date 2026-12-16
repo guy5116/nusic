@@ -56,8 +56,10 @@
   --tree-row-height: calc(32px * var(--density));
   --sidebar-row-height: calc(32px * var(--density));
 
-  /* Depth: lines, elevation shadows (notices, menus, dialogs), the content sheet's edge,
-     the dialog scrim, and backdrop blur behind menus (1) and dialogs (2). */
+  /* Depth: lines, elevation shadows (notices, menus, dialogs), the content sheet's edge, two
+     translucent layers (menus float on --surface-float, dialogs sit on --scrim) and the
+     backdrop blur behind each: menus (1) and dialogs (2). */
+  --surface-float: var(--surface-2);
   --hairline: color-mix(in oklch, var(--text-0) 6%, transparent);
   --sheet-edge: 0 1px 0 color-mix(in oklch, var(--text-0) 4%, transparent) inset;
   --shadow-1: 0 8px 24px color-mix(in oklch, var(--surface-0) 70%, transparent);

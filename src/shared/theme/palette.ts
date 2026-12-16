@@ -2,7 +2,7 @@
 // seed colors. Seed 1 is the accent, seed 2 tints the neutrals (surfaces and text), seed 3 is a
 // second accent for focus and selection. The 6.2 editor drives it; dynamic color (6.3) reuses
 // `ensureContrast` the same way.
-import { contrast, ensureContrast, formatOklch, toGamut, toSrgb, type Oklch } from './color';
+import { contrast, ensureContrast, formatOklch, over, toGamut, toSrgb, type Oklch } from './color';
 import type { Scheme, Tokens } from './theme';
 
 export type Seeds = readonly [Oklch] | readonly [Oklch, Oklch] | readonly [Oklch, Oklch, Oklch];
@@ -72,6 +72,7 @@ const STATE_HUES = { '--success': 150, '--warning': 85, '--danger': 27 } as cons
 /** Margin over the 4.5:1 and 3:1 minimums, for rounding in the written values. */
 const TEXT = 4.6;
 const UI = 3.2;
+const SELECTION = 0.16;
 
 export interface Palette {
   /** One ramp per seed, lightest first (RAMP_STOPS). */
@@ -94,14 +95,17 @@ export function generatePalette(seeds: Seeds, scheme: Scheme): Palette {
   const surfaces = lv.surfaces.map((l) => toGamut({ l, c: nc, h: neutral.h, alpha: 1 }));
   const bg = surfaces.map(toSrgb);
   const under = bg.slice(0, 3);
+  const focus = ensureContrast(toGamut({ ...second, alpha: 1 }), under, UI);
+  // A selected row keeps its text colors, over the base or a panel.
+  const selected = bg.slice(0, 2).map((b) => over({ ...focus, alpha: SELECTION }, b));
   const text = lv.text.map((l, i) =>
     ensureContrast(
       toGamut({ l, c: Math.min(nc, 0.015), h: neutral.h, alpha: 1 }),
-      i < 2 ? bg : under,
+      [...(i < 2 ? bg : under), ...selected],
       TEXT,
     ),
   );
-  const accent = ensureContrast(toGamut({ ...primary, alpha: 1 }), under, TEXT);
+  const accent = ensureContrast(toGamut({ ...primary, alpha: 1 }), [...under, ...selected], TEXT);
   // Dark or light ink on the accent, whichever reads better.
   const accentBg = toSrgb(accent);
   const inks = [
@@ -116,13 +120,13 @@ export function generatePalette(seeds: Seeds, scheme: Scheme): Palette {
       return [name, formatOklch(ensureContrast(c, under, TEXT))];
     }),
   );
-  const focus = ensureContrast(toGamut({ ...second, alpha: 1 }), under, UI);
   const f = formatOklch;
   const tokens: Tokens = {
     '--surface-0': f(surfaces[0] ?? primary),
     '--surface-1': f(surfaces[1] ?? primary),
     '--surface-2': f(surfaces[2] ?? primary),
     '--surface-3': f(surfaces[3] ?? primary),
+    '--surface-float': 'var(--surface-2)',
     '--text-0': f(text[0] ?? primary),
     '--text-1': f(text[1] ?? primary),
     '--text-2': f(text[2] ?? primary),
@@ -130,7 +134,7 @@ export function generatePalette(seeds: Seeds, scheme: Scheme): Palette {
     '--accent-contrast': f(accentContrast),
     ...state,
     '--focus-ring': f(focus),
-    '--selection': `color-mix(in oklch, ${f(focus)} 16%, transparent)`,
+    '--selection': `color-mix(in oklch, ${f(focus)} ${String(SELECTION * 100)}%, transparent)`,
   };
   if (scheme === 'light') {
     // Shadows and scrims from the ink, not the paper: a light surface casts no visible shadow.

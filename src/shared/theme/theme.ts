@@ -34,6 +34,7 @@ export const THEME_TOKENS = {
   '--art-placeholder-fg': 'color',
   '--hairline': 'color',
   '--scrim': 'color',
+  '--surface-float': 'color',
   '--sheet-edge': 'value',
   '--shadow-1': 'value',
   '--shadow-2': 'value',
@@ -266,8 +267,24 @@ export const CONTRAST_PAIRS: readonly Pair[] = [
     SURFACES.slice(0, 3).map((bg): Pair => [fg, bg, 'text']),
   ),
   ['--accent-contrast', '--accent', 'text'],
-  ['--text-0', '--selection', 'text', '--surface-1'],
-  ['--text-0', '--selection', 'text', '--surface-0'],
+  // A selected row keeps its text colors: titles, artist lines, the playing row's accent.
+  ...(['--text-0', '--text-1', '--text-2', '--accent'] as const).flatMap((fg) =>
+    (['--surface-0', '--surface-1'] as const).map((under): Pair => [
+      fg,
+      '--selection',
+      'text',
+      under,
+    ]),
+  ),
+  // Menus float over the base or a panel, and may be translucent.
+  ...(['--text-0', '--text-2'] as const).flatMap((fg) =>
+    (['--surface-0', '--surface-1'] as const).map((under): Pair => [
+      fg,
+      '--surface-float',
+      'text',
+      under,
+    ]),
+  ),
   ...(['--focus-ring', '--danger', '--warning', '--success'] as const).flatMap((fg) =>
     SURFACES.slice(0, 3).map((bg): Pair => [fg, bg, 'ui']),
   ),
@@ -276,6 +293,8 @@ export const CONTRAST_PAIRS: readonly Pair[] = [
 export interface ContrastFailure {
   fg: ThemeToken;
   bg: ThemeToken;
+  /** The panel under a translucent background. */
+  over?: ThemeToken;
   ratio: number;
   min: number;
 }
@@ -296,14 +315,14 @@ export function checkContrast(
     const b = color(bg);
     const u = under ? color(under) : null;
     if (!f || !b || (under && !u)) {
-      failures.push({ fg, bg, ratio: 0, min: Infinity });
+      failures.push({ fg, bg, ...(under && { over: under }), ratio: 0, min: Infinity });
       continue;
     }
     // Translucent backgrounds sit on their panel; translucent text sits on its background.
     const base: Rgb = u ? over(b, toSrgb(u)) : toSrgb(b);
     const ratio = contrast(over(f, base), base);
     const min = level === 'AAA' ? 7 : kind === 'text' ? 4.5 : 3;
-    if (ratio < min) failures.push({ fg, bg, ratio, min });
+    if (ratio < min) failures.push({ fg, bg, ...(under && { over: under }), ratio, min });
   }
   return failures;
 }

@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { ChosenOptionsSchema, MAX_ENTRIES, URL_MAX } from './import';
 import { ItemTargetSchema, PlaylistNameSchema } from './library';
 import { CONTEXT_MAX, ContextSourceSchema, QueueKeySchema, RepeatSchema } from './player';
-import { ThemeIdSchema } from './theme/theme';
+import { BUILTIN_THEMES, ThemeIdSchema } from './theme/theme';
 import { ToolBinarySchema, ToolInstallSchema } from './tools';
 
 export type CommandTarget = 'main' | 'engine' | 'ui';
@@ -603,7 +603,8 @@ export const commandList = [
     // Sets `appearance.theme`; the UI restyles without reloading (phase-6 §6.1).
     id: 'view.setTheme',
     titleKey: 'cmd.view.setTheme',
-    args: z.object({ id: ThemeIdSchema }),
+    // Only themes that exist; 6.2 adds the user's own.
+    args: z.object({ id: ThemeIdSchema.refine((id) => BUILTIN_THEMES.has(id)) }),
     target: 'main',
     when: 'always',
     needsVisibleUi: false,
