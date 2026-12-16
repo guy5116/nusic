@@ -11,6 +11,9 @@ export class MediaElementDeck {
   /** The library's duration; the element's is a bitrate guess for MP3 without a Xing header. */
   private known: number | null = null;
   private attempts = 0;
+  /** The format seeks approximately (from the library), and the position follows a seek. */
+  private approximateSeek = false;
+  private seekedAway = false;
 
   constructor(ctx: AudioContext) {
     // Without this (and CORS on nusic-media) Web Audio hears silence.
@@ -31,6 +34,11 @@ export class MediaElementDeck {
     return this.element.currentTime;
   }
 
+  /** The position may be off by the format's seek error (ADR-018), so it is shown as such. */
+  get approximate(): boolean {
+    return this.approximateSeek && this.seekedAway;
+  }
+
   /** Seconds: the library's when known (ADR-018), else the element's; 0 until known. */
   get duration(): number {
     if (this.known !== null) return this.known;
@@ -39,10 +47,15 @@ export class MediaElementDeck {
   }
 
   /** Loads a track (or seeks, if it is already loaded) without changing play state. */
-  load(trackId: number, opts: { startAt?: number; durationMs?: number | null } = {}): void {
+  load(
+    trackId: number,
+    opts: { startAt?: number; durationMs?: number | null; approximateSeek?: boolean } = {},
+  ): void {
     const same = trackId === this.current;
     this.current = trackId;
     this.known = opts.durationMs ? opts.durationMs / 1000 : null;
+    this.approximateSeek = opts.approximateSeek ?? false;
+    this.seekedAway = (opts.startAt ?? 0) > 0;
     if (!same) this.element.src = `${SCHEME_MEDIA}://track/${String(trackId)}`;
     // The same track again: an element whose load failed (or never got metadata) loads again,
     // since the file may be back (a drive reconnected).
@@ -87,7 +100,9 @@ export class MediaElementDeck {
   seek(seconds: number): void {
     if (this.current === null) return;
     const end = this.duration || Number.MAX_SAFE_INTEGER;
-    this.element.currentTime = Math.min(Math.max(0, seconds), end);
+    const to = Math.min(Math.max(0, seconds), end);
+    this.seekedAway = to > 0;
+    this.element.currentTime = to;
   }
 
   onEnded(cb: () => void): void {

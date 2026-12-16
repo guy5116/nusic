@@ -261,6 +261,63 @@ test('a track that failed plays once its file is back: selected again, or Play',
   }
 });
 
+test('a scanned track plays from its library root; a seek in VBR MP3 is marked approximate', async () => {
+  const music = mkdtempSync(join(tmpdir(), 'nusic-e2e-root-'));
+  copyFileSync(join(fixtureDir, 'seek-vbr-xing.mp3'), join(music, 'vbr.mp3'));
+  copyFileSync(join(fixtureDir, 'sine.flac'), join(music, 'sine.flac'));
+  // No NUSIC_FIXTURE_DIR: nusic-media resolves track IDs through the library (resolveTrack).
+  const app = await launch();
+  try {
+    const ui = await uiWindow(app);
+    const engine = await engineWindow(app);
+    await app.evaluate(({ dialog }, folder) => {
+      dialog.showOpenDialog = () => Promise.resolve({ canceled: false, filePaths: [folder] });
+    }, music);
+    await run(ui, 'library.addFolder', { mode: 'watched' });
+    await expect
+      .poll(
+        async () => {
+          const r = await ui.evaluate(() => window.nusic.library.roots({}));
+          const root = r.ok ? r.value.roots[0] : undefined;
+          return root?.scan === null && root.tracks === 2;
+        },
+        { timeout: 30_000 },
+      )
+      .toBe(true);
+    const summaries = await ui.evaluate(() => window.nusic.library.trackSummaries({ ids: [1, 2] }));
+    if (!summaries.ok) throw new Error(summaries.error.code);
+    const byLength = (ms: number) => summaries.value.tracks.find((t) => t.durationMs === ms);
+    const [vbr, flac] = [byLength(180_024), byLength(3_000)];
+    if (!vbr || !flac) throw new Error(JSON.stringify(summaries.value.tracks));
+
+    const elapsed = ui.locator('[data-ui="now-playing-elapsed"]');
+    await run(ui, 'queue.playContext', {
+      source: { kind: 'tracks', name: '' },
+      trackIds: [vbr.id],
+      index: 0,
+    });
+    await expect.poll(async () => (await engineState(engine)).currentTime).toBeGreaterThan(0.3);
+    expect((await engineState(engine)).src).toBe(`nusic-media://track/${String(vbr.id)}`);
+    await expect(ui.locator('[data-ui="now-playing-title"]')).toHaveText(vbr.title);
+    await expect(ui.locator('[data-ui="now-playing-duration"]')).toHaveText('3:00');
+    await expect(elapsed).toHaveAttribute('data-state', 'exact');
+    await run(ui, 'player.seek', { to: 60 });
+    await expect(elapsed).toHaveAttribute('data-state', 'approximate');
+    await expect(elapsed).toContainText('≈1:0');
+
+    await run(ui, 'queue.playContext', {
+      source: { kind: 'tracks', name: '' },
+      trackIds: [flac.id],
+      index: 0,
+    });
+    await run(ui, 'player.seek', { to: 1 });
+    await expect.poll(async () => (await engineState(engine)).currentTime).toBeGreaterThan(1);
+    await expect(elapsed).toHaveAttribute('data-state', 'exact');
+  } finally {
+    await app.close();
+  }
+});
+
 test('Up Next lists the queue with its context, and removes and reorders entries', async () => {
   const { app, ui } = await start();
   try {

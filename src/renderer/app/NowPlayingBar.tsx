@@ -139,12 +139,19 @@ function TrackInfo({ id }: { id: number | null }): React.JSX.Element {
 function Progress(): React.JSX.Element {
   const position = usePlayer((s) => s.deck.position);
   const duration = usePlayer((s) => s.deck.duration);
+  const approximate = usePlayer((s) => s.deck.approximate);
   const [scrub, setScrub] = useState<number | null>(null);
   const shown = Math.min(scrub ?? position, duration);
+  const marked = approximate && scrub === null;
   return (
     <div className={styles.progress}>
-      <span className={styles.time} data-ui="now-playing-elapsed">
-        {formatTime(shown)}
+      <span
+        className={styles.time}
+        data-ui="now-playing-elapsed"
+        data-state={marked ? 'approximate' : 'exact'}
+        title={marked ? t('player.approximateHint') : undefined}
+      >
+        {marked ? t('player.approximateTime', { time: formatTime(shown) }) : formatTime(shown)}
       </span>
       <Slider
         aria-label={t('player.position')}

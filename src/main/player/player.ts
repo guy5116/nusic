@@ -31,8 +31,8 @@ export interface PlayerDeps {
   notify(n: EventPayload<'app.notice'>): void;
   clearManualOnActivate(): boolean;
   volumeCap(): number;
-  /** The library's duration_ms, when known. */
-  durationMs(trackId: number): number | null;
+  /** From the library: duration_ms when known, and whether seeks in its format are approximate. */
+  playback(trackId: number): { durationMs: number | null; approximateSeek: boolean };
   now(): number;
   rng: q.Rng;
 }
@@ -204,8 +204,15 @@ export class Player {
     this.deck = { trackId, position, at: this.deps.now(), playing: play };
     // Until the engine is up, engineReady sends the latest of these instead.
     if (!this.engineUp) return;
-    const durationMs = trackId === null ? null : this.deps.durationMs(trackId);
-    this.deps.load({ seq: this.seq, trackId, position, play, durationMs });
+    const known = trackId === null ? null : this.deps.playback(trackId);
+    this.deps.load({
+      seq: this.seq,
+      trackId,
+      position,
+      play,
+      durationMs: known?.durationMs ?? null,
+      approximateSeek: known?.approximateSeek ?? false,
+    });
     this.saveDeck();
   }
 

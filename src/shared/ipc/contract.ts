@@ -172,6 +172,8 @@ export const events = {
       play: z.boolean(),
       /** The library's duration, which wins over the element's estimate (ADR-018). */
       durationMs: z.number().int().positive().nullable(),
+      /** VBR MP3 or Vorbis: positions after a seek are approximate (ADR-018, ADR-046). */
+      approximateSeek: z.boolean(),
     }),
     windows: ['engine'],
   },

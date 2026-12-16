@@ -206,6 +206,8 @@
     "previous": "Previous",
     "next": "Next",
     "position": "Position",
+    "approximateTime": "≈{{time}}",
+    "approximateHint": "Approximate: this file format can’t seek to an exact position",
     "volume": "Volume",
     "queue": "Up next",
     "pause": "Pause",

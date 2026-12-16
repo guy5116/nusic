@@ -47,7 +47,7 @@ Structural elements carry `data-ui="<name>"` and, where useful, `data-state="<st
 | `now-playing` | The now-playing bar | `idle`, `playing`, `paused` |
 | `now-playing-art` | Art in the now-playing bar | |
 | `now-playing-title`, `now-playing-artist` | Track title and artists in the bar | |
-| `now-playing-elapsed`, `now-playing-duration` | Time on either side of the seek bar | |
+| `now-playing-elapsed`, `now-playing-duration` | Time on either side of the seek bar | elapsed: `exact`, `approximate` (after a seek in VBR MP3 or Vorbis, ADR-046) |
 | `import-sheet` | The import dialog | |
 | `notices` | The notice stack | notices use `info`, `warning`, `error` |
 | `diagnostics` | The Diagnostics page | |

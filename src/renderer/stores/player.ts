@@ -14,7 +14,15 @@ interface PlayerStore {
 }
 
 export const usePlayer = create<PlayerStore>()(() => ({
-  deck: { trackId: null, playing: false, position: 0, duration: 0, volume: 1, muted: false },
+  deck: {
+    trackId: null,
+    playing: false,
+    position: 0,
+    duration: 0,
+    volume: 1,
+    muted: false,
+    approximate: false,
+  },
   queue: {
     current: null,
     source: null,

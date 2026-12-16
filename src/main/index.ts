@@ -42,7 +42,7 @@ import {
   openDatabase,
   type Opened,
 } from './db/database';
-import { trackSummaries } from './db/summaries';
+import { playbackInfo, trackSummaries } from './db/summaries';
 import { fixtureResolver } from './dev-fixtures';
 import { APP_VERSION, FLAVOR } from './flavor';
 import { emit, registerIpc } from './ipc/router';
@@ -227,7 +227,7 @@ async function start(): Promise<void> {
     notify,
     clearManualOnActivate: () => settings.get('playback.clearQueueOnPlay'),
     volumeCap: () => settings.get('device.volumeCap'),
-    durationMs: (id) => trackSummaries(sqlite, [id])[0]?.durationMs ?? null,
+    playback: (id) => playbackInfo(sqlite, id),
     now: Date.now,
     rng: Math.random,
   });

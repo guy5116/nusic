@@ -20,14 +20,21 @@ function setup(ready = true) {
     notify: (n) => notices.push(n.messageKey),
     clearManualOnActivate: () => false,
     volumeCap: () => 1,
-    durationMs: (id) => (id === 1 ? 180_024 : null),
+    playback: (id) => ({ durationMs: id === 1 ? 180_024 : null, approximateSeek: id === 1 }),
     now: () => now,
     rng: () => 0.5,
   };
   const player = new Player(deps);
   if (ready) player.engineReady();
   const last = () =>
-    loads.at(-1) ?? { seq: -1, trackId: null, position: 0, play: false, durationMs: null };
+    loads.at(-1) ?? {
+      seq: -1,
+      trackId: null,
+      position: 0,
+      play: false,
+      durationMs: null,
+      approximateSeek: false,
+    };
   const state = (over: Partial<DeckState> = {}): DeckState => ({
     trackId: last().trackId,
     playing: true,
@@ -35,6 +42,7 @@ function setup(ready = true) {
     duration: 100,
     volume: 1,
     muted: false,
+    approximate: false,
     ...over,
   });
   return {
@@ -143,7 +151,13 @@ describe('Player', () => {
     t.player.engineReady();
     // The library's duration goes along (ADR-018); unknown tracks send null.
     expect(t.loads).toEqual([
-      expect.objectContaining({ trackId: 1, position: 0, play: true, durationMs: 180_024 }),
+      expect.objectContaining({
+        trackId: 1,
+        position: 0,
+        play: true,
+        durationMs: 180_024,
+        approximateSeek: true,
+      }),
     ]);
 
     // During crash recovery a click on next is not lost either.
@@ -151,7 +165,13 @@ describe('Player', () => {
     t.player.next();
     expect(t.loads).toHaveLength(1);
     t.player.engineReady();
-    expect(t.last()).toMatchObject({ trackId: 2, position: 0, play: true, durationMs: null });
+    expect(t.last()).toMatchObject({
+      trackId: 2,
+      position: 0,
+      play: true,
+      durationMs: null,
+      approximateSeek: false,
+    });
   });
 
   it('end of context stops on the last track at 0', () => {

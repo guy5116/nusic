@@ -31,6 +31,7 @@ function state(): DeckState {
     duration: deck.duration,
     volume,
     muted,
+    approximate: deck.approximate,
   };
 }
 
@@ -113,7 +114,12 @@ setInterval(() => {
 window.nusic.on('player.load', (p) => {
   seq = p.seq;
   if (p.trackId === null) deck.unload();
-  else deck.load(p.trackId, { startAt: p.position, durationMs: p.durationMs });
+  else
+    deck.load(p.trackId, {
+      startAt: p.position,
+      durationMs: p.durationMs,
+      approximateSeek: p.approximateSeek,
+    });
   if (p.play) void play();
   else deck.pause();
   post();

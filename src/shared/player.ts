@@ -51,6 +51,8 @@ export const DeckStateSchema = z.object({
   /** Slider value 0..1 before the perceptual curve. */
   volume: z.number().min(0).max(1),
   muted: z.boolean(),
+  /** The position follows a seek in a format that seeks approximately (ADR-046). */
+  approximate: z.boolean(),
 });
 export type DeckState = z.output<typeof DeckStateSchema>;
 

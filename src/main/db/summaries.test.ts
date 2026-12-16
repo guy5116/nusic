@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import { openDatabase } from './database';
-import { trackSummaries } from './summaries';
+import { playbackInfo, trackSummaries } from './summaries';
 
 it('returns title, ordered artists and album for known IDs and skips unknown ones', () => {
   const dir = mkdtempSync(join(tmpdir(), 'nusic-sum-'));
@@ -35,5 +35,12 @@ it('returns title, ordered artists and album for known IDs and skips unknown one
     ]),
   );
   expect(trackSummaries(sqlite, [99])).toEqual([]);
+
+  sqlite.exec(`UPDATE tracks SET codec = 'MPEG 1 Layer 3' WHERE id = 5;
+    UPDATE tracks SET codec = 'FLAC' WHERE id = 6;`);
+  expect(playbackInfo(sqlite, 5)).toEqual({ durationMs: 1000, approximateSeek: true });
+  expect(playbackInfo(sqlite, 6)).toEqual({ durationMs: null, approximateSeek: false });
+  expect(playbackInfo(sqlite, 7)).toEqual({ durationMs: null, approximateSeek: false });
+  expect(playbackInfo(sqlite, 99)).toEqual({ durationMs: null, approximateSeek: false });
   sqlite.close();
 });
