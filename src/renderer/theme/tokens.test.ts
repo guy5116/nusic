@@ -108,32 +108,11 @@ describe('built-in themes', () => {
     }
   });
 
-  // Nightshift's muted text on the hover surface and on a selected row predates themes; 6.1 keeps
-  // Nightshift's pixels, so the gaps are recorded for the maintainer (ADR-384) instead of fixed.
-  const GAPS = [
-    '--text-2 on --surface-2',
-    '--text-2 on --selection over --surface-0',
-    '--text-2 on --selection over --surface-1',
-    // Menus are --surface-2 in Nightshift: the hover gap again.
-    '--text-2 on --surface-float over --surface-0',
-    '--text-2 on --surface-float over --surface-1',
-  ];
-  const KNOWN = ['nightshift', 'follow-system'].flatMap((id) => GAPS.map((g) => `${id} ${g}`));
   const name = (f: ContrastFailure): string =>
     `${f.fg} on ${f.bg}${f.over ? ` over ${f.over}` : ''}`;
 
   it.each(variants)('%s (%s) meets WCAG AA for text and accent', (id, scheme) => {
-    const failures = checkContrast(full(id, scheme))
-      .map((f) => `${id} ${name(f)}`)
-      .filter((f) => !KNOWN.includes(f));
-    expect(failures).toEqual([]);
-  });
-
-  it('the Nightshift gaps are still the only ones: muted text at 4.28:1 on hover, 3.5:1 selected', () => {
-    const gaps = checkContrast(full('nightshift', 'dark'));
-    expect(gaps.map(name)).toEqual(GAPS);
-    expect(gaps.every((g) => g.min === 4.5)).toBe(true);
-    expect(gaps.map((g) => Number(g.ratio.toFixed(2)))).toEqual([4.28, 3.91, 3.52, 4.28, 4.28]);
+    expect(checkContrast(full(id, scheme)).map(name)).toEqual([]);
   });
 
   it('Oxide passes AAA (7:1) on every pair, and every text token on every surface', () => {

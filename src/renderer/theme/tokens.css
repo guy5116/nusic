@@ -14,7 +14,7 @@
   /* Text */
   --text-0: oklch(0.96 0.01 80);
   --text-1: oklch(0.8 0.01 80);
-  --text-2: oklch(0.62 0.01 80);
+  --text-2: oklch(0.685 0.01 80);
 
   /* Accent: amber; album art overrides it later */
   --accent: oklch(0.8 0.14 70);

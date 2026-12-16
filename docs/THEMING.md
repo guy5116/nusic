@@ -14,7 +14,7 @@ Defaults are the "Nightshift" theme in `src/renderer/theme/tokens.css`. A theme 
 | `--surface-1` | Raised panels: content sheet, right panel, dialogs | `oklch(0.21 0.012 60)` | yes |
 | `--surface-2` | Hover, selected sidebar item, menus | `oklch(0.26 0.014 60)` | yes |
 | `--surface-3` | Slider rails, switch tracks when off, focused menu item, disabled primary button | `oklch(0.31 0.016 60)` | yes |
-| `--text-0` / `--text-1` / `--text-2` | Primary, secondary, muted text | `oklch(0.96/0.80/0.62 0.01 80)` | yes |
+| `--text-0` / `--text-1` / `--text-2` | Primary, secondary, muted text | `oklch(0.96/0.80/0.685 0.01 80)` | yes |
 | `--accent` / `--accent-contrast` | The one accent and the text on it | amber / dark amber | yes |
 | `--success`, `--warning`, `--danger` | States: problem boxes, notices, a tool's problem dot | green, `var(--accent)`, `var(--accent)` | yes |
 | `--focus-ring` | Keyboard focus outlines | `var(--accent)` | yes |
