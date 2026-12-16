@@ -25,7 +25,7 @@
 | Tasks | Hidden sandboxed renderer created on demand and destroyed after 60 s idle. Decodes and resizes images (`createImageBitmap` + `OffscreenCanvas`, on the page itself: ADR-057) and extracts palettes. | Low |
 | Utility: scanner | Walks folders, parses tags with music-metadata, returns batches. | Medium (no Electron APIs) |
 | Utility: analyzer | Drives ffmpeg for loudness, silence and waveform peaks. | Medium |
-| Utility: tagger | Reads and writes tags behind `TagWriter` (ADR-009; proposed implementation: taglib-wasm). Started on demand, closed after 60 s idle. | Medium (no Electron APIs) |
+| Utility: tagger | Reads and writes tags behind `TagWriter` (ADR-009: taglib-wasm; ADR-127). Started on demand, closed after 60 s idle. | Medium (no Electron APIs) |
 | Viz frame | `nusic-viz://` iframe for Butterchurn. No preload, no IPC. | Untrusted |
 
 Rules:

@@ -1071,6 +1071,8 @@ Not built:
 
 ## ADR-120 — The TagWriter is the managed ffmpeg until taglib-wasm is approved
 
+**Status.** Superseded by ADR-127 (milestone 2.4): the ffmpeg writer and its tests are gone.
+
 **Context.** §2.4 writes tags through `TagWriter`, and ADR-009 proposes taglib-wasm in a `tagger` utility process. That dependency is not approved (CLAUDE.md rule 8), and 2.2's MP3-only stream copy (ADR-103) can't carry albums, numbers or covers.
 **Decision.** `TagWriter` (`src/main/tags/tag-writer.ts`) has one implementation, `createFfmpegTagWriter`, built by one line in `src/main/index.ts`; taglib-wasm replaces that line. Each write resolves symlinks, checks the real path is inside the job's staging folder and writable, checks the first bytes match the extension (MP3, M4A, FLAC, Ogg, Opus) and forces that demuxer with `-protocol_whitelist file`, reads the current tags with ffprobe (JSON, zod), drops the fields Nusic owns and adds the new ones, then stream-copies into `.nusic-tmp-<uuid>-<name>` beside the file with the tags in an ffmetadata file (no tag text on a command line, no length limit), fsyncs, renames over the original and fsyncs the folder. A new cover replaces the pictures; with none, MP3, M4A and FLAC keep theirs. Flags were checked against ffmpeg 9.1's `-h full` (`-id3v2_version`, `-write_id3v1`, `-map_metadata`, `-disposition`, `-protocol_whitelist`; `-write_xing` is left at its default) and are all older than Ubuntu 24.04's 6.1. What the remux does, by format, tested with music-metadata and ffmpeg's packet MD5 in `ffmpeg-tag-writer.test.ts`:
 - **Written:** title, album, album artist, track and disc with totals, year, genre, front cover and NUSIC_SOURCE on MP3 (ID3v2.4 TDRC or v2.3 TYER, TRCK/TPOS `n/N`, APIC type 3, TXXX, no ID3v1), FLAC and Ogg/Opus (Vorbis TRACKNUMBER + TRACKTOTAL and so on, a PICTURE block in FLAC, a `METADATA_BLOCK_PICTURE` comment in Ogg and Opus); M4A gets everything but NUSIC_SOURCE. The audio packets are unchanged in all five; MP3 keeps its Xing/LAME header.
@@ -1134,6 +1136,46 @@ Not built:
 **Context.** ADR-121 adds `--write-thumbnail --convert-thumbnails jpg`. Running `test:net` against yt-dlp 2026.12.12 showed that `ThumbnailsConvertor` runs as a `before_dl` post-processor: its two `NUSIC_PP` lines come before the first `NUSIC_PROGRESS` line. The runner took any `NUSIC_PP` line as the start of post-processing, so the job skipped the download stage and ignored every progress line after it.
 **Decision.** The runner still arms the post-processor timer for `ThumbnailsConvertor` (a large image may take a while), but doesn't enter the post-processing stage for it. The fake yt-dlp's scenarios print the two lines first, as the real one does, and `thumb-first.download` keeps the download alive past the stall allowance with progress after them. ytdlp-runner.md §3 says so.
 **Consequences.** Should another `before_dl` post-processor be added, it needs the same exception; the stage test fails if it is missed. The CC0 file `test:net` downloads has no thumbnail (yt-dlp: "There are no video thumbnails to download"), so `ok.download` no longer claims one and that job gets no cover; a real site's thumbnail reaching the staging folder under its ID-based name is verified only through the fake yt-dlp until a CC0 source with thumbnails is found.
+
+## ADR-127 — The tagger utility: taglib-wasm behind `TagWriter`
+
+**Context.** The maintainer approved taglib-wasm 2.7.2 (ADR-009), so the ffmpeg stand-in (ADR-120) goes and §2.4's round-trip criterion can pass. security.md §1 #4, §8 and threat 3 and architecture.md §1 describe the `tagger` utility: started on demand, closed after 60 s idle, no Electron APIs, writes confined to a library root or the job's staging folder.
+**Decision.**
+- **Process.** `src/utility/tagger.ts` (the entry) and `tag-core.ts` (the write) build to `out/main/tagger.js`. taglib-wasm stays an external dependency that only the tagger imports; main never loads it. It is initialized with `forceWasmType: 'wasi'`, so a WASI failure is an error rather than a silent switch to the Emscripten build, which has no path mode. The tagger runs one write at a time.
+- **Client** (`src/main/tags/taglib-tag-writer.ts`, one line in `index.ts`). It forks the tagger on the first write and closes it after 60 s idle. Each reply is checked with zod (id and error code); a malformed one is ignored. A crash fails the writes the tagger had in hand (`TAGS_FAILED`), and the next write starts a new one. A write that outlives its timeout kills the tagger (`TIMEOUT`). A write canceled before it starts never reaches it; once started it runs to the end (milliseconds), and the caller checks its signal afterwards, as downloads already do.
+- **The `within` check, twice.** Main refuses a `within` folder that is not inside (or equal to) an active library root or `userData/staging`, by realpath, before anything starts. The tagger then realpaths the file and the folder and refuses a file outside it. Tests cover a folder outside every root, a symlinked file, a symlinked folder and `..`.
+- **The write** follows ADR-009's steps. When taglib-wasm refuses a path because it is outside its WASI preopens (a `FileOperationError`), the copy is edited in memory, up to 128 MB; a larger file gets `TAGS_TOO_LARGE`, a new message. The test makes taglib-wasm refuse every path, because the real triggers (a UNC path, a drive mounted later) exist only on Windows.
+- **What a write sets.** The TagLib keys TITLE, ARTIST, ALBUM, ALBUMARTIST, TRACKNUMBER and TRACKTOTAL, DISCNUMBER and DISCTOTAL, DATE, GENRE, and each custom key. An empty value removes the field. Every other property, frame, atom and block stays.
+  - A cover replaces all of the file's pictures, as ADR-120's did. ffmpeg marks embedded art "Other", so keeping pictures that are not front covers would leave the old art next to the new.
+  - MP3 gets the requested ID3v2 version and loses any ID3v1 tag: files Nusic creates get no ID3v1 (§2.4).
+- **Removed** because nothing calls them: the ffmpeg writer and its tests, `Picture.width` and `height`, and `WriteOptions.onLog`.
+- **Deferred to 4.6**, the first caller that edits files the user already has:
+  - ADR-009's "preserve" policy (keep an existing ID3v2 version and update an existing ID3v1);
+  - undo snapshots;
+  - returning the new size and mtime, so main can ignore its own watcher event;
+  - the scanner rule that skips `.nusic-tmp-*` files and deletes those older than an hour (phase-1 §1.1). 1.1 did not build it, so a crash during a write in a library root would leave a file the scanner indexes. Downloads write only in staging, which is removed after every job and at launch.
+
+**Consequences.** All nine tests that were pending taglib-wasm pass: artists, album artists and genres as separate values in all five formats, NUSIC_SOURCE and another tool's freeform atom on M4A, an unknown ID3 frame (`XNUS`, spliced in) and a FLAC APPLICATION block, and Ogg Vorbis decoding to the same samples. Planted fields come from ffmpeg and byte splices; only the M4A freeform atom is written by TagLib, in an earlier write. The E2E post-processing test runs the real utility process; CI's packaged run makes it the asar check (ADR-129). Each tagger start costs about 45 ms. A crash mid-write leaves a temp file in staging, which is cleaned.
+
+## ADR-128 — The scanner no longer splits genres on ";"
+
+**Context.** The ffmpeg writer joined several values with `; ` (ADR-120), so 2.4 made the scanner split genres on `;`, as it already split artists. ADR-009's representation stores each value on its own, in the format's native way.
+**Decision.** The genre split is removed: genres are what music-metadata reads (separate fields or atoms, ID3v2.3 and v2.4 null separators). Artists keep their split on `&`, `,`, `;` and `feat.`. data-model.md §Artists asks for it for single-string credits from any tagger (ADR-034), not only Nusic's.
+**Consequences.**
+- A genre another tagger wrote as "Rock; Pop" in one field shows as one genre.
+- Files the ffmpeg writer tagged during 2.4's development keep a joined genre until they are retagged. No release shipped that writer.
+- A file with several album artists reads as its first one (music-metadata's `albumArtist`), so the album's identity follows the first album artist. File names still join them all with ", " (ADR-122).
+
+## ADR-129 — taglib-wasm's .wasm stays inside app.asar
+
+**Context.** ADR-009 left loading the `.wasm` from inside `app.asar` untested. electron-builder packs production dependencies into the asar, and `asarUnpack` lists only `**/*.node`.
+**Decision.** Nothing is unpacked. taglib-wasm reads `dist/taglib-wasi.wasm` with `fs.promises.readFile`, at a path it derives from `import.meta.url`, and Electron's asar support serves that in utility processes.
+- **Checked on this machine** (Electron 45.7, Linux): an app packed with `@electron/asar`, with taglib-wasm 2.7.2 and `@msgpack/msgpack` in its `node_modules`, forked a utility process that loaded the WASI build from inside the archive and wrote a FLAC's tags.
+- **Integrity.** Inside the archive, the file is covered by the asar integrity fuse on Windows and macOS. Unpacked, it would not be.
+- **CI.** The packaged E2E run (Ubuntu and Windows) includes the post-processing test. Its files must carry separate artist and genre values, which only taglib-wasm writes.
+- **License.** `scripts/licenses.ts` now also reads a package's `legal/` folder, so taglib-wasm's notice ships the LGPL-2.1 text alongside its MIT license and NOTICE (ADR-009's consequences).
+
+**Consequences.** The Windows packaged load is unverified until CI runs. If it fails there, adding `**/taglib-wasm/dist/*.wasm` to `asarUnpack` is the fix: Electron redirects reads of unpacked files on its own.
 
 ## ADR-130 — archive.org data nodes for covers and thumbnails; streaming links refused at the screen
 
