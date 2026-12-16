@@ -521,7 +521,6 @@ Evidence: spikes/s3/README.md.
 **Decision.** Safer reading: the no-overlap rule wins. "Create the Nusic folder" is refused with the overlap message, and an empty folder it just created is removed again. Nothing about existing roots changes.
 **Consequences.** A user who watches `~/Music` cannot add the default managed folder until Phase 2 lets them pick another location. Flagged for the maintainer: allowing a managed root inside a watched one (the watched root skipping that subtree) is a small change if wanted.
 
-
 ## ADR-040 — Queue in main, deck in the engine (milestone 1.4)
 
 **Context.** architecture.md §8 says main owns the queue and mirrors it to the engine and UI; §4 wants engine ↔ UI state over the MessagePort, not IPC; §10 wants queue and position back after an engine crash. The spec does not say who owns play state, position and volume, or how stale engine events are told apart.
@@ -1294,6 +1293,75 @@ A look-up that meets a bot check or HTTP 429 pauses the site's bucket and sends 
 **Decision.** `ok.search` was captured from yt-dlp 2026.12.12 for "daft punk get lucky" (both targets) by `tests/net/find.net.test.ts` with `NUSIC_RECORD_YTDLP=1`, keeping only the fields Nusic parses (id, title, description, duration, channel, verification, live status, thumbnail URLs and widths). `botcheck.search` replays the bot-check error. The fake yt-dlp chooses search mode when a target starts `ytsearch`. The net test checks the shape of two live pages and that the top result is an art track, and prints the top eight for five queries (the `[local]` criterion).
 **Consequences.** The fixture ages; re-record it when the pinned yt-dlp changes the search output.
 
+## ADR-230 — The analyzer is one ffmpeg run from main, reading only its text
+
+**Context.** §4.2 asks for one pass per track giving loudness, true peak, silence and waveform peaks. architecture.md lists a utility analyzer process, and untrusted bytes are never decoded in main. ffmpeg is the only approved tool that measures EBU R128.
+**Decision.** Main runs the managed ffmpeg through the downloads runner (`runTool`, the one spawn path), like the TagWriter (ADR-120). One decode feeds `ebur128=peak=true:dualmono=true` (integrated loudness and true peak, printed in its summary), `silencedetect=n=-60dB:d=0.2`, and `astats` per 100 ms block printed by `ametadata` to stdout (the peaks). ffmpeg parses the file in its own process; main parses only ffmpeg's text. Every run follows security.md threat 5: the file's real path must be inside its root, its first 12 bytes must match the format its extension names (a playlist posing as MP3 is refused before ffmpeg is resolved), and ffmpeg gets `-nostdin -protocol_whitelist file,pipe`, the demuxer for that extension and `-map 0:a:0`, so cover art is never decoded.
+**Consequences.** No utility process yet: a crash or hang kills only that ffmpeg (stall 5 min, total 3 × duration, at least 10 min). The summary's layout was checked against ffmpeg 9.1 only; an older ffmpeg that never closes a trailing silence run is handled and tested with canned lines. A file ffmpeg can't read gets `analysis_error` and is not retried until it changes.
+
+## ADR-231 — Mono is measured as heard on two speakers; a silent track has no loudness
+
+**Context.** EBU R128 measures a mono file one channel at a time, 3 dB quieter than it sounds when Chromium plays it on both speakers. ebur128 reports a fully gated (silent) track as −70 LUFS.
+**Decision.** `dualmono=true`, so a mono file's loudness matches what is heard. A measurement at or below −70 LUFS is stored as null `lufs` and null `true_peak`, and gets no gain.
+**Consequences.** A mono file reads about 3 dB louder than a tool without dual-mono would say (its ReplayGain tags may differ by that much). Silence and peaks are still stored for silent tracks.
+
+## ADR-232 — Silence: below −60 dBFS for 200 ms, at the ends only
+
+**Context.** 4.1's skip-silence needs where sound starts and where it stops. The spec gives no threshold.
+**Decision.** Silence is below −60 dBFS for at least 200 ms. `silence_start_ms` is the end of a run that starts within 50 ms of the beginning (else 0). `silence_end_ms` is the start of a run that reaches the end (else null), "the end" being the last block ffmpeg printed, since ffmpeg 9.1 closes that run at EOF and older builds leave it open. A track that is silent throughout gets 0 and null, so skipping silence never skips a whole track.
+**Consequences.** A fade-out quieter than −60 dBFS is counted as silence and would be skipped by 4.1; the threshold is one constant if listening says otherwise.
+
+## ADR-233 — The analysis queue: state in `tracks`, its own workers, newest first
+
+**Context.** §4.2: the playing track and the queue first, then recently added, then the backlog; resumable; "hours" for a large library. architecture.md §9 puts long work in one scheduler with persisted jobs. ADR-124 said the analyzer takes every track whose `lufs` is empty.
+**Decision.**
+- State is `tracks.analyzed_mtime`, the `mtime_ms` the last run saw, and `analysis_error`. A track is pending while they differ, so a restart resumes and a changed file is analyzed again; no job rows for 20,000 tracks. A partial index `tracks_analysis_todo(added_at, id)` serves the backlog. `lufs` can't be the marker: silent tracks keep it null.
+- Order: the playing track and Up Next (first 200), then all other present tracks by `added_at` newest first, so recent additions and downloads come before the backlog. Running analyses are never preempted; a new priority is taken by the next free worker.
+- Its own pool in main, not the downloads scheduler, which is built around download jobs and the rate budget.
+- A download joins the queue when indexed (closes ADR-124's open point). A tool error (`TOOL_*`) marks nothing; the queue waits for the tool manager to report a change. Other failures are stored and shown as failed in Diagnostics.
+- Each result is one transaction: the loudness and silence columns and the waveform. `analyzed_mtime` gets the mtime the run started with, so a file that changed meanwhile stays pending and runs again.
+
+**Consequences.** Missing tracks are skipped. A track that fails is retried only once its file changes; a retry command is left for 4.8 (Doctor). Diagnostics shows done, pending, failed, running and the state, refreshed every 2 s.
+
+## ADR-234 — Background work: half the cores, lowest priority, paused on battery
+
+**Context.** §4.2: workers default to half the cores, pause on battery, adjustable; analysis must not break playback's idle-CPU budget.
+**Decision.**
+- `analysis.workers` (0 = half of `os.availableParallelism()`, at least 1) and `analysis.pauseOnBattery` (default on). On battery (`powerMonitor.isOnBatteryPower()`), nothing new starts; running ones finish. `on-ac` resumes.
+- `runTool` gains `background`: the child is set to the lowest CPU priority right after spawn (`os.setPriority`, Windows IDLE_PRIORITY_CLASS). On Linux nice is per thread; ffmpeg starts its decoding threads after probing, so they inherit it.
+- Peaks go to stdout, which ffmpeg writes in large blocks. Logging them on stderr cost main one pipe read per 100 ms of audio: 12.7% of a core for 4 workers on 4-minute tracks, against 1.1% now.
+
+**Consequences.** On a desktop that never reports battery, the pause never triggers. Whether Windows' idle priority class keeps ffmpeg out of playback's way is unverified (no Windows machine).
+
+## ADR-235 — Waveform peaks, version 1
+
+**Context.** The waveform (7.3) needs peaks; `waveforms(peaks BLOB, version)` exists with no format.
+**Decision.** Version 1 is one byte per 100 ms block: the block's sample peak over all channels, linear, × 255, rounded. Blocks are 1/10 s of samples at the file's sample rate (`tracks.sample_rate`, 44.1 kHz when unknown) and are placed by their timestamp, so a wrong rate never shifts the time axis.
+**Consequences.** A 4-minute track takes 2.4 KB. Sample peak, not true peak: the drawing doesn't need oversampling. 7.3 may add a finer version; a new version number means the analyzer runs again.
+
+## ADR-236 — Gain, peak protection and album loudness
+
+**Context.** §4.2: off, track, album or auto (album when an album plays in order), target LUFS (default −14), peak protection when the gain is positive. data-model.md gives gain = target − measured, measured = −18 − `rg_track_gain` when only ReplayGain is known.
+**Decision.**
+- Measured loudness is the analyzer's `lufs`, else −18 − `rg_track_gain`; the peak is `true_peak`, else `rg_track_peak` in dB. Neither: gain 0.
+- A positive gain is capped at −1 dBTP minus the peak and at +12 dB. With no known peak there is no boost; a cut is always applied.
+- Album: the duration-weighted energy mean of the album's present tracks' measured loudness (an unknown duration counts as 3 minutes), and their highest peak (unknown if any track's is). The album's ReplayGain tags are used only when no track has a measurement.
+- Auto is album gain when the queue was started from an album and shuffle is off, otherwise track gain.
+
+**Consequences.** Album gain is computed when a track loads (one indexed query), so it follows the album as tracks are analyzed. An album played from a playlist or Songs uses track gain under auto. Album mode before any track is analyzed and without tags is unity gain.
+
+## ADR-237 — The engine's gain: one message per load, no engine rewrite
+
+**Context.** The graph already has a normalization `GainNode` after the mix (architecture.md, the engine graph). 4.1 is rewriting the engine in parallel, and its skip-silence needs the silence offsets.
+**Decision.** A new main → engine event, `player.analysis { trackId, gainDb, silenceStartMs, silenceEndMs }`, is sent before each `player.load` and again for the current track when `playback.normalization` or `playback.targetLufs` changes. The engine's only change is one listener that ramps the normalization gain (`setTargetAtTime`, the engine's ramp). The gain is not changed when an analysis lands mid-track: the volume would jump.
+**Consequences.** The first play of a track that isn't analyzed yet is at its ReplayGain gain or unity; the playing track is analyzed first, so the next play is normalized. With crossfade (4.1), both decks share the one gain stage, so the incoming track's gain applies at its load; 4.1 may move the gain per deck if that is audible. To flag to 4.1.
+
+## ADR-238 — Normalization settings, and no settings page yet
+
+**Context.** The spec names the modes and the target's default, not the mode's default.
+**Decision.** `playback.normalization` (`off | track | album | auto`, default `auto`) and `playback.targetLufs` (−30 to −5, default −14) are profile settings; `analysis.workers` and `analysis.pauseOnBattery` are app settings. As with ADR-116, they have no page until 6.6; they are validated and can be set over IPC.
+**Consequences.** Normalization is on for new users. To confirm in STATUS.md.
+
 ## ADR-380 — Themes override tokens; tokens.css stays Nightshift
 
 **Context.** phase-6 §6.1 asks for tokens in every category (color, typography, shape, space, depth, motion, art), built-in themes and live switching. Nightshift, the default, must not change.
@@ -1418,4 +1486,3 @@ A look-up that meets a bot check or HTTP 429 pauses the site's bucket and sends 
 **Context.** CLAUDE.md rule 2 says milestones are worked in order and features may not be pulled forward. Milestone 6.1 was built on `m2.4-postprocess`, while 2.5 through 5.7 are still open.
 **Decision.** The coordinating session assigned 6.1 out of order, branched from `m2.4-postprocess`. Nothing in 6.1 depends on 2.5–5.7. The parts that would (theme packs, the settings UI, profiles, the palette) stay in their own milestones (ADR-386). Until 5.2 and 6.6 exist, the app menu's Theme submenu is the way to pick a theme.
 **Consequences.** For the maintainer: confirm the reordering. Later milestones that restyle UI must use the 6.1 tokens (Stylelint already bans raw colors). They also need to extend `CONTRAST_PAIRS` when they draw text on a new background.
-

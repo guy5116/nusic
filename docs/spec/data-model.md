@@ -32,6 +32,7 @@ tracks(id, root_id → library_roots, rel_path, size, mtime_ms,
        year, genres_json, explicit, isrc, mb_recording_id,
        rg_track_gain, rg_track_peak, lufs, true_peak,
        silence_start_ms, silence_end_ms, enc_delay, enc_padding,
+       analyzed_mtime, analysis_error,  -- the analyzer's run: mtime_ms it saw, and why it failed (ADR-233)
        cover_hash, art_sig,             -- art_sig: where scan pass 2 found the cover (ADR-055)
        has_lyrics, has_synced_lyrics,
        rating, loved, play_count, skip_count, last_played_at,
@@ -40,7 +41,8 @@ tracks(id, root_id → library_roots, rel_path, size, mtime_ms,
        dir GENERATED VIRTUAL,           -- rel_path's folder, ending in '/' (ADR-060)
        UNIQUE(root_id, rel_path))
        -- one partial covering index per Songs sort (tracks_by_title, _artist, _album, _year,
-       -- _genre, _duration, _added, _plays) and tracks_by_dir, all WHERE missing_since IS NULL
+       -- _genre, _duration, _added, _plays) and tracks_by_dir, all WHERE missing_since IS NULL;
+       -- tracks_analysis_todo(added_at, id) WHERE analyzed_mtime IS NOT mtime_ms (ADR-233)
 
 scan_issues(id, root_id → library_roots ON DELETE CASCADE, rel_path, size, mtime_ms,
             reason, at, UNIQUE(root_id, rel_path))
@@ -58,6 +60,7 @@ covers(hash PK, mime, width, height, bytes,      -- original image stored by con
        state 'pending'|'ready'|'failed')         -- thumbnails 64/256/1024 px (WebP) made by the tasks window
                                                  -- (ADR-056); failed covers show the placeholder
 waveforms(track_id PK → tracks ON DELETE CASCADE, peaks BLOB, version)
+          -- version 1: one byte per 100 ms, the block's sample peak, linear × 255 (ADR-235)
 ```
 
 Rules:
@@ -65,7 +68,8 @@ Rules:
 - **Album identity.** `identity_key` = normalized album artist (or `various artists` when `is_compilation`, or the primary track artist when no album artist tag exists) + normalized album title + `mb_release_group_id` when known. Users can split or merge albums; overrides are stored in `album_overrides(track_id, album_id)` and win over the computed key.
 - **Artists.** Split `feat.`, `ft.`, `&`, `,` and `;` in artist tags into `track_artists` rows, honoring a small exceptions list for names that contain those characters (maintained in `src/main/library/artist-exceptions.ts`). The first artist is `primary`. For ID3v2.3, split the raw `TPE1` text, not music-metadata's `artists`. music-metadata splits on `/`, which breaks names like AC/DC.
 - **`audio_hash`** covers audio frames only (skip ID3v2, ID3v1, APE and Vorbis comment blocks), so a tag edit does not change it. It is used for exact-duplicate detection and to recognize moved files. For Ogg, hash packets, not pages: a longer comment header renumbers every page. For MP4, hash the `mdat` payload: a tag write can move it.
-- **Loudness.** If ReplayGain tags exist, store them. Otherwise the analyzer fills `lufs` and `true_peak`. Playback gain = target LUFS − measured LUFS, where measured = −18 − `rg_track_gain` when only ReplayGain is known.
+- **Loudness.** If ReplayGain tags exist, store them. The analyzer fills `lufs` and `true_peak` for every track, since silence and peaks are needed anyway; `lufs` stays null for a silent track. Playback gain = target LUFS − measured LUFS, where measured = −18 − `rg_track_gain` when only ReplayGain is known. A positive gain is capped so the true peak stays at or below −1 dBTP, and at +12 dB; with no known peak there is no boost. Album gain uses the album's loudness: the duration-weighted energy mean of its tracks' measured loudness, and the loudest peak; the album's ReplayGain tags only when no track has a measurement (ADR-236).
+- **Silence.** `silence_start_ms` is where sound starts (0 when the track starts with sound), `silence_end_ms` where the trailing silence starts (null when sound runs to the end). Silence is below −60 dBFS for at least 200 ms. A track that is silent throughout gets 0 and null (ADR-232).
 - **Missing files** get `missing_since`; rows are removed only when the user confirms.
 
 ## Search
