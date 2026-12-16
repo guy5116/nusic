@@ -22,7 +22,7 @@
 | Main | Everything privileged. Never decodes untrusted media or images. | Full |
 | UI, mini player | React UI. Sandboxed, no Node, own preload. | Low |
 | Engine | Hidden window (`show: false`, `backgroundThrottling: false`, `autoplayPolicy: 'no-user-gesture-required'`). All audio lives here. | Low |
-| Tasks | Hidden sandboxed renderer created on demand and destroyed after 60 s idle. Decodes and resizes images (`createImageBitmap` + `OffscreenCanvas` in a Worker) and extracts palettes. | Low |
+| Tasks | Hidden sandboxed renderer created on demand and destroyed after 60 s idle. Decodes and resizes images (`createImageBitmap` + `OffscreenCanvas`, on the page itself: ADR-057) and extracts palettes. | Low |
 | Utility: scanner | Walks folders, parses tags with music-metadata, returns batches. | Medium (no Electron APIs) |
 | Utility: analyzer | Drives ffmpeg for loudness, silence and waveform peaks. | Medium |
 | Utility: tagger | Reads and writes tags behind `TagWriter` (ADR-009; proposed implementation: taglib-wasm). Started on demand, closed after 60 s idle. | Medium (no Electron APIs) |
@@ -62,7 +62,7 @@ Register schemes before `app.ready`.
 
 `nusic-media` handler:
 
-1. Resolve the ID to a database row, then to an absolute path. `realpath` it and assert it is inside a registered root (or the app cache for `art`, `thumb`, `preview`). Unknown IDs and escapes return 404.
+1. Resolve the ID to a database row, then to an absolute path. `realpath` it and assert it is inside a registered root (or `userData/covers` for `art`, ADR-056; the app cache for `thumb`, `preview`). Unknown IDs and escapes return 404.
 2. Implement HTTP Range by hand: parse `Range`, open `fs.createReadStream(path, { start, end })`, return 206 with `Content-Range`, `Accept-Ranges: bytes`, `Content-Length` and the right `Content-Type`. Do not rely on `net.fetch('file://…')` to honor Range (spike S3 confirms).
 3. CORS: if the request `Origin` is in `allowedOrigins()`, echo it in `Access-Control-Allow-Origin` and send `Vary: Origin`. The engine sets `crossOrigin = 'anonymous'` on media elements; without both halves a `MediaElementAudioSourceNode` outputs silence.
 
