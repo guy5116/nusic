@@ -38,10 +38,21 @@ export function watchUi(win: BrowserWindow): void {
   });
 }
 
-/** Uncaught exception in main: log (redacted), tell the user, shut down cleanly. */
+/**
+ * Uncaught exception in main: log (redacted), tell the user, shut down cleanly. While quitting
+ * there is no one to tell, and a modal box would block the exit for good: log only.
+ */
 export function installFatalHandlers(): void {
+  let quitting = false;
+  app.on('before-quit', () => {
+    quitting = true;
+  });
+  app.on('will-quit', () => {
+    quitting = true;
+  });
   const fatal = (e: unknown): void => {
-    log.error('uncaught in main', e);
+    log.error(quitting ? 'uncaught in main while quitting' : 'uncaught in main', e);
+    if (quitting) return;
     if (app.isReady()) dialog.showErrorBox(t('dialog.fatal.title'), t('dialog.fatal.message'));
     app.quit();
   };
