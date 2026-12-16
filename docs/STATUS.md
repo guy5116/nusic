@@ -12,7 +12,8 @@ _Last updated: 2026-12-16_
   - The memory budget is met at steady state and missed in the first ~30 s at 20k tracks (ADR-051, see Blockers).
 - **Phase 2:**
   - Foundations: the net client, import-URL screening and the tool-integrity core (ADR-080–087), pulled forward under rule 2.
-  - 2.1 (tool manager) is done (ADR-090–099). Next: 2.2, the one-URL slice.
+  - 2.1 (tool manager) is done (ADR-090–099), and on main.
+  - 2.2 (one URL to a playable file) is built (ADR-100–109). Next: 2.3, the job system and rate budget.
 
 ## Decisions for the maintainer
 
@@ -163,6 +164,27 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
     - yt-dlp 2026.12.12 installs in 2.0 s, Deno 2.9.9 in 1.6 s.
     - Tree verify takes 285 ms. Running yt-dlp leaves its tree unchanged, so ADR-029 holds on Linux (ADR-098).
   - **Verified:** 478 unit tests; E2E 49 + 2 skipped. Phase review: one blocker, fixed. A failed Verify could be masked by an earlier pass cached in the session.
+- **2.2 One URL to a playable file** (ADR-100–109).
+  - **The import sheet takes a link.** It accepts YouTube, YouTube Music, SoundCloud, Bandcamp and Internet Archive; anything else is refused until 2.5 (ADR-105). Then, in order:
+    1. the link is screened;
+    2. offline mode is checked;
+    3. a link from outside the app (deep link, command line) is confirmed in a native dialog (ADR-107);
+    4. the one-time legal notice is shown (ADR-104);
+    5. a missing tool sends the user to Download tools.
+  - **The download:** yt-dlp resolves the link and downloads into staging. ffmpeg tags title and artist with a stream copy (2.4's TagWriter replaces it, ADR-103).
+  - **Filing:** the track is filed atomically as `{artist}/Singles/{title}.mp3` without overwriting anything, then indexed and playable.
+  - **Cancel and offline:** cancel kills the whole process tree. Each yt-dlp run is logged in Network Activity, and turning offline mode on stops a running download (ADR-109).
+  - **Job:** one at a time, in memory; 2.3 replaces it (ADR-102).
+  - **CI never contacts a site.** A Node fake replays output captured from yt-dlp 2026.12.12 (ADR-100). On Windows a C# launcher runs it, built by the `csc.exe` that Windows ships. Tagging uses real ffmpeg.
+  - **The spec's match filter is corrected:** it silently skipped Internet Archive items (`live_status!=?is_upcoming`, ADR-101).
+  - **`npm run test:net`:**
+    - it downloads, tags and files a CC0 Internet Archive recording;
+    - it resolves one YouTube video with the managed Deno, metadata only (ADR-108).
+  - **Verified:** 532 unit tests; E2E 55 passed, 2 skipped. The phase review's three blockers are fixed or answered:
+    - a sanitizer bug that could produce a bare `CON` name;
+    - yt-dlp runs missing from Network Activity;
+    - no evidence for the YouTube path (ADR-108).
+  - **Not verified:** anything on Windows. The import sheet screenshot was read.
 - **Screenshot review (rule 5):** I read these at 1440×900: Albums, Songs, the playlist page with a track playing, album, folders, about, Download tools and Diagnostics.
   - art, placeholders, the virtualized tables, the sidebar playlists and the now-playing bar render correctly;
   - non-Latin titles render;
@@ -170,11 +192,11 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
 
 ## In progress (exact next step)
 
-- Merge `m2.1-tools` into main once CI is green. It contains 1.6, the Phase 2 foundations, the Phase 0 leftovers and 2.1. `net_log` is migration 0006.
+- Merge `m2.2-one-url` into main once Ubuntu and Windows CI are green.
 
 ## Next up
 
-- 2.2: one URL to a playable file (the vertical slice). It needs the tools from 2.1.
+- 2.3: the job system and rate budget. It replaces 2.2's in-memory job.
 - Phase 1's open items are your decisions, not gates (rule 3).
 
 ## Awaiting maintainer (`[manual]` checks)
@@ -187,6 +209,7 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
 | 0.6 | A physical media-key press on Hyprland controls playback (ADR-007) | Press play/pause and next on the keyboard |
 | 0.6 | On Windows, the permission spike shows labeled outputs, working `setSinkId` and no microphone access (ADR-011) | `node_modules/.bin/electron spikes/s7/main.cjs`, see `spikes/s7/README.md` |
 | 2.1 | The first-run consent and install flow reads clearly | Open Download tools, read each card, install yt-dlp |
+| 2.2 | A real YouTube download: a pasted link becomes a tagged, playable MP3 (ADR-108). Not run here: CI and `test:net` use a CC0 Internet Archive track and a metadata-only YouTube resolve | Paste a link you may download; play the result |
 | 2.1 | `[local]` on Windows: the unpacked yt-dlp starts; record `--version` time; its tree stays unchanged after a run (ADR-098) | Install from Download tools, then Verify in Diagnostics |
 | 1.3 | Screen-reader pass over the Songs view with Orca (Linux) and NVDA (Windows) (ADR-010) | Arrow through rows, sort a column, select with Shift |
 | 1.1 | Unplugging and reconnecting a library drive marks tracks missing, then restores them | Add a folder on a USB drive, unplug it, plug it back |
@@ -215,6 +238,10 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
 - Decision #4 (MP3 V0 default): VBR MP3 seeks are approximate (ADR-018). Opus or M4A seek exactly, if that matters to you.
 - CLAUDE.md's stack table still says React Aria handles "virtualized tables" and doesn't list taglib-wasm. I left CLAUDE.md alone; update it if you approve the two dependencies (ADR-009, ADR-010).
 - ADR-029: the whole yt-dlp tree (148 files) is verified against its manifest before the first spawn in each session. It takes about 285 ms on this machine (ADR-083, ADR-098).
+- 2.2 choices to confirm:
+  - **ADR-104:** the legal notice shows at the first download until 7.6's onboarding.
+  - **ADR-105:** sites other than the five named are refused until 2.5.
+  - **ADR-107:** a link from outside the app is confirmed in a native dialog.
 - 2.1 choices to confirm:
   - **ADR-091:** tool archives are unpacked in main. The bytes must match the publisher's checksum and are the program Nusic then runs, so a utility process would add no protection.
   - **ADR-093:** consent is a native dialog asked whenever a tool is missing. The first-run page opens from 2.5's import flow.
