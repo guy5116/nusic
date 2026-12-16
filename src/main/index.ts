@@ -80,6 +80,10 @@ import { jsonFile } from './player/session';
 import { installFatalHandlers, watchEngine, watchUi } from './recovery';
 import { linuxPasswordStore, SecretStore } from './secrets';
 import { createDownloads } from './downloads/service';
+import { createMusicBrainz } from './downloads/musicbrainz';
+import { registerUndo, UndoLog } from './library/undo';
+import { createAcoustid } from './tags/acoustid';
+import { createTagEditor } from './tags/editor';
 import { createTaglibTagWriter } from './tags/taglib-tag-writer';
 import { deviceSettingsBackend, librarySettingsBackend } from './settings/db-backends';
 import { jsonFileBackend, SettingsStore } from './settings/store';
@@ -468,8 +472,11 @@ async function start(): Promise<void> {
     platform: process.platform,
     flavor: FLAVOR,
   });
+  // One MusicBrainz client, one request a second, for downloads and auto-tag (services.md).
+  const musicbrainz = createMusicBrainz({ http, cacheDir: join(userData, 'cache', 'caa') });
   const downloads = createDownloads({
     userData,
+    musicbrainz,
     toolsReady: new Promise<void>((resolve) => {
       toolsStarted = resolve;
     }),
@@ -504,6 +511,32 @@ async function start(): Promise<void> {
     about: () => ({ ...appInfo(), arch: process.arch }),
     copy: (text) => clipboard.writeText(text),
     ...testSpacing(),
+  });
+  // The tag editor (phase-4 §4.6) and the one place `edit.undo` reverts every kind of entry.
+  const undoLog = new UndoLog(sqlite, Date.now);
+  const tagEditor = createTagEditor({
+    sqlite,
+    writer: tagWriter,
+    roots,
+    undoLog,
+    undoDir: join(userData, 'undo'),
+    settings,
+    confirm,
+    notify,
+    rescan: (rootId) => lib.scanner.enqueue(rootId),
+    enrich: (info, durationS, group) => musicbrainz.enrich(info, durationS, group),
+    acoustid: createAcoustid({ tools, http, userData }),
+  });
+  void tagEditor.sweep();
+  registerUndo(undoLog, notify, {
+    playlist_edit: (e) => {
+      playlists.undo(e);
+    },
+    playlist_delete: (e) => {
+      playlists.undo(e);
+    },
+    tag_edit: (e) => tagEditor.undo(e.payload),
+    file_move: (e) => tagEditor.undo(e.payload),
   });
   downloadsThumb = (id) => downloads.thumb(id);
   downloadsClip = (token) => downloads.clip(token);
@@ -629,6 +662,12 @@ async function start(): Promise<void> {
     'playlists.list': () => ok({ playlists: playlists.list() }),
     'playlists.get': ({ id }) => ok({ playlist: playlists.get(id) }),
     'imports.list': () => ok({ sessions: imports.list(), draft: imports.draft() }),
+    'tags.load': async ({ ids, albums }) =>
+      ok({ tracks: tagEditor.load(ids, albums), acoustid: await tagEditor.autoTagState() }),
+    'tags.lookup': async ({ ids }) => {
+      const r = await tagEditor.lookup(ids);
+      return r.ok ? ok({ proposals: r.value }) : r;
+    },
     'covers.done': (result) => {
       coverDecoded(result);
       return ok({});

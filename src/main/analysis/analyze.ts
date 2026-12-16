@@ -196,14 +196,13 @@ const STALL_MS = 5 * 60_000;
 const KEPT = 5;
 
 /**
- * Analyzes one library file. Tool errors (`TOOL_*`) mean ffmpeg can't run at all; every other
- * failure is the file's.
+ * A library file ffmpeg may open (threat 5): its real path inside its root, its first bytes the
+ * format its extension names; with the demuxer to force.
  */
-export async function analyzeFile(
-  target: { path: string; root: string },
-  deps: AnalyzeDeps,
-  o: { signal: AbortSignal; durationMs: number | null; sampleRate: number | null },
-): Promise<Result<Analysis>> {
+export async function vet(target: {
+  path: string;
+  root: string;
+}): Promise<Result<{ real: string; demuxer: string }>> {
   const format = DEMUXERS[extensionOf(target.path)];
   if (!format) return err('ANALYSIS_UNSUPPORTED', 'error.analysis.unsupported');
   const real = await realpath(target.path).catch(() => null);
@@ -217,12 +216,26 @@ export async function analyzeFile(
   if (!read) return err('ANALYSIS_MISSING', 'error.analysis.missing');
   if (!format.magic(head.subarray(0, read.bytesRead)))
     return err('ANALYSIS_UNSUPPORTED', 'error.analysis.unsupported');
+  return ok({ real, demuxer: format.demuxer });
+}
 
+/**
+ * Analyzes one library file. Tool errors (`TOOL_*`) mean ffmpeg can't run at all; every other
+ * failure is the file's.
+ */
+export async function analyzeFile(
+  target: { path: string; root: string },
+  deps: AnalyzeDeps,
+  o: { signal: AbortSignal; durationMs: number | null; sampleRate: number | null },
+): Promise<Result<Analysis>> {
+  const vetted = await vet(target);
+  if (!vetted.ok) return vetted;
+  const { real, demuxer } = vetted.value;
   const ffmpeg = await deps.tools.resolve('ffmpeg');
   if (!ffmpeg.ok) return ffmpeg;
   const parser = logParser();
   const kept: string[] = [];
-  const run = runTool(ffmpeg.value, analysisArgs(format.demuxer, real, o.sampleRate), {
+  const run = runTool(ffmpeg.value, analysisArgs(demuxer, real, o.sampleRate), {
     cwd: dirname(real),
     env: toolEnv({ userData: deps.userData, tmpDir: tmpdir(), toolDirs: [] }),
     signal: o.signal,

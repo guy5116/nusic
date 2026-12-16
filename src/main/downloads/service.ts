@@ -61,7 +61,7 @@ import {
   type JobRecord,
 } from './jobs';
 import { trackInfo, type TrackInfo } from './metadata';
-import { createMusicBrainz } from './musicbrainz';
+import { createMusicBrainz, type MusicBrainz } from './musicbrainz';
 import { debugReport, type AppAbout } from './report';
 import { downloadUrl, resolveUrl, searchUrls, TIMEOUTS, type Timeouts } from './runner';
 import { Scheduler, type JobContext } from './scheduler';
@@ -136,6 +136,8 @@ export interface DownloadsDeps {
   /** Puts the debug report on the clipboard (main's; the renderer never sees the text). */
   copy: (text: string) => Promise<void>;
   lookup?: Lookup;
+  /** Shared with the tag editor's auto-tag, so the two keep one pace (services.md). */
+  musicbrainz?: MusicBrainz;
   timeouts?: Timeouts;
   /** Test builds only: the spacing between job starts against one site (ADR-114). */
   spacing?: { minMs: number; maxMs: number };
@@ -269,10 +271,9 @@ export function createDownloads(deps: DownloadsDeps): Downloads {
   store.recover();
   const thumbs = createThumbs(deps.http, join(userData, 'cache', 'thumbs'));
   // Covers are kept for good (services.md); MusicBrainz is spaced a second apart.
-  const musicbrainz = createMusicBrainz({
-    http: deps.http,
-    cacheDir: join(userData, 'cache', 'caa'),
-  });
+  const musicbrainz =
+    deps.musicbrainz ??
+    createMusicBrainz({ http: deps.http, cacheDir: join(userData, 'cache', 'caa') });
   /** "Other (experimental)" links the user confirmed in this session (ADR-131). */
   const tried = new Set<string>();
   /** Lookups, searches and preview clips in flight, stopped at quit. */

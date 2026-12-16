@@ -3,6 +3,7 @@
 // focus. This is also where the keymap's `listFocus` and `hasSelection` come from.
 import { useLayoutEffect, useRef, type RefObject } from 'react';
 import { onUiCommand } from './commands';
+import { useUi } from './stores/ui';
 import { addToQueue, playNext } from './views/actions';
 
 export type ListMove = 'next' | 'previous' | 'first' | 'last';
@@ -11,7 +12,7 @@ export interface ListActions {
   /** Moves focus (and the selection, as the arrow keys do). */
   move: (to: ListMove) => void;
   hasSelection: () => boolean;
-  /** The selected rows' tracks: Q, Shift+Q, and "Add to playlist" in the palette. */
+  /** The selected rows' tracks: Q, Shift+Q, Edit tags, and "Add to playlist" in the palette. */
   tracks?: () => number[];
   /** Delete: out of Up Next or the playlist, or the focused playlist itself. */
   remove?: () => void;
@@ -102,4 +103,10 @@ onUiCommand(
 onUiCommand(
   'list.rename',
   withList((l) => l.rename?.()),
+);
+onUiCommand(
+  'list.editTags',
+  withList((l) => {
+    useUi.getState().editTags(l.tracks?.() ?? []);
+  }),
 );

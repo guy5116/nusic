@@ -1,7 +1,7 @@
 // npm run shot -- <view>... [--theme <id>] [--scheme light|dark] [--size 1440x900]
 //   [--library <dir> | --no-library]
 //   [--play <trackId>] [--search <query>] [--playlists <n>] [--find <query>] [--palette <query>]
-//   [--playlist-file [--start]]
+//   [--playlist-file [--start]] [--edit <n>]
 // Launches the app with the generated library (testing.md §7), opens each view and writes PNGs to
 // .artifacts/shots/. The library defaults to tests/fixtures/generated/library-2000 when present.
 import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
@@ -44,6 +44,10 @@ const { values, positionals } = parseArgs({
      */
     'playlist-file': { type: 'boolean', default: false },
     start: { type: 'boolean', default: false },
+     * Selects the view's first n songs and opens the tag editor; a second PNG (`-preview`) shows
+     * its preview after an UPPER CASE fix and a new album name.
+     */
+    edit: { type: 'string' },
   },
 });
 const views = positionals.length > 0 ? positionals : ['shell'];
@@ -209,13 +213,35 @@ try {
       );
       await page.locator('[data-ui="palette-input"]').fill(values.palette);
     }
+    if (values.edit !== undefined) {
+      const rows = page.locator('[data-ui="track-row"]');
+      await rows.first().click();
+      await rows.nth(Math.max(0, Number(values.edit) - 1)).click({ modifiers: ['Shift'] });
+      await page.evaluate(() =>
+        window.nusic.commands.dispatch({ id: 'list.editTags', args: {}, origin: 'menu' }),
+      );
+      await page.locator('[data-ui="tag-fields"] input').first().waitFor();
+    }
     await page.waitForTimeout(800);
-    const file = join(
-      outDir,
-      `${view.replaceAll('/', '-')}${values.theme ? `-${values.theme}` : ''}${values.scheme ? `-${values.scheme}` : ''}-${String(width)}x${String(height)}.png`,
-    );
-    await page.screenshot({ path: file });
-    console.log(file);
+    const name = (suffix: string): string =>
+      join(
+        outDir,
+        `${view.replaceAll('/', '-')}${suffix}${values.theme ? `-${values.theme}` : ''}${values.scheme ? `-${values.scheme}` : ''}-${String(width)}x${String(height)}.png`,
+      );
+    await page.screenshot({ path: name('') });
+    console.log(name(''));
+    if (values.edit !== undefined) {
+      const editor = page.locator('[data-ui="tag-editor"]');
+      await editor.getByRole('button', { name: /Letter case/ }).click();
+      await page.getByRole('option', { name: 'UPPER CASE' }).click();
+      await editor.getByRole('button', { name: 'Fix case' }).click();
+      await editor.getByRole('textbox', { name: 'Album', exact: true }).fill('Shot Album');
+      await editor.getByRole('button', { name: /^Preview/ }).click();
+      await page.locator('[data-ui="tag-preview-row"]').first().waitFor();
+      await page.waitForTimeout(400);
+      await page.screenshot({ path: name('-preview') });
+      console.log(name('-preview'));
+    }
   }
 } finally {
   await app.close();

@@ -110,7 +110,11 @@
       "remove": "Remove the selection",
       "moveUp": "Move up",
       "moveDown": "Move down",
-      "rename": "Rename"
+      "rename": "Rename",
+      "editTags": "Edit tags of the selection…"
+    },
+    "tags": {
+      "apply": "Write tag changes"
     }
   },
   "set": {
@@ -277,6 +281,10 @@
     "vim": {
       "label": "Vim keys",
       "desc": "In a focused list, j and k move down and up, g g and Shift+G go to the first and last row, and d d removes the selection."
+    },
+    "autoTag": {
+      "label": "Auto-tag in the tag editor",
+      "desc": "Lets the tag editor ask musicbrainz.org for a song’s tags, and AcoustID to name files by their sound. Sends the title, artist and length, or the sound’s fingerprint. Nothing is written until you apply the preview."
     }
   },
   "titlebar": {
@@ -408,7 +416,9 @@
       "readonly": "This file can’t be changed.",
       "tooLarge": "This file is too large to tag in this location.",
       "outside": "This file is outside the folders {{app}} may change, so its tags weren’t written.",
-      "timeout": "Writing the tags took too long."
+      "timeout": "Writing the tags took too long.",
+      "nothing": "There is nothing to write: those files can’t be tagged, or nothing changed.",
+      "autoTagOff": "Auto-tag is off. Turn it on in Settings → Library."
     },
     "analysis": {
       "failed": "Couldn’t measure this file’s loudness.",
@@ -586,7 +596,11 @@
       "gone": "That change can’t be undone any more: its playlist was deleted since.",
       "done": "Undid the last change to “{{name}}”.",
       "stale": "That change can’t be undone from here: newer changes came after it. Undo those first, one at a time.",
-      "invalid": "That change can’t be undone."
+      "invalid": "That change can’t be undone.",
+      "tags_one": "Put back the tags and name of {{count, number}} file.",
+      "tags_other": "Put back the tags and names of {{count, number}} files.",
+      "tagsSome_one": "{{count, number}} file couldn’t be put back: it was moved or changed since.",
+      "tagsSome_other": "{{count, number}} files couldn’t be put back: they were moved or changed since."
     },
     "tools": {
       "installed": "Installed {{name}} {{version}}.",
@@ -599,7 +613,13 @@
       "diskFull": "Out of disk space. Downloads are paused until you resume them.",
       "reportCopied": "Debug report copied. {{app}} took out your home folder and the cookies and tokens it recognized; read it before you share it."
     },
-    "lyricsLater": "Lyrics arrive with lyrics support."
+    "lyricsLater": "Lyrics arrive with lyrics support.",
+    "tags": {
+      "saved_one": "Saved the tags of {{count, number}} file.",
+      "saved_other": "Saved the tags of {{count, number}} files.",
+      "failed_one": "{{count, number}} file couldn’t be changed; it was left as it was.",
+      "failed_other": "{{count, number}} files couldn’t be changed; they were left as they were."
+    }
   },
   "dialog": {
     "fatal": {
@@ -839,7 +859,8 @@
     "goToAlbum": "Go to album",
     "goToArtist": "Go to artist",
     "moveUp": "Move up",
-    "moveDown": "Move down"
+    "moveDown": "Move down",
+    "editTags": "Edit tags…"
   },
   "drag": {
     "tracks_one": "{{count, number}} song",
@@ -1237,6 +1258,77 @@
       "seek_more": "Seek forward {{by}} s",
       "volume_less": "Volume down {{pct}}%",
       "volume_more": "Volume up {{pct}}%"
+    }
+  },
+  "tags": {
+    "title_one": "Edit tags",
+    "title_other": "Edit tags of {{count, number}} songs",
+    "summary_one": "{{count, number}} song.",
+    "summary_other": "{{count, number}} songs. A field you change is set on all of them.",
+    "watchedNote_one": "It is in a folder you watch: {{app}} asks before changing it.",
+    "watchedNote_other": "{{count, number}} are in folders you watch: {{app}} asks before changing them.",
+    "lockedNote_one": "{{count, number}} file is WAV or another format {{app}} can’t tag; it can only be renamed.",
+    "lockedNote_other": "{{count, number}} files are WAV or another format {{app}} can’t tag; they can only be renamed.",
+    "wholeAlbum": "Whole album: edit every song of these albums",
+    "field": {
+      "title": "Title",
+      "artists": "Artists",
+      "album": "Album",
+      "albumArtists": "Album artists",
+      "track": "Track",
+      "trackTotal": "of",
+      "disc": "Disc",
+      "discTotal": "of",
+      "year": "Year",
+      "genres": "Genres"
+    },
+    "multiple": "Multiple values",
+    "listHint": "Separate several artists or genres with “;”.",
+    "rename": "Rename files to match their tags (your naming template)",
+    "fileName": "File",
+    "empty": "(empty)",
+    "cancel": "Cancel",
+    "back": "Back",
+    "apply": "Apply",
+    "preview_one": "Preview {{count, number}} change",
+    "preview_other": "Preview {{count, number}} changes",
+    "previewSummary_one": "{{count, number}} file will change. Undo puts it back.",
+    "previewSummary_other": "{{count, number}} files will change. Undo puts them back.",
+    "previewWatched_one": "It is in a folder you watch: {{app}} will ask first.",
+    "previewWatched_other": "{{count, number}} are in folders you watch: {{app}} will ask first.",
+    "case": {
+      "label": "Letter case",
+      "title": "Title Case",
+      "sentence": "Sentence case",
+      "upper": "UPPER CASE",
+      "lower": "lower case",
+      "apply": "Fix case"
+    },
+    "fromName": {
+      "label": "Tags from file names",
+      "apply": "Fill in",
+      "done_one": "Filled in {{count, number}} of {{total, number}} song from its file name.",
+      "done_other": "Filled in {{count, number}} of {{total, number}} songs from their file names."
+    },
+    "auto": {
+      "apply": "Look up on MusicBrainz",
+      "looking": "Looking up… MusicBrainz answers one song a second.",
+      "done_one": "Found tags for {{count, number}} of {{total, number}} song. Check them in the preview.",
+      "done_other": "Found tags for {{count, number}} of {{total, number}} songs. Check them in the preview.",
+      "off": "Auto-tag is off. Turn it on in Settings → Library.",
+      "acoustid": {
+        "ready": "Songs whose tags MusicBrainz can’t match are identified by their sound (AcoustID).",
+        "no-key": "Identifying songs by their sound is unavailable: this build has no AcoustID key.",
+        "no-ffmpeg": "Identifying songs by their sound needs ffmpeg. Install it in Download tools.",
+        "no-chromaprint": "Identifying songs by their sound is unavailable: your ffmpeg was built without Chromaprint."
+      }
+    },
+    "confirm": {
+      "title_one": "Change {{count, number}} file in a folder you watch?",
+      "title_other": "Change {{count, number}} files in folders you watch?",
+      "detail": "These are your own files. {{app}} will write their new tags or names; Undo puts them back.",
+      "yes": "Change files",
+      "more": "…and {{count, number}} more"
     }
   }
 }

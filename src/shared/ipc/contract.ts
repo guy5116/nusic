@@ -32,6 +32,13 @@ import {
 } from '../player';
 import type { Result } from '../result';
 import { IssueReasonSchema } from '../scanner-protocol';
+import {
+  AcoustidStateSchema,
+  EDIT_MAX,
+  EditTrackSchema,
+  LOOKUP_MAX,
+  TagChangesSchema,
+} from '../tag-edit';
 import { ToolsStatusSchema } from '../tools';
 import type { WindowKind } from '../windows';
 
@@ -263,6 +270,26 @@ export const requests = {
   'playlists.list': {
     input: empty,
     output: z.object({ playlists: z.array(PlaylistRowSchema) }),
+    windows: ['ui'],
+  },
+  /**
+   * The tag editor's tracks with their library values; with `albums`, every track of their
+   * albums too ("apply to whole album"). `acoustid` says whether auto-tag can fingerprint.
+   */
+  'tags.load': {
+    input: z.object({ ids: z.array(dbId).min(1).max(EDIT_MAX), albums: z.boolean() }),
+    output: z.object({
+      tracks: z.array(EditTrackSchema).max(EDIT_MAX),
+      acoustid: AcoustidStateSchema,
+    }),
+    windows: ['ui'],
+  },
+  /** Auto-tag's proposals, never written: the editor shows them in its diff (phase-4 §4.6). */
+  'tags.lookup': {
+    input: z.object({ ids: z.array(dbId).min(1).max(LOOKUP_MAX) }),
+    output: z.object({
+      proposals: z.array(z.object({ trackId: dbId, set: TagChangesSchema })).max(LOOKUP_MAX),
+    }),
     windows: ['ui'],
   },
   'playlists.get': {

@@ -37,6 +37,7 @@ import { Notices } from './Notices';
 import { NowPlayingBar } from './NowPlayingBar';
 import { Palette } from './Palette';
 import { PlaylistNameDialog } from './PlaylistNameDialog';
+import { TagEditor } from './TagEditor';
 import { RightPanel } from './RightPanel';
 import { Sidebar } from './Sidebar';
 import { Titlebar } from './Titlebar';
@@ -143,6 +144,7 @@ export function App(): React.JSX.Element {
         <NowPlayingBar />
         <ImportSheet />
         <PlaylistNameDialog />
+        <TagEditor />
         <Palette />
         <Notices />
         <ContextMenuHost />

@@ -63,4 +63,5 @@ export const REACHED_BY: Readonly<Record<string, string>> = {
   'import.start': 'import.openSheet',
   'find.search': 'find.open',
   'find.preview': 'find.open',
+  'tags.apply': 'list.editTags',
 };

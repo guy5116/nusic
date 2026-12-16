@@ -1,0 +1,117 @@
+.editor {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--space-unit) * 3);
+}
+
+.summary {
+  margin: 0;
+  color: var(--text-1);
+  font-size: var(--font-size-sm);
+}
+
+.fields {
+  display: grid;
+  grid-template-columns: repeat(10, 1fr);
+  gap: calc(var(--space-unit) * 3);
+}
+
+.wide {
+  grid-column: span 5;
+}
+
+.small {
+  grid-column: span 2;
+}
+
+.hint,
+.status {
+  margin: 0;
+  color: var(--text-2);
+  font-size: var(--font-size-xs);
+}
+
+.status:empty {
+  display: none;
+}
+
+.tools {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: calc(var(--space-unit) * 4);
+  padding: calc(var(--space-unit) * 3);
+  border-radius: var(--radius-1);
+  background: var(--surface-1);
+}
+
+.tool {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--space-unit) * 2);
+  align-items: flex-start;
+}
+
+.buttons {
+  display: flex;
+  gap: calc(var(--space-unit) * 2);
+  justify-content: flex-end;
+}
+
+.pane {
+  overflow: auto;
+  max-height: 360px;
+  border-radius: var(--radius-1);
+  background: var(--surface-1);
+}
+
+.sizer {
+  position: relative;
+}
+
+.row {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: grid;
+  grid-template-columns: 8em 1fr auto 1fr;
+  gap: calc(var(--space-unit) * 2);
+  align-items: center;
+  box-sizing: border-box;
+  width: 100%;
+  height: 28px;
+  padding: 0 calc(var(--space-unit) * 3);
+  font-size: var(--font-size-sm);
+}
+
+.row > * {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.row[data-state='file'] {
+  grid-template-columns: 1fr;
+  align-items: end;
+  color: var(--text-0);
+  font-weight: var(--font-weight-strong);
+}
+
+.label {
+  color: var(--text-2);
+}
+
+.from {
+  color: var(--text-2);
+}
+
+.from[data-state='value'] {
+  text-decoration: line-through;
+}
+
+.to {
+  color: var(--text-0);
+}
+
+.to[data-state='empty'] {
+  color: var(--text-2);
+}

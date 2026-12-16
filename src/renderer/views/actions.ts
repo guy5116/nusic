@@ -111,6 +111,13 @@ export function trackMenu(ids: readonly number[], play: () => void, row?: TrackR
     addToPlaylistMenu((run) => () => {
       run([...ids]);
     }),
+    {
+      id: 'editTags',
+      label: t('menu.editTags'),
+      run: () => {
+        useUi.getState().editTags([...ids]);
+      },
+    },
   ];
   if (!row) return entries;
   const { albumId, artistId } = row;

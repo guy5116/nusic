@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { EDIT_MAX } from '../../shared/tag-edit';
 
 /** What the playlist name dialog is for. */
 export type NameRequest =
@@ -16,6 +17,10 @@ interface UiState {
   closeImport: () => void;
   queueOpen: boolean;
   toggleQueue: () => void;
+  /** The tag editor's songs (phase-4 §4.6). */
+  tagIds: number[] | null;
+  editTags: (ids: number[]) => void;
+  closeTags: () => void;
   /** The Search view's query; the field is in the sidebar. */
   search: string;
   setSearch: (query: string) => void;
@@ -39,6 +44,13 @@ export const useUi = create<UiState>()((set) => ({
   queueOpen: false,
   toggleQueue: () => {
     set((s) => ({ queueOpen: !s.queueOpen }));
+  },
+  tagIds: null,
+  editTags: (ids) => {
+    if (ids.length > 0) set({ tagIds: ids.slice(0, EDIT_MAX) });
+  },
+  closeTags: () => {
+    set({ tagIds: null });
   },
   search: '',
   setSearch: (search) => {

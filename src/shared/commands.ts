@@ -6,6 +6,7 @@ import { ItemTargetSchema, PlaylistNameSchema } from './library';
 import { CONTEXT_MAX, ContextSourceSchema, QueueKeySchema, RepeatSchema } from './player';
 import { CsvMappingSchema, LISTS_MAX, PASTE_MAX } from './playlist-import';
 import { BUILTIN_THEMES, ThemeIdSchema } from './theme/theme';
+import { EDIT_MAX, TagEditSchema } from './tag-edit';
 import { ToolBinarySchema, ToolInstallSchema } from './tools';
 
 export type CommandTarget = 'main' | 'engine' | 'ui';
@@ -314,6 +315,16 @@ const playlists = [
     needsVisibleUi: false,
   }),
   defineCommand({
+    // The tag editor's Apply (phase-4 §4.6): the edits its preview showed. Files in a folder the
+    // user watches are changed only after a native confirmation that lists them (ADR-272).
+    id: 'tags.apply',
+    titleKey: 'cmd.tags.apply',
+    args: z.object({ edits: z.array(TagEditSchema).min(1).max(EDIT_MAX) }),
+    target: 'main',
+    when: 'always',
+    needsVisibleUi: false,
+  }),
+  defineCommand({
     // keybindings.md: Ctrl+Z. Reverts the newest entry of the undo log (data-model.md §Undo).
     // A notice's Undo button names its entry, which is reverted only while it is the newest.
     id: 'edit.undo',
@@ -413,6 +424,7 @@ const list = (
     ['list.moveUp', 'listFocus'],
     ['list.moveDown', 'listFocus'],
     ['list.rename', 'listFocus'],
+    ['list.editTags', 'listFocus && hasSelection'],
   ] as const
 ).map(([id, when]) =>
   defineCommand({

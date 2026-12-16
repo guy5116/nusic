@@ -213,6 +213,17 @@ export const settingList = [
     descriptionKey: 'set.writeSource.desc',
   }),
   defineSetting({
+    // Auto-tag in the tag editor: MusicBrainz, and AcoustID for files their tags can't name.
+    // Opt-in like every online service (services.md, phase-4 §4.6).
+    id: 'tags.autoTag',
+    schema: z.boolean(),
+    default: false,
+    scope: 'app',
+    category: 'library',
+    labelKey: 'set.autoTag.label',
+    descriptionKey: 'set.autoTag.desc',
+  }),
+  defineSetting({
     id: 'layout.trackColumns',
     schema: TrackColumnsSchema,
     default: DEFAULT_COLUMNS,
