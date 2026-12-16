@@ -275,7 +275,13 @@ test('albums, genres and folders open from the keyboard', async () => {
   await ui.getByRole('link', { name: 'Albums' }).click();
   const albums = ui.getByRole('grid', { name: 'Albums' });
   await albums.getByRole('gridcell').first().focus();
+  // Each key lands asynchronously: wait for focus to be in the grid, then to move, before Enter.
+  await expect.poll(() => albums.evaluate((g) => g.contains(document.activeElement))).toBe(true);
+  const focused = (): Promise<string> =>
+    ui.evaluate(() => document.activeElement?.textContent ?? '');
+  const first = await focused();
   await ui.keyboard.press('ArrowRight');
+  await expect.poll(focused).not.toBe(first);
   await ui.keyboard.press('Enter');
   await expect(ui).toHaveURL(/#\/album\/\d+$/);
   const page = ui.locator('[data-ui="album-view"]');

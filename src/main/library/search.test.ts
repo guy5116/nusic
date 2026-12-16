@@ -55,6 +55,12 @@ const record = (rel: string, tags: Partial<Tags>): ScanRecord => ({
   tags: { ...blank, ...tags },
 });
 
+/**
+ * Budgets are set on the reference machine (testing.md §8). Shared CI runners time these
+ * statements at about twice the dev machine, so CI allows double (ADR-088); locally they hold.
+ */
+const SCALE = process.env.CI ? 2 : 1;
+
 /** Median of five runs after a warm-up: one GC pause doesn't fail a budget, a slow path does. */
 function timed<T>(fn: () => T): { value: T; ms: number } {
   let value = fn();
@@ -395,9 +401,9 @@ describe('50,000-track library', () => {
     });
     const slowest = statements.slowest();
     console.log(results, 'slowest statement', slowest);
-    for (const r of results) expect(r.ms, r.q).toBeLessThanOrEqual(50);
+    for (const r of results) expect(r.ms, r.q).toBeLessThanOrEqual(50 * SCALE);
     // architecture.md §1: no single query on main over 16 ms at 50k tracks.
-    expect(slowest.ms, slowest.sql).toBeLessThanOrEqual(16);
+    expect(slowest.ms, slowest.sql).toBeLessThanOrEqual(16 * SCALE);
   });
 
   it('keeps every list query under 16 ms (architecture.md §1)', () => {
@@ -422,6 +428,6 @@ describe('50,000-track library', () => {
         ).ms;
     expect(s.list({ kind: 'all', sort: { by: 'title', desc: false } })).toHaveLength(50_000);
     console.log(Object.fromEntries(Object.entries(timings).map(([k, v]) => [k, v.toFixed(1)])));
-    for (const [k, v] of Object.entries(timings)) expect(v, k).toBeLessThanOrEqual(16);
+    for (const [k, v] of Object.entries(timings)) expect(v, k).toBeLessThanOrEqual(16 * SCALE);
   });
 });

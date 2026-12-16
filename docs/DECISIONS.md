@@ -850,6 +850,12 @@ Type-ahead: other printable keys add to a buffer that resets after 800 ms (the c
 
 **Consequences.** Network Activity shows every hop and retry honestly. Per-service politeness (MusicBrainz at 1 request/s, AcoustID at 3/s) belongs to each integration. The GitHub row in services.md lists `objects.githubusercontent.com`; 2.1 must confirm where release downloads redirect today (possibly `release-assets.githubusercontent.com`) and add any new host to services.md and the registry together, which `services.test.ts` enforces.
 
+## ADR-088 — Timing budgets in CI allow twice the reference time
+
+**Context.** testing.md §8 sets budgets on a 6–8-core reference desktop. GitHub's shared runners time the short-CJK substring scan at 17–21 ms; the dev machine times it at 9 ms against a 16 ms budget. CI failed on hardware, not code.
+**Decision.** `search.test.ts` asserts each budget times 2 when `CI` is set, and the plain budget everywhere else. Budgets are still met and recorded on the dev machine (STATUS.md). Statements are judged by their median.
+**Consequences.** CI catches a regression of 2× or more; smaller ones show up in local runs. If a query stops meeting its budget locally, architecture.md §1 moves it to a read-only connection in a worker thread.
+
 ## ADR-090 — GitHub release downloads redirect to release-assets.githubusercontent.com
 
 **Context.** ADR-087 asked 2.1 to confirm where GitHub release downloads redirect. services.md listed `objects.githubusercontent.com`. phase-2 §2.1 also names gyan.dev as the Windows ffmpeg alternative, which had no exact host.
