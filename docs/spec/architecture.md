@@ -151,29 +151,36 @@ Files are written atomically and carry a schema version with migrations. Secrets
 Graph (built in Phase 1 with pass-through placeholders so later phases only add nodes):
 
 ```
-deck A ─┐                      preview ┐ (ducks the mix while it plays, ADR-143)
-deck B ─┴─► mix ─► normalization gain ─┴─► EQ chain ─► balance / mono ─► master gain
-                                                                 │
-                                   destination ◄─ safety limiter ◄┘
+deck ─► trackGain ─► fade ─┐ (every deck)          preview ┐ (ducks the mix while it plays, ADR-143)
+deck ─► trackGain ─► fade ─┴─► mix ─► normalization gain ─┴─► EQ chain ─► balance / mono ─► master gain
+                                └─► worklet tap ─► gain 0 ─► destination                        │
+                                   destination ◄─ safety limiter ◄──────────────────────────────┘
                                         ▲
               analysers (mix freq, left time, right time) tap after the limiter
 ```
 
-Main sends `player.analysis` (`trackId`, `gainDb`, `silenceStartMs`, `silenceEndMs`) before each `player.load` and when a normalization setting changes. The engine ramps the normalization gain to `gainDb`; skip-silence reads the offsets from the same message (ADR-237).
+Each deck carries two gain stages before the mix, because two tracks sound together during a crossfade: `trackGain` is per-track loudness (4.2's normalization sets it) and `fade` belongs to the transport (crossfades, the handoff ramp). `normalization` stays a whole-mix pass-through (ADR-222). The worklet tap is a side branch on the mix: it captures frames for the handoff and reports onsets to tests (ADR-221).
 
 ```ts
 interface Deck {
   readonly kind: 'element' | 'buffer';
-  readonly output: AudioNode;
-  load(trackId: number, opts?: { startAt?: number }): Promise<void>;
-  play(when?: number): void;      // `when` is on the AudioContext clock; only BufferDeck is sample-accurate
+  readonly trackGain: GainNode;
+  readonly fade: GainNode;
+  readonly trackId: number | null;
+  readonly playing: boolean;
+  readonly position: number;
+  readonly duration: number;      // the library's duration_ms when known (ADR-018)
+  readonly approximate: boolean;  // position may be off by the format's seek error
+  play(when?: number): Promise<void>; // `when` is on the AudioContext clock; only BufferDeck honours it
   pause(): void;
   seek(seconds: number): void;
-  readonly position: number;
-  readonly duration: number;
   onEnded(cb: () => void): void;
 }
 ```
+
+Loading is not on the interface (ADR-225): a MediaElementDeck loads a URL and is reused, while a BufferDeck is built around a buffer the transport has already decoded and is dropped when its track leaves. The transport owns two element decks (the current and a spare preloaded with the next track) and at most two BufferDecks.
+
+**Joins (ADR-220).** Main decides how each track joins the next and sends it with `player.load` (`next`) and, when the queue or a setting changes, `player.next`: the next item, the join (`gapless`, `crossfade` or `cut`), the fade length and the skip-silence offsets (`outAt`, `inAt`). The engine joins on its own and reports `advanced`; main then moves the queue without reloading. A `gapless` join that cannot be made sample-exact (over the cap, no handoff, decode failed) becomes a 0.3 s equal-power crossfade (ADR-223).
 
 - **MediaElementDeck:** `<audio>` → `MediaElementAudioSourceNode`. Streams, starts fast, supports pitch-preserving speed. Its timing is not on the audio clock.
 - **BufferDeck:** `fetch` + `decodeAudioData` → `AudioBufferSourceNode`. Sample-accurate start. `decodeAudioData` resamples to the context rate and already trims encoder delay and padding from MP3 (Xing/LAME), MP4 (edit list), Opus and Vorbis (ADR-008). Costs memory at the context rate: seconds × rate × channels × 4 bytes (23.0 MB per stereo minute at 48 kHz; a 5-minute track is 115 MB).
@@ -200,7 +207,7 @@ Rules that follow from this:
   - Start the BufferDeck at a scheduled time T at the matched offset, and ramp element out and buffer in over 10 ms at T.
 
   The element clock alone is 1–3 ms off, which is not good enough. If no handoff succeeds by 2 s before the end, the boundary uses the crossfade fallback.
-- Decoded buffers: at most the current and the next track, budgeted before decoding as duration × context rate × channels × 4 bytes and capped (default 300 MB, a setting). A buffer is released when its track ends. Over the cap, skip the handoff and fall back to a short crossfade.
+- Decoded buffers: at most the current and the next track, budgeted before decoding as duration × context rate × channels × 4 bytes and capped (default 300 MB, the app-scope setting `playback.bufferCapMb`; 0 turns buffers off). A buffer is released when its track ends. Over the cap, skip the handoff and fall back to a short crossfade.
 - Nusic does not trim encoder delay or padding itself. Files without gapless metadata (MP3 without a Xing/LAME tag, MP4 without an edit list) play with their codec priming (23–30 ms).
 - AudioWorklet modules are bundled files served from `nusic-app://`; the engine CSP (`script-src 'self'`) blocks `blob:` worklets.
 - Speed other than 1× with pitch preservation forces the MediaElementDeck and disables gapless for that session.

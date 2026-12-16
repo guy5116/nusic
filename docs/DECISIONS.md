@@ -553,7 +553,7 @@ Evidence: spikes/s3/README.md.
 
 **Context.** architecture.md §7 defines `Deck` with an async `load()` and `play(when?)` on the AudioContext clock, for two implementations. 1.4 has one deck, and an `<audio>` element can neither be scheduled on the audio clock nor usefully awaited (load errors arrive as `error` events).
 **Decision.** `src/engine/deck.ts` exports the concrete `MediaElementDeck` with a synchronous `load()`, `play()` without `when`, and an `unload()` the interface lacks; there is no `Deck` interface yet (one implementation). Failures reach main as `error` reports and audio flowing as `started` reports.
-**Consequences.** 4.1 (gapless and crossfade) introduces `BufferDeck`, extracts the `Deck` interface, and reconciles it with §7 (async load, `when`) or amends §7.
+**Consequences.** 4.1 (gapless and crossfade) introduces `BufferDeck`, extracts the `Deck` interface, and reconciles it with §7 (async load, `when`) or amends §7. Done in ADR-225.
 
 ## ADR-045 — How the E2E measures seek accuracy (an injected tap)
 
@@ -721,6 +721,11 @@ Type-ahead: other printable keys add to a buffer that resets after 800 ms (the c
 - With a 120 s pause, PlaybackStatus went Playing → Paused → Playing. Title "First Light", artist `["Ann"]` and an `mpris:artUrl` `file:///…` stayed present throughout. Play resumed the engine, and main logged `pause` and `play` as `mpris`.
 - Control with the anchor muted (5 s pause): the session dropped to `Stopped` with empty metadata, and `Play` never reached the engine.
 **Consequences.** The criterion holds on the anchor path with an emulated buffer. 4.1 reruns this test with a real BufferDeck and removes the emulation.
+**Amended in 4.1.**
+- The emulation is gone. The test plays First Light with Second Wind next (an album run) and waits for the handoff to a BufferDeck, after which the element is unloaded.
+- Result (2026-12-16, same machine, 10 s pause): Playing → Paused → Playing, with title, artist and art present throughout. Play resumed on the BufferDeck.
+- Control with the anchor muted: once the element has handed over, MPRIS `Pause` never reaches the engine.
+- The MediaSession E2E also runs its actions on the BufferDeck.
 
 ## ADR-074 — Milestone 1.5 gate follow-ups: the time toggle, MPRIS artwork file, paused restore
 
@@ -1300,6 +1305,168 @@ A look-up that meets a bot check or HTTP 429 pauses the site's bucket and sends 
 **Context.** Rule 9 and ADR-100: CI replays captured yt-dlp output; a live test checks the integration.
 **Decision.** `ok.search` was captured from yt-dlp 2026.12.12 for "daft punk get lucky" (both targets) by `tests/net/find.net.test.ts` with `NUSIC_RECORD_YTDLP=1`, keeping only the fields Nusic parses (id, title, description, duration, channel, verification, live status, thumbnail URLs and widths). `botcheck.search` replays the bot-check error. The fake yt-dlp chooses search mode when a target starts `ytsearch`. The net test checks the shape of two live pages and that the top result is an art track, and prints the top eight for five queries (the `[local]` criterion).
 **Consequences.** The fixture ages; re-record it when the pinned yt-dlp changes the search output.
+
+## ADR-220 — Main decides each join; the engine makes it and reports `advanced`
+
+**Context.** §4.1 needs boundaries on the audio clock, so the engine must start the next track without a round trip through main. But the queue, shuffle, repeat and settings live in main (architecture.md §8).
+**Decision.**
+- Main computes the join for the current track and the one after it (`src/main/player/join.ts`, pure). It sends the join with `player.load` (`next`) and, whenever the queue or a join setting changes, with the new `player.next` event. The join has:
+  - the next item;
+  - `join`: `gapless`, `crossfade` or `cut`;
+  - `fade`, in seconds;
+  - the skip-silence offsets `outAt` and `inAt` (ADR-224).
+
+  The engine ignores a `player.next` for a track it no longer plays.
+- The rules apply in order:
+  1. An **album run** is `gapless`. That means the same album and the next track number, or track 1 of the next disc. So crossfade is off inside an album (album-aware).
+  2. With `playback.gapless` set to `always` and no crossfade, every join is `gapless`.
+  3. Otherwise a crossfade above 0 gives `crossfade`, else `cut`.
+- The engine joins by itself and reports `advanced` with the new track. Main then moves the queue to the step it announced, without reloading.
+  - Main caches that step per queue state, so a reshuffle at a repeat-all wrap matches what the engine was told.
+  - An `advanced` that doesn't match (a race with a queue edit) makes main load the queue's track instead.
+- A fade is clamped to half of each track. `outAt` ends the outgoing track early.
+
+**Consequences.**
+- The engine never needs the queue. `ended` stays the path when nothing is next.
+- Under shuffle, a join is gapless only when shuffle happens to put an album's next track next. That matches "consecutive tracks of the same album in order".
+
+## ADR-221 — The engine's worklet tap is a side branch on the mix
+
+**Context.** The handoff captures 2048 frames of the element's output with their audio-clock frame (ADR-008). Tests need the same tap (testing.md §4).
+**Decision.**
+- `src/engine/tap.worklet.ts` is bundled with `?worker&url` and served from `nusic-app://`, because the CSP blocks `blob:` worklets.
+- It sits on the mix as a side branch (mix → tap → gain 0 → destination). It adds no latency and nothing to the signal path.
+- It serves several requests at once: frame captures (`{ start, data }`) and level onsets. The handoff and a test capture can overlap.
+- The handoff:
+  1. Estimates the element's position at the capture's first frame as `el.currentTime − (ctx.currentTime − start / rate)`, and searches ±20 ms around it.
+  2. Starts the BufferDeck one render burst ahead, at frame `ceil((now + 0.1) × rate)`. Its offset is the matched offset plus the frames since the capture.
+  3. Ramps both decks over 10 ms, and unloads the element when its ramp ends.
+- There is no capture within 250 ms of a seek, while the element is seeking, or during a fade.
+
+**Consequences.**
+- On the noise fixture, the handoff offset equals the element's exactly (`gapless.spec.ts`).
+- The seek test keeps its ScriptProcessor (ADR-045, amended).
+
+## ADR-222 — Per-track loudness is a gain stage on each deck
+
+**Context.** 4.2 is adding loudness normalization in parallel, as "a small GainNode hook". The §7 graph has one `normalization` gain after the mix. During a crossfade, though, two tracks with different loudness sound at once.
+**Decision.**
+- Every deck has `trackGain → fade` before the mix.
+- `trackGain` is the per-track loudness stage. The transport's `level(deck, item)` sets it to 1 today; 4.2 sets it from the item's loudness. The handoff copies the element's `trackGain` to the buffer deck.
+- `fade` belongs to the transport.
+- `graph.normalization` stays a whole-mix pass-through, kept for a later whole-mix stage or for removal.
+
+**Consequences.** 4.2's change is one line in `level()` plus loudness on `PlayItem`. architecture.md §7 shows the per-deck stages.
+
+## ADR-223 — Fallbacks: a 0.3 s crossfade, and a handoff window capped at ±3 s
+
+**Context.**
+- ADR-008 says "fall back to a short crossfade" over the cap, or when no handoff succeeds. It gives no length.
+- §7 widens the handoff window after a seek by the class bound, and skips Unbounded tracks.
+
+**Decision.**
+- A `gapless` join that cannot be exact becomes a **0.3 s** equal-power crossfade. It fades into the spare element, preloaded at the next track's start, and is logged as `fallback`.
+- After a seek on an Approximate track, the window is ±(20 ms + max(0.5 s, 1% of the duration)), **capped at ±3 s**. A wider window would correlate 2048 frames against several million lags. A larger TOC error falls back to the crossfade.
+- An Unbounded track is an MP3 without a Xing/VBRI header. It is recognised when its element duration (a bitrate guess) is off from the decoded buffer's by more than max(1 s, 2%).
+  - After a seek on such a track, the handoff is skipped.
+  - Before any seek, the element is exact, so the handoff runs.
+- Buffers need the library's duration to be budgeted. A track without one falls back.
+
+**Consequences.** A cap of 0 MB turns buffers off, and every gapless join becomes the 0.3 s crossfade (tested).
+
+## ADR-224 — Skip silence reads 4.2's offsets; 4.1 owns only the hook
+
+**Context.**
+- Skip silence "uses the analyzer's offsets at playback time only". The analyzer is 4.2, built in parallel.
+- 4.2's schema comment defines the columns:
+  - `silence_start_ms` is where sound starts;
+  - `silence_end_ms` is where the trailing silence starts, and is null when sound runs to the end.
+
+**Decision.**
+- `playback.skipSilence` is off by default. When on, main:
+  - starts a track at `silence_start_ms` when it starts from the top;
+  - ends it at `silence_end_ms` by joining early (`outAt`).
+- It never applies inside a gapless run, which plays exactly as recorded.
+- The offsets are null-safe: no row means no skip.
+- The E2E injects offsets into `tracks` directly.
+
+**Consequences.**
+- Skip silence works as soon as 4.2 fills the columns.
+- If 4.2 changes those semantics, `playbackInfo()` and `join.ts` follow.
+- Files are never touched.
+
+## ADR-225 — The Deck interface after 4.1 (amends §7, closes ADR-044)
+
+**Context.** §7 gives `Deck` an async `load()` and an `output` node. ADR-044 left it to 4.1 to reconcile the two.
+**Decision.**
+- `load()` is not on the interface:
+  - A MediaElementDeck loads URLs and is reused. The transport keeps two: the current one and a spare preloaded with the next track.
+  - A BufferDeck is built around a buffer that is already decoded, so it has nothing to load. It is dropped with its track.
+- Instead of `output`, each deck exposes `trackGain` and `fade` (ADR-222), plus `trackId`, `playing` and `approximate`.
+- `play(when?)` returns a promise, because `HTMLMediaElement.play()` does.
+- A BufferDeck reports the library's duration, as the element deck does (ADR-018), so the progress bar doesn't jump at the handoff. Its own timing uses the buffer's length.
+
+**Consequences.**
+- architecture.md §7 is amended.
+- The transport (`src/engine/transport.ts`) owns decks, decoding, the handoff and joins. `main.ts` only wires it to IPC and MediaSession.
+
+## ADR-226 — The 4.1 settings
+
+**Context.** §4.1 names "setting: always attempt" for gapless, and makes the memory cap "a setting". The spec says nothing about scopes or limits.
+**Decision.**
+- `playback.gapless`: `album` (default) or `always`, profile scope. `always` joins every track gaplessly when the crossfade is 0. Outside albums, a crossfade still wins.
+- `playback.skipSilence`: boolean, off by default, profile scope.
+- `playback.bufferCapMb`: 0–4096, default 300, **app** scope, because memory belongs to the machine and not the listener. 0 turns buffers off.
+- The crossfade setting's maximum comes from `CROSSFADE_MAX_SECONDS` (12) in `src/shared/player.ts`, which the IPC schema shares.
+
+**Consequences.** To confirm with the maintainer: `always` is narrower than "every boundary is buffer to buffer", because a crossfade wins outside albums.
+
+## ADR-227 — A pause, a seek or a new track during a fade ends the fade at once
+
+**Context.** During a crossfade or a handoff ramp, two decks sound. The spec doesn't say what a pause or a seek means then.
+**Decision.**
+- Any transport command settles the fade first: the outgoing deck stops and the current one goes to full level.
+- Then the command applies to the current deck, and the next track is prepared again.
+- A queued next buffer is unqueued on a pause or a seek, and queued again from the new position when playing.
+
+**Consequences.**
+- Pausing during a crossfade and then resuming plays only the incoming track.
+- Exactly one deck stays current, so the position reported to main and MediaSession is never ambiguous.
+
+## ADR-228 — How 4.1's E2E measures joins, fades and click → audio
+
+**Context.** The exit criteria ask for:
+- measured gaps;
+- a ±1-frame handoff;
+- click → audio against testing.md §8;
+- a memory cap held across 20 tracks;
+- an equal-power fade.
+
+The tests need fixtures and the engine's tap.
+**Decision.**
+- **Fixtures.**
+  - `gen:fixtures` adds the gapless split in M4A, Vorbis and Opus, a 660 Hz tone, and 8 s of seeded noise, all generated.
+  - A fixture resolver, in dev and e2e builds only, maps `nusic-media://track/N` to the N-th audio file of `NUSIC_FIXTURE_DIR`, in sorted order, for offline rendering.
+- **Gaps.**
+  - S2's least-squares phase fit across the seam is ported to `scripts/lib/seam.ts`. It has a self-test on synthetic gaps, overlaps and lost frames.
+  - Offline, `renderGapless` renders two BufferDecks through the real graph in an `OfflineAudioContext` at 44.1 and 48 kHz.
+  - Live, the tap records the seam.
+- **Click → audio.** The test records three times:
+  - the command's wall time in the UI;
+  - the engine's wall and context time when `player.load` arrives;
+  - the tap's first-onset frame.
+
+  Render latency plus IPC, taken as the median of three runs, is compared with 150 ms. `outputLatency` is recorded separately.
+- **Crossfade.** A Hann-windowed single-bin DFT tracks each tone's amplitude across the fade. out² + in², and each curve against cos and sin, must stay within 0.05.
+- **Debug state.** In non-release builds only, it exposes the deck kind, the buffers held, peak bytes, and logs of handoffs and joins.
+
+**Consequences.** Measured on this machine:
+- 0-frame gaps in all six formats at both rates (residual ≤ 0.045, the largest for AAC);
+- 0-frame live joins;
+- an exact handoff;
+- click → audio of 1–23 ms (`outputLatency` 256 ms);
+- a crossfade error of about 0.002;
+- over 20 tracks with a 3 MB cap, never more than two buffers held.
 
 ## ADR-230 — The analyzer is one ffmpeg run from main, reading only its text
 

@@ -326,7 +326,7 @@ test('MediaSession shows metadata, data: artwork and the library duration, and r
 // what holds the session.
 //
 // First Light plays with Second Wind next, an album run, so the engine hands it over to a
-// BufferDeck and pauses its element (4.1): the anchor is then the only element playing.
+// BufferDeck and unloads its element (4.1): the anchor is then the only element playing.
 test('MPRIS: during buffer-only playback, Pause then Play over D-Bus resumes [local]', async () => {
   test.skip(
     process.platform !== 'linux' || !process.env.NUSIC_LOCAL_MPRIS,
