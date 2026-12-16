@@ -4,6 +4,7 @@
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import Database from 'better-sqlite3';
 import { describe, expect, it, vi } from 'vitest';
 import { fakeTree, testFfmpegDir } from '../../../tests/fixtures/fake-tools/install';
 import type { DownloadJob, JobStatus, QueueState } from '../../shared/downloads';
@@ -341,15 +342,19 @@ describe.skipIf(!ffmpegDir)('downloads service', () => {
     await vi.waitFor(() => {
       expect(first.jobs().filter((j) => j.status === 'downloading')).toHaveLength(2);
     });
-    first.service.stop(); // quit: the processes die, the rows stay as they were
+    // Quit as main does it: the database closes first, then the processes die. The aborted jobs
+    // settle after that and must not touch it (Vitest fails on an unhandled rejection).
+    first.sqlite.close();
+    first.service.stop();
     await vi.waitFor(() => {
       expect(readdirSync(join(first.userData, 'staging'))).toEqual([]);
     });
+    await new Promise((r) => setTimeout(r, 200));
+    const after = new Database(join(first.userData, 'library.sqlite'), { readonly: true });
     expect(
-      first.sqlite
-        .prepare("SELECT COUNT(*) AS n FROM download_jobs WHERE status = 'downloading'")
-        .get(),
-    ).toEqual({ n: 2 });
+      after.prepare("SELECT COUNT(*) AS n FROM download_jobs WHERE status = 'downloading'").get(),
+    ).toEqual({ n: 2 }); // the rows stay as they were
+    after.close();
 
     const second = setup({ dir: first.dir });
     await second.settle();

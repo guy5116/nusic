@@ -172,6 +172,9 @@ export function createDownloads(deps: DownloadsDeps): Downloads {
   }
   for (const [b, times] of perBucket) budget.replay(b, times);
 
+  // Set at quit. The database closes in the same `will-quit`, and an aborted job settles after
+  // it: from here on nothing is written or published (an unhandled error would block the quit).
+  let stopped = false;
   const scheduler = new Scheduler({
     budget,
     queued: () => store.queued(),
@@ -179,7 +182,7 @@ export function createDownloads(deps: DownloadsDeps): Downloads {
     concurrency: () => settings.get('downloads.concurrency'),
     blocked: () => settings.get('downloads.paused') || settings.get('network.offline'),
     settled: () => {
-      deps.publishQueue(queueState());
+      if (!stopped) deps.publishQueue(queueState());
     },
   });
 
@@ -227,6 +230,7 @@ export function createDownloads(deps: DownloadsDeps): Downloads {
 
   /** Publishes changed jobs and the queue they changed. */
   const emit = (jobs: (JobRecord | undefined)[]): void => {
+    if (stopped) return;
     const changed = jobs.filter((j): j is JobRecord => j !== undefined);
     if (changed.length > 0) deps.publish(changed.map(forUi));
     deps.publishQueue(queueState());
@@ -407,6 +411,7 @@ export function createDownloads(deps: DownloadsDeps): Downloads {
     let job: JobRecord = queued;
     /** A state change: written, then published with the queue. */
     const save = (patch: JobPatch): void => {
+      if (stopped) return;
       job = store.set(id, patch) ?? { ...job, ...patch };
       live.set(id, job);
       emit([job]);
@@ -429,6 +434,7 @@ export function createDownloads(deps: DownloadsDeps): Downloads {
     const host = new URL(url).hostname;
     const nextRun = async (): Promise<void> => {
       await acquire();
+      signal.throwIfAborted();
       deps.record({
         at: Date.now(),
         host,
@@ -446,7 +452,7 @@ export function createDownloads(deps: DownloadsDeps): Downloads {
     /** Where a failure leaves the job: back in the queue, or ended with `patch`'s state. */
     const end = (e: AppError, patch: JobPatch = {}): void => {
       const reason: unknown = signal.aborted && !filed ? signal.reason : null;
-      if (reason === QUIT) return;
+      if (stopped || reason === QUIT) return;
       if (reason === INTERRUPT) {
         emit([store.requeue(id, { keep: true })]);
         return;
@@ -630,7 +636,7 @@ export function createDownloads(deps: DownloadsDeps): Downloads {
       );
     } finally {
       live.delete(id);
-      store.setLog(id, lines);
+      if (!stopped) store.setLog(id, lines);
       await rm(staging, { recursive: true, force: true }).catch(() => undefined);
     }
   }
@@ -699,6 +705,7 @@ export function createDownloads(deps: DownloadsDeps): Downloads {
     }),
     log: (id) => store.log(id),
     settingChanged(id) {
+      if (stopped) return;
       if (id === 'downloads.paused' || id === 'network.offline') {
         if (settings.get('downloads.paused') || settings.get('network.offline')) interrupt();
       }
@@ -708,6 +715,7 @@ export function createDownloads(deps: DownloadsDeps): Downloads {
       }
     },
     stop() {
+      stopped = true;
       scheduler.stop(QUIT);
     },
   };
