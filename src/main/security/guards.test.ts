@@ -30,19 +30,22 @@ describe('openExternalSafe', () => {
 });
 
 describe('isPermissionAllowed (deny by default)', () => {
-  it('allows only the per-window allowlist from the app origin', () => {
-    expect(isPermissionAllowed('engine', 'speaker-selection', 'request', APP_ORIGIN)).toBe(true);
-    expect(isPermissionAllowed('ui', 'local-fonts', 'request', APP_ORIGIN)).toBe(true);
+  it('allows only the per-window allowlist from the app origin (ADR-011)', () => {
+    expect(isPermissionAllowed('engine', 'speaker-selection', 'check', APP_ORIGIN)).toBe(true);
+    expect(isPermissionAllowed('ui', 'local-fonts', 'check', APP_ORIGIN)).toBe(true);
   });
 
   it.each([
     ['ui', 'media', 'request', APP_ORIGIN],
     ['engine', 'media', 'request', APP_ORIGIN],
+    ['engine', 'media', 'check', APP_ORIGIN],
+    ['engine', 'speaker-selection', 'request', APP_ORIGIN],
+    ['ui', 'local-fonts', 'request', APP_ORIGIN],
     ['tasks', 'local-fonts', 'request', APP_ORIGIN],
     ['mini', 'notifications', 'check', APP_ORIGIN],
-    ['ui', 'local-fonts', 'request', 'https://evil.example'],
-    ['engine', 'speaker-selection', 'request', 'null'],
-    [undefined, 'local-fonts', 'request', APP_ORIGIN],
+    ['ui', 'local-fonts', 'check', 'https://evil.example'],
+    ['engine', 'speaker-selection', 'check', 'null'],
+    [undefined, 'local-fonts', 'check', APP_ORIGIN],
   ] as const)('denies %s %s (%s) from %s', (kind, permission, mode, origin) => {
     expect(isPermissionAllowed(kind, permission, mode, origin)).toBe(false);
   });

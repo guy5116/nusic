@@ -138,3 +138,25 @@ test('a packaged build ignores the dev origin', async () => {
     await packaged.close();
   }
 });
+
+test('the engine lists labeled outputs, never microphones, and getUserMedia fails (ADR-011)', async () => {
+  const engine = await engineWindow(app);
+  const result = await engine.evaluate(async () => {
+    const devices = await navigator.mediaDevices.enumerateDevices();
+    let gum = 'resolved';
+    try {
+      const s = await navigator.mediaDevices.getUserMedia({ audio: true });
+      s.getTracks().forEach((t) => {
+        t.stop();
+      });
+    } catch (e) {
+      gum = (e as Error).name;
+    }
+    return {
+      labeledInputs: devices.filter((d) => d.kind === 'audioinput' && d.label !== '').length,
+      gum,
+    };
+  });
+  expect(result.labeledInputs).toBe(0);
+  expect(result.gum).toBe('NotAllowedError');
+});
