@@ -1,6 +1,7 @@
 // The one typed IPC contract (architecture.md §4). Preload APIs are generated from it, and main
 // validates every request against it. `windows` is each channel's per-window allowlist.
 import { z } from 'zod';
+import { DeckReportSchema, QueueSnapshotSchema, TrackSummarySchema } from '../player';
 import type { Result } from '../result';
 import type { WindowKind } from '../windows';
 
@@ -78,6 +79,16 @@ export const requests = {
   'settings.reset': { input: z.object({ id }), output: empty, windows: ['ui'] },
   'diagnostics.get': { input: empty, output: DiagnosticsSchema, windows: ['ui'] },
   'about.licenses': { input: empty, output: NoticesSchema, windows: ['ui'] },
+  /** The queue as the UI mirrors it; later changes arrive as `player.changed`. */
+  'player.snapshot': { input: empty, output: QueueSnapshotSchema, windows: ['ui', 'mini'] },
+  /** The engine's deck state: on play, pause, seek, end, error, volume, and every 5 s. */
+  'player.report': { input: DeckReportSchema, output: empty, windows: ['engine'] },
+  /** Display metadata by track ID; unknown IDs are left out. */
+  'library.trackSummaries': {
+    input: z.object({ ids: z.array(z.number().int().positive()).max(500) }),
+    output: z.object({ tracks: z.array(TrackSummarySchema) }),
+    windows: ['ui', 'mini'],
+  },
 } as const satisfies Record<string, RequestDef>;
 
 export const events = {
@@ -91,6 +102,26 @@ export const events = {
     windows: ['ui', 'mini', 'engine'],
   },
   'app.notice': { payload: NoticeSchema, windows: ['ui'] },
+  'player.changed': { payload: QueueSnapshotSchema, windows: ['ui', 'mini'] },
+  /** Main tells the engine which track to load; `seq` comes back in every report. */
+  'player.load': {
+    payload: z.object({
+      seq: z.number().int().nonnegative(),
+      trackId: z.number().int().positive().nullable(),
+      position: z.number().nonnegative(),
+      play: z.boolean(),
+    }),
+    windows: ['engine'],
+  },
+  /** Output state for a (re)started engine: restored volume and mute, and the device cap. */
+  'player.output': {
+    payload: z.object({
+      volume: z.number().min(0).max(1),
+      muted: z.boolean(),
+      cap: z.number().min(0).max(1),
+    }),
+    windows: ['engine'],
+  },
 } as const satisfies Record<string, EventDef>;
 
 export type Requests = typeof requests;

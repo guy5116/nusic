@@ -1,0 +1,239 @@
+// Main's player (architecture.md §8, §10): owns the queue, tells the engine what to load,
+// mirrors the queue to the UI, persists the session, and restores it after an engine crash.
+// The engine owns the live deck (play state, position, volume) and reports it back (ADR-040).
+import { z } from 'zod';
+import type { EventPayload } from '../../shared/ipc/contract';
+import {
+  UP_NEXT_LIMIT,
+  type ContextSource,
+  type DeckReport,
+  type QueueSnapshot,
+  type Repeat,
+} from '../../shared/player';
+import { onMainCommand } from '../commands/dispatcher';
+import * as q from './queue';
+
+/** The deck part of the session, saved on every report. */
+export const DeckMemoSchema = z.object({
+  trackId: z.number().int().positive().nullable(),
+  position: z.number().nonnegative(),
+  volume: z.number().min(0).max(1),
+  muted: z.boolean(),
+});
+export type DeckMemo = z.output<typeof DeckMemoSchema>;
+
+export interface PlayerDeps {
+  load(p: EventPayload<'player.load'>): void;
+  output(p: EventPayload<'player.output'>): void;
+  publish(s: QueueSnapshot): void;
+  saveQueue(s: q.QueueState): void;
+  saveDeck(d: DeckMemo): void;
+  notify(n: EventPayload<'app.notice'>): void;
+  clearManualOnActivate(): boolean;
+  volumeCap(): number;
+  now(): number;
+  rng: q.Rng;
+}
+
+/** Consecutive unplayable tracks before auto-advance gives up. */
+const MAX_FAILURES = 3;
+
+export class Player {
+  private queue = q.emptyQueue();
+  private seq = 0;
+  private deck = { trackId: null as number | null, position: 0, at: 0, playing: false };
+  private volume = 1;
+  private muted = false;
+  private resumeOnReady = false;
+  private failures = 0;
+
+  constructor(private readonly deps: PlayerDeps) {}
+
+  /** Session restore: everything comes back, always paused (architecture.md §8). */
+  restore(queue: q.QueueState | null, deck: DeckMemo | null): void {
+    if (queue && q.isConsistent(queue)) this.queue = queue;
+    if (!deck) return;
+    this.volume = deck.volume;
+    this.muted = deck.muted;
+    if (deck.trackId !== null && deck.trackId === this.queue.current?.trackId)
+      this.deck.position = deck.position;
+  }
+
+  snapshot(): QueueSnapshot {
+    return q.snapshot(this.queue, UP_NEXT_LIMIT);
+  }
+
+  /** Seconds into the current track, extrapolated from the last report while playing. */
+  position(): number {
+    const d = this.deck;
+    return d.playing ? d.position + (this.deps.now() - d.at) / 1000 : d.position;
+  }
+
+  /** A (re)loaded engine gets the output state and the current track; after a crash it resumes once. */
+  engineReady(): void {
+    this.deps.output({ volume: this.volume, muted: this.muted, cap: this.deps.volumeCap() });
+    const play = this.resumeOnReady;
+    this.resumeOnReady = false;
+    this.load(this.queue.current?.trackId ?? null, this.position(), play);
+  }
+
+  /** The engine died. A second crash within 60 s (`repeated`) stays paused. */
+  engineGone(repeated: boolean): void {
+    const { playing, trackId } = this.deck;
+    this.deck = { ...this.deck, position: this.position(), playing: false };
+    this.resumeOnReady = playing && trackId !== null && !repeated;
+  }
+
+  report(r: DeckReport): void {
+    const { state } = r;
+    const outputChanged = state.volume !== this.volume || state.muted !== this.muted;
+    this.volume = state.volume;
+    this.muted = state.muted;
+    // Reports for an earlier load (a track that ended just as the user skipped) are stale.
+    if (r.seq !== this.seq) {
+      if (outputChanged) this.saveDeck();
+      return;
+    }
+    const intended = this.deck.playing;
+    this.deck = {
+      trackId: state.trackId,
+      position: state.position,
+      at: this.deps.now(),
+      playing: state.playing,
+    };
+    this.saveDeck();
+    if (r.event === 'ended') this.apply(q.next(this.queue, { auto: true, rng: this.deps.rng }));
+    else if (r.event === 'error') this.failed(intended);
+    else if (state.playing) this.failures = 0;
+  }
+
+  /** An unplayable track: say so, and skip it only if it was meant to be playing. */
+  private failed(intended: boolean): void {
+    this.deps.notify({ level: 'warning', messageKey: 'notice.player.unplayable' });
+    if (!intended) return;
+    if (++this.failures >= MAX_FAILURES) {
+      this.failures = 0;
+      return;
+    }
+    this.apply(q.next(this.queue, { auto: false, rng: this.deps.rng }));
+  }
+
+  // Commands (architecture.md §5, §8).
+
+  activate(source: ContextSource, trackIds: readonly number[], index: number): void {
+    const opts = { clearManual: this.deps.clearManualOnActivate(), rng: this.deps.rng };
+    this.apply({ state: q.activate(this.queue, source, trackIds, index, opts), action: 'play' });
+  }
+
+  next(): void {
+    this.apply(q.next(this.queue, { auto: false, rng: this.deps.rng }));
+  }
+
+  previous(): void {
+    this.apply(q.previous(this.queue, this.position()));
+  }
+
+  shuffle(on: boolean | undefined): void {
+    this.setQueue(q.setShuffle(this.queue, on ?? !this.queue.shuffle, this.deps.rng));
+  }
+
+  repeat(mode: Repeat | undefined): void {
+    this.setQueue(q.setRepeat(this.queue, mode));
+  }
+
+  enqueue(trackIds: readonly number[], front: boolean): void {
+    const s = front ? q.playNext(this.queue, trackIds) : q.addToQueue(this.queue, trackIds);
+    if (s.current) {
+      this.setQueue(s);
+      return;
+    }
+    // Nothing loaded yet: load the first queued track, paused.
+    const step = q.next(s, { auto: false, rng: this.deps.rng });
+    this.setQueue(step.state);
+    this.load(step.state.current?.trackId ?? null, 0, false);
+  }
+
+  remove(keys: readonly string[]): void {
+    this.setQueue(q.remove(this.queue, keys));
+  }
+
+  move(keys: readonly string[], target: { key: string; position: 'before' | 'after' }): void {
+    this.setQueue(q.move(this.queue, keys, target));
+  }
+
+  clear(): void {
+    this.setQueue(q.clear(this.queue));
+  }
+
+  /** Library removal (1.1 calls this): dropped from the queue; a playing track finishes. */
+  dropTracks(trackIds: ReadonlySet<number>): void {
+    this.setQueue(q.dropTracks(this.queue, trackIds));
+  }
+
+  private apply({ state, action }: q.Step): void {
+    this.setQueue(state);
+    const id = state.current?.trackId ?? null;
+    if (action === 'play' || action === 'restart') this.load(id, 0, true);
+    else if (action === 'stop') this.load(id, 0, false);
+  }
+
+  private load(trackId: number | null, position: number, play: boolean): void {
+    this.seq += 1;
+    this.deck = { trackId, position, at: this.deps.now(), playing: play };
+    this.deps.load({ seq: this.seq, trackId, position, play });
+    this.saveDeck();
+  }
+
+  private setQueue(s: q.QueueState): void {
+    if (s === this.queue) return;
+    this.queue = s;
+    this.deps.saveQueue(s);
+    this.deps.publish(this.snapshot());
+  }
+
+  private saveDeck(): void {
+    this.deps.saveDeck({
+      trackId: this.deck.trackId,
+      position: this.position(),
+      volume: this.volume,
+      muted: this.muted,
+    });
+  }
+}
+
+/** Main-target player commands; transport commands go straight to the engine (ADR-040). */
+export function registerPlayerCommands(player: Player): void {
+  onMainCommand('playback.playTrack', ({ trackId }) => {
+    player.activate({ kind: 'tracks', name: '' }, [trackId], 0);
+  });
+  onMainCommand('queue.playContext', ({ source, trackIds, index }) => {
+    player.activate(source, trackIds, index);
+  });
+  onMainCommand('queue.next', () => {
+    player.next();
+  });
+  onMainCommand('queue.previous', () => {
+    player.previous();
+  });
+  onMainCommand('queue.playNext', ({ trackIds }) => {
+    player.enqueue(trackIds, true);
+  });
+  onMainCommand('queue.add', ({ trackIds }) => {
+    player.enqueue(trackIds, false);
+  });
+  onMainCommand('queue.remove', ({ keys }) => {
+    player.remove(keys);
+  });
+  onMainCommand('queue.move', ({ keys, target }) => {
+    player.move(keys, target);
+  });
+  onMainCommand('queue.clear', () => {
+    player.clear();
+  });
+  onMainCommand('player.shuffle', ({ on }) => {
+    player.shuffle(on);
+  });
+  onMainCommand('player.repeat', ({ mode }) => {
+    player.repeat(mode);
+  });
+}

@@ -324,9 +324,7 @@ function apply(s: QueueState, o: Op, r: Rng): QueueState {
     case 'move': {
       const from = keys[o.pick % (keys.length || 1)];
       const to = keys[o.to % (keys.length || 1)];
-      return from && to
-        ? move(s, [from], { key: to, position: o.after ? 'after' : 'before' })
-        : s;
+      return from && to ? move(s, [from], { key: to, position: o.after ? 'after' : 'before' }) : s;
     }
     case 'drop':
       return dropTracks(s, new Set(o.ids));

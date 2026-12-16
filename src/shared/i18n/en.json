@@ -2,7 +2,10 @@
   "cmd": {
     "playback": {
       "toggle": "Play / pause",
-      "playTrack": "Play track"
+      "playTrack": "Play track",
+      "play": "Play",
+      "pause": "Pause",
+      "stop": "Stop"
     },
     "window": {
       "show": "Show window",
@@ -21,6 +24,24 @@
     },
     "view": {
       "toggleQueue": "Show / hide Up Next"
+    },
+    "player": {
+      "seek": "Seek",
+      "volume": "Set volume",
+      "toggleMute": "Mute / unmute",
+      "shuffle": "Shuffle on / off",
+      "repeat": "Repeat: off, all, one"
+    },
+    "queue": {
+      "next": "Next track",
+      "previous": "Previous track",
+      "clear": "Clear Up Next",
+      "playContext": "Play from list",
+      "playNext": "Play next",
+      "add": "Add to queue",
+      "remove": "Remove from queue",
+      "move": "Move in queue",
+      "saveAsPlaylist": "Save queue as playlist"
     }
   },
   "set": {
@@ -39,6 +60,10 @@
     "volumeCap": {
       "label": "Volume limit",
       "desc": "Maximum volume for this output device."
+    },
+    "clearQueueOnPlay": {
+      "label": "Clear queue when playing a list",
+      "desc": "Playing a track from a list also clears the songs you queued yourself."
     }
   },
   "titlebar": {
@@ -96,6 +121,9 @@
     },
     "engine": {
       "crashed": "The audio engine stopped unexpectedly twice. Playback is paused."
+    },
+    "player": {
+      "unplayable": "Nusic couldn’t play a track. The file may be missing, damaged or in a format this version doesn’t support."
     }
   },
   "dialog": {
@@ -158,7 +186,15 @@
     "next": "Next",
     "position": "Position",
     "volume": "Volume",
-    "queue": "Up next"
+    "queue": "Up next",
+    "pause": "Pause",
+    "shuffle": "Shuffle",
+    "repeatOff": "Repeat off",
+    "repeatAll": "Repeat all",
+    "repeatOne": "Repeat one",
+    "mute": "Mute",
+    "unknownTrack": "Unknown track",
+    "unknownArtist": "Unknown artist"
   },
   "gallery": {
     "title": "Controls",
@@ -187,5 +223,26 @@
     "thirdPartyBody": "Nusic is built on these open-source packages. Select one to read its license.",
     "chromium": "Chromium’s license notices ship next to the Nusic program file, in LICENSES.chromium.html.",
     "close": "Close"
+  },
+  "queue": {
+    "title": "Up next",
+    "nowPlaying": "Now playing",
+    "manual": "Next in queue",
+    "from": "Next from {{context}}",
+    "playingFrom": "Playing from {{context}}",
+    "more_one": "And {{count}} more track",
+    "more_other": "And {{count}} more tracks",
+    "remove": "Remove {{title}} from the queue",
+    "reorder": "Move {{title}}",
+    "clear": "Clear",
+    "saveAsPlaylist": "Save as playlist",
+    "context": {
+      "view": "{{name}}",
+      "album": "{{name}}",
+      "artist": "{{name}}",
+      "playlist": "{{name}}",
+      "search": "search results for “{{name}}”",
+      "tracks": "selected tracks"
+    }
   }
 }

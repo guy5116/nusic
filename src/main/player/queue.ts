@@ -102,7 +102,13 @@ export function activate(
 ): QueueState {
   const identity = tracks.map((_, i) => i);
   const order = s.shuffle
-    ? [start, ...shuffled(identity.filter((i) => i !== start), opts.rng)]
+    ? [
+        start,
+        ...shuffled(
+          identity.filter((i) => i !== start),
+          opts.rng,
+        ),
+      ]
     : identity;
   // Old history points into the old context, so it is kept as plain tracks.
   const detach = (p: Playable): Playable => ({ trackId: p.trackId, ci: null });
@@ -287,7 +293,12 @@ export function move(
   }
   const cut = s.index + 1;
   const upcoming = s.order.slice(cut);
-  const tail = reorder(upcoming, (ci) => cis.has(ci), upcoming.find((ci) => ci === t), after);
+  const tail = reorder(
+    upcoming,
+    (ci) => cis.has(ci),
+    upcoming.find((ci) => ci === t),
+    after,
+  );
   return { ...s, order: [...s.order.slice(0, cut), ...tail] };
 }
 

@@ -40,6 +40,7 @@ import {
   openDatabase,
   type Opened,
 } from './db/database';
+import { trackSummaries } from './db/summaries';
 import { fixtureResolver } from './dev-fixtures';
 import { APP_VERSION, FLAVOR } from './flavor';
 import { emit, registerIpc } from './ipc/router';
@@ -48,6 +49,9 @@ import { cspFor, kindForPath } from './security/csp';
 import { installNavigationGuards, installPermissionHandlers } from './security/guards';
 import { createMediaProtocolHandler, type MediaResolver } from './security/media-protocol';
 import { allowedOrigins, devServerUrl } from './security/origins';
+import { DeckMemoSchema, Player, registerPlayerCommands } from './player/player';
+import { QueueStateSchema } from './player/queue';
+import { jsonFile } from './player/session';
 import { installFatalHandlers, watchEngine, watchUi } from './recovery';
 import { linuxPasswordStore, SecretStore } from './secrets';
 import { deviceSettingsBackend, librarySettingsBackend } from './settings/db-backends';
@@ -94,6 +98,7 @@ const pending: Record<'ui' | 'engine', { id: string; args: unknown }[]> = { ui: 
 let settings: SettingsStore;
 let secrets: SecretStore;
 let database: Opened;
+let player: Player;
 let quitting = false;
 const notices: EventPayload<'app.notice'>[] = [];
 const DEVICE_KEY = 'default'; // the engine reports real output devices from 4.3
@@ -197,6 +202,33 @@ async function start(): Promise<void> {
   );
   await settings.load();
 
+  const queueFile = jsonFile(join(userData, 'session', 'queue.json'), QueueStateSchema);
+  const deckFile = jsonFile(join(userData, 'session', 'deck.json'), DeckMemoSchema);
+  player = new Player({
+    load: (p) => {
+      emit('player.load', p);
+    },
+    output: (p) => {
+      emit('player.output', p);
+    },
+    publish: (s) => {
+      emit('player.changed', s);
+    },
+    saveQueue: (s) => {
+      queueFile.write(s);
+    },
+    saveDeck: (d) => {
+      deckFile.write(d);
+    },
+    notify,
+    clearManualOnActivate: () => settings.get('playback.clearQueueOnPlay'),
+    volumeCap: () => settings.get('device.volumeCap'),
+    now: Date.now,
+    rng: Math.random,
+  });
+  player.restore(await queueFile.read(), await deckFile.read());
+  registerPlayerCommands(player);
+
   registerIpc({
     'app.info': () =>
       ok({
@@ -249,6 +281,12 @@ async function start(): Promise<void> {
         },
       });
     },
+    'player.snapshot': () => ok(player.snapshot()),
+    'player.report': (input) => {
+      player.report(input);
+      return ok({});
+    },
+    'library.trackSummaries': (input) => ok({ tracks: trackSummaries(sqlite, input.ids) }),
   });
 
   setDispatchTransport({ forward, showUi });
@@ -281,8 +319,9 @@ async function start(): Promise<void> {
       track('engine', engine);
       return engine;
     },
-    () => {
-      notify({ level: 'error', messageKey: 'notice.engine.crashed' });
+    (repeated) => {
+      player.engineGone(repeated);
+      if (repeated) notify({ level: 'error', messageKey: 'notice.engine.crashed' });
     },
   );
   openUi();
@@ -311,6 +350,8 @@ function track(kind: 'ui' | 'engine', win: BrowserWindow): void {
   });
   wc.on('did-finish-load', () => {
     ready.add(kind);
+    // The engine gets its track before any queued transport command (crash recovery, §10).
+    if (kind === 'engine') player.engineReady();
     for (const c of pending[kind].splice(0)) wc.send(EVENT_CHANNEL, 'commands.run', c);
     if (kind === 'ui') for (const n of notices.splice(0)) wc.send(EVENT_CHANNEL, 'app.notice', n);
     brokerEnginePort();

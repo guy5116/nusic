@@ -1,5 +1,6 @@
 // Command registry metadata (architecture.md §5). Handlers live in the owning process.
 import { z } from 'zod';
+import { CONTEXT_MAX, ContextSourceSchema, QueueKeySchema, RepeatSchema } from './player';
 
 export type CommandTarget = 'main' | 'engine' | 'ui';
 export type CommandOrigin =
@@ -38,7 +39,21 @@ const nav = z.object({
     .max(200),
 });
 
-export const commandList = [
+const trackIds = z.array(z.number().int().positive()).min(1).max(CONTEXT_MAX);
+const queueKeys = z.array(QueueKeySchema).min(1).max(1000);
+/** Seconds; `to` is absolute, `by` relative. */
+const seek = z.union([
+  z.object({ to: z.number().min(0).max(86_400) }),
+  z.object({ by: z.number().min(-86_400).max(86_400) }),
+]);
+/** Slider value 0..1 (the engine applies the perceptual curve and the device cap). */
+const volume = z.union([
+  z.object({ to: z.number().min(0).max(1) }),
+  z.object({ by: z.number().min(-1).max(1) }),
+]);
+
+/** Transport and queue commands (architecture.md §5, §8). */
+const player = [
   defineCommand({
     id: 'playback.toggle',
     titleKey: 'cmd.playback.toggle',
@@ -48,13 +63,167 @@ export const commandList = [
     needsVisibleUi: false,
   }),
   defineCommand({
-    id: 'playback.playTrack',
-    titleKey: 'cmd.playback.playTrack',
-    args: z.object({ trackId: z.number().int().positive() }),
+    id: 'playback.play',
+    titleKey: 'cmd.playback.play',
+    args: none,
     target: 'engine',
     when: 'always',
     needsVisibleUi: false,
   }),
+  defineCommand({
+    id: 'playback.pause',
+    titleKey: 'cmd.playback.pause',
+    args: none,
+    target: 'engine',
+    when: 'always',
+    needsVisibleUi: false,
+  }),
+  defineCommand({
+    id: 'playback.stop',
+    titleKey: 'cmd.playback.stop',
+    args: none,
+    target: 'engine',
+    when: 'always',
+    needsVisibleUi: false,
+  }),
+  defineCommand({
+    id: 'playback.playTrack',
+    titleKey: 'cmd.playback.playTrack',
+    args: z.object({ trackId: z.number().int().positive() }),
+    target: 'main',
+    when: 'always',
+    needsVisibleUi: false,
+  }),
+  defineCommand({
+    id: 'player.seek',
+    titleKey: 'cmd.player.seek',
+    args: seek,
+    target: 'engine',
+    when: 'always',
+    needsVisibleUi: false,
+  }),
+  defineCommand({
+    id: 'player.volume',
+    titleKey: 'cmd.player.volume',
+    args: volume,
+    target: 'engine',
+    when: 'always',
+    needsVisibleUi: false,
+  }),
+  defineCommand({
+    id: 'player.toggleMute',
+    titleKey: 'cmd.player.toggleMute',
+    args: none,
+    target: 'engine',
+    when: 'always',
+    needsVisibleUi: false,
+  }),
+  defineCommand({
+    id: 'player.shuffle',
+    titleKey: 'cmd.player.shuffle',
+    /** Omitted: toggle. */
+    args: z.object({ on: z.boolean().optional() }),
+    target: 'main',
+    when: 'always',
+    needsVisibleUi: false,
+  }),
+  defineCommand({
+    id: 'player.repeat',
+    titleKey: 'cmd.player.repeat',
+    /** Omitted: cycle off → all → one. */
+    args: z.object({ mode: RepeatSchema.optional() }),
+    target: 'main',
+    when: 'always',
+    needsVisibleUi: false,
+  }),
+  defineCommand({
+    id: 'queue.next',
+    titleKey: 'cmd.queue.next',
+    args: none,
+    target: 'main',
+    when: 'always',
+    needsVisibleUi: false,
+  }),
+  defineCommand({
+    id: 'queue.previous',
+    titleKey: 'cmd.queue.previous',
+    args: none,
+    target: 'main',
+    when: 'always',
+    needsVisibleUi: false,
+  }),
+  defineCommand({
+    id: 'queue.clear',
+    titleKey: 'cmd.queue.clear',
+    args: none,
+    target: 'main',
+    when: 'always',
+    needsVisibleUi: false,
+  }),
+  defineCommand({
+    id: 'queue.playContext',
+    titleKey: 'cmd.queue.playContext',
+    // Activating a track in a list: the list as displayed becomes the context.
+    args: z
+      .object({
+        source: ContextSourceSchema,
+        trackIds,
+        index: z.number().int().nonnegative(),
+      })
+      .refine((a) => a.index < a.trackIds.length),
+    target: 'main',
+    when: 'always',
+    needsVisibleUi: false,
+  }),
+  defineCommand({
+    id: 'queue.playNext',
+    titleKey: 'cmd.queue.playNext',
+    args: z.object({ trackIds }),
+    target: 'main',
+    when: 'always',
+    needsVisibleUi: false,
+  }),
+  defineCommand({
+    id: 'queue.add',
+    titleKey: 'cmd.queue.add',
+    args: z.object({ trackIds }),
+    target: 'main',
+    when: 'always',
+    needsVisibleUi: false,
+  }),
+  defineCommand({
+    id: 'queue.remove',
+    titleKey: 'cmd.queue.remove',
+    args: z.object({ keys: queueKeys }),
+    target: 'main',
+    when: 'always',
+    needsVisibleUi: false,
+  }),
+  defineCommand({
+    id: 'queue.move',
+    titleKey: 'cmd.queue.move',
+    args: z.object({
+      keys: queueKeys,
+      target: z.object({ key: QueueKeySchema, position: z.enum(['before', 'after']) }),
+    }),
+    target: 'main',
+    when: 'always',
+    needsVisibleUi: false,
+  }),
+  defineCommand({
+    // Registered now; the handler arrives with playlists in 1.6, so dispatch answers
+    // CMD_NO_HANDLER and the Up Next button stays disabled until then.
+    id: 'queue.saveAsPlaylist',
+    titleKey: 'cmd.queue.saveAsPlaylist',
+    args: none,
+    target: 'main',
+    when: 'always',
+    needsVisibleUi: false,
+  }),
+] as const;
+
+export const commandList = [
+  ...player,
   defineCommand({
     id: 'window.show',
     titleKey: 'cmd.window.show',

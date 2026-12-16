@@ -27,14 +27,18 @@ describe('dispatch', () => {
   });
 
   it('forwards engine commands and rejects invalid args', async () => {
-    expect((await dispatch('playback.playTrack', { trackId: 3 }, 'palette')).ok).toBe(true);
-    expect(forwarded.at(-1)).toEqual({
-      target: 'engine',
-      id: 'playback.playTrack',
-      args: { trackId: 3 },
-    });
-    const bad = await dispatch('playback.playTrack', { trackId: '../x' }, 'palette');
-    expect(bad).toMatchObject({ ok: false, error: { code: 'CMD_INVALID_ARGS' } });
+    expect((await dispatch('player.seek', { by: -5 }, 'mpris')).ok).toBe(true);
+    expect(forwarded.at(-1)).toEqual({ target: 'engine', id: 'player.seek', args: { by: -5 } });
+    for (const [id, args] of [
+      ['playback.playTrack', { trackId: '../x' }],
+      ['player.volume', { to: 2 }],
+      ['player.seek', { to: Number.POSITIVE_INFINITY }],
+      ['queue.remove', { keys: ['../1'] }],
+      ['queue.playContext', { source: { kind: 'album', name: 'A' }, trackIds: [1], index: 1 }],
+    ] as const) {
+      const bad = await dispatch(id, args, 'palette');
+      expect(bad).toMatchObject({ ok: false, error: { code: 'CMD_INVALID_ARGS' } });
+    }
   });
 
   it('opens the UI for ui commands that need it', async () => {

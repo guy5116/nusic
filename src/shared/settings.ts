@@ -39,6 +39,15 @@ export const settingList = [
     descriptionKey: 'set.crossfade.desc',
   }),
   defineSetting({
+    id: 'playback.clearQueueOnPlay',
+    schema: z.boolean(),
+    default: false,
+    scope: 'profile',
+    category: 'playback',
+    labelKey: 'set.clearQueueOnPlay.label',
+    descriptionKey: 'set.clearQueueOnPlay.desc',
+  }),
+  defineSetting({
     id: 'library.namingTemplate',
     schema: z.string().min(1).max(500),
     default: '{albumartist|artist}/{album}/{discprefix}{track:02} - {title}.{ext}',

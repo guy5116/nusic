@@ -5,8 +5,14 @@ import { logger } from './util/logger';
 
 const log = logger('recovery');
 
-/** Engine crash: recreate it. Two crashes within 60 s stay paused and tell the user. */
-export function watchEngine(create: () => BrowserWindow, onSecondCrash: () => void): void {
+/**
+ * Engine crash: recreate it. `onCrash` runs before the new window exists; `repeated` is a second
+ * crash within 60 s, which stays paused and tells the user. The player restores queue and position.
+ */
+export function watchEngine(
+  create: () => BrowserWindow,
+  onCrash: (repeated: boolean) => void,
+): void {
   let lastCrash = 0;
   const attach = (win: BrowserWindow): void => {
     win.webContents.on('render-process-gone', (_e, details) => {
@@ -16,8 +22,8 @@ export function watchEngine(create: () => BrowserWindow, onSecondCrash: () => vo
       lastCrash = now;
       log.error('engine process gone', details.reason, repeated ? '(repeated)' : '');
       if (!win.isDestroyed()) win.destroy();
+      onCrash(repeated);
       attach(create());
-      if (repeated) onSecondCrash();
     });
   };
   attach(create());
