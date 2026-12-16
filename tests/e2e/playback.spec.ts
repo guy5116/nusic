@@ -388,7 +388,8 @@ test('Up Next lists the queue with its context, and removes and reorders entries
 // Seek accuracy on the MediaElementDeck (ADR-018; phase 1 exit criteria, testing.md §4). Each
 // second of the seek set starts a burst whose frequency names the second, so the audible position
 // after a seek is known exactly; it is compared with currentTime, relative to the WAV reference.
-const SEEK_TARGETS = [0.5, 10.25, 30.75, 95.1, SEEK_SECONDS - 1.2];
+// The last target leaves two bursts before the end: one burst has no spread to expose a glitch.
+const SEEK_TARGETS = [0.5, 10.25, 30.75, 95.1, SEEK_SECONDS - 2.4];
 /** Allowed |currentTime − audible position| in seconds; null: unbounded, checked for errors only. */
 const SEEK_BOUND: Record<string, number | null> = {
   'seek.wav': 0.01,
@@ -485,17 +486,24 @@ async function seekOffsets(
     rec.on = true;
   });
   await run(ui, 'playback.play', {});
-  await engine.evaluate(async (want) => {
-    const rec = (window as unknown as { seekRecorder: Recorder }).seekRecorder;
-    const sr = window.nusicEngineDebug.tap().context.sampleRate;
-    const deadline = performance.now() + 2_000 * want + 2_000;
-    for (;;) {
-      const played = rec.meta.filter((m) => !m[2]).length;
-      const ended = played > 0 && window.nusicEngineDebug.state().paused;
-      if (played * 1024 >= want * sr || ended || performance.now() > deadline) break;
-      await new Promise((r) => setTimeout(r, 20));
-    }
-  }, seconds);
+  await engine.evaluate(
+    async ([want, from]) => {
+      const rec = (window as unknown as { seekRecorder: Recorder }).seekRecorder;
+      const sr = window.nusicEngineDebug.tap().context.sampleRate;
+      const deadline = performance.now() + 2_000 * want + 2_000;
+      for (;;) {
+        const played = rec.meta.filter((m) => !m[2]).length;
+        const s = window.nusicEngineDebug.state();
+        const ended = played > 0 && s.paused;
+        // Unpaused blocks count from play(), before a slow media pipeline delivers audio; the
+        // element's clock only moves once it does.
+        const heard = played * 1024 >= want * sr && s.currentTime - from >= want;
+        if (heard || ended || performance.now() > deadline) break;
+        await new Promise((r) => setTimeout(r, 20));
+      }
+    },
+    [seconds, target] as const,
+  );
   await run(ui, 'playback.pause', {});
   const { onsets, played } = await engine.evaluate(
     ([freqs, from]) => {
@@ -590,8 +598,8 @@ test('seeking lands within each format class’s bound (ADR-018)', async () => {
     const played = new Map<string, number[]>(seekFiles.map((f) => [f, []]));
     const margins = new Map<string, number[]>(seekFiles.map((f) => [f, []]));
     for (const target of SEEK_TARGETS) {
-      // At least two bursts (testing.md §4), except before the end, where only one is left.
-      const needed = SEEK_SECONDS - target > 2.2 ? 2 : 1;
+      // Two bursts at every target (testing.md §4); a single one is never enough (ADR-045).
+      const needed = 2;
       for (const [n, file] of seekFiles.entries()) {
         let r = await seekOffsets(ui, engine, file, target);
         const spread = Math.max(...r.offsets) - Math.min(...r.offsets);
