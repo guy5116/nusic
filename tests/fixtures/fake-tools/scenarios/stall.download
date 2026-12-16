@@ -1,0 +1,7 @@
+# The captured download (ok.download), stalled after its first progress lines with a partial
+# file in staging: a cancel or the stall timer ends it.
+audio musopen-chopin⧸nusic-stall.mp3.part
+out NUSIC_PROGRESS {"status": "downloading", "downloaded_bytes": 1024, "total_bytes": 730560, "tmpfilename": "@STAGING@/.tmp/musopen-chopin⧸Prelude Op. 28 no. 14.mp3.mp3.part", "filename": "@STAGING@/.tmp/musopen-chopin⧸Prelude Op. 28 no. 14.mp3.mp3", "eta": null, "speed": null, "elapsed": 0.776031494140625, "ctx_id": null, "_eta_str": "Unknown", "_speed_str": " Unknown B/s", "_percent": 0.1401664476565922, "_percent_str": "  0.1%", "_total_bytes_str": " 713.44KiB", "_total_bytes_estimate_str": "       N/A", "_downloaded_bytes_str": "   1.00KiB", "_elapsed_str": "00:00:00", "_default_template": "  0.1% of  713.44KiB at  Unknown B/s ETA Unknown"}
+out NUSIC_PROGRESS {"status": "downloading", "downloaded_bytes": 523264, "total_bytes": 730560, "tmpfilename": "@STAGING@/.tmp/musopen-chopin⧸Prelude Op. 28 no. 14.mp3.mp3.part", "filename": "@STAGING@/.tmp/musopen-chopin⧸Prelude Op. 28 no. 14.mp3.mp3", "eta": 0, "speed": 1928114.411743363, "elapsed": 1.0472991466522217, "ctx_id": null, "_eta_str": "00:00", "_speed_str": "   1.84MiB/s", "_percent": 71.62505475251862, "_percent_str": " 71.6%", "_total_bytes_str": " 713.44KiB", "_total_bytes_estimate_str": "       N/A", "_downloaded_bytes_str": " 511.00KiB", "_elapsed_str": "00:00:01", "_default_template": " 71.6% of  713.44KiB at    1.84MiB/s ETA 00:00"}
+sleep 60
+exit 0

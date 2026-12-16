@@ -1,0 +1,9 @@
+# The captured download (ok.download) with a post-processor that is silent for a second: shorter
+# than its allowance, so the stage timers must let it finish (ytdlp-runner.md §3).
+audio musopen-chopin⧸Prelude Op. 28 no. 14.mp3.mp3
+out NUSIC_PROGRESS {"downloaded_bytes": 730560, "total_bytes": 730560, "filename": "@STAGING@/.tmp/musopen-chopin⧸Prelude Op. 28 no. 14.mp3.mp3", "status": "finished", "elapsed": 1.0489866733551025, "ctx_id": null, "speed": 696443.5474316947, "_speed_str": "680.12KiB/s", "_total_bytes_str": " 713.44KiB", "_elapsed_str": "00:00:01", "_percent": 100.0, "_percent_str": "100.0%", "_default_template": "100% of  713.44KiB in 00:00:01 at 680.12KiB/s"}
+err NUSIC_PP {"status": "started", "postprocessor": "ExtractAudio", "_default_template": "ExtractAudio started"}
+sleep 1
+err NUSIC_PP {"status": "finished", "postprocessor": "ExtractAudio", "_default_template": "ExtractAudio finished"}
+out NUSIC_DONE {"id": "musopen-chopin/Prelude Op. 28 no. 14.mp3", "title": "Prelude Op. 28 no. 14.mp3", "track": "Prelude Op. 28 no. 14", "duration": 32.35, "uploader": "aaron@musopen.org", "webpage_url": "https://archive.org/details/musopen-chopin", "filepath": "@STAGING@/musopen-chopin⧸Prelude Op. 28 no. 14.mp3.mp3"}
+exit 0

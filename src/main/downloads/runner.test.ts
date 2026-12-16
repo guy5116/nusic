@@ -1,0 +1,185 @@
+// The runner against the fake yt-dlp (ADR-100), which replays captured output from a POSIX shell
+// script, and against the system ffmpeg for tagging. Windows has neither, so these skip there.
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { parseFile } from 'music-metadata';
+import { describe, expect, it, vi } from 'vitest';
+import { fakeTree, FAKE_AUDIO } from '../../../tests/fixtures/fake-tools/install';
+import { toolEnv } from '../tools/env';
+import { downloadUrl, resolveUrl, tagMp3, TIMEOUTS, type Timeouts } from './runner';
+import { downloadArgs, resolveArgs } from './ytdlp';
+
+const POSIX = process.platform !== 'win32';
+const FFMPEG = '/usr/bin/ffmpeg';
+
+function setup(): {
+  exe: string;
+  staging: string;
+  ctx: { cwd: string; env: Record<string, string>; signal: AbortSignal };
+  args: (url: string) => { resolve: string[]; download: string[] };
+  log: () => string[];
+  abort: () => void;
+} {
+  const dir = mkdtempSync(join(tmpdir(), 'nusic-runner-'));
+  const exe = fakeTree(join(dir, 'tool'));
+  const staging = join(dir, 'staging', 'job');
+  const tmp = join(staging, '.tmp');
+  mkdirSync(tmp, { recursive: true });
+  const env = toolEnv({ userData: dir, tmpDir: tmp, toolDirs: [] });
+  const ac = new AbortController();
+  const o = { deno: null, cacheDir: join(dir, 'cache'), ffmpegDir: '/usr/bin', staging, tmp };
+  return {
+    exe,
+    staging,
+    ctx: { cwd: staging, env, signal: ac.signal },
+    args: (url) => ({ resolve: resolveArgs(o, url), download: downloadArgs(o, url) }),
+    log: () =>
+      readFileSync(join(dir, 'toolhome', 'fake-yt-dlp.log'), 'utf8')
+        .trim()
+        .split('\n'),
+    abort: () => {
+      ac.abort();
+    },
+  };
+}
+
+const alive = (pid: number): boolean => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+const quick: Timeouts = { resolveMs: 5_000, stallMs: 400, ppMinMs: 3_000 };
+const IA = 'https://archive.org/details/musopen-chopin/Prelude+Op.+28+no.+14.mp3';
+
+describe.skipIf(!POSIX)('downloads runner (fake yt-dlp)', () => {
+  it('resolves, then downloads through every stage to the NUSIC_DONE report', async () => {
+    const s = setup();
+    const resolved = await resolveUrl(s.exe, s.args(IA).resolve, s.ctx);
+    expect(resolved).toMatchObject({ ok: true, value: { duration: 32.35, _type: 'video' } });
+
+    const stages: string[] = [];
+    const fractions: number[] = [];
+    const done = await downloadUrl(s.exe, s.args(IA).download, {
+      ...s.ctx,
+      durationS: 32.35,
+      onStage: (stage, f) => {
+        if (stages.at(-1) !== stage) stages.push(stage);
+        if (f !== null) fractions.push(f);
+      },
+    });
+    expect(done).toMatchObject({
+      ok: true,
+      value: { track: 'Prelude Op. 28 no. 14', uploader: 'aaron@musopen.org' },
+    });
+    expect(stages).toEqual(['downloading', 'postprocessing']);
+    expect(fractions.at(-1)).toBe(1);
+    expect(readdirSync(s.staging).filter((f) => f.endsWith('.mp3'))).toHaveLength(1);
+    // The URL always follows `--`, after every option.
+    for (const line of s.log()) expect(line.endsWith(`-- ${IA}`)).toBe(true);
+  });
+
+  it('maps a failed resolve to an error code and nothing else', async () => {
+    const s = setup();
+    const r = await resolveUrl(
+      s.exe,
+      s.args('https://archive.org/details/nusic-unavailable').resolve,
+      s.ctx,
+    );
+    expect(r).toEqual({
+      ok: false,
+      error: { code: 'UNAVAILABLE', messageKey: 'error.download.unavailable' },
+    });
+  });
+
+  it('lets a silent post-processor finish inside its allowance', async () => {
+    const s = setup();
+    const r = await downloadUrl(
+      s.exe,
+      s.args('https://archive.org/details/nusic-slow-pp').download,
+      { ...s.ctx, durationS: 1, onStage: () => undefined },
+      quick, // the post-processor is silent for 1 s, over twice the stall timeout
+    );
+    expect(r.ok).toBe(true);
+  });
+
+  it('kills a stalled download with its whole process tree', async () => {
+    const s = setup();
+    const t0 = Date.now();
+    const r = await downloadUrl(
+      s.exe,
+      s.args('https://archive.org/details/nusic-stall').download,
+      { ...s.ctx, durationS: 30, onStage: () => undefined },
+      quick,
+    );
+    expect(r).toEqual({
+      ok: false,
+      error: { code: 'TIMEOUT', messageKey: 'error.download.timeout' },
+    });
+    expect(Date.now() - t0).toBeLessThan(5_000);
+    const pids = s.log().map((l) => Number(l.split(' ')[0]));
+    expect(pids).toHaveLength(2); // the script and its sleep
+    await vi.waitFor(() => {
+      for (const pid of pids) expect(alive(pid)).toBe(false);
+    });
+  });
+
+  it('cancel kills the process tree at once', async () => {
+    const s = setup();
+    const run = downloadUrl(
+      s.exe,
+      s.args('https://archive.org/details/nusic-stall').download,
+      {
+        ...s.ctx,
+        durationS: 30,
+        onStage: (stage) => {
+          if (stage === 'downloading') s.abort();
+        },
+      },
+      TIMEOUTS,
+    );
+    expect(await run).toEqual({
+      ok: false,
+      error: { code: 'CANCELED', messageKey: 'error.download.canceled' },
+    });
+    const pids = s.log().map((l) => Number(l.split(' ')[0]));
+    await vi.waitFor(() => {
+      for (const pid of pids) expect(alive(pid)).toBe(false);
+    });
+  });
+});
+
+describe.skipIf(!POSIX || !existsSync(FFMPEG))('tagMp3 (system ffmpeg)', () => {
+  it('replaces the tags and keeps the audio frames and the Xing/LAME header', async () => {
+    const s = setup();
+    const out = join(s.staging, 'tagged.mp3');
+    const title = 'Hostile <script>"/../x" ✓';
+    const r = await tagMp3(FFMPEG, FAKE_AUDIO, out, { title, artist: 'Ärtist, Two' }, s.ctx);
+    expect(r).toEqual({ ok: true, value: undefined });
+    const before = await parseFile(FAKE_AUDIO, { duration: true });
+    const after = await parseFile(out, { duration: true });
+    expect(after.common.title).toBe(title);
+    expect(after.common.artist).toBe('Ärtist, Two');
+    expect(after.common.album).toBeUndefined();
+    expect(after.common.picture).toBeUndefined();
+    expect(after.format.tagTypes).toEqual(['ID3v2.4']);
+    expect(after.format.duration).toBeCloseTo(before.format.duration ?? 0, 3);
+    expect(readFileSync(out).includes(Buffer.from('Xing'))).toBe(true);
+  });
+
+  it('fails cleanly on a file that is not MP3', async () => {
+    const s = setup();
+    const r = await tagMp3(
+      FFMPEG,
+      s.exe,
+      join(s.staging, 'x.mp3'),
+      { title: 't', artist: 'a' },
+      s.ctx,
+    );
+    expect(r.ok ? null : r.error.code).toBe('TAGGING_FAILED');
+  });
+});

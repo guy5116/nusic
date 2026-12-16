@@ -1,0 +1,4 @@
+# Captured from yt-dlp 2026.12.12 resolving an archive.org item that does not exist.
+err ERROR: [archive.org] nusic-unavailable: Unable to download webpage: HTTP Error 404: Not Found (caused by <HTTPError 404: Not Found>)
+out null
+exit 1
