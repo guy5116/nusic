@@ -64,7 +64,20 @@ function applyOutput(): void {
 
 async function play(): Promise<void> {
   if (ctx.state !== 'running') await ctx.resume();
-  deck.play();
+  try {
+    await deck.play();
+  } catch (e) {
+    // A newer load aborting this play() is expected; a failed load has already fired `error`.
+    if ((e instanceof DOMException && e.name === 'AbortError') || deck.element.error) return;
+    failed();
+  }
+}
+
+/** Unplayable: main counts it and may skip; the element pauses so nothing claims to be playing. */
+function failed(): void {
+  report('error');
+  deck.pause();
+  post();
 }
 
 const el = deck.element;
@@ -92,10 +105,7 @@ deck.onEnded(() => {
   report('ended');
 });
 // MEDIA_ERR_SRC_NOT_SUPPORTED covers formats Chromium cannot decode (4.4 adds a fallback).
-el.addEventListener('error', () => {
-  post();
-  report('error');
-});
+el.addEventListener('error', failed);
 setInterval(() => {
   if (deck.playing) report('state');
 }, REPORT_EVERY_MS);

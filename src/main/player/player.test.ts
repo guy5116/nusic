@@ -125,6 +125,10 @@ describe('Player', () => {
     }
     expect(t.loads.map((l) => l.trackId)).toEqual([null, 1, 2, 3]); // null: the empty startup load
     expect(t.notices).toHaveLength(1);
+    // Given up: nothing is playing, so the position stands still.
+    const at = t.player.position();
+    t.tick(5_000);
+    expect(t.player.position()).toBe(at);
     // Audio actually flowing resets the count; so does the user moving on.
     t.player.next();
     t.player.report({ event: 'started', seq: t.last().seq, state: t.state() });

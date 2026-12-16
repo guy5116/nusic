@@ -1,5 +1,5 @@
 // Engine v1 and queue (phase-1 §1.4): transport, queue, Up Next, seek accuracy, crash recovery.
-import { mkdtempSync, readdirSync } from 'node:fs';
+import { copyFileSync, mkdtempSync, readdirSync, renameSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test, type ElectronApplication, type Page } from '@playwright/test';
@@ -195,12 +195,67 @@ test('repeat-all over missing tracks gives up after three and stays responsive',
     await expect.poll(loads).toBe(3);
     await ui.waitForTimeout(1_500);
     expect(await loads()).toBe(3);
-    expect((await engineState(engine)).trackId).toBe(9003);
+    // Given up on the third: the deck is paused, and the bar says so.
+    expect(await engineState(engine)).toMatchObject({ trackId: 9003, paused: true });
+    await expect(ui.locator('[data-ui="now-playing"]')).toHaveAttribute('data-state', 'paused');
     // One notice, however many failures.
     await expect(ui.locator('[data-ui="notices"] [role="status"]')).toHaveCount(1);
     const started = Date.now();
     expect((await ui.evaluate(() => window.nusic.player.snapshot({}))).ok).toBe(true);
     expect(Date.now() - started).toBeLessThan(1_000);
+  } finally {
+    await app.close();
+  }
+});
+
+test('a track that failed plays once its file is back: selected again, or Play', async () => {
+  // nusic-media://track/1 is a.flac, 2 is b.flac (the listing is read once, so 1 stays a.flac).
+  const dir = mkdtempSync(join(tmpdir(), 'nusic-e2e-failed-'));
+  const [a, away] = [join(dir, 'a.flac'), join(dir, 'a.flac.away')];
+  copyFileSync(join(fixtureDir, 'sine.flac'), a);
+  copyFileSync(join(fixtureDir, 'sine.flac'), join(dir, 'b.flac'));
+  const app = await launch({ env: { NUSIC_FIXTURE_DIR: dir } });
+  try {
+    const ui = await uiWindow(app);
+    const engine = await engineWindow(app);
+    const playOnly = (trackId: number) =>
+      run(ui, 'queue.playContext', {
+        source: { kind: 'tracks', name: '' },
+        trackIds: [trackId],
+        index: 0,
+      });
+    const plays = (trackId: number) =>
+      expect
+        .poll(async () => {
+          const s = await engineState(engine);
+          return s.trackId === trackId && !s.paused && s.currentTime > 0.3;
+        })
+        .toBe(true);
+    const fails = async () => {
+      await expect(ui.locator('[data-ui="notices"]')).toContainText('couldn’t play a track');
+      await expect.poll(async () => (await engineState(engine)).paused).toBe(true);
+      await expect(ui.locator('[data-ui="now-playing"]')).toHaveAttribute('data-state', 'paused');
+    };
+
+    await playOnly(2);
+    await plays(2);
+    renameSync(a, away);
+    await playOnly(1);
+    await fails();
+    // Back again (a drive reconnected): selecting the same track loads it again.
+    renameSync(away, a);
+    await playOnly(1);
+    await plays(1);
+
+    // Same with Play on the failed track.
+    await playOnly(2);
+    await plays(2);
+    renameSync(a, away);
+    await playOnly(1);
+    await fails();
+    renameSync(away, a);
+    await run(ui, 'playback.play', {});
+    await plays(1);
   } finally {
     await app.close();
   }

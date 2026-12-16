@@ -115,7 +115,8 @@ export class Player {
       trackId: state.trackId,
       position: state.position,
       at: this.deps.now(),
-      playing: state.playing,
+      // A failed load is not playing, whatever the element's paused flag says.
+      playing: state.playing && r.event !== 'error',
     };
     this.saveDeck();
     if (r.event === 'ended') this.apply(q.next(this.queue, { auto: true, rng: this.deps.rng }));
