@@ -110,10 +110,18 @@ export const tracks = sqliteTable(
     mbRecordingId: text('mb_recording_id'),
     rgTrackGain: real('rg_track_gain'),
     rgTrackPeak: real('rg_track_peak'),
+    /** Integrated loudness (EBU R128) from the analyzer; null when unmeasurable (ADR-231). */
     lufs: real('lufs'),
+    /** dBTP. */
     truePeak: real('true_peak'),
+    /** Where sound starts: the leading silence's length, 0 when there is none (ADR-232). */
     silenceStartMs: integer('silence_start_ms'),
+    /** Where the trailing silence starts; null when sound runs to the end (ADR-232). */
     silenceEndMs: integer('silence_end_ms'),
+    /** `mtime_ms` when the analyzer last ran; any other value means it must run (again). */
+    analyzedMtime: integer('analyzed_mtime'),
+    /** Why that run failed; null after a success. */
+    analysisError: text('analysis_error'),
     encDelay: integer('enc_delay'),
     encPadding: integer('enc_padding'),
     coverHash: text('cover_hash'),
@@ -161,6 +169,10 @@ export const tracks = sqliteTable(
       index('tracks_by_added').on(t.addedAt, t.id).where(present),
       index('tracks_by_plays').on(t.playCount, t.id).where(present),
       index('tracks_by_dir').on(t.rootId, t.dir, t.relPath).where(present),
+      // The analyzer's backlog, newest first (phase-4 §4.2, ADR-233).
+      index('tracks_analysis_todo')
+        .on(t.addedAt, t.id)
+        .where(sql`missing_since IS NULL AND analyzed_mtime IS NOT mtime_ms`),
     ];
   },
 );
