@@ -18,10 +18,11 @@ _Last updated: 2026-12-16_
   - 2.4 (post-processing) is done, with its taglib-wasm tagger (ADR-120–129), and on main. Tags are written by the taglib-wasm tagger utility, and the tag round-trip criterion passes.
   - 2.5 (import UX) is done (ADR-130–139), and on main.
   - 2.6 (Find music) is built (ADR-140–144). Next: 2.7, errors.
+- **Phase 3:** 3.1 (import sessions and file adapters) is built (ADR-150–153).
 - **Phase 4:** 4.1 (gapless and crossfade, ADR-220–228) and 4.2 (analysis and normalization, ADR-230–238) are built, ahead of order.
 - **Phase 5:** 5.2 (palette and keybindings) is built (ADR-320–329), ahead of order.
 - **Phase 6:** 6.1 (theme engine) is done, and on main (ADR-380–388), ahead of order (ADR-388).
-- **Parallel tracks:** the maintainer allowed anything that speeds things up. 2.7, 3.1 and 4.6 are being built; each merges only on green CI.
+- **Parallel tracks:** the maintainer allowed anything that speeds things up. 2.7 and 4.6 are being built; each merges only on green CI.
 
 ## Decisions for the maintainer
 
@@ -265,6 +266,19 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
   - **Fixed on the way:** type-to-find swallowed a Space pressed within 800 ms of a letter; it now ends at any other key or a click.
   - **Verified:** check passes (792 tests after the rebase), and the full E2E passes (82, 3 skipped), including the `[local]` keyboard walkthrough in `tests/e2e/keys.spec.ts`.
   - **Not verified:** Windows key handling (Meta counted as Ctrl, AltGr).
+- **3.1, import sessions and file adapters** (ADR-150–153).
+  - **Adapters:** CSV (column detection, plus a column screen), Spotify's account data export (`Playlist1.json`, `YourLibrary.json`; ADR-153), M3U/M3U8, XSPF, JSPF and "Artist - Title" text, pasted or from a file.
+  - **Parser utility (ADR-150):** a new utility process reads each file, then exits. It has the same sandbox as the tagger and never gets Electron APIs. It caps size and rows; reads UTF-8, UTF-16 and Latin-1; refuses XML with a DTD or entities; and keeps formula cells as text. Files arrive only through the native open dialog.
+  - **Threat 19:** entries are matched against the library only. Tests show that no process starts and a local server gets no hits.
+  - **Sessions (ADR-151):** migration 0009 adds the import tables and a `playlist_id` link. Matching runs in batches of 200 per transaction, and a crash resumes exactly where it stopped. A file's playlists are saved all together or not at all. Drafts live in memory and are lost on restart.
+  - **Matching (ADR-152):** a local seam that 3.2 replaces. matching.md's normalization, with the ±3 s length check only when both lengths are known.
+  - **Ghost rows:** unmatched entries stay in the playlist, greyed and italic, and the header says how many aren't in the library. I read the screenshots of the column screen and of a playlist with ghost rows.
+  - **Palette:** Imports is a "Go to" view; pasting a list and starting an import are reached through it.
+  - **Measured:** saving an import blocks main for about 95 ms per 10,000 entries, so about 0.8 s at the 100,000-entry cap. It's one transaction, for atomicity.
+  - **Known limits (ADR-150, ADR-151):** a TuneMyMusic CSV that lists several playlists becomes one playlist; playlists past the per-file cap are dropped without a count; undoing a playlist edit while its import is still matching can drop rows matched since.
+  - **Verified:** 889 unit tests after the rebase; E2E imports, playlists and keys pass, and the full suite passed before the rebase (75).
+  - **Not verified:** Windows (the parser process, open-dialog filters, Windows paths inside playlists, Apple Music's UTF-16 export).
+  - **3.2's fixture:** `tests/fixtures/playlists.ts` generates every format, including the 200-track CSV.
 - **4.1, engine v2: gapless and crossfade** (ADR-220–228). Built ahead of order with the maintainer's leave.
   - **Joins (ADR-220):** main decides each one (gapless, crossfade or cut, plus the skip-silence offsets) and sends it with `player.load` and `player.next`. The engine joins on its own and reports `advanced`.
   - **Transport (ADR-221, ADR-225):** two element decks and up to two `BufferDeck`s. The element-to-buffer handoff is aligned by cross-correlation on a worklet tap. There are buffer-to-buffer joins, equal-power crossfades, a 0.3 s fallback crossfade (ADR-223), a memory cap and skip silence (ADR-224, reading 4.2's offsets). A pause, seek or new track during a fade ends it (ADR-227).
@@ -320,11 +334,11 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
 
 ## In progress (exact next step)
 
-- Merge the stack `m4.2-analysis` → `m5.2-palette` → `m4.1-gapless` into main once it's green on Ubuntu and Windows.
+- Merge the stack `m4.2-analysis` → `m5.2-palette` → `m4.1-gapless` → `m3.1-import-sessions` into main once it's green on Ubuntu and Windows.
 
 ## Next up
 
-- 2.7: errors. Then Phase 3.
+- 2.7: errors. Then 3.2, the matcher.
 - Phase 1's open items are your decisions, not gates (rule 3).
 
 ## Awaiting maintainer (`[manual]` checks)
@@ -337,6 +351,7 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
 | 0.6 | A physical media-key press on Hyprland controls playback (ADR-007) | Press play/pause and next on the keyboard |
 | 0.6 | On Windows, the permission spike shows labeled outputs, working `setSinkId` and no microphone access (ADR-011) | `node_modules/.bin/electron spikes/s7/main.cjs`, see `spikes/s7/README.md` |
 | 2.1 | The first-run consent and install flow reads clearly | Open Download tools, read each card, install yt-dlp |
+| 3.1 | Import your own Spotify account data export once, to confirm its field names (ADR-153) | Request it from Spotify's privacy page, unzip it, then choose `Playlist1.json` in Import playlists |
 | 4.1 | By ear: no gap on a real gapless album (a live album or a DJ mix), and crossfades sound even | Play one with `playback.gapless`, then set a crossfade |
 | 4.2 | Normalization by ear: a quiet and a loud track play at about the same level, with no clipping, in track and album mode | Play two tracks of different loudness; switch the normalization setting |
 | 2.6 | `[local]` Are the five live queries' results sensible? (listed under 2.6 above) | Search them in Find music |
@@ -374,6 +389,10 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
   - **Vim `d d`** can delete a sidebar playlist (after a confirm).
   - **ADR-327:** a generated Settings page until 6.6.
   - **ADR-329:** the lyrics key says lyrics are coming, until 4.7.
+- 3.1 choices to confirm:
+  - **ADR-152:** the ±3 s length check applies only when both lengths are known.
+  - **ADR-151:** import drafts live in memory and are lost on restart.
+  - **ADR-153:** you unzip Spotify's export and pick the JSON file.
 - 4.1 choices to confirm:
   - **ADR-226:** `playback.gapless` defaults to `album`; outside an album, a crossfade still wins.
   - **ADR-237:** in auto mode, toggling shuffle changes the next track's gain at once, but the playing track's only at the next track change.
