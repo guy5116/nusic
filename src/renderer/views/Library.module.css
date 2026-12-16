@@ -8,9 +8,9 @@
   margin: 0 0 calc(var(--space-unit) * 4);
   font-family: var(--font-display);
   font-size: var(--font-size-display);
-  font-weight: 400;
+  font-weight: var(--font-weight-regular);
   line-height: 1;
-  letter-spacing: -0.025em;
+  letter-spacing: calc(-0.025em * var(--tracking));
   text-wrap: balance;
 }
 

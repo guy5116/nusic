@@ -198,7 +198,7 @@
 .error {
   margin: calc(var(--space-unit) * 3) 0;
   padding: calc(var(--space-unit) * 3);
-  border-left: 3px solid var(--accent);
+  border-left: 3px solid var(--danger);
   border-radius: var(--radius-1);
   background: var(--surface-2);
   color: var(--text-0);

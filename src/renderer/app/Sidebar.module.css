@@ -22,8 +22,8 @@
 .wordmark {
   font-family: var(--font-display);
   font-size: var(--font-size-2xl);
-  font-weight: 600;
-  letter-spacing: -0.02em;
+  font-weight: var(--font-weight-strong);
+  letter-spacing: calc(-0.02em * var(--tracking));
   app-region: drag;
 }
 
@@ -85,7 +85,7 @@
   margin: 0;
   color: var(--text-2);
   font-size: var(--font-size-sm);
-  font-weight: 600;
+  font-weight: var(--font-weight-strong);
 }
 
 .hint {
@@ -134,7 +134,7 @@
 }
 
 .playlist:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--focus-ring);
   outline-offset: -2px;
 }
 
@@ -172,7 +172,7 @@
 }
 
 .search[data-focus-within] {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--focus-ring);
   outline-offset: -2px;
 }
 

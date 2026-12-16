@@ -43,8 +43,8 @@
   color: var(--text-2);
   font: inherit;
   font-size: var(--font-size-xs);
-  font-weight: 600;
-  letter-spacing: 0.04em;
+  font-weight: var(--font-weight-strong);
+  letter-spacing: calc(0.04em * var(--tracking));
   text-transform: uppercase;
   cursor: default;
 }
@@ -93,7 +93,7 @@
 }
 
 .headerRow .resizer:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
 }
 
@@ -118,11 +118,11 @@
 }
 
 .row[data-state='selected'] {
-  background: color-mix(in oklch, var(--accent) 16%, transparent);
+  background: var(--selection);
 }
 
 .row:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--focus-ring);
   outline-offset: -2px;
 }
 
@@ -157,7 +157,7 @@
 }
 
 .numeric {
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: var(--numerals);
   text-align: end;
 }
 

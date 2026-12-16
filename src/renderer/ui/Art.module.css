@@ -6,7 +6,7 @@
   border-radius: var(--radius-art);
   background: var(--art-placeholder-bg);
   color: var(--art-placeholder-fg);
-  box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--text-0) 6%, transparent);
+  box-shadow: inset 0 0 0 1px var(--hairline);
   object-fit: cover;
 }
 

@@ -7,14 +7,14 @@
 .title {
   margin: 0 0 calc(var(--space-unit) * 6);
   font-family: var(--font-display);
-  font-weight: 500;
+  font-weight: var(--font-weight-medium);
 }
 
 .warning {
   padding: calc(var(--space-unit) * 3);
   border-radius: var(--radius-1);
   background: var(--surface-2);
-  border-left: 3px solid var(--accent);
+  border-left: 3px solid var(--warning);
 }
 
 .section {
@@ -25,8 +25,8 @@
   margin: 0 0 calc(var(--space-unit) * 2);
   color: var(--text-2);
   font-size: var(--font-size-xs);
-  font-weight: 600;
-  letter-spacing: 0.06em;
+  font-weight: var(--font-weight-strong);
+  letter-spacing: calc(0.06em * var(--tracking));
   text-transform: uppercase;
 }
 
@@ -48,5 +48,5 @@
 .row dd {
   margin: 0;
   font-family: var(--font-mono);
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: var(--numerals);
 }

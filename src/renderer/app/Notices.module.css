@@ -15,8 +15,16 @@
   padding: calc(var(--space-unit) * 3) calc(var(--space-unit) * 4);
   border-radius: var(--radius-2);
   background: var(--surface-2);
-  box-shadow: 0 8px 24px color-mix(in oklch, var(--surface-0) 70%, transparent);
+  box-shadow: var(--shadow-1);
   border-left: 3px solid var(--accent);
+}
+
+.notice[data-state='warning'] {
+  border-left-color: var(--warning);
+}
+
+.notice[data-state='error'] {
+  border-left-color: var(--danger);
 }
 
 .text {
@@ -30,7 +38,7 @@
   background: transparent;
   color: var(--accent);
   font: inherit;
-  font-weight: 600;
+  font-weight: var(--font-weight-strong);
 }
 
 .undo:hover {

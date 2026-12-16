@@ -16,8 +16,8 @@
   color: var(--text-0);
   font-family: var(--font-display);
   font-size: var(--font-size-3xl);
-  font-weight: 500;
-  letter-spacing: -0.01em;
+  font-weight: var(--font-weight-medium);
+  letter-spacing: calc(-0.01em * var(--tracking));
 }
 
 .body,
@@ -69,7 +69,7 @@
   color: var(--text-0);
   font-family: var(--font-display);
   font-size: var(--font-size-xl);
-  font-weight: 500;
+  font-weight: var(--font-weight-medium);
 }
 
 .badge {
@@ -79,8 +79,8 @@
   color: var(--text-2);
   font-family: var(--font-ui);
   font-size: var(--font-size-2xs);
-  font-weight: 600;
-  letter-spacing: 0.06em;
+  font-weight: var(--font-weight-strong);
+  letter-spacing: calc(0.06em * var(--tracking));
   text-transform: uppercase;
 }
 
@@ -100,7 +100,7 @@
   gap: calc(var(--space-unit) * 4);
   color: var(--text-1);
   font-size: var(--font-size-sm);
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: var(--numerals);
 }
 
 .rootMeta > :empty {
@@ -126,7 +126,7 @@
 .error {
   margin: 0 0 calc(var(--space-unit) * 4);
   padding: calc(var(--space-unit) * 3);
-  border-left: 3px solid var(--accent);
+  border-left: 3px solid var(--danger);
   border-radius: var(--radius-1);
   background: var(--surface-2);
   color: var(--text-0);
@@ -146,7 +146,7 @@
   margin: 0 0 calc(var(--space-unit) * 2);
   font-family: var(--font-display);
   font-size: var(--font-size-2xl);
-  font-weight: 500;
+  font-weight: var(--font-weight-medium);
 }
 
 .count {

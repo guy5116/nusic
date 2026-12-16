@@ -20,8 +20,8 @@
   color: var(--text-1);
   font-family: var(--font-display);
   font-size: var(--font-size-3xl);
-  font-weight: 500;
-  letter-spacing: -0.01em;
+  font-weight: var(--font-weight-medium);
+  letter-spacing: calc(-0.01em * var(--tracking));
 }
 
 .pacing {
@@ -65,14 +65,14 @@
   color: var(--text-1);
   font-family: var(--font-display);
   font-size: var(--font-size-xl);
-  font-weight: 500;
+  font-weight: var(--font-weight-medium);
 }
 
 .count {
   color: var(--text-2);
   font-family: var(--font-ui);
   font-size: var(--font-size-sm);
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: var(--numerals);
 }
 
 .row {
@@ -111,7 +111,7 @@
   margin: 0;
   overflow: hidden;
   color: var(--text-0);
-  font-weight: 600;
+  font-weight: var(--font-weight-strong);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -131,7 +131,7 @@
 .error {
   margin: 0;
   padding-left: calc(var(--space-unit) * 2);
-  border-left: 2px solid var(--accent);
+  border-left: 2px solid var(--danger);
   color: var(--text-1);
   font-size: var(--font-size-sm);
 }

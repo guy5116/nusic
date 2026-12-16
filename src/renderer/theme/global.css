@@ -12,7 +12,7 @@ body,
 }
 
 * {
-  scrollbar-color: var(--surface-3) transparent;
+  scrollbar-color: var(--scrollbar-thumb) transparent;
   scrollbar-width: thin;
 }
 
@@ -21,7 +21,7 @@ body {
   color: var(--text-0);
   font-family: var(--font-ui);
   font-size: var(--font-size-md);
-  line-height: 1.45;
+  line-height: var(--line-height);
   -webkit-font-smoothing: antialiased;
   overflow: hidden;
   user-select: none;
@@ -50,7 +50,7 @@ h2 {
 }
 
 :focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
 }
 

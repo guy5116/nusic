@@ -22,14 +22,14 @@
   color: var(--text-1);
   font-family: var(--font-display);
   font-size: var(--font-size-3xl);
-  font-weight: 500;
-  letter-spacing: -0.01em;
+  font-weight: var(--font-weight-medium);
+  letter-spacing: calc(-0.01em * var(--tracking));
 }
 
 .count {
   color: var(--text-2);
   font-size: var(--font-size-sm);
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: var(--numerals);
 }
 
 .sizer {
@@ -47,7 +47,7 @@
   color: var(--text-1);
   font-family: var(--font-display);
   font-size: var(--font-size-xl);
-  font-weight: 500;
+  font-weight: var(--font-weight-medium);
 }
 
 .hint {
@@ -80,7 +80,7 @@
 .heroArt {
   flex: none;
   width: 200px;
-  box-shadow: 0 16px 40px color-mix(in oklch, var(--surface-0) 60%, transparent);
+  box-shadow: var(--art-shadow);
 }
 
 .heroText {
@@ -93,8 +93,8 @@
 .kicker {
   color: var(--text-2);
   font-size: var(--font-size-xs);
-  font-weight: 600;
-  letter-spacing: 0.04em;
+  font-weight: var(--font-weight-strong);
+  letter-spacing: calc(0.04em * var(--tracking));
   text-transform: uppercase;
 }
 
@@ -103,9 +103,9 @@
   overflow-wrap: anywhere;
   font-family: var(--font-display);
   font-size: var(--font-size-hero);
-  font-weight: 400;
+  font-weight: var(--font-weight-regular);
   line-height: 1.05;
-  letter-spacing: -0.02em;
+  letter-spacing: calc(-0.02em * var(--tracking));
   text-wrap: balance;
 }
 
@@ -156,7 +156,7 @@
 }
 
 .tile:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--focus-ring);
   outline-offset: 4px;
 }
 
@@ -240,12 +240,12 @@
 }
 
 .treeItem[aria-selected='true'] {
-  background: color-mix(in oklch, var(--accent) 16%, transparent);
+  background: var(--selection);
   color: var(--text-0);
 }
 
 .treeItem:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--focus-ring);
   outline-offset: -2px;
 }
 

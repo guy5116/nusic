@@ -1,5 +1,6 @@
-/* Design tokens — the default "Nightshift" theme (phase-0-foundation.md §0.4).
-   Every color, font, radius, spacing and motion value in the UI comes from here.
+/* Design tokens — the default "Nightshift" theme (phase-0-foundation.md §0.4, phase-6 §6.1).
+   Every color, font, radius, spacing and motion value in the UI comes from here. A theme
+   overrides some of them (src/shared/theme); whatever it leaves out keeps the value below.
    This is public theming API: document changes in docs/THEMING.md. */
 :root {
   color-scheme: dark;
@@ -19,6 +20,16 @@
   --accent: oklch(0.8 0.14 70);
   --accent-contrast: oklch(0.2 0.02 70);
 
+  /* States. Nightshift marks problems with the accent. */
+  --success: oklch(0.78 0.13 150);
+  --warning: var(--accent);
+  --danger: var(--accent);
+
+  /* Interaction */
+  --focus-ring: var(--accent);
+  --selection: color-mix(in oklch, var(--accent) 16%, transparent);
+  --scrollbar-thumb: var(--surface-3);
+
   /* Album art placeholder: no cover, not ready yet, or one that couldn't be read */
   --art-placeholder-bg: var(--surface-2);
   --art-placeholder-fg: var(--text-2);
@@ -28,6 +39,7 @@
   --radius-2: 10px;
   --radius-3: 16px;
   --radius-art: 8px;
+  --art-shadow: 0 16px 40px color-mix(in oklch, var(--surface-0) 60%, transparent);
   --space-unit: 4px;
   --density: 1;
 
@@ -43,6 +55,17 @@
   --queue-row-height: calc(48px * var(--density));
   --tree-row-height: calc(32px * var(--density));
   --sidebar-row-height: calc(32px * var(--density));
+
+  /* Depth: lines, elevation shadows (notices, menus, dialogs), the content sheet's edge,
+     the dialog scrim, and backdrop blur behind menus (1) and dialogs (2). */
+  --hairline: color-mix(in oklch, var(--text-0) 6%, transparent);
+  --sheet-edge: 0 1px 0 color-mix(in oklch, var(--text-0) 4%, transparent) inset;
+  --shadow-1: 0 8px 24px color-mix(in oklch, var(--surface-0) 70%, transparent);
+  --shadow-2: 0 16px 40px color-mix(in oklch, var(--surface-0) 75%, transparent);
+  --shadow-3: 0 24px 64px color-mix(in oklch, var(--surface-0) 80%, transparent);
+  --scrim: color-mix(in oklch, var(--surface-0) 70%, transparent);
+  --blur-1: none;
+  --blur-2: none;
 
   /* Texture: film grain on the base layer */
   --grain-opacity: 0.05;
@@ -65,7 +88,16 @@
   --icon-size-sm: 16px;
   --icon-size-md: 18px;
 
-  /* Type */
+  /* Type: weights, tracking (multiplies every letter-spacing; 0 turns it off), body line
+     height, and figures for times and counts. */
+  --font-weight-regular: 400;
+  --font-weight-medium: 500;
+  --font-weight-strong: 600;
+  --tracking: 1;
+  --line-height: 1.45;
+  --numerals: tabular-nums;
+
+  /* Families */
   --font-ui:
     'Instrument Sans Variable', 'Instrument Sans', 'Noto Sans CJK JP', 'Noto Sans CJK KR',
     'Noto Sans CJK SC', 'Noto Sans Arabic', system-ui, sans-serif;

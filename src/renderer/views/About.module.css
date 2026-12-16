@@ -13,9 +13,9 @@
   margin: 0;
   font-family: var(--font-display);
   font-size: var(--font-size-5xl);
-  font-weight: 500;
+  font-weight: var(--font-weight-medium);
   line-height: 1;
-  letter-spacing: -0.03em;
+  letter-spacing: calc(-0.03em * var(--tracking));
 }
 
 .tagline {
@@ -44,7 +44,7 @@
   margin: 0 0 calc(var(--space-unit) * 2);
   font-family: var(--font-display);
   font-size: var(--font-size-2xl);
-  font-weight: 500;
+  font-weight: var(--font-weight-medium);
 }
 
 .body {
@@ -70,7 +70,7 @@
   color: var(--text-2);
   font-family: var(--font-mono);
   font-size: var(--font-size-xs);
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: var(--numerals);
 }
 
 .license {
