@@ -112,6 +112,14 @@ describe('parseLine', () => {
       expect(parseLine(l)).toEqual({ kind: 'log', text: l });
   });
 
+  it('drops a NUSIC_DONE field that does not fit, keeping the line', () => {
+    const line = `NUSIC_DONE ${JSON.stringify({ id: 'x1', title: 'T', track_number: 1.5, genres: Array(101).fill('g') })}`;
+    expect(parseLine(line)).toEqual({
+      kind: 'done',
+      info: { id: 'x1', title: 'T', track_number: null, genres: null },
+    });
+  });
+
   it('classifies resolves: single item, playlist, live', () => {
     const parse = (name: string) => ResolveSchema.parse(JSON.parse(scenario(name)[0] ?? ''));
     const ok = parse('ok.resolve');

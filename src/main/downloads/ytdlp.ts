@@ -176,25 +176,30 @@ const ProgressSchema = z.object({
 const PpSchema = z.object({ status: z.string(), postprocessor: z.string() });
 const texts = z.array(text).max(100);
 const int = z.number().int().nonnegative();
+/**
+ * Every field but the ID only enriches: one that doesn't fit (a fractional track number, a
+ * hundred and one genres) is dropped, never the whole line, so a finished download isn't lost.
+ */
+const meta = <T extends z.ZodType>(s: T) => s.nullish().catch(null);
 export const DoneSchema = z.object({
   id: text,
-  title: text.nullish(),
-  track: text.nullish(),
-  artist: text.nullish(),
-  artists: texts.nullish(),
-  album: text.nullish(),
-  album_artist: text.nullish(),
-  album_artists: texts.nullish(),
-  track_number: int.nullish(),
-  disc_number: int.nullish(),
-  genre: text.nullish(),
-  genres: texts.nullish(),
-  release_year: int.nullish(),
-  release_date: text.nullish(),
-  duration: num.nullish(),
-  channel: text.nullish(),
-  uploader: text.nullish(),
-  webpage_url: text.nullish(),
+  title: meta(text),
+  track: meta(text),
+  artist: meta(text),
+  artists: meta(texts),
+  album: meta(text),
+  album_artist: meta(text),
+  album_artists: meta(texts),
+  track_number: meta(int),
+  disc_number: meta(int),
+  genre: meta(text),
+  genres: meta(texts),
+  release_year: meta(int),
+  release_date: meta(text),
+  duration: meta(num),
+  channel: meta(text),
+  uploader: meta(text),
+  webpage_url: meta(text),
 });
 export type Done = z.infer<typeof DoneSchema>;
 
