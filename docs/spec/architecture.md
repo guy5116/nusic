@@ -182,12 +182,12 @@ interface Deck {
 |---|---|---|
 | Exact | WAV, FLAC, M4A/AAC, Opus | ≤ 0.2 ms (rarely a 2.7 ms slip under load) |
 | Frame | CBR MP3 | ≤ encoder delay + 1 frame (≤ 26 ms) |
-| Approximate | VBR MP3 with a Xing/LAME header; Ogg Vorbis | MP3: the Xing TOC's quantization on a jump into unread audio, up to about 1% of the duration. Vorbis: up to 0.5 s, dependent on seek history |
+| Approximate | VBR MP3 with a Xing/LAME header; Ogg Vorbis | MP3: the Xing TOC's quantization on a jump into unread audio, up to about 1% of the duration on the test fixture, more on files with quiet passages (`spikes/s3/toc.ts` computes a per-file bound). Vorbis: up to 0.5 s, dependent on seek history |
 | Unbounded | MP3 without a Xing/VBRI header | The element's `duration` is a bitrate guess (5.6× too long measured), and seeks are off by tens of seconds |
 
 - The deck's `duration` is the library's `duration_ms` whenever it is known, never the element's estimate. The progress bar and MediaSession `setPositionState` use it.
-- A BufferDeck is sample-exact. Once a track is on one, its position comes from the buffer.
-- The element → buffer handoff (below) can trust `el.currentTime` to ±20 ms only for Exact tracks, or before any seek. After a seek on a Frame or Approximate track, the search window is widened by the class bound. After a seek on an Unbounded track, the handoff is skipped for that track and its boundary uses the crossfade fallback. Capture does not start right at a seek: the first MP3 frame after one decodes to silence.
+- A BufferDeck is sample-exact. Once a track is on one, its position comes from the buffer. Handoffs happen only within gapless runs, so outside them (single tracks, shuffle, mixed queues) a track stays on the element, and after a seek its position is off by up to its class bound for the rest of the track.
+- The element → buffer handoff (below) can trust `el.currentTime` to ±20 ms only for Exact tracks, or before any seek. After a seek on a Frame or Approximate track, the search window is widened by the class bound; if it still misses, the boundary uses the crossfade fallback. After a seek on an Unbounded track, the handoff is skipped for that track and its boundary uses the crossfade fallback. Capture does not start right at a seek: the first MP3 frame after one decodes to silence.
 
 Rules that follow from this:
 

@@ -1,3 +1,5 @@
+> Draft from the spike. The accepted text is ADR-007 in docs/DECISIONS.md, which supersedes this file.
+
 ## ADR-007 — OS media controls
 
 **Context.** Phase 1.5 needs OS media controls: metadata, artwork, play/pause/next/previous, seek and position, over Linux MPRIS and Windows SMTC. They must keep working while audio comes from an `AudioBufferSourceNode` (gapless, ADR-008). The options were Chromium's MediaSession integration, or Nusic's own MPRIS service over D-Bus in main. Spike S1 (`spikes/s1/`) ran a standalone harness that mirrors the engine window: hidden, sandboxed, the engine CSP, `app.setName('Nusic')`. It used Electron 45.7.0 / Chromium 156 on Hyprland, drove the session bus with `busctl`, and covered eight playback scenarios. On this machine the media keys go through the Noctalia shell, which is an MPRIS client, so a D-Bus call is the media-key path. Evidence:

@@ -73,9 +73,12 @@ Read with: architecture.md (§7 engine, §8 queue, §11 text), data-model.md, ke
 - [ ] `[auto]` Session restore never auto-plays.
 - [ ] `[auto]` Removing a library root or marking files missing preserves play counts; a moved file keeps its stats.
 - [ ] `[auto]` An oversized or corrupt cover yields a placeholder and never reaches main's decoders.
+- [ ] `[auto]` `VirtualTable` selection unit tests: Shift and Ctrl ranges and anchors, kept by track id and stable across a sort (ADR-010).
+- [ ] `[auto]` E2E on the Songs view: the grid's ARIA attributes (`aria-rowcount`, `aria-rowindex`, `aria-selected`, `aria-multiselectable`, `aria-sort`) and keyboard navigation (ADR-010).
 - [ ] `[local]` `npm run gen:library -- --tracks 20000`: cold start and scroll budgets from testing.md are met; numbers recorded in STATUS.md.
 - [ ] `[local]` The Songs view with 50,000 generated tracks meets the testing.md §8 scrolling budget, and the memory budget at its stated library size, measured the way `spikes/s6/run.ts` measures (frame work from rAF to after paint; PSS per process).
 - [ ] `[local]` Screenshots of every view reviewed.
 - [ ] `[local]` Linux: during buffer-only playback, pausing and then calling MPRIS `Play` over D-Bus resumes playback. `PlaybackStatus` reads `Paused` in between, and the metadata and art stay present.
 - [ ] `[manual]` Linux: media keys and `playerctl` control playback and show correct metadata. Windows: the media overlay shows title, artist and art.
 - [ ] `[manual]` Unplugging and reconnecting a library drive marks tracks missing, then restores them.
+- [ ] `[manual]` A screen-reader pass over the Songs view with Orca on Linux and NVDA on Windows (ADR-010).

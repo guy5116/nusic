@@ -69,7 +69,7 @@ Short ADRs: context → decision → consequences. Add new ones at the bottom. W
 - **Flags.** Phase 5 must not disable `HardwareMediaKeyHandling` to make `globalShortcut` media keys work, because doing so also removes MPRIS and SMTC.
 - **Revisit.** Revisit with an own MPRIS service (and disable Chromium's with `--disable-features=MediaSessionService`) only if MPRIS shuffle, loop or volume, or a stable bus name, become a real user need.
 - `[manual]` Windows SMTC was not testable here. The maintainer runs the procedure in `spikes/s1/README.md`: does the overlay show title, artist and art; do overlay buttons and hardware media keys reach the handlers; does the anchor hold through a pause; does the packaged build show "Nusic" with its icon (AUMID).
-- `[local]` A physical media-key press on the maintainer's Hyprland setup (`HOLD` mode of the harness).
+- `[manual]` A physical media-key press on the maintainer's Hyprland setup (`HOLD` mode of the harness).
 
 Evidence: spikes/s1/README.md.
 
@@ -85,7 +85,7 @@ Spike S2 measured three approaches on Electron 45.7.0 (Chrome 156) on Linux, usi
 The joins were measured on rendered and captured samples, by fitting the phase of a 441 Hz sine split at sample 132300 on both sides of the seam (`spikes/s2/README.md`). Findings:
 - **Chromium already trims.** `decodeAudioData` trims priming and padding from MP3 (Xing/Info + LAME tag, VBR and CBR), AAC in MP4 (edit list), Ogg Vorbis and Opus (pre-skip). Every file decoded to exactly 132300 frames, with the signal at frame 0, in 44.1 kHz and 48 kHz contexts. FLAC and WAV are exact too.
 - **Without metadata nothing is trimmed, by anyone.** An MP3 with no Xing/LAME tag decodes with lead 1105 and trail 227 (a 30.2 ms gap). An M4A with no edit list decodes with lead 1024 (23.2 ms). WebCodecs `AudioDecoder` never trims: lead 1105 and trail 227 even with a LAME tag present.
-- **(b) is gapless but slow to start.** Buffer to buffer with `next.start(prevStart + prev.duration)` gave **0 samples** gap for all seven metadata-bearing formats, at both rates, offline and live, with no click. Resampling each file separately leaves no seam. But a click must wait for the whole file to decode: 0.70–1.29 s per 5-minute track (270–430× realtime), so 1.0–1.6 s until audible. That fails the ≤ 700 ms target and grows with track length.
+- **(b) is gapless but slow to start.** Buffer to buffer with `next.start(prevStart + prev.duration)` gave **0 samples** gap for all seven metadata-bearing formats, at both rates, offline and live, with no click. Resampling each file separately leaves no seam. But a click must wait for the whole file to decode: 0.695–1.111 s per 5-minute track (270–430× realtime), so 1.0–1.6 s until audible. That fails the ≤ 700 ms target and grows with track length.
 - **(a) starts fast but needs alignment.** The element starts within one render burst. Its clock does not map onto the audio clock:
   - With `el.currentTime`, a mid-track handoff was 0.9–3.3 ms off.
   - Scheduling the next buffer at the element's predicted end overlapped by 2.0 ms and clicked.
@@ -116,9 +116,9 @@ The joins were measured on rendered and captured samples, by fitting the phase o
 - **Repetitive content.** On strictly periodic material, the correlation may lock one period off. That is inaudible, because the content is identical, and moves the position by under 20 ms.
 - **Download metadata matters.** Gapless depends on the files' gapless metadata, so the download pipeline must keep it: ffmpeg's default Xing/LAME header for MP3, and edit lists for M4A. An MP3 without a LAME/Xing header, or an M4A without an edit list, plays with a 23–30 ms gap. Library Doctor may later flag such files (not specified here).
 - **Unverified:** M4A files carrying only `iTunSMPB` and no edit list, and Windows. FFmpeg's demuxer is the same on every platform, so Windows trimming should match, but its output latency will differ.
-- **Device latency dominates "audible" start time on Linux.** PipeWire's Pulse server reports 230–260 ms output latency for every `latencyHint` (`interactive` saves about 40 ms over `playback`). No approach can beat that floor, so click → audio budgets are measured to the first frame rendered by the graph, with `outputLatency` recorded separately (testing.md §8).
+- **Device latency dominates "audible" start time on Linux.** PipeWire's Pulse server reports 230–260 ms output latency for the `playback`, `balanced` and `interactive` hints, and 350 ms for a numeric hint of 0.05 (`interactive` saves about 40 ms over `playback`). No approach can beat that floor, so click → audio budgets are measured to the first frame rendered by the graph, with `outputLatency` recorded separately (testing.md §8).
 - **Seeking.** A seek on a BufferDeck restarts the source at the new offset. A seek on the element before the handoff simply delays the handoff. Speed ≠ 1× still forces the element and disables gapless.
-- **Amended by ADR-018 (2026-12-15).** The ±20 ms window holds only for Exact-class tracks (WAV, FLAC, M4A, Opus) and for any track before its first seek. After a seek, `el.currentTime` can be off from the audio by up to 26 ms (CBR MP3), 0.5 s (Ogg Vorbis), about 1% of the duration (VBR MP3 with a Xing header; +1.37 s measured) or tens of seconds (MP3 without a Xing/VBRI header). After a seek on a Frame or Approximate track, the search window is widened by the class bound. After a seek on an Unbounded track, the handoff is skipped for that track and its boundary uses the crossfade fallback. Capture does not start right at a seek, because the first MP3 frame after one decodes to silence. A wider window costs proportionally more: about 0.6 G multiply-adds for ±3 s at 48 kHz, against 4 M for ±20 ms.
+- **Amended by ADR-018 (2026-12-15).** The ±20 ms window holds only for Exact-class tracks (WAV, FLAC, M4A, Opus) and for any track before its first seek. After a seek, `el.currentTime` can be off from the audio by up to 26 ms (CBR MP3), 0.5 s (Ogg Vorbis), about 1% of the duration (VBR MP3 with a Xing header; +1.37 s measured on one fixture, and more on files with quiet passages) or tens of seconds (MP3 without a Xing/VBRI header). After a seek on a Frame or Approximate track, the search window is widened by the class bound. After a seek on an Unbounded track, the handoff is skipped for that track and its boundary uses the crossfade fallback. Capture does not start right at a seek, because the first MP3 frame after one decodes to silence. A wider window costs proportionally more: about 0.6 G multiply-adds for ±3 s at 48 kHz, against 4 M for ±20 ms.
 
 Evidence: spikes/s2/README.md. `spikes/s2/page/analysis.mjs` is the seam-measurement method for the 4.1 tests.
 
@@ -129,7 +129,7 @@ Evidence: spikes/s2/README.md. `spikes/s2/page/analysis.mjs` is the seam-measure
 - **node-taglib-sharp** has these problems:
   - It joins MP4 multi-values into one `"A; B"` string, even though its own docs say otherwise.
   - When forced from ID3v2.4 to v2.3 it drops the year: TDRC is not converted.
-  - It takes 17–62 ms per small file, where taglib-wasm takes 4–11 ms (atomic write included).
+  - It takes 20.4–62.1 ms per small file, where taglib-wasm takes 4–11 ms (atomic write included).
   - It pulls in `uuid@8`, which has a moderate `npm audit` advisory, and `os-locale`, which it never calls but whose code spawns `locale` and `wmic`.
   - It is LGPL, has 17 open issues, and its last release before April 2026 was in December 2024.
 - **taglib-wasm**:
@@ -145,10 +145,11 @@ Evidence: spikes/s2/README.md. `spikes/s2/page/analysis.mjs` is the seam-measure
 - **Process.** It runs in a `tagger` utility process, never in main. The process starts on demand and closes after 60 s idle; init costs about 45 ms. Main resolves each track's path, then sends the path and the new values. The tagger returns the new size and mtime.
 - **Atomic write.**
   1. Resolve symlinks.
-  2. Refuse a file the user can't write.
-  3. Copy the file to `.nusic-tmp-<uuid>-<name>` in the same folder with `COPYFILE_FICLONE`: a reflink on btrfs, XFS or APFS, a plain copy elsewhere. The file mode is kept.
-  4. Edit the copy in place through taglib-wasm's path (WASI) mode.
-  5. fsync the copy, rename it over the original, then fsync the folder (POSIX).
+  2. Re-assert that the real path is inside a registered library root (or, for a download, its job's staging directory); refuse otherwise (security.md §1, threat 3).
+  3. Refuse a file the user can't write.
+  4. Copy the file to `.nusic-tmp-<uuid>-<name>` in the same folder with `COPYFILE_FICLONE`: a reflink on btrfs, XFS or APFS, a plain copy elsewhere. The file mode is kept.
+  5. Edit the copy in place through taglib-wasm's path (WASI) mode.
+  6. fsync the copy, rename it over the original, then fsync the folder (POSIX).
 
   On Windows, a rename that fails with EPERM or EBUSY is retried for up to 2 s.
 
@@ -207,7 +208,7 @@ Evidence at 50,000 rows and 5 columns unless noted (RAC → fallback):
 - **Memory, 20,000 rows, all processes:** 446 MB (655 MB with 10 columns) → 307 MB, against 287 MB for an empty window.
   - RAC builds a hidden React fiber, a fake DOM node and a collection node for every row and every cell before the first paint.
   - After the scroll tests, RAC's renderer process alone (PSS) reached 2.1 GB; all processes for the fallback came to 0.46 GB.
-- **Scrolling:** RAC fails the budget. The fallback misses 144 Hz, and misses 60 Hz by one fling frame:
+- **Scrolling:** RAC fails the budget. The fallback misses 144 Hz, and misses 60 Hz in a few fling, sweep and scrollbar-drag frames:
   - Slow scroll (16 px a frame): p95 20.9 ms with 520 of 1,500 frames over 16.7 ms → p95 6.8 ms with none over 16.7 ms.
   - The cause on the RAC side: `TableLayout` walks every row each time a new strip appears, from the top of the list. A windowing subclass brought RAC down to p95 8.3 ms. A sweep of 25 rows a frame still ran at p50 20 ms (fallback: 11 ms).
   - Two rules brought the fallback further: column tracks in px instead of `fr`/`minmax`, and no React Aria hook per row. With both, slow scroll is p99 5.9 ms with none over 16.7 ms, and four flings are p95 6.3–7.8 ms with 1 frame over 16.7 ms in 2,153.
@@ -250,11 +251,11 @@ Evidence at 50,000 rows and 5 columns unless noted (RAC → fallback):
   - context menus;
   - the sort state in the grid's `aria-describedby` (as React Aria does).
 - **The fallback does not meet the strict budget**, even with both rules applied:
-  - One frame went over 16.7 ms, in 2,153 fling frames. Slow scroll and wheel had none.
-  - Frames over 6.9 ms are 0.5% of slow scroll, 1.5% of wheel and 6% of fling frames.
-  - Scrollbar drags, where every row is new, take p50 11 ms.
+  - Over 16.7 ms (60 Hz): 1 of 2,153 fling frames, 8 of 2,000 frames of the 25-rows-a-frame sweep, and 3 of 299 scrollbar-drag frames. Slow scroll and wheel had none.
+  - Over 6.9 ms (144 Hz): 0.5% of slow-scroll, 1.5% of wheel, 6% of fling and 68% of sweep frames, and **every** scrollbar-drag frame (299 of 299; p50 10.6 ms), because each one renders all-new rows.
+  - Scrollbar drags count against the budget like every other mode (testing.md §8).
   - Without the rules, the as-built fallback had 28% of fling frames over 6.9 ms.
-  - Cost scales with the cells rendered: 10 columns is about 1.4× the frame work of 5. 1.3 applies the rules in the spec changes below and measures the real Songs view against §8.
+  - Cost scales with the cells rendered: 10 columns is about 1.2–1.35× the frame work of 5. 1.3 applies the rules in the spec changes below and measures the real Songs view against §8.
   - If the strict 144 Hz reading still fails after that, relaxing it to a p99 target is the maintainer's call. This ADR does not relax it.
 - **Anyone using RAC collections elsewhere** must follow four rules found in the spike:
   - Never let the selection become `'all'` while drag-and-drop is on.
@@ -387,18 +388,19 @@ Spike S3 (`spikes/s3/`) drove the built app (Electron 45.7.0, Chromium 156, Linu
 2. **Accuracy classes on the MediaElementDeck:**
    - **Exact:** WAV, FLAC, M4A/AAC, Opus. Within 0.2 ms, plus rare 2.7 ms slips.
    - **Frame:** CBR MP3. Within the encoder delay plus one frame (≤ 26 ms).
-   - **Approximate:** VBR MP3 with a Xing header, bounded by its TOC at about 1% of the duration. Also Ogg Vorbis, measured up to 0.5 s and dependent on history.
+   - **Approximate:** VBR MP3 with a Xing header, bounded by its TOC at about 1% of the duration. The 1% is extrapolated from one fixture: TOC entries are 1/256 of the file's bytes, so the error scales with the average and local bitrate and can exceed 1% on files with quiet passages. `spikes/s3/toc.ts` can compute a per-file bound. Also Ogg Vorbis, measured up to 0.5 s and dependent on history.
    - **Unbounded:** MP3 without a Xing/VBRI header. Neither `duration` nor the position after a seek can be trusted.
 3. **Library duration wins.** The scanner parses with `duration: true`. The deck's `duration`, the progress bar and MediaSession `setPositionState` use the library's `duration_ms` whenever it is known, never the element's estimate.
-4. **Precise positions for Approximate and Unbounded tracks come from decoded audio.** Once a track is on a BufferDeck (ADR-008), seeks and position come from the buffer, which is sample-exact. Until then, the position is approximate within the class bound. Nusic does not try to correct Chromium's estimate: the error depends on FFmpeg internals and on seek history.
+4. **Precise positions for Approximate and Unbounded tracks come from decoded audio.** Once a track is on a BufferDeck (ADR-008), seeks and position come from the buffer, which is sample-exact. Until then, the position is approximate within the class bound. ADR-008 hands off only within gapless runs, so outside them (single tracks, shuffle, mixed queues) an Approximate or Unbounded track stays on the element for the whole track. Nusic does not try to correct Chromium's estimate: the error depends on FFmpeg internals and on seek history.
 5. **Phase 1 tests the classes** (spec changes below), with a frequency-coded 180 s seek fixture instead of the 10 s identical clicks.
 
 **Consequences.**
 - No handler change is required. Two nits do not affect Chromium, which never sends these ranges:
   - An invalid range (`bytes=500-100`) or an unknown unit should be ignored and answered 200 (RFC 9110 §14.2), but the handler sends 416.
   - The range unit is case-insensitive, but the handler treats `Bytes=` as invalid (416).
-- **ADR-008's handoff window does not hold after a seek.** The ±20 ms window around `el.currentTime` misses CBR MP3 (+23 ms), Vorbis (up to 0.5 s) and VBR MP3 (up to 1.4 s, or tens of seconds without Xing). After a seek on those tracks, the search must cover the class bound, or the handoff must be skipped until the next track. At the handoff, the shown position jumps to the true one. Also, the first MP3 frame after a seek decodes to silence (bit reservoir), so capture should not start right at a seek.
-- **Features that rely on position inherit the error until the handoff:** synced lyrics (4.7), A–B loops, resume and MPRIS position. Downloads default to MP3 V0 (STATUS decision #4), which is VBR with Xing, so they fall in the Approximate class. Flagged for the maintainer.
+- **ADR-008's handoff window does not hold after a seek.** The ±20 ms window around `el.currentTime` misses CBR MP3 (+23 ms), Vorbis (up to 0.5 s) and VBR MP3 (up to 1.4 s, or tens of seconds without Xing). After a seek on those tracks, the search must cover the class bound, or the handoff must be skipped until the next track. At the handoff, the shown position jumps to the true one. Also, the first MP3 frame after a seek decodes to silence (bit reservoir), so capture should not start right at a seek. If a widened window still misses (for example an MP3 whose TOC error exceeds 1%), the handoff fails and the boundary uses the crossfade fallback, which is the safe outcome.
+- **Features that rely on position inherit the error until the handoff, and outside gapless runs for the whole track:** after a seek, synced lyrics (4.7), A–B loops, resume and MPRIS position can be off by up to the class bound. Downloads default to MP3 V0 (STATUS decision #4), which is VBR with Xing, so most downloaded tracks fall in the Approximate class, and in shuffle or mixed queues they never leave the element. Flagged for the maintainer.
+- **Scan cost of `duration: true`.** For an MP3 without a Xing/VBRI header, music-metadata counts every frame (about 8 ms per 4.5 MB). A library of old non-LAME rips may miss testing.md's ≥ 300 files/s pass-1 budget. This is a known risk, to be measured in the scanner perf runs.
 - **Doctor (4.8) gains a check:** "MP3 without a seek header", fixed by an explicit, previewed lossless remux.
 - **A Chromium update can change MP3 and Vorbis seeking.** The Phase 1 test pins the classes and will notice.
 - **The 10 s identical-click fixtures cannot show errors of 0.5 s or more** (they alias), and they are too short to expose TOC error. They are replaced.
@@ -464,3 +466,9 @@ Evidence: spikes/s3/README.md.
 **Context.** security.md §9 asks for `npm audit` clean or triaged. `npm audit --omit=dev` reports 0 vulnerabilities. The full audit reports 17 (16 moderate, 1 high), all in build tooling: electron-builder's chain (`tar` ≤ 8.0.1 via `app-builder-lib` and `node-gyp`; `glob`, `minimatch`, `semver`, `@electron/asar`) and drizzle-kit's `@esbuild-kit` loader (old `esbuild` dev-server CORS issue). `npm audit signatures`: 175 verified attestations, no failures.
 **Decision.** Accept for now. None of these packages ship in the app. `tar` only extracts Electron headers and our own build output at package time; the esbuild issue needs its dev server, which drizzle-kit's `generate` never starts. The suggested "fixes" are downgrades (electron-builder 26.0.20, drizzle-kit 0.18.1) or a `tar` major electron-builder does not accept. `npm audit fix` applied the compatible updates.
 **Consequences.** Re-run at every milestone gate; revisit when electron-builder moves to `tar` 8.
+
+## ADR-029 — Managed tool trees are verified in full before use
+
+**Context.** ADR-012 makes the yt-dlp install a tree of about 150 files (96 MB) instead of one binary. A single hash pins one file, and the tree's manifest was re-checked only by Diagnostics' "verify", so a changed or added file inside the tree (a Python module, a shared library) would run with the next search or download.
+**Decision.** At install, the tool manager writes a manifest of every file in the tree: relative path, size and SHA-256. Before the tool's first spawn in each app session it verifies the whole tree against the manifest, off the main thread: every listed file is present with the same size and hash, and no unlisted file exists. On a mismatch Nusic refuses to run the tool, says why, and offers a reinstall. Diagnostics' "verify" runs the same check (security.md §3, ytdlp-runner.md §7).
+**Consequences.** The first search or download of a session waits for hashing about 96 MB (not yet measured). A file changed later in the same session is caught at the next session, like single binaries checked at launch. 2.1 must confirm that running the build writes nothing into its own tree (for example Python bytecode caches); if it does, set `PYTHONDONTWRITEBYTECODE=1` in `toolEnv()` or install the tree read-only, and never loosen the no-extra-files rule.

@@ -1,3 +1,5 @@
+> Draft from the spike. The accepted text is ADR-018 in docs/DECISIONS.md, which supersedes this file.
+
 ## ADR-018 — Media protocol and seek accuracy
 
 **Context.** All audio plays in the engine from `nusic-media://track/<id>`, served by a hand-rolled Range handler with a CORS echo, so that the `MediaElementAudioSourceNode` hears real samples (architecture.md §3). Phase 1 needs a seek-accuracy criterion per format.
