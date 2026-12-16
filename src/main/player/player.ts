@@ -46,6 +46,8 @@ export class Player {
   private muted = false;
   private resumeOnReady = false;
   private failures = 0;
+  /** False until the engine page has loaded, and again after it dies. */
+  private engineUp = false;
 
   constructor(private readonly deps: PlayerDeps) {}
 
@@ -59,6 +61,11 @@ export class Player {
       this.deck.position = deck.position;
   }
 
+  /** Saves the deck now, with the extrapolated position (on quit). */
+  persist(): void {
+    this.saveDeck();
+  }
+
   snapshot(): QueueSnapshot {
     return q.snapshot(this.queue, UP_NEXT_LIMIT);
   }
@@ -66,21 +73,28 @@ export class Player {
   /** Seconds into the current track, extrapolated from the last report while playing. */
   position(): number {
     const d = this.deck;
-    return d.playing ? d.position + (this.deps.now() - d.at) / 1000 : d.position;
+    const running = d.playing && this.engineUp;
+    return running ? d.position + (this.deps.now() - d.at) / 1000 : d.position;
   }
 
-  /** A (re)loaded engine gets the output state and the current track; after a crash it resumes once. */
+  /**
+   * A (re)loaded engine gets the output state and the current track. It plays if it was
+   * playing before a single crash, or if a command asked to play while it was not up yet
+   * (a cold-start `--next`, a click during crash recovery).
+   */
   engineReady(): void {
+    this.engineUp = true;
     this.deps.output({ volume: this.volume, muted: this.muted, cap: this.deps.volumeCap() });
-    const play = this.resumeOnReady;
+    const play = this.resumeOnReady || this.deck.playing;
     this.resumeOnReady = false;
-    this.load(this.queue.current?.trackId ?? null, this.position(), play);
+    this.load(this.queue.current?.trackId ?? null, this.deck.position, play);
   }
 
   /** The engine died. A second crash within 60 s (`repeated`) stays paused. */
   engineGone(repeated: boolean): void {
     const { playing, trackId } = this.deck;
     this.deck = { ...this.deck, position: this.position(), playing: false };
+    this.engineUp = false;
     this.resumeOnReady = playing && trackId !== null && !repeated;
   }
 
@@ -185,7 +199,8 @@ export class Player {
   private load(trackId: number | null, position: number, play: boolean): void {
     this.seq += 1;
     this.deck = { trackId, position, at: this.deps.now(), playing: play };
-    this.deps.load({ seq: this.seq, trackId, position, play });
+    // Until the engine is up, engineReady sends the latest of these instead.
+    if (this.engineUp) this.deps.load({ seq: this.seq, trackId, position, play });
     this.saveDeck();
   }
 

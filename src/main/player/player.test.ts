@@ -3,7 +3,7 @@ import type { DeckState } from '../../shared/player';
 import { Player, type PlayerDeps } from './player';
 import type { QueueState } from './queue';
 
-function setup() {
+function setup(ready = true) {
   let now = 1_000;
   const loads: { seq: number; trackId: number | null; position: number; play: boolean }[] = [];
   const notices: string[] = [];
@@ -23,6 +23,7 @@ function setup() {
     rng: () => 0.5,
   };
   const player = new Player(deps);
+  if (ready) player.engineReady();
   const last = () => loads.at(-1) ?? { seq: -1, trackId: null, position: 0, play: false };
   const state = (over: Partial<DeckState> = {}): DeckState => ({
     trackId: last().trackId,
@@ -88,7 +89,7 @@ describe('Player', () => {
   it('restores a saved session paused', () => {
     const a = setup();
     a.player.activate(album, [1, 2, 3], 1);
-    const b = setup();
+    const b = setup(false);
     b.player.restore(a.saved(), { trackId: 2, position: 42, volume: 0.5, muted: false });
     b.player.engineReady();
     expect(b.last()).toMatchObject({ trackId: 2, position: 42, play: false });
@@ -119,13 +120,28 @@ describe('Player', () => {
       t.player.report({ event: 'state', seq, state: t.state() });
       t.player.report({ event: 'error', seq, state: t.state() });
     }
-    expect(t.loads.map((l) => l.trackId)).toEqual([1, 2, 3]);
+    expect(t.loads.map((l) => l.trackId)).toEqual([null, 1, 2, 3]); // null: the empty startup load
     expect(t.notices).toHaveLength(1);
     // Audio actually flowing resets the count; so does the user moving on.
     t.player.next();
     t.player.report({ event: 'started', seq: t.last().seq, state: t.state() });
     t.player.report({ event: 'error', seq: t.last().seq, state: t.state() });
     expect(t.last().trackId).toBe(1);
+  });
+
+  it('holds loads until the engine is up and keeps the play intent', () => {
+    const t = setup(false);
+    t.player.activate(album, [1, 2], 0); // e.g. a cold-start command before the engine loaded
+    expect(t.loads).toEqual([]);
+    t.player.engineReady();
+    expect(t.loads).toEqual([expect.objectContaining({ trackId: 1, position: 0, play: true })]);
+
+    // During crash recovery a click on next is not lost either.
+    t.player.engineGone(true);
+    t.player.next();
+    expect(t.loads).toHaveLength(1);
+    t.player.engineReady();
+    expect(t.last()).toMatchObject({ trackId: 2, position: 0, play: true });
   });
 
   it('end of context stops on the last track at 0', () => {
