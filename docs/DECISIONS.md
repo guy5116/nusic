@@ -573,6 +573,16 @@ Evidence: spikes/s3/README.md.
 **Decision.** Main sends `approximateSeek` with each `player.load`: true when the library codec names MP3 (`Layer 3`) or Vorbis. The deck reports `approximate` while the position follows a seek, or a load that starts past 0 (restore, crash recovery). Playing from the start, or seeking back to 0, is exact again. The now-playing bar's elapsed time then reads "≈1:12" (`player.approximateTime`) with an explanatory title, and carries `data-state="approximate"` for themes. A track the library does not know is shown as exact.
 **Consequences.** CBR MP3, accurate to 26 ms, is marked too, until the scanner stores the codec profile (a schema change, left for when it is needed). A track moves to the exact path once it is on a BufferDeck (4.1, ADR-018 point 4), which should clear the flag.
 
+## ADR-050 — Main bundles drizzle-orm
+
+**Context.** testing.md §8's memory budget was missed, and with an empty library main alone was 209–218 MB PSS against 96 MB for a bare Electron 45 window. 61 MB of that was V8's young generation, holding 11 MB of live heap. Node's ESM loader looks up the package scope of every module file it loads. drizzle-orm's `package.json` is 179 KB, an exports map of several hundred subpaths, and main loaded about 126 of its files. The inspector's sampling heap profiler attributed 66 MB, allocated in the first 300 ms, to `getPackageScopeConfig`. That garbage survived enough scavenges for V8 to double the young generation to its cap (64 MB measured). V8 hands it back only when its memory reducer runs, 20–40 s after main goes idle.
+**Decision.** electron-vite bundles drizzle-orm into `out/main/index.js` (`externalizeDeps: { exclude: ['drizzle-orm'] }`). The other externals stay external: better-sqlite3 is native, and zod, i18next and chokidar have small `package.json` files.
+**Consequences.**
+- Empty library, settled reading (`perf-browse.ts memory`, about 10 s after launch): total 437–461 → 338 MB, main 209–218 → 110 MB.
+- Steady readings and the 20k settled reading barely move. At 20k, chokidar's first walk grows main's young generation again (ADR-051).
+- Cold start at 20k tracks: median 1,075 → 1,025 ms.
+- `out/main/index.js` grows from 177 to 315 KB. drizzle-orm stays in `dependencies`, so it is still in the asar, still audited by `npm audit --omit=dev`, and listed in the license notices.
+
 ## ADR-055 — Scan pass 2: where a cover comes from, and when it is read again
 
 **Context.** phase-1 §1.2 takes cover bytes from tags or `cover.*`, `folder.*`, `front.*` next to the files. It does not say which wins, what counts as usable, or how a rescan notices a new folder image: pass 1 only re-reads audio files that changed, and the watcher only woke on audio files (ADR-035).
