@@ -1261,6 +1261,39 @@ SponsorBlock is not applied to a video split by chapters: yt-dlp cuts the segmen
 A look-up that meets a bot check or HTTP 429 pauses the site's bucket and sends its running jobs back to the queue, as a job's would; while a site is paused, look-ups for it fail at once with "Too many requests for now" instead of waiting in line. Look-ups and downloads alike compare outside links in their screened form, so a deep link spelled differently is still asked about. A playlist's duplicate entries are listed and queued once.
 **Consequences.** One extra yt-dlp run per downloaded link (the E2E tests count it). With 240 YouTube requests an hour, looking up 50 links costs 50 of them; a cache is the fix if that is ever felt.
 
+## ADR-140 — Find music is a view; Download goes through the import sheet; a search costs two requests
+
+**Context.** §2.6 asks for a search box with Download on each result, reusing 2.5's preview card and options and 2.3's queue. ytdlp-runner.md §1 says a candidate search is one request, but Find music's process runs two targets (hinted and plain), and each is a page fetched from YouTube. Searching as the user types would spend the rate budget on keystrokes.
+**Decision.**
+- Find music is a view (`#/find`, sidebar, `find.open`, Ctrl+Shift+F per keybindings.md). `find.open` may fill the field but never searches; a search runs on Search or Enter only (`find.search`).
+- Download adds the result's watch URL to the import sheet as a typed link, opens the sheet and looks it up there (pressing Download is the confirmation; a card already looked up is not looked up again). The sheet's options and Download queue it as any link. No second download path.
+- `find.search` takes two YouTube tokens and writes two Network Activity rows (`www.youtube.com`, purpose `yt-dlp`). It needs yt-dlp only: no Deno, no ffmpeg. It shares the look-ups' one-at-a-time chain (ADR-139), and a bot check or 429 pauses YouTube as a look-up's does.
+**Consequences.** Downloading a result costs a look-up and a resolve on top of the search (three requests for one song); the look-up is what shows the album and options before anything is queued. Passing the search's data to the card would save one; not worth a second card source now.
+
+## ADR-141 — Ranking and labels for Find music results
+
+**Context.** §2.6: art tracks first, de-duplicated by ID; matching.md §2 defines variant markers and hard rejects for the matcher, which ranks against a known track. Find music has only the typed words.
+**Decision.** Results are art tracks (description starts "Provided to YouTube by") from the hinted page then the plain one, then videos from the plain page then the hinted one, each ID once, at most 20. Within that order a stable sort pushes down, in this weight: a hard-reject marker (cover, karaoke, nightcore, 8D, sped up, slowed) the query doesn't contain; being a video; the query naming neither an artist nor the channel; a variant marker (live, remix, edit, acoustic, …) the query doesn't contain. Markers count only inside brackets or after a dash, as in matching.md §2. Each card is labelled Song (art track) or Video, "Other version" for an unasked marker, and "In library" when `track_sources` already holds its YouTube ID. An art track's artists come from its description's credit line, or its channel without " - Topic"; a video's artist is its channel.
+**Consequences.** The heuristic is the matcher's vocabulary without its scoring; 3.2 may replace it with the matcher's when that lands. "Other version" is shown, not hidden: someone searching "get lucky" may want the radio edit.
+
+## ADR-142 — Find music caches results for the session until 3.2's match cache exists
+
+**Context.** §2.6: "results are cached like matcher queries". The matcher's cache (`match_cache`, data-model.md) is owned by 3.2, and a migration now would collide with 4.2's `0008`.
+**Decision.** Results are cached in main's memory, keyed by the normalized query (NFC, case and spacing folded), newest 100 kept, for the session. A cache hit costs no request; "in library" is computed again on every answer. Thumbnails follow ADR-138.
+**Consequences.** A restart searches again. When 3.2 adds `match_cache`, Find music should use it with the matcher's lifetime; flagged for STATUS.md.
+
+## ADR-143 — Preview clips: 15 seconds, offered IDs only, a deck that ducks the mix
+
+**Context.** §2.6 asks for a 15-second preview on the preview deck (architecture.md §7). A preview is a download from YouTube: it needs the legal notice, the budget and the tool checks, and the renderer must not name an arbitrary video for main to fetch.
+**Decision.** `find.preview` accepts only an ID a search in this session offered. It asks the download notice first (ADR-104), takes one YouTube token, and runs a download with `--download-sections '*30-45'` (`'*0-15'` under 45 s), the video's own codec and no thumbnail, into `userData/cache/previews` (emptied at launch). The clip is served as `nusic-media://preview/<random token>` and sent to the engine with `preview.load`; the newest preview cancels the one in flight; `find.stopPreview` stops it. The engine's preview deck joins the graph after the mix and its normalization, before EQ, and ramps the mix to 20 % while it plays, back to 100 % when it stops. Its engine code lives in `src/engine/preview.ts`.
+**Consequences.** The diagram's "preview → mix" is drawn after the mix instead, so the duck doesn't duck the preview; the EQ, limiter and analysers still see it. A clip whose 30–45 s window falls in silence sounds empty; choosing a section by loudness is 4.2's analysis, if ever wanted.
+
+## ADR-144 — Find music fixtures and the live contract test
+
+**Context.** Rule 9 and ADR-100: CI replays captured yt-dlp output; a live test checks the integration.
+**Decision.** `ok.search` was captured from yt-dlp 2026.12.12 for "daft punk get lucky" (both targets) by `tests/net/find.net.test.ts` with `NUSIC_RECORD_YTDLP=1`, keeping only the fields Nusic parses (id, title, description, duration, channel, verification, live status, thumbnail URLs and widths). `botcheck.search` replays the bot-check error. The fake yt-dlp chooses search mode when a target starts `ytsearch`. The net test checks the shape of two live pages and that the top result is an art track, and prints the top eight for five queries (the `[local]` criterion).
+**Consequences.** The fixture ages; re-record it when the pinned yt-dlp changes the search output.
+
 ## ADR-380 — Themes override tokens; tokens.css stays Nightshift
 
 **Context.** phase-6 §6.1 asks for tokens in every category (color, typography, shape, space, depth, motion, art), built-in themes and live switching. Nightshift, the default, must not change.

@@ -23,9 +23,9 @@ const common = [ '--ignore-config', '--no-plugin-dirs', '--js-runtimes', `deno:$
   '--flat-playlist', '-J', '--', `ytsearch10:${query}` ]
 ```
 
-Find music passes two targets in one process, `ytsearch10:${q} "provided to youtube by"` and `ytsearch10:${q}`, and gets one JSON line per target.
+Find music passes two targets in one process, `ytsearch10:${q} "provided to youtube by"` and `ytsearch10:${q}`, and gets one JSON line per target. Each line's `id` is its query, which tells the two apart; the process costs two requests (ADR-140).
 
-**Preview clip:** as download, plus `--download-sections '*30-45'`, into the preview cache.
+**Preview clip:** as download, plus `--download-sections '*30-45'` (`'*0-15'` for a video shorter than 45 s), into the preview cache. The clip keeps its own codec (no `-x`/`--audio-format`) and writes no thumbnail (ADR-143).
 
 **Download** (one track per process; playlists are expanded at resolve into child jobs):
 
