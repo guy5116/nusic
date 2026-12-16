@@ -55,16 +55,39 @@ const record = (rel: string, tags: Partial<Tags>): ScanRecord => ({
   tags: { ...blank, ...tags },
 });
 
-/** Best of three, so one GC pause doesn't fail a budget. */
+/** Median of five runs after a warm-up: one GC pause doesn't fail a budget, a slow path does. */
 function timed<T>(fn: () => T): { value: T; ms: number } {
-  let best = Infinity;
   let value = fn();
-  for (let i = 0; i < 3; i++) {
+  const runs: number[] = [];
+  for (let i = 0; i < 5; i++) {
     const t = performance.now();
     value = fn();
-    best = Math.min(best, performance.now() - t);
+    runs.push(performance.now() - t);
   }
-  return { value, ms: best };
+  runs.sort((a, b) => a - b);
+  return { value, ms: runs[2] ?? Infinity };
+}
+
+/** Times every statement this connection runs; `slowest` is the slowest single query. */
+function timeStatements(sqlite: Database.Database): { slowest: { ms: number; sql: string } } {
+  const out = { slowest: { ms: 0, sql: '' } };
+  const prepare = sqlite.prepare.bind(sqlite);
+  sqlite.prepare = ((sql: string) => {
+    const st = prepare(sql);
+    const methods = st as unknown as Record<'all' | 'get', (...a: unknown[]) => unknown>;
+    for (const m of ['all', 'get'] as const) {
+      const run = methods[m].bind(st);
+      methods[m] = (...a: unknown[]) => {
+        const t = performance.now();
+        const r = run(...a);
+        const ms = performance.now() - t;
+        if (ms > out.slowest.ms) out.slowest = { ms, sql };
+        return r;
+      };
+    }
+    return st;
+  }) as typeof sqlite.prepare;
+  return out;
 }
 
 describe('parseQuery', () => {
@@ -233,7 +256,7 @@ describe('browse and search on a small library', () => {
     const artist = s.artist(daft?.id ?? 0);
     expect(artist?.trackCount).toBe(2); // the missing track doesn't count
     expect(artist?.albums.map((a) => a.title)).toEqual(['Discovery']);
-    expect(titles(artist?.top ?? [])).toEqual(['Aerodynamic', 'One More Time']);
+    expect(titles(artist?.top ?? [])).toEqual(['Aerodynamic']); // played tracks only
     expect(titles(s.list({ kind: 'artist', id: daft?.id ?? 0 }))).toEqual([
       'One More Time',
       'Aerodynamic',
@@ -329,9 +352,11 @@ describe('browse and search on a small library', () => {
 
 describe('50,000-track library', () => {
   let s: Search;
+  let statements: ReturnType<typeof timeStatements>;
   beforeAll(() => {
     const sqlite = open();
     load(sqlite, planRecords(planLibrary(50_000)));
+    statements = timeStatements(sqlite);
     s = new Search(sqlite);
   }, 120_000);
 
@@ -354,8 +379,10 @@ describe('50,000-track library', () => {
       expect(value.trackTotal >= min, q).toBe(true);
       return { q, ms: Math.round(ms * 10) / 10, total: value.trackTotal };
     });
-    console.log(results);
+    console.log(results, 'slowest statement', statements.slowest);
     for (const r of results) expect(r.ms, r.q).toBeLessThanOrEqual(50);
+    // architecture.md §1: no single query on main over 16 ms at 50k tracks.
+    expect(statements.slowest.ms, statements.slowest.sql).toBeLessThanOrEqual(16);
   });
 
   it('keeps every list query under 16 ms (architecture.md §1)', () => {

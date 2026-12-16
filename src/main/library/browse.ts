@@ -228,7 +228,7 @@ export class Browse {
     ).all(id, id) as AlbumRow[];
     if (trackCount === 0 && albums.length === 0) return null;
     const top = this.ids(
-      `SELECT id FROM tracks WHERE missing_since IS NULL AND id IN (${CREDITED})
+      `SELECT id FROM tracks WHERE missing_since IS NULL AND play_count > 0 AND id IN (${CREDITED})
        ORDER BY play_count DESC, last_played_at DESC, ${ALBUM_ORDER} LIMIT ${String(TOP_TRACKS)}`,
       id,
     );
