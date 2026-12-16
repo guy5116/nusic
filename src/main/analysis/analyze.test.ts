@@ -108,8 +108,7 @@ describe.runIf(ffmpegDir)('one ffmpeg pass', () => {
 describe('before ffmpeg runs', () => {
   it('refuses a playlist posing as audio without resolving ffmpeg', async () => {
     const { root, deps, resolve } = setup();
-    // The same bytes as tests/fixtures/generated/hostile/playlist-as-audio.mp3.
-    writeFileSync(join(root, 'playlist.mp3'), '#EXTM3U\n/etc/passwd\nhttp://127.0.0.1/x\n');
+    copyFileSync(join(fixtures, 'hostile', 'playlist-as-audio.mp3'), join(root, 'playlist.mp3'));
     // A WAV named as FLAC is refused too: the demuxer always follows the extension.
     writeFileSync(join(root, 'wave.flac'), wav(sine(440, 0.1), 44_100, 2));
     for (const f of ['playlist.mp3', 'wave.flac', 'notes.txt']) {
