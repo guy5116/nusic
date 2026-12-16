@@ -189,9 +189,81 @@ Evidence: spikes/s2/README.md. `spikes/s2/page/analysis.mjs` is the seam-measure
 
 Evidence: spikes/s5/README.md.
 
-## ADR-010 — Large-list component · _to be decided by spike S6_
+## ADR-010 — Large-list component
 
-Preferred: React Aria Components `Table` + `Virtualizer`. Fallback: `@tanstack/react-virtual` with hand-built semantics.
+**Context.** The Songs view (phase 1.3) needs a 50,000-row table with sortable, resizable, reorderable and hideable columns. It also needs Shift and Ctrl multi-select, dragging tracks to the queue or a playlist, and grid semantics that screen readers can use. testing.md §8 sets two budgets:
+- no dropped frames while scrolling a 50,000-row list, at 60 Hz and at 144 Hz;
+- under 450 MB for all processes with a 20,000-track library.
+
+The placeholder preferred React Aria Components (RAC) `Table` + `Virtualizer` (ADR-016), with `@tanstack/react-virtual` as the fallback.
+
+Spike S6 (`spikes/s6/`) built the table both ways and measured each one in Electron.
+- **Software:** Electron 45.7.0 (Chromium 156), React 19.3.1, RAC 1.23.0, `@tanstack/react-virtual` 3.15.0.
+- **Machine:** i7-9700K, Hyprland, a 240 Hz display.
+- **Frame work:** time from a frame's rAF callback until after it paints. A frame misses 144 Hz above 6.9 ms and 60 Hz above 16.7 ms.
+
+Evidence at 50,000 rows and 5 columns unless noted (RAC → fallback):
+- **Startup:** first paint 1.25 s → 0.06 s; JS heap 343 MB → 15 MB.
+- **Memory, 20,000 rows, all processes:** 446 MB (655 MB with 10 columns) → 307 MB, against 287 MB for an empty window.
+  - RAC builds a hidden React fiber, a fake DOM node and a collection node for every row and every cell before the first paint.
+  - After the scroll tests, RAC's renderer process alone (PSS) reached 2.1 GB; all processes for the fallback came to 0.46 GB.
+- **Scrolling:** RAC fails the budget. The fallback misses 144 Hz, and misses 60 Hz by one fling frame:
+  - Slow scroll (16 px a frame): p95 20.9 ms with 520 of 1,500 frames over 16.7 ms → p95 6.8 ms with none over 16.7 ms.
+  - The cause on the RAC side: `TableLayout` walks every row each time a new strip appears, from the top of the list. A windowing subclass brought RAC down to p95 8.3 ms. A sweep of 25 rows a frame still ran at p50 20 ms (fallback: 11 ms).
+  - Two rules brought the fallback further: column tracks in px instead of `fr`/`minmax`, and no React Aria hook per row. With both, slow scroll is p99 5.9 ms with none over 16.7 ms, and four flings are p95 6.3–7.8 ms with 1 frame over 16.7 ms in 2,153.
+- **Sort, columns and resize:**
+  - Sort: 4.5–12 s → 31–66 ms.
+  - Hiding or reordering columns: 1.3 s → 12 ms.
+  - Frames during a column-resize drag: up to 575 ms → at most 14.6 ms.
+- **Input latency:** a click or key takes 60–150 ms → 2–22 ms (input to paint).
+  - RAC walks the whole collection on many interactions.
+  - With drag-and-drop enabled, RAC's Ctrl+A is O(n²): 45 s at 2,000 rows, and a freeze at 50,000. The workaround is to store the selection as a `Set` of keys, never `'all'`.
+- **What both got right:**
+  - Selection counts held across virtualized rows: Shift-click 30,000, Ctrl+Shift+End 49,901, Ctrl+A 50,000.
+  - Both exposed the same grid semantics: `grid` with `aria-rowcount=50001` and `aria-multiselectable`; a contiguous `aria-rowindex` on every row; `aria-selected`; a `rowheader` cell; `aria-sort`.
+- **Drag-and-drop:** the drop of a 50,000-track selection reached the drop target in both. One item per track is 1.4 MB, and the drag took 12.9 s under Playwright. One item holding a JSON array of ids is 289 kB, built in 0.8 ms, and took 0.9 s.
+
+**Decision.**
+- **Large lists:** every list that can exceed 200 rows uses `@tanstack/react-virtual` for windowing, inside one shared Nusic component (`VirtualTable`).
+  - This covers Songs, album, playlist and folder track lists, the queue and search results.
+  - `VirtualTable` implements the ARIA grid pattern, the selection model and keyboard navigation itself.
+  - Art grids virtualize rows of tiles with the same library.
+  - RAC collection components (`Table`, `GridList`, `ListBox`, `Tree`) are used only for collections that stay small, about 1,000 items at most. Their cost grows linearly with the item count even when virtualized.
+- **Everything else stays React Aria:** controls, menus, dialogs, focus rings, and drop targets (`DropZone`, `useDrop`).
+- **Drag sources in a large list** are plain HTML5 drags on the rows. They are delegated: one `dragstart` handler on the row group, not a React Aria hook per row.
+  - The payload is one item: `application/x-nusic-track-ids` (a JSON array of ids) plus a `text/plain` summary.
+  - React Aria's `DropZone` reads it as one text item with those two types, the same types RAC's `useDrag` writes for a single item (it adds only its own JSON copy).
+- **Row height** is fixed per list, taken from a token.
+- **Keyboard and screen-reader route for drags:** every drag action is also a command (Add to queue, Play next, Add to playlist…), reachable from the context menu and the palette.
+- **Dependency:** proposed, pending the maintainer's approval of the dependency: `@tanstack/react-virtual`, pinned to an exact version (MIT; its only dependency is `@tanstack/virtual-core`). One-line justification: *React Aria's `Virtualizer` misses the scroll, memory and latency budgets at 50,000 rows; this is the headless windowing library phase 0 named as the fallback, and it adds no UI or styles.*
+
+**Consequences.**
+- **Nusic now owns large-list behavior:** grid semantics, the selection model, roving focus and keys for those lists. Each needs tests:
+  - unit tests for selection ranges and anchors;
+  - E2E checks for the ARIA attributes and keys;
+  - a `[manual]` screen-reader pass with Orca on Linux and NVDA on Windows over the Songs view.
+- **Phase 1.3 must still build** what the spike's fallback skipped (README, "Fallback gaps"):
+  - focusable, keyboard-sortable column headers;
+  - a keyboard path for column resize;
+  - focus and anchor kept as track ids, not row indexes, so they survive a sort;
+  - Ctrl+Space toggle and type-ahead;
+  - context menus;
+  - the sort state in the grid's `aria-describedby` (as React Aria does).
+- **The fallback does not meet the strict budget**, even with both rules applied:
+  - One frame went over 16.7 ms, in 2,153 fling frames. Slow scroll and wheel had none.
+  - Frames over 6.9 ms are 0.5% of slow scroll, 1.5% of wheel and 6% of fling frames.
+  - Scrollbar drags, where every row is new, take p50 11 ms.
+  - Without the rules, the as-built fallback had 28% of fling frames over 6.9 ms.
+  - Cost scales with the cells rendered: 10 columns is about 1.4× the frame work of 5. 1.3 applies the rules in the spec changes below and measures the real Songs view against §8.
+  - If the strict 144 Hz reading still fails after that, relaxing it to a p99 target is the maintainer's call. This ADR does not relax it.
+- **Anyone using RAC collections elsewhere** must follow four rules found in the spike:
+  - Never let the selection become `'all'` while drag-and-drop is on.
+  - Memoize the collection's children.
+  - A `Table` drag needs a `<Button slot="drag">` in a cell for keyboard drags.
+  - End and Shift+End move within a row; Ctrl+Shift+End goes to the last row.
+- **One more runtime dependency.** The core is 74 kB unminified (16 kB gzipped).
+
+Evidence: spikes/s6/README.md.
 
 ## ADR-011 — Permission allowlist
 
@@ -272,6 +344,7 @@ Evidence: spikes/s4/README.md.
 
 **Context.** The Songs view needs a virtualized, keyboard-navigable, multi-select, drag-and-drop table with accessible semantics.
 **Decision.** Use React Aria Components for primitives and collections, styled with tokens. Confirmed or replaced by spike S6.
+Spike S6 confirmed this except for collections that can exceed 200 rows; those use `VirtualTable` on `@tanstack/react-virtual` (ADR-010; the dependency awaits the maintainer's approval).
 
 ## ADR-017 — Spec layout
 
