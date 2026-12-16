@@ -1,11 +1,8 @@
 import { resolve } from 'node:path';
 import { defineConfig } from 'electron-vite';
+import { DEV_STYLE_NONCE } from './src/shared/dev';
 
 const r = (p: string): string => resolve(import.meta.dirname, p);
-
-// A fixed nonce lets Vite's dev server inject <style> tags under the strict CSP.
-// Dev builds only: packaged builds serve extracted CSS files and never carry a nonce (ADR-019).
-export const DEV_STYLE_NONCE = 'nusic-dev-only';
 
 export default defineConfig(({ command }) => ({
   main: {
@@ -35,6 +32,7 @@ export default defineConfig(({ command }) => ({
   },
   renderer: {
     root: r('src'),
+    // Lets Vite's dev server inject <style> tags under the strict CSP (ADR-019). Dev only.
     ...(command === 'serve' ? { html: { cspNonce: DEV_STYLE_NONCE } } : {}),
     build: {
       modulePreload: false,

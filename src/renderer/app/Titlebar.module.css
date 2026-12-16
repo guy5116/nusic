@@ -1,0 +1,44 @@
+.bar {
+  display: flex;
+  align-items: center;
+  height: 36px;
+  app-region: drag;
+}
+
+.drag {
+  flex: 1;
+}
+
+.controls {
+  display: flex;
+  app-region: no-drag;
+}
+
+.btn {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 36px;
+  border: 0;
+  background: transparent;
+  color: var(--text-1);
+  transition: background var(--dur-fast) var(--ease-out);
+}
+
+.btn svg {
+  width: 10px;
+  height: 10px;
+  fill: none;
+  stroke: currentcolor;
+  stroke-width: 1.2;
+}
+
+.btn:hover {
+  background: var(--surface-2);
+  color: var(--text-0);
+}
+
+.close:hover {
+  background: var(--accent);
+  color: var(--accent-contrast);
+}

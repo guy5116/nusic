@@ -27,7 +27,6 @@ export default {
     'value-keyword-case': [
       'lower',
       {
-        camelCaseSvgKeywords: true,
         ignoreProperties: ['font-family', '--font-ui', '--font-display', '--font-mono'],
       },
     ],
@@ -35,7 +34,15 @@ export default {
   overrides: [
     {
       files: ['**/tokens.css', '**/themes/**/*.css'],
-      rules: { 'color-no-hex': null, 'color-named': null, 'function-disallowed-list': null },
+      // Token files keep the spec's OKLCH notation: oklch(0.17 0.010 60).
+      rules: {
+        'color-no-hex': null,
+        'color-named': null,
+        'function-disallowed-list': null,
+        'lightness-notation': null,
+        'hue-degree-notation': null,
+        'number-max-precision': null,
+      },
     },
   ],
 };

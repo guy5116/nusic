@@ -1,0 +1,43 @@
+/* Design tokens — the default "Nightshift" theme (phase-0-foundation.md §0.4).
+   Every color, font, radius, spacing and motion value in the UI comes from here.
+   This is public theming API: document changes in docs/THEMING.md. */
+:root {
+  color-scheme: dark;
+
+  /* Surfaces: warm charcoal */
+  --surface-0: oklch(0.17 0.01 60);
+  --surface-1: oklch(0.21 0.012 60);
+  --surface-2: oklch(0.26 0.014 60);
+  --surface-3: oklch(0.31 0.016 60);
+
+  /* Text */
+  --text-0: oklch(0.96 0.01 80);
+  --text-1: oklch(0.8 0.01 80);
+  --text-2: oklch(0.62 0.01 80);
+
+  /* Accent: amber; album art overrides it later */
+  --accent: oklch(0.8 0.14 70);
+  --accent-contrast: oklch(0.2 0.02 70);
+
+  /* Radius, spacing */
+  --radius-1: 6px;
+  --radius-2: 10px;
+  --radius-3: 16px;
+  --radius-art: 8px;
+  --space-unit: 4px;
+  --density: 1;
+
+  /* Type */
+  --font-ui:
+    'Instrument Sans', 'Noto Sans CJK JP', 'Noto Sans CJK KR', 'Noto Sans CJK SC',
+    'Noto Sans Arabic', system-ui, sans-serif;
+  --font-display:
+    'Fraunces', 'Noto Serif CJK JP', 'Noto Sans CJK KR', 'Noto Sans CJK SC', 'Noto Sans Arabic',
+    Georgia, serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+
+  /* Motion */
+  --dur-fast: 120ms;
+  --dur-med: 220ms;
+  --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
