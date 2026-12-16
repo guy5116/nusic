@@ -11,16 +11,21 @@
 import { randomUUID } from 'node:crypto';
 import { constants } from 'node:fs';
 import { access, chmod, open, realpath, rename, stat, unlink, writeFile } from 'node:fs/promises';
-import { basename, dirname, extname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { z } from 'zod';
 import { err, ok, type Result } from '../../shared/result';
 import { ENDINGS, logLine, runTool } from '../downloads/runner';
 import { toolEnv } from '../tools/env';
 import type { ToolManager } from '../tools/manager';
 import { isInside } from '../util/paths';
-import type { Picture, Tags, TagWriter, WriteOptions } from './tag-writer';
-
-type Kind = 'mp3' | 'm4a' | 'flac' | 'ogg' | 'opus';
+import {
+  taggable,
+  type Picture,
+  type Taggable,
+  type Tags,
+  type TagWriter,
+  type WriteOptions,
+} from './tag-writer';
 
 interface Format {
   demuxer: string;
@@ -36,7 +41,7 @@ const at = (head: Buffer, text: string, offset = 0): boolean =>
   head.subarray(offset, offset + text.length).toString('latin1') === text;
 const id3 = (h: Buffer): boolean => at(h, 'ID3');
 
-export const FORMATS: Record<Kind, Format> = {
+export const FORMATS: Record<Taggable, Format> = {
   mp3: {
     demuxer: 'mp3',
     muxer: 'mp3',
@@ -74,11 +79,6 @@ export const FORMATS: Record<Kind, Format> = {
   },
 };
 
-export const formatOf = (path: string): Kind | null => {
-  const ext = extname(path).slice(1).toLowerCase();
-  return ext in FORMATS ? (ext as Kind) : null;
-};
-
 /**
  * Every name the fields Nusic owns go by, as ffmpeg reports them (its generic names, ID3 frame
  * names, Vorbis names), lower case. These are dropped before the new values go in.
@@ -114,8 +114,13 @@ const ProbeSchema = z.object({
   streams: z.array(z.object({ tags: z.record(z.string(), z.string()).optional() })).optional(),
 });
 
-/** ffmetadata escapes `=`, `;`, `#`, `\` and newlines with a backslash. */
-const escape = (s: string): string => s.replace(/\r/gu, '').replace(/[=;#\\\n]/gu, (c) => `\\${c}`);
+/**
+ * ffmetadata escapes `=`, `;`, `#`, `\` and newlines with a backslash, and reads a backslash
+ * before any character as that character. `[` is escaped too, defensively: a key from the file
+ * shaped like `[STREAM]` or `[CHAPTER]` must never be read as a section header.
+ */
+const escape = (s: string): string =>
+  s.replace(/\r/gu, '').replace(/[=;#\\\n[]/gu, (c) => `\\${c}`);
 
 /** A FLAC picture block, base64: how Vorbis comments in Ogg carry a cover (type 3, front). */
 export function pictureBlock(p: Picture): string {
@@ -135,7 +140,7 @@ const position = (p: Tags['track']): string =>
   p ? (p.total ? `${String(p.no)}/${String(p.total)}` : String(p.no)) : '';
 
 /** The new tag set: what the file had, less the fields Nusic owns, plus the new values. */
-export function tagLines(kind: Kind, tags: Tags, existing: Record<string, string>): string[] {
+export function tagLines(kind: Taggable, tags: Tags, existing: Record<string, string>): string[] {
   const f = FORMATS[kind];
   const owned = new Set([...OWNED, ...Object.keys(tags.custom).map((k) => k.toLowerCase())]);
   const out: [string, string][] = Object.entries(existing).filter(
@@ -236,7 +241,7 @@ export function createFfmpegTagWriter(deps: FfmpegTagWriterDeps): TagWriter {
 
   return {
     async write(path, tags, o) {
-      const kind = formatOf(path);
+      const kind = taggable(path);
       if (!kind) return fail('TAGS_UNSUPPORTED');
       const f = FORMATS[kind];
       const real = await realpath(path).catch(() => null);

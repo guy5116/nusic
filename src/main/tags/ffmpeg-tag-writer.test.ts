@@ -98,6 +98,11 @@ function planted(dir: string, fixture: string, ext: string): string {
     'KEEP_ME=kept',
     '-metadata:s:a:0',
     'KEEP_ME=kept',
+    // A key shaped like an ffmetadata section header (the writer escapes it).
+    '-metadata',
+    '[STREAM]ODD=odd',
+    '-metadata:s:a:0',
+    '[STREAM]ODD=odd',
     out,
   ]);
   return out;
@@ -135,6 +140,7 @@ describe.skipIf(!ffmpegDir)('ffmpeg TagWriter', () => {
           TAGS.custom.NUSIC_SOURCE,
         ]);
         expect(native(m, vorbis ? 'KEEP_ME' : 'TXXX:KEEP_ME')).toEqual(['kept']);
+        expect(native(m, vorbis ? '[STREAM]ODD' : 'TXXX:[STREAM]ODD')).toEqual(['odd']);
       }
       expect(md5(file, false)).toBe(packets);
       expect(readdirSync(dir).filter((f) => f.startsWith('.nusic-tmp-'))).toEqual([]);

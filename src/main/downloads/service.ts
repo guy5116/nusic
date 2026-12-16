@@ -28,8 +28,7 @@ import { normalize } from '../library/text';
 import type { NetLogRow } from '../net/client';
 import { screenImportUrl, screenUrl, type Lookup } from '../net/screen';
 import { sourceOf } from '../net/services';
-import { formatOf } from '../tags/ffmpeg-tag-writer';
-import type { Picture, Tags, TagWriter } from '../tags/tag-writer';
+import { taggable, type Picture, type Tags, type TagWriter } from '../tags/tag-writer';
 import type { ToolBinary } from '../tools/discover';
 import { toolEnv } from '../tools/env';
 import type { ToolManager } from '../tools/manager';
@@ -672,7 +671,7 @@ export function createDownloads(deps: DownloadsDeps): Downloads {
       const info = trackInfo(done.value);
       // Loudness analysis (§2.4 step 5) is 4.2's analyzer, which takes every track with no
       // measured loudness, newest first (ADR-124). Nothing to queue before it exists.
-      if (formatOf(audio)) {
+      if (taggable(audio)) {
         const cover = await coverFrom(files.thumb);
         const media = (resolved.value.duration ?? done.value.duration ?? 3600) * 1000;
         const tag = await deps.tagWriter.write(audio, tagsFor(info, done.value, url, cover), {

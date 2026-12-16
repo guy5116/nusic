@@ -3,7 +3,17 @@
 // managed ffmpeg (ffmpeg-tag-writer.ts, ADR-120); taglib-wasm, once approved, replaces it by
 // implementing this same interface and changing the single line in src/main/index.ts that
 // builds the writer.
+import { extname } from 'node:path';
 import type { Result } from '../../shared/result';
+
+/** The formats every TagWriter handles (phase-2 §2.4, ADR-009), by file extension. */
+export const TAGGABLE = ['mp3', 'm4a', 'flac', 'ogg', 'opus'] as const;
+export type Taggable = (typeof TAGGABLE)[number];
+
+export const taggable = (path: string): Taggable | null => {
+  const ext = extname(path).slice(1).toLowerCase();
+  return (TAGGABLE as readonly string[]).includes(ext) ? (ext as Taggable) : null;
+};
 
 export interface Picture {
   data: Uint8Array;
