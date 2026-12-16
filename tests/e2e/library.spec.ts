@@ -199,6 +199,22 @@ test('the managed folder is created only when asked for, then added as managed',
       a.setPath('music', p);
     }, music);
     expect(existsSync(join(music, APP_NAME))).toBe(false);
+
+    // Inside a watched Music folder it is refused, and no empty folder is left (ADR-037).
+    await pick(app, music);
+    await command(ui, 'library.addFolder', { mode: 'watched' });
+    const watched = await scanned(ui, 0);
+    const refused = await ui.evaluate(() =>
+      window.nusic.commands.dispatch({
+        id: 'library.addFolder',
+        args: { mode: 'managed' },
+        origin: 'menu',
+      }),
+    );
+    expect(refused).toMatchObject({ ok: false, error: { code: 'ROOT_OVERLAP' } });
+    expect(existsSync(join(music, APP_NAME))).toBe(false);
+    await command(ui, 'library.removeFolder', { rootId: watched.id });
+
     await command(ui, 'library.addFolder', { mode: 'managed' });
     const root = await scanned(ui, 0);
     expect(existsSync(join(music, APP_NAME))).toBe(true);

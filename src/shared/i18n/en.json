@@ -232,6 +232,7 @@
       "walking": "Looking for music…",
       "parsing": "Reading {{done, number}} of {{total, number}}",
       "watching": "Watching for changes",
+      "scanFailed": "Scanning stopped after repeated errors. Try Rescan.",
       "periodic": {
         "network": "Network folder: checked every 15 minutes",
         "limit": "Too many folders to watch: checked every 15 minutes"
@@ -239,13 +240,15 @@
       "rescan": "Rescan {{name}}",
       "remove": "Remove {{name}} from the library",
       "issues": "Couldn't import",
-      "issuesBody": "These files are in your folders but not in the library. Nothing was changed on disk.",
+      "issuesBody": "Nusic couldn't read these files. Songs it read before keep their earlier details. Nothing was changed on disk.",
+      "issuesMore": "Showing the first {{shown, number}} of {{total, number}}.",
       "noIssues": "Every file was imported."
     },
     "issue": {
       "unsupported": "Format not supported yet",
       "not_audio": "Not an audio file",
       "unreadable": "Couldn't be read",
+      "folder_unreadable": "Folder couldn't be opened",
       "corrupt": "Damaged or unreadable",
       "timeout": "Took too long to read",
       "crashed": "Crashed the scanner"

@@ -12,6 +12,7 @@ import {
   MAX_TAG_LENGTH,
   MTIME_TOLERANCE_MS,
   SCAN_BATCH_SIZE,
+  WALK_BEAT_MS,
   type IssueReason,
   type ScanJob,
   type ScanRecord,
@@ -28,19 +29,23 @@ export interface WalkEntry {
   abs: string;
   size: number;
   mtimeMs: number;
+  /** A folder the walk couldn't open: listed so nothing under it disappears silently. */
+  folder?: true;
 }
 
 /**
  * Lists audio files under `root`. Symlinks are followed only when their target stays inside the
  * root; every directory is entered once by realpath, which stops loops and duplicate subtrees.
- * Dot-directories (trash, `.nusic`, VCS) and AppleDouble `._` files are skipped.
+ * Dot-directories (trash, `.nusic`, VCS) and AppleDouble `._` files are skipped. A subfolder
+ * that can't be opened becomes a `folder` entry; an unopenable root throws.
  */
-export async function walk(root: string): Promise<WalkEntry[]> {
+export async function walk(root: string, onDir?: () => void): Promise<WalkEntry[]> {
   const rootReal = await realpath(root);
   const dirsSeen = new Set<string>();
   const byReal = new Map<string, WalkEntry & { linked: boolean }>();
   // Linked folders are entered after every real one, so files keep their real location.
   const linkedDirs: [string, string, string][] = [];
+  const closed: WalkEntry[] = [];
 
   const visit = async (dirAbs: string, dirReal: string, relDir: string): Promise<void> => {
     if (dirsSeen.has(dirReal)) return;
@@ -49,9 +54,13 @@ export async function walk(root: string): Promise<WalkEntry[]> {
     try {
       entries = [];
       for await (const d of await opendir(dirAbs)) entries.push(d);
-    } catch {
-      return; // ponytail: unreadable subfolders are skipped; report them with the root status if asked
+    } catch (e) {
+      if (relDir === '') throw e;
+      // size and mtime 0, so an unchanged rescan sees it as unchanged
+      closed.push({ rel: relDir, abs: dirAbs, size: 0, mtimeMs: 0, folder: true });
+      return;
     }
+    onDir?.();
     const subdirs: [string, string, string][] = [];
     await Promise.all(
       entries.map(async (d) => {
@@ -95,7 +104,8 @@ export async function walk(root: string): Promise<WalkEntry[]> {
   await visit(root, rootReal, '');
   for (let next = linkedDirs.shift(); next; next = linkedDirs.shift()) await visit(...next);
   return [...byReal.values()]
-    .map(({ linked: _linked, ...e }) => e)
+    .map(({ linked: _linked, ...e }): WalkEntry => e)
+    .concat(closed)
     .sort((a, b) => (a.rel < b.rel ? -1 : a.rel > b.rel ? 1 : 0));
 }
 
@@ -108,11 +118,25 @@ export function sniffAudio(head: Uint8Array): boolean {
   if (at('fLaC', 0) || at('OggS', 0)) return true;
   if ((at('RIFF', 0) || at('RF64', 0)) && at('WAVE', 8)) return true;
   if (at('ftyp', 4)) return true;
-  // MPEG audio or ADTS frame sync within the window (encoders may leave padding first).
-  for (let i = 0; i + 1 < head.length; i++) {
-    if (head[i] === 0xff && ((head[i + 1] ?? 0) & 0xe0) === 0xe0) return true;
+  // An MPEG audio or ADTS frame header within the window (encoders may leave padding first).
+  for (let i = 0; i + 2 < head.length; i++) {
+    if (head[i] === 0xff && frameHeader(head[i + 1] ?? 0, head[i + 2] ?? 0)) return true;
   }
   return false;
+}
+
+/**
+ * Bytes 2 and 3 of a plausible frame header: sync, then no reserved or free-format values,
+ * which rules out JPEG and most other binary files. ponytail: one header, not a chain of frames;
+ * a random binary can still pass now and then and is then listed as damaged by the parser.
+ */
+function frameHeader(b1: number, b2: number): boolean {
+  if ((b1 & 0xe0) !== 0xe0) return false;
+  // ADTS: 12-bit sync, layer 00; sampling index 0–12.
+  if ((b1 & 0x06) === 0) return (b1 & 0xf6) === 0xf0 && ((b2 >> 2) & 0x0f) <= 12;
+  // MPEG audio: version not reserved; bitrate index not free (0) or bad (15); sample rate not reserved.
+  const bitrate = b2 >> 4;
+  return ((b1 >> 3) & 0x03) !== 1 && bitrate !== 0 && bitrate !== 15 && ((b2 >> 2) & 0x03) !== 3;
 }
 
 /** Reads the first bytes past any ID3v2 tag and sniffs them. */
@@ -192,6 +216,7 @@ export function toTags(m: IAudioMetadata): Tags {
 export async function readFile(e: WalkEntry): Promise<ScanRecord> {
   const base = { rel: e.rel, size: e.size, mtimeMs: e.mtimeMs };
   const fail = (error: IssueReason): ScanRecord => ({ ...base, tags: null, error });
+  if (e.folder) return fail('folder_unreadable');
   if (UNSUPPORTED_EXT.has(extensionOf(e.rel))) return fail('unsupported');
   try {
     if (!(await looksLikeAudio(e.abs))) return fail('not_audio');
@@ -216,10 +241,16 @@ export async function runJob(job: ScanJob, post: (m: ScannerMessage) => void): P
   const known = new Map(job.known.map(([rel, size, mtimeMs]) => [rel, { size, mtimeMs }]));
   let entries: WalkEntry[] = [];
   let reachable = true;
+  let dirs = 0;
+  const beat = setInterval(() => {
+    post({ t: 'walking', dirs });
+  }, WALK_BEAT_MS);
   try {
-    entries = await walk(job.root);
+    entries = await walk(job.root, () => dirs++);
   } catch {
     reachable = false; // unplugged drive or deleted folder: everything known is missing
+  } finally {
+    clearInterval(beat);
   }
   const present = new Set(entries.map((e) => e.rel));
   const vanished = [...known.keys()].filter((rel) => !present.has(rel));

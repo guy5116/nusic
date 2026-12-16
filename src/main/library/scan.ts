@@ -5,6 +5,7 @@
 // twice is listed as "Couldn't import" (reason `crashed`) and skipped from then on.
 import type Database from 'better-sqlite3';
 import {
+  isTrackPath,
   ScannerMessageSchema,
   ScanRecordSchema,
   type ScanJob,
@@ -58,6 +59,7 @@ export interface ScannerDeps {
   onChanged: () => void;
   now?: () => number;
   backoffMs?: number;
+  hangMs?: number;
 }
 
 type Attempt = { done: true } | { done: false; inflight: Map<string, ScanRecord> };
@@ -68,6 +70,9 @@ export class Scanner {
   private running: number | null = null;
   private readonly progress = new Map<number, ScanProgress>();
   readonly summaries = new Map<number, ScanSummary>();
+  /** Roots whose last scan gave up after repeated crashes. */
+  readonly failed = new Set<number>();
+  private stopRunning: (() => void) | undefined;
   private readonly now: () => number;
 
   constructor(private readonly deps: ScannerDeps) {
@@ -85,6 +90,11 @@ export class Scanner {
       }
       void this.pump();
     });
+  }
+
+  /** Stops a running scan of a root at once: nothing more is written for it. */
+  cancel(rootId: number): void {
+    if (this.running === rootId) this.stopRunning?.();
   }
 
   /** Current progress of a root being scanned or queued. */
@@ -140,8 +150,15 @@ export class Scanner {
 
     const suspects = new Map<string, number>();
     let restarts = 0;
+    const removed = (): boolean => {
+      if (this.deps.rootPath(rootId) !== null) return false;
+      this.progress.delete(rootId);
+      return true;
+    };
     for (;;) {
+      if (removed()) return null; // during the backoff
       const outcome = await this.attempt(rootId, root, suspects, summary);
+      if (removed()) return null; // cancelled: write nothing more
       if (outcome.done) break;
       for (const rel of outcome.inflight.keys()) suspects.set(rel, (suspects.get(rel) ?? 0) + 1);
       const [only] = outcome.inflight.values();
@@ -152,6 +169,7 @@ export class Scanner {
       }
       if (++restarts > MAX_RESTARTS) {
         log.error('scanner keeps crashing; giving up on this scan');
+        this.failed.add(rootId);
         this.emit({ rootId, phase: 'failed', done: 0, total: 0 });
         return null;
       }
@@ -165,6 +183,7 @@ export class Scanner {
     summary.changes = totalChanges() - changesBefore;
     summary.ms = this.now() - start;
     this.summaries.set(rootId, summary);
+    this.failed.delete(rootId);
     this.emit({ rootId, phase: 'done', done: summary.total, total: summary.total });
     log.info(
       `scan of root ${String(rootId)}: ${String(summary.total)} files, +${String(summary.added)}`,
@@ -193,6 +212,8 @@ export class Scanner {
       const child = this.deps.spawn();
       const inflight = new Map<string, ScanRecord>();
       let finished = false;
+      let stopped = false;
+      let walkedDirs = 0;
       let parsed = 0;
       let toParse = 0;
       let lastProgress = 0;
@@ -202,19 +223,29 @@ export class Scanner {
         hang = setTimeout(() => {
           log.warn('scanner stopped responding; restarting it');
           child.kill();
-        }, HANG_MS);
+        }, this.deps.hangMs ?? HANG_MS);
       };
       alive();
+      const stop = (): void => {
+        stopped = true;
+        child.kill();
+      };
+      this.stopRunning = stop;
 
       child.on('message', (raw) => {
-        alive();
+        if (stopped) return;
         const msg = ScannerMessageSchema.safeParse(raw);
         if (!msg.success) {
           log.warn('ignored a malformed scanner message');
           return;
         }
         const m = msg.data;
+        // A walk is alive while it keeps reading folders; a stuck one (dead mount) is restarted.
+        if (m.t !== 'walking' || m.dirs > walkedDirs) alive();
         switch (m.t) {
+          case 'walking':
+            walkedDirs = m.dirs;
+            break;
           case 'walked': {
             summary.reachable = m.reachable;
             summary.total = m.total;
@@ -238,7 +269,10 @@ export class Scanner {
             const records: ScanRecord[] = [];
             for (const r of m.records) {
               const ok = ScanRecordSchema.safeParse(r);
-              if (ok.success) records.push(ok.data);
+              // Only what the walk may return becomes a track that nusic-media will serve.
+              if (ok.success && ok.data.tags !== null && !isTrackPath(ok.data.rel))
+                log.warn('ignored a scan record outside the library rules');
+              else if (ok.success) records.push(ok.data);
               else {
                 // Never drop a file silently: a record main cannot trust is listed as corrupt.
                 const base = ScanRecordSchema.pick({
@@ -273,6 +307,7 @@ export class Scanner {
       });
       child.on('exit', (code) => {
         clearTimeout(hang);
+        if (this.stopRunning === stop) this.stopRunning = undefined; // a later attempt may own it
         if (finished) return;
         log.warn('scanner exited early', code);
         resolve({ done: false, inflight });

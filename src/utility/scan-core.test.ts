@@ -1,4 +1,5 @@
 import {
+  chmodSync,
   copyFileSync,
   mkdirSync,
   mkdtempSync,
@@ -50,6 +51,27 @@ describe('walk', () => {
     expect((await walk(root)).map((e) => e.rel)).toEqual(['x.flac']);
   });
 
+  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
+    'lists a folder it cannot open, unchanged on the next scan',
+    async () => {
+      const root = mkdtempSync(join(tmpdir(), 'nusic-closed-'));
+      mkdirSync(join(root, 'Private'));
+      writeFileSync(join(root, 'Private/a.mp3'), 'x');
+      chmodSync(join(root, 'Private'), 0o000);
+      try {
+        const [entry] = await walk(root);
+        expect(entry).toMatchObject({ rel: 'Private', size: 0, mtimeMs: 0, folder: true });
+        if (entry) expect((await readFile(entry)).error).toBe('folder_unreadable');
+        const messages: ScannerMessage[] = [];
+        const known: [string, number, number][] = [['Private', 0, 0]];
+        await runJob({ t: 'scan', root, known, isolate: [] }, (m) => messages.push(m));
+        expect(messages[0]).toMatchObject({ t: 'walked', vanished: [], toParse: 0 });
+      } finally {
+        chmodSync(join(root, 'Private'), 0o755);
+      }
+    },
+  );
+
   it('fails for a missing root (the caller treats it as unreachable)', async () => {
     await expect(walk(join(tmpdir(), 'nusic-does-not-exist'))).rejects.toThrow();
   });
@@ -94,6 +116,12 @@ describe('magic bytes', () => {
     expect(await looksLikeAudio(join(hostile, 'playlist-as-audio.mp3'))).toBe(false);
     expect(sniffAudio(new TextEncoder().encode('#EXTM3U\n/etc/passwd'))).toBe(false);
     expect(sniffAudio(new Uint8Array())).toBe(false);
+    // A JPEG (SOI, APP0 "JFIF", APP2 ICC) renamed to .mp3 no longer passes for MPEG audio.
+    const jpeg = [0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00];
+    const icc = [0xff, 0xe2, 0x0c, 0x58, 0x49, 0x43, 0x43];
+    expect(sniffAudio(Uint8Array.from([...jpeg, ...icc, ...new Array<number>(64).fill(0)]))).toBe(
+      false,
+    );
   });
 
   it('classifies unreadable, non-audio and corrupt files', async () => {

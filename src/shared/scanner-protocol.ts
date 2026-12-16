@@ -5,6 +5,8 @@ import { z } from 'zod';
 export const SCAN_BATCH_SIZE = 500;
 /** Some filesystems round timestamps; a rescan treats closer mtimes as unchanged. */
 export const MTIME_TOLERANCE_MS = 2000;
+/** How often the scanner reports walk progress, so main can tell a slow walk from a hung one. */
+export const WALK_BEAT_MS = 5000;
 /** Longest tag string kept; the scanner truncates, main rejects anything longer. */
 export const MAX_TAG_LENGTH = 1000;
 
@@ -52,6 +54,17 @@ export const isAudioName = (path: string): boolean => {
   const ext = extensionOf(path);
   return SUPPORTED_EXT.has(ext) || UNSUPPORTED_EXT.has(ext);
 };
+
+/** A path the walk may return as a track: playable, not in a dot-folder, not an `._` file. */
+export function isTrackPath(rel: string): boolean {
+  const parts = rel.split('/');
+  const name = parts.at(-1) ?? '';
+  return (
+    SUPPORTED_EXT.has(extensionOf(name)) &&
+    !name.startsWith('._') &&
+    parts.slice(0, -1).every((dir) => !dir.startsWith('.'))
+  );
+}
 
 const text = z.string().max(MAX_TAG_LENGTH).nullable();
 const id = z.string().max(100).nullable();
@@ -104,6 +117,7 @@ export const issueReasons = [
   'unsupported',
   'not_audio',
   'unreadable',
+  'folder_unreadable',
   'corrupt',
   'timeout',
   'crashed',
@@ -140,6 +154,8 @@ export const ScannerMessageSchema = z.discriminatedUnion('t', [
   /** Records are validated one by one in main. */
   z.object({ t: z.literal('batch'), records: z.array(z.unknown()).max(SCAN_BATCH_SIZE) }),
   z.object({ t: z.literal('done') }),
+  /** Still walking: folders read so far (sent every WALK_BEAT_MS). */
+  z.object({ t: z.literal('walking'), dirs: z.number().int().nonnegative() }),
 ]);
 export type ScannerMessage = z.output<typeof ScannerMessageSchema>;
 

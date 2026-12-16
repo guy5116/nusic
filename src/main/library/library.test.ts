@@ -14,14 +14,14 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type Database from 'better-sqlite3';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { id3v24, type Id3Tags } from '../../../scripts/lib/id3';
 import type { ScanJob } from '../../shared/scanner-protocol';
-import { runJob } from '../../utility/scan-core';
+import { readFile, runJob } from '../../utility/scan-core';
 import { openDatabase } from '../db/database';
 import { LibraryRepo } from './repo';
 import { Roots } from './roots';
-import { Scanner, type ScannerChild } from './scan';
+import { Scanner, type ScanProgress, type ScannerChild, type ScannerDeps } from './scan';
 
 const audio = join(import.meta.dirname, '../../../tests/fixtures/generated/audio');
 const hostile = join(import.meta.dirname, '../../../tests/fixtures/generated/hostile');
@@ -38,6 +38,33 @@ function mpegBody(): Buffer {
 }
 const body = mpegBody();
 const mp3 = (tags: Id3Tags): Buffer => Buffer.concat([id3v24(tags), body]);
+
+/** A scanner that sends these messages, one every `everyMs`, whatever job it gets. */
+function scripted(steps: unknown[], everyMs = 0): () => ScannerChild {
+  return () => {
+    const ee = new EventEmitter();
+    let timer: NodeJS.Timeout | undefined;
+    const send = (i: number): void => {
+      timer = setTimeout(() => {
+        if (i >= steps.length) return;
+        ee.emit('message', steps[i]);
+        send(i + 1);
+      }, everyMs);
+    };
+    return {
+      postMessage: () => {
+        send(0);
+      },
+      on: (event: string, listener: (arg: never) => void) =>
+        ee.on(event, listener as (a: unknown) => void),
+      kill: () => {
+        clearTimeout(timer);
+        setImmediate(() => ee.emit('exit', 0));
+        return true;
+      },
+    };
+  };
+}
 
 function fakeSpawn(crashOn?: string): () => ScannerChild {
   return () => {
@@ -359,5 +386,81 @@ describe('library scan', () => {
     });
     expect(env.roots.resolveTrack('999999')).toBeNull();
     expect(env.roots.resolveTrack('1 OR 1')).toBeNull();
+  });
+
+  describe('with its own scanner', () => {
+    const make = (deps: Partial<ScannerDeps>): Scanner =>
+      new Scanner({
+        sqlite: env.sqlite,
+        repo: env.repo,
+        spawn: fakeSpawn(),
+        rootPath: (id) => env.roots.get(id)?.path ?? null,
+        onProgress: () => undefined,
+        onChanged: () => undefined,
+        backoffMs: 1,
+        ...deps,
+      });
+    const present = (): unknown =>
+      env.sqlite.prepare('SELECT count(*) FROM tracks WHERE missing_since IS NULL').pluck().get();
+    const walking = (dirs: (i: number) => number): unknown[] => [
+      ...Array.from({ length: 10 }, (_, i) => ({ t: 'walking', dirs: dirs(i) })),
+      { t: 'walked', reachable: true, vanished: [], total: 0, toParse: 0 },
+      { t: 'done' },
+    ];
+
+    it('writes nothing more once its root is removed mid-scan', async () => {
+      const { roots, repo, rootId } = env;
+      const scanner = make({
+        onProgress: (p: ScanProgress) => {
+          if (p.phase !== 'parsing' || p.done > 0) return;
+          roots.remove(rootId, 2);
+          scanner.cancel(rootId);
+          repo.retireRoot(rootId, 2);
+        },
+      });
+      expect(await scanner.enqueue(rootId)).toBeNull();
+      expect(present()).toBe(0);
+      expect(issues(env.sqlite)).toEqual({});
+    });
+
+    it('lets a slow walk finish, and restarts a stuck one', async () => {
+      const slow = vi.fn(
+        scripted(
+          walking((i) => i + 1),
+          20,
+        ),
+      );
+      expect(await make({ spawn: slow, hangMs: 60 }).enqueue(env.rootId)).not.toBeNull();
+      expect(slow).toHaveBeenCalledTimes(1);
+
+      const stuck = vi.fn(
+        scripted(
+          walking(() => 1),
+          20,
+        ),
+      );
+      const scanner = make({ spawn: stuck, hangMs: 60 });
+      expect(await scanner.enqueue(env.rootId)).toBeNull();
+      expect(stuck).toHaveBeenCalledTimes(5); // the first try and 4 restarts
+      expect(scanner.failed.has(env.rootId)).toBe(true);
+    });
+
+    it('never stores a track the walk could not have returned', async () => {
+      const abs = join(env.root, 'Album A/01.mp3');
+      const good = await readFile({ rel: 'Album A/01.mp3', abs, size: 1, mtimeMs: 1 });
+      const records = ['notes.txt', '.private/a.mp3', 'old.wma', 'Album A/01.mp3'].map((rel) => ({
+        ...good,
+        rel,
+      }));
+      const spawn = scripted([
+        { t: 'walked', reachable: true, vanished: [], total: 4, toParse: 4 },
+        { t: 'batch', records },
+        { t: 'done' },
+      ]);
+      expect(await make({ spawn }).enqueue(env.rootId)).toMatchObject({ added: 1 });
+      expect(env.sqlite.prepare('SELECT rel_path FROM tracks').pluck().all()).toEqual([
+        'Album A/01.mp3',
+      ]);
+    });
   });
 });

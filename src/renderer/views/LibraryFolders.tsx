@@ -19,6 +19,7 @@ function status(r: Root): string {
   if (r.scan?.phase === 'parsing')
     return t('library.folders.parsing', { done: r.scan.done, total: r.scan.total });
   if (!r.available) return t('library.folders.unavailable');
+  if (r.scanFailed) return t('library.folders.scanFailed');
   if (r.watch === 'periodic' && r.watchReason)
     return t(`library.folders.periodic.${r.watchReason}`);
   return r.watch === 'native' ? t('library.folders.watching') : '';
@@ -32,7 +33,14 @@ function RootRow({
   run: <Id extends CommandId>(id: Id, args: CommandArgs<Id>) => void;
 }): React.JSX.Element {
   const scanning = root.scan !== null;
-  const state = scanning ? 'scanning' : root.available ? 'idle' : 'unavailable';
+  const state = scanning
+    ? 'scanning'
+    : !root.available
+      ? 'unavailable'
+      : root.scanFailed
+        ? 'failed'
+        : 'idle';
+  const warn = !root.available || root.scanFailed;
   return (
     <li className={styles.root} data-ui="library-root" data-state={state}>
       <div className={styles.rootText}>
@@ -44,7 +52,7 @@ function RootRow({
         <div className={styles.rootMeta}>
           <span data-testid="root-count">{t('library.folders.songs', { count: root.tracks })}</span>
           {root.missing > 0 && <span>{t('library.folders.missing', { count: root.missing })}</span>}
-          <span className={root.available ? undefined : styles.warn}>{status(root)}</span>
+          <span className={warn ? styles.warn : undefined}>{status(root)}</span>
         </div>
         {scanning && (
           <ProgressBar
@@ -191,6 +199,14 @@ export function LibraryFolders(): React.JSX.Element {
                 )}
               </List>
             </Virtualizer>
+            {issues.total > issues.rows.length && (
+              <p className={styles.body}>
+                {t('library.folders.issuesMore', {
+                  shown: issues.rows.length,
+                  total: issues.total,
+                })}
+              </p>
+            )}
           </>
         ) : (
           <p className={styles.body}>{t('library.folders.noIssues')}</p>

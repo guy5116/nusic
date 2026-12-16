@@ -1,6 +1,6 @@
 // The library in main: roots, scanner, watcher, their commands and IPC (phase-1 §1.1).
 // Electron specifics (folder picker, utility process) are injected by src/main/index.ts.
-import { mkdir } from 'node:fs/promises';
+import { mkdir, rmdir } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, sep } from 'node:path';
 import type Database from 'better-sqlite3';
@@ -73,19 +73,25 @@ export function createLibrary(deps: LibraryDeps): Library {
 
   onMainCommand('library.addFolder', async ({ mode }): Promise<Result<object>> => {
     let path: string | null;
+    let created: string | undefined;
     if (mode === 'managed') {
       path = deps.managedDir();
-      await mkdir(path, { recursive: true });
+      created = await mkdir(path, { recursive: true });
     } else path = await deps.pickFolder();
     if (path === null) return ok({});
     const added = await roots.add(path, mode, now());
-    if (!added.ok) return added;
+    if (!added.ok) {
+      // Refused (say, inside a watched ~/Music, ADR-037): don't leave an empty folder behind.
+      if (created !== undefined) await rmdir(path).catch(() => undefined);
+      return added;
+    }
     syncWatch();
     void scanner.enqueue(added.value.id);
     return ok({});
   });
   onMainCommand('library.removeFolder', ({ rootId }) => {
     if (roots.remove(rootId, now())) {
+      scanner.cancel(rootId); // before retiring, so no later batch revives its tracks
       repo.retireRoot(rootId, now());
       scanner.summaries.delete(rootId);
       syncWatch();
@@ -159,6 +165,7 @@ export function createLibrary(deps: LibraryDeps): Library {
           watch: w.mode,
           watchReason: w.mode === 'periodic' ? w.reason : null,
           scan: scanner.status(r.id) ?? null,
+          scanFailed: scanner.failed.has(r.id),
           lastScan: lastScan(summary),
         };
       });

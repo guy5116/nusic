@@ -51,6 +51,8 @@ export const RootInfoSchema = z.object({
   watch: z.enum(['native', 'periodic', 'off']),
   watchReason: z.enum(['network', 'limit']).nullable(),
   scan: ScanProgressSchema.nullable(),
+  /** The last scan gave up after repeated scanner crashes. */
+  scanFailed: z.boolean(),
   lastScan: z
     .object({
       at: int,
