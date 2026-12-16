@@ -1,3 +1,6 @@
+import { mkdtempSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { APP_NAME, REPO_URL } from '../../shared/constants';
@@ -318,6 +321,33 @@ describe('net client: size caps and JSON', () => {
     const h = harness([{ body: [chunk, chunk] }]);
     const r = await h.client.request({ url: MB, purpose: 'musicbrainz', maxBytes: 2000 });
     expect(r.ok && r.value.body.byteLength).toBe(2000);
+  });
+
+  it('streams a download into a file, starting over on a retry', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'nusic-net-'));
+    const file = join(dir, 'asset.zip');
+    const enc = (s: string): Uint8Array => new TextEncoder().encode(s);
+    const h = harness([{ status: 503, body: 'busy' }, { body: [enc('ab'), enc('cd')] }]);
+    const progress: number[] = [];
+    const r = await h.client.request({
+      url: 'https://github.com/o/r/releases/download/1/asset.zip',
+      purpose: 'tool-download',
+      toFile: file,
+      onProgress: (n) => progress.push(n),
+    });
+    expect(r.ok && r.value.body.byteLength).toBe(0);
+    expect(readFileSync(file, 'utf8')).toBe('abcd');
+    expect(progress).toEqual([2, 4]);
+
+    // An oversized download stops at the cap.
+    const big = harness([{ body: [chunk, chunk, chunk] }]);
+    const rb = await big.client.request({
+      url: MB,
+      purpose: 'musicbrainz',
+      toFile: file,
+      maxBytes: 2500,
+    });
+    expect(rb.ok ? null : rb.error.code).toBe('NET_TOO_LARGE');
   });
 
   it('parses JSON through a schema', async () => {

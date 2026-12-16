@@ -2,6 +2,7 @@
 // every redirect hop re-checked by hand, timeouts, polite retries, streamed size caps, an honest
 // User-Agent, offline mode, and a Network Activity row per exchange. Full URLs and query
 // strings are never logged or stored: they can carry search terms.
+import { open } from 'node:fs/promises';
 import type { z } from 'zod';
 import { APP_NAME, REPO_URL } from '../../shared/constants';
 import { ok, type AppError, type Result } from '../../shared/result';
@@ -52,6 +53,13 @@ export interface NetRequest {
   timeoutMs?: number;
   /** Extra attempts after a 429, a 5xx, a timeout or a network error. */
   retries?: number;
+  /**
+   * Streams a 2xx body into this file, created or truncated on every attempt, instead of
+   * memory; the response's `body` is then empty. The timeout counts from the latest chunk.
+   */
+  toFile?: string;
+  /** With `toFile`: the bytes received so far in this attempt. */
+  onProgress?: (bytes: number) => void;
 }
 
 export interface NetResponse {
@@ -188,13 +196,27 @@ export function createNetClient(deps: NetDeps): NetClient {
         return { kind: 'too-large' };
       }
       const chunks: Uint8Array[] = [];
-      for await (const chunk of res.body) {
-        row.bytesIn += chunk.byteLength;
-        if (row.bytesIn > maxBytes) {
-          ctrl.abort();
-          return { kind: 'too-large' };
+      const file =
+        req.toFile !== undefined && res.status >= 200 && res.status < 300
+          ? await open(req.toFile, 'w', 0o600)
+          : undefined;
+      try {
+        for await (const chunk of res.body) {
+          row.bytesIn += chunk.byteLength;
+          if (row.bytesIn > maxBytes) {
+            ctrl.abort();
+            return { kind: 'too-large' };
+          }
+          if (!file) {
+            chunks.push(chunk);
+            continue;
+          }
+          await file.write(chunk);
+          timer.refresh(); // a slow download is fine; a stalled one is not
+          req.onProgress?.(row.bytesIn);
         }
-        chunks.push(chunk);
+      } finally {
+        await file?.close();
       }
       return {
         kind: 'response',

@@ -18,8 +18,8 @@ Every host Nusic or its tools contact is listed here, in the net client's allowl
 | ListenBrainz | `api.listenbrainz.org` | Scrobbling, playlists, history import | User token | Batching, offline queue | Off |
 | Last.fm | `ws.audioscrobbler.com` | Scrobbling, loved tracks, history import | The user's own key and secret | Standard scrobble rules | Off |
 | Deezer | `api.deezer.com` | Public playlist metadata | None | Caching | On use |
-| GitHub | `github.com`, `api.github.com`, `objects.githubusercontent.com` | Tool downloads, tool and app update checks | None | At most daily | Tools: on consent. Updates: notify only |
-| ffmpeg builds (Windows) | The chosen build host (see phase-2-downloads.md §2.1) | ffmpeg download | None | On install or update | On consent |
+| GitHub | `github.com`, `api.github.com`, `release-assets.githubusercontent.com` (where release downloads redirect, ADR-090) | Tool downloads and tool update checks (see Tools in phase-2-downloads.md §2.1), app update checks | None | At most daily | Tools: on consent. Updates: notify only |
+| gyan.dev ffmpeg builds (Windows, alternative) | `www.gyan.dev` | ffmpeg download and its version check, when chosen in Tools | None | On install or update, at most daily | On consent |
 | Discord | Local IPC only | Rich Presence | Public application ID | — | Off |
 
 Confirm exact hostnames when implementing each integration; tools may contact additional CDN hosts of the same service.
