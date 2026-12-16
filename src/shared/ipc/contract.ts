@@ -120,8 +120,8 @@ export const NoticeSchema = z.object({
   messageKey: z.string(),
   /** Numbers stay numbers, so i18n picks the plural form. */
   params: z.record(z.string(), z.union([z.string(), z.number()])).optional(),
-  /** Shows an Undo button that runs `edit.undo` (phase-1 §1.6). */
-  undo: z.boolean().optional(),
+  /** Shows an Undo button that runs `edit.undo` for this undo-log entry (phase-1 §1.6). */
+  undo: z.number().int().positive().optional(),
 });
 
 /** resources/licenses/third-party.json, written by scripts/licenses.ts. */

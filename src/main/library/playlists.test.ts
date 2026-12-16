@@ -202,7 +202,7 @@ describe('PlaylistRepo', () => {
     expect(trackOrder(repo, p)).toEqual([t(1), t(2), t(5), t(0)]);
     const undo = (): void => {
       const e = repo.undoLog.pop();
-      if (e === null || e === 'invalid') throw new Error('no entry');
+      if (e === null || typeof e === 'string') throw new Error('no entry');
       expect(repo.undo(e)).toBe(p);
     };
     undo();
@@ -223,13 +223,13 @@ describe('PlaylistRepo', () => {
     expect(repo.delete(p)).toBe(true);
     expect(repo.get(p)).toBeNull();
     const del = repo.undoLog.pop();
-    if (del === null || del === 'invalid') throw new Error('no entry');
+    if (del === null || typeof del === 'string') throw new Error('no entry');
     expect(repo.undo(del)).toBe(p);
     expect(repo.list().map((x) => x.name)).toEqual(['Other', 'Keep']);
     expect(trackOrder(repo, p)).toEqual([t(1), t(0)]);
     // The removal's snapshot went with the deleted playlist.
     const edit = repo.undoLog.pop();
-    if (edit === null || edit === 'invalid') throw new Error('no entry');
+    if (edit === null || typeof edit === 'string') throw new Error('no entry');
     expect(repo.undo(edit)).toBeNull();
   });
 
@@ -239,7 +239,7 @@ describe('PlaylistRepo', () => {
     const reused = repo.create('Newer');
     expect(reused).toBe(p);
     const e = repo.undoLog.pop();
-    if (e === null || e === 'invalid') throw new Error('no entry');
+    if (e === null || typeof e === 'string') throw new Error('no entry');
     const back = repo.undo(e);
     expect(back).not.toBe(p);
     expect(repo.get(back ?? 0)?.name).toBe('Last');
@@ -265,7 +265,7 @@ describe('PlaylistRepo', () => {
     // A snapshot taken now restores the ghost as a ghost.
     repo.add(p, [t(3)]);
     const e = repo.undoLog.pop();
-    if (e === null || e === 'invalid') throw new Error('no entry');
+    if (e === null || typeof e === 'string') throw new Error('no entry');
     repo.undo(e);
     expect(trackOrder(repo, p)).toEqual([t(0), null, t(2)]);
   });
@@ -342,8 +342,10 @@ describe('playlist commands', () => {
     answer = true;
     await run('playlist.delete', { id });
     expect(names()).toEqual([]);
-    expect(notices.at(-1)).toMatchObject({ messageKey: 'notice.playlist.deleted', undo: true });
-    await run('edit.undo', {});
+    const deleted = notices.at(-1);
+    expect(deleted).toMatchObject({ messageKey: 'notice.playlist.deleted' });
+    expect(deleted?.undo).toBeGreaterThan(0);
+    await run('edit.undo', { entry: deleted?.undo });
     expect(service.get(id)?.trackIds).toEqual(tracks.slice(0, 3));
     expect(notices.at(-1)).toMatchObject({ messageKey: 'notice.undo.done' });
     await run('edit.undo', {});
@@ -355,13 +357,17 @@ describe('playlist commands', () => {
     const id = service.list()[0]?.id ?? 0;
     const before = changes;
     await run('playlist.add', { id, trackIds: [tracks[0] ?? 0] });
-    expect(notices.at(-1)).toMatchObject({
+    const added = notices.at(-1);
+    expect(added).toMatchObject({
       messageKey: 'notice.playlist.added',
       params: { name: 'P', count: 1 },
-      undo: true,
     });
     const [a, b, c] = service.get(id)?.itemIds ?? [];
     await run('playlist.move', { id, itemIds: [c], target: { itemId: a, position: 'before' } });
+    // The notice's Undo no longer applies: the move came after it.
+    await run('edit.undo', { entry: added?.undo });
+    expect(notices.at(-1)).toMatchObject({ messageKey: 'notice.undo.stale' });
+    expect(service.get(id)?.itemIds).toEqual([c, a, b]);
     await run('playlist.remove', { id, itemIds: [b] });
     expect(service.get(id)?.trackIds).toEqual([tracks[0], tracks[0]]);
     await run('playlist.duplicate', { id });

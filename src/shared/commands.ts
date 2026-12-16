@@ -309,9 +309,10 @@ const playlists = [
   }),
   defineCommand({
     // keybindings.md: Ctrl+Z. Reverts the newest entry of the undo log (data-model.md §Undo).
+    // A notice's Undo button names its entry, which is reverted only while it is the newest.
     id: 'edit.undo',
     titleKey: 'cmd.edit.undo',
-    args: none,
+    args: z.object({ entry: z.number().int().positive().optional() }),
     target: 'main',
     when: '!textInput',
     needsVisibleUi: false,

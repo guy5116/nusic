@@ -21,6 +21,7 @@ const MAX_SHOWN = 3;
 const same = (a: EventPayload<'app.notice'>, b: EventPayload<'app.notice'>): boolean =>
   a.level === b.level &&
   a.messageKey === b.messageKey &&
+  a.undo === b.undo &&
   JSON.stringify(a.params ?? {}) === JSON.stringify(b.params ?? {});
 
 /** Shows a notice; one identical to a notice already on screen is not repeated. */

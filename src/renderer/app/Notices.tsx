@@ -1,4 +1,5 @@
 import { t } from '../../shared/i18n';
+import { runCommand } from '../commands';
 import { useNotices } from '../stores/notices';
 import styles from './Notices.module.css';
 
@@ -15,6 +16,19 @@ export function Notices(): React.JSX.Element {
           role={n.level === 'error' ? 'alert' : 'status'}
         >
           <p className={styles.text}>{t(n.messageKey, n.params ?? {})}</p>
+          {n.undo !== undefined && (
+            <button
+              type="button"
+              className={styles.undo}
+              data-ui="notice-undo"
+              onClick={() => {
+                dismiss(n.id);
+                runCommand('edit.undo', { entry: n.undo });
+              }}
+            >
+              {t('notice.undo.action')}
+            </button>
+          )}
           <button
             type="button"
             className={styles.close}

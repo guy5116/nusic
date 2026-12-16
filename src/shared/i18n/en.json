@@ -189,7 +189,8 @@
       "action": "Undo",
       "nothing": "Nothing to undo.",
       "gone": "That change can’t be undone any more: its playlist was deleted since.",
-      "done": "Undid the last change to “{{name}}”."
+      "done": "Undid the last change to “{{name}}”.",
+      "stale": "That change can’t be undone from here: newer changes came after it. Press Ctrl+Z to undo one step at a time."
     }
   },
   "dialog": {

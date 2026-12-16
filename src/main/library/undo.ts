@@ -69,11 +69,21 @@ export class UndoLog {
     this.s.orphans.run();
   }
 
-  /** Takes the newest live entry off the log; `invalid` when its payload doesn't parse. */
-  pop(): UndoEntry | 'invalid' | null {
+  /** The newest live entry's ID: what a notice's Undo button undoes. */
+  newest(): number | null {
+    const row = this.s.newest.get(this.now()) as { id: number } | undefined;
+    return row?.id ?? null;
+  }
+
+  /**
+   * Takes the newest live entry off the log; `invalid` when its payload doesn't parse. With
+   * `only`, takes it only if it is that entry (`stale`: something newer came after it).
+   */
+  pop(only?: number): UndoEntry | 'invalid' | 'stale' | null {
     const row = this.s.newest.get(this.now()) as
       { id: number; kind: string; json: string } | undefined;
     if (!row) return null;
+    if (only !== undefined && row.id !== only) return 'stale';
     this.s.drop.run(row.id);
     let payload: unknown;
     try {

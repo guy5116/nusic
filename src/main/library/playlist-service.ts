@@ -39,12 +39,13 @@ const unknown = (): Result<never> => err('PLAYLIST_UNKNOWN', 'error.playlist.unk
 export function createPlaylists(deps: PlaylistDeps): Playlists {
   const now = deps.now ?? Date.now;
   const repo = new PlaylistRepo(deps.sqlite, now);
-  const info = (
-    messageKey: string,
-    params: Record<string, string | number> = {},
-    undo = false,
-  ): void => {
-    deps.notify({ level: 'info', messageKey, params, ...(undo ? { undo } : {}) });
+  const info = (messageKey: string, params: Record<string, string | number> = {}): void => {
+    deps.notify({ level: 'info', messageKey, params });
+  };
+  /** A notice whose Undo button reverts the change just made, and only that change. */
+  const undoable = (messageKey: string, params: Record<string, string | number>): void => {
+    const undo = repo.undoLog.newest();
+    deps.notify({ level: 'info', messageKey, params, ...(undo === null ? {} : { undo }) });
   };
   /** `base`, or "base 2", "base 3"… when a playlist already has that name. */
   const freshName = (base: string): string => {
@@ -91,7 +92,7 @@ export function createPlaylists(deps: PlaylistDeps): Playlists {
     });
     if (yes && repo.delete(id)) {
       deps.onChanged();
-      info('notice.playlist.deleted', { name }, true);
+      undoable('notice.playlist.deleted', { name });
     }
     return ok({});
   });
@@ -101,7 +102,7 @@ export function createPlaylists(deps: PlaylistDeps): Playlists {
     const count = repo.add(id, trackIds, at);
     if (count > 0) {
       deps.onChanged();
-      info('notice.playlist.added', { name, count }, true);
+      undoable('notice.playlist.added', { name, count });
     }
     return ok({});
   });
@@ -111,7 +112,7 @@ export function createPlaylists(deps: PlaylistDeps): Playlists {
     const count = repo.remove(id, itemIds);
     if (count > 0) {
       deps.onChanged();
-      info('notice.playlist.removed', { name, count }, true);
+      undoable('notice.playlist.removed', { name, count });
     }
     return ok({});
   });
@@ -143,10 +144,10 @@ export function createPlaylists(deps: PlaylistDeps): Playlists {
   });
   // ponytail: the undo log holds playlist entries only; tag edits, file moves and library
   // removals (data-model.md §Undo) move this handler to one place that dispatches by kind.
-  onMainCommand('edit.undo', () => {
-    const e = repo.undoLog.pop();
-    if (e === null) {
-      info('notice.undo.nothing');
+  onMainCommand('edit.undo', ({ entry }) => {
+    const e = repo.undoLog.pop(entry);
+    if (e === null || e === 'stale') {
+      info(e === null ? 'notice.undo.nothing' : 'notice.undo.stale');
       return;
     }
     const id = e === 'invalid' ? null : repo.undo(e);

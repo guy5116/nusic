@@ -24,6 +24,19 @@
   margin: 0;
 }
 
+.undo {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--accent);
+  font: inherit;
+  font-weight: 600;
+}
+
+.undo:hover {
+  text-decoration: underline;
+}
+
 .close {
   border: 0;
   background: transparent;
