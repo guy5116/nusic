@@ -6,11 +6,11 @@ _Last updated: 2026-12-16_
 
 - **Phase 0:** 0.1–0.6 done. All seven spikes are merged into the spec (ADR-007–012, 018), and the 0.6 review passed; its findings are fixed. The Phase 0 **gate** (packaged builds launching on your machines) is still open.
 - **Phase 1:**
-  - 1.1 (scanner), 1.2 (covers), 1.3 (views and search), 1.4 (engine and queue) and 1.5 (now playing and OS controls) are done and passed their phase reviews.
-  - Next: 1.6 (playlists).
+  - 1.1–1.6 are built and passed their milestone reviews.
+  - **Phase 1 is not closed.** The whole-phase review found every `[auto]` criterion tested, but two §8 budgets are open for your decision (scroll at 144 Hz, memory; see Blockers) and the `[manual]` checks are waiting.
   - Milestones ran in parallel where they don't depend on each other.
   - The memory budget is met at steady state and missed in the first ~30 s at 20k tracks (ADR-051, see Blockers).
-- **Phase 2 foundations** (pulled forward under rule 2, no features): the net client, import-URL screening and the tool-integrity core are being built on `m2-foundations`.
+- **Phase 2 foundations** (pulled forward under rule 2, no features): the net client, import-URL screening and the tool-integrity core are built on `m2-foundations` (ADR-080–087), not yet merged.
 
 ## Decisions for the maintainer
 
@@ -127,16 +127,33 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
   - **OS media controls:** MediaSession from the engine, with metadata, `data:` artwork, position from the library duration, 8 actions that main dispatches as `mpris` or `smtc`, and a never-muted silent session anchor.
   - **Local MPRIS check, buffer-only playback emulated** (ADR-073): pause for 120 s, then Play over D-Bus resumes; metadata and art stay. With the anchor muted, the player drops to Stopped.
   - **Verified:** merged with 1.3, 242 unit tests; E2E 39 + 2 skipped. 1.5 alone is green on Ubuntu and Windows CI.
+- **1.6 Playlists** (ADR-075–079).
+  - **Data:** migration 0005 adds `playlists.position` and `undo_log`. Every add, remove and move snapshots the playlist first, and a deleted playlist is kept whole, so all of them can be undone.
+  - **Commands:** `playlist.*` and `edit.undo` (Ctrl+Z). "Save as playlist" in Up Next now works (ADR-043).
+  - **UI:**
+    - a virtualized sidebar list, reorderable by drag and keyboard;
+    - a playlist page reusing `TrackTable` and `Art`;
+    - a name dialog;
+    - an "Add to playlist" submenu (the 25 most recently changed);
+    - Undo on notices.
+  - **Delete** asks in a native dialog and can be undone. No audio file is ever touched.
+  - **M3U8 export:** writes only to the file the user picks, with paths relative to it. It refuses other extensions and asks before overwriting.
+  - **Verified:** 267 unit tests; E2E 45 + 2 skipped. 1.6 review: no blockers; should-fix items fixed.
+- **Phase 0 leftover F13:** the engine's test hook and `#/gallery` are compiled out of release builds, and `fuses:check` asserts it on each `app.asar`.
+- **Screenshot review (rule 5):** I read Albums, Songs and the playlist page with a track playing, at 1440×900:
+  - art, placeholders, the virtualized tables, the sidebar playlists and the now-playing bar render correctly;
+  - non-Latin titles render;
+  - untagged tracks sort first under Artist (ADR-060, below).
 
 ## In progress (exact next step)
 
-- Merge 1.3, then 1.5, into main once CI is green on `m1.3-browse-search` and on `m1.5-now-playing` (which already contains 1.3).
-- Phase 2 foundations on `m2-foundations` (ADR-080–089): `src/main/net`, import-URL screening, and the tool-integrity core with ADR-029's manifest timing.
+- Merge `m1.6-playlists` into main once CI is green. It already contains 1.5, the memory work and F13.
+- Then merge `m2-foundations`, regenerating its `net_log` migration as 0006.
 
 ## Next up
 
-- 1.6 playlists, including "save Up Next as playlist" (ADR-043).
-- Phase-0 review leftovers: font-size tokens; gating the engine debug hook and `#/gallery` to non-release builds; `{{app}}` in `en.json`.
+- Phase-0 review leftovers: font-size tokens (F11) and `{{app}}` in `en.json` (F10).
+- Phase 2 from 2.1 (tool manager), building on `m2-foundations`. Phase 1's open items are your decisions, not gates (rule 3).
 
 ## Awaiting maintainer (`[manual]` checks)
 
@@ -164,6 +181,9 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
   - **ADR-060:** untagged tracks sort first under Artist. Most players sort them last.
   - **ADR-066:** in a focused list, type-ahead takes letter keys before the global S, R and M bindings, until 5.2's keymap.
   - **ADR-063:** Up Next is its own virtualized grid rather than the Songs table.
+- 1.6 choices to confirm:
+  - **ADR-076:** undo keeps a whole copy of a playlist per edit. A 20,000-song playlist edited 500 times keeps about 175 MB. Options: cap the undo log by size, or store diffs.
+  - Notices say "Ctrl+Z", which is wrong on macOS and after remapping. They should come from the keymap (5.2).
 - 1.5 choices to confirm (ADR-074):
   - Chromium writes the MPRIS cover to `/tmp/.org.chromium.Chromium.*` (0600, deleted at quit). Its single-instance socket already lives in `/tmp` too. I suggest reading security.md §9 as covering Nusic's own writes. Pointing `TMPDIR` into userData risks the 108-byte socket-path limit for long userData paths.
   - After a paused session restore there is no MPRIS player until the first Play, so media keys can't start playback from a fresh launch.
