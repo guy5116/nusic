@@ -1,6 +1,7 @@
 // One URL to a playable track (phase-2 §2.2) against the fake yt-dlp (ADR-100), which replays
 // output captured from the real one, and the real ffmpeg. Nothing here reaches the network:
 // net.request is replaced so any attempt is recorded and fails, and DNS answers from a table.
+import { spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readdirSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -71,8 +72,37 @@ async function start(
   expect(added.ok).toBe(true);
 }
 
+/** Processes that might hold the app open, for a close that hangs. */
+function running(): string {
+  const win = process.platform === 'win32';
+  const out = spawnSync(
+    win ? 'tasklist' : 'ps',
+    win ? ['/fo', 'csv', '/nh'] : ['-eo', 'pid,ppid,comm'],
+    {
+      encoding: 'utf8',
+    },
+  ).stdout;
+  return out
+    .split(/\r?\n/)
+    .filter((l) => /electron|node|yt-dlp|ffmpeg|ffprobe|deno|taskkill/i.test(l))
+    .join(' | ');
+}
+
 test.afterEach(async () => {
-  await app.close();
+  // Windows CI once hung here past the 60 s hook timeout. If it happens again, the failure names
+  // what was still running (CI logs need a login; the error message doesn't).
+  let timer: NodeJS.Timeout | undefined;
+  const hung = new Promise<string>((resolve) => {
+    timer = setTimeout(() => {
+      resolve(running());
+    }, 30_000);
+  });
+  const r = await Promise.race([app.close().then(() => null), hung]);
+  clearTimeout(timer);
+  if (r !== null) {
+    app.process().kill();
+    throw new Error(`app.close() hung for 30 s; running: ${r}`);
+  }
 });
 
 const seen = (): Promise<Seen> =>
