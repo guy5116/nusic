@@ -70,7 +70,7 @@ function ImportForm({ initial, close }: { initial: string; close: () => void }):
       )}
       {job ? (
         <section className={styles.job} data-ui="download-job" data-state={job.status}>
-          <JobRow job={job} />
+          <JobRow job={job} announce />
         </section>
       ) : (
         <p className={styles.notice}>{t('import.sheet.notice')}</p>

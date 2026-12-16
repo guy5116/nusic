@@ -168,10 +168,16 @@ export function Downloads(): React.JSX.Element {
 export function JobRow({
   job,
   queue = null,
+  announce = false,
 }: {
   job: DownloadJob;
   /** In the queue: the first queued job, and the drop line drawn on this row. */
   queue?: { first: string | null; drop: 'before' | 'after' | null } | null;
+  /**
+   * Screen readers hear its stage changes and errors (the import sheet's one job). Never in the
+   * list: virtualized rows remount on scroll, and every history error would be read out.
+   */
+  announce?: boolean;
 }): React.JSX.Element {
   const [remember, setRemember] = useState(false);
   const [log, setLog] = useState<string[] | null>(null);
@@ -186,8 +192,8 @@ export function JobRow({
     if (lookalike && remember) setSetting('downloads.lookalikes', anyway ? 'download' : 'skip');
     runCommand(anyway ? 'downloads.retry' : 'downloads.cancel', { id: job.id });
   };
+  // Speed and time left change twice a second: shown, never announced.
   const detail = [
-    t(`download.stage.${job.status}`),
     job.status === 'downloading' && job.speedBps !== null
       ? t('download.speed', { speed: speed.format(job.speedBps / 1e6) })
       : null,
@@ -225,13 +231,16 @@ export function JobRow({
         <p className={styles.meta}>
           {[job.artist, t(`download.site.${job.source}`)].filter(Boolean).join(' · ')}
         </p>
-        <p className={styles.stage} aria-live={working ? 'polite' : undefined}>
-          {detail.join(' · ')}
+        <p className={styles.stage}>
+          <span aria-live={announce ? 'polite' : undefined}>
+            {t(`download.stage.${job.status}`)}
+          </span>
+          {detail.map((d) => ` · ${d}`).join('')}
         </p>
         {job.error && (
           <p
             className={styles.error}
-            role={job.status === 'queued' ? undefined : 'alert'}
+            role={announce && job.status !== 'queued' ? 'alert' : undefined}
             data-ui="download-error"
           >
             {t(job.error.messageKey)}
