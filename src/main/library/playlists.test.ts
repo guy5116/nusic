@@ -14,7 +14,7 @@ import { Browse } from './browse';
 import { createPlaylists, type PlaylistDeps } from './playlist-service';
 import { MIN_GAP, PlaylistRepo, positionsBetween } from './playlists';
 import { LibraryRepo } from './repo';
-import { UNDO_MAX, UNDO_TTL_MS } from './undo';
+import { registerUndo, UNDO_MAX, UNDO_TTL_MS, UndoLog } from './undo';
 
 const ROOT = join(tmpdir(), 'nusic-playlists-root');
 
@@ -308,6 +308,15 @@ describe('playlist commands', () => {
       now: () => Date.UTC(2026, 11, 16, 12), // noon: Dec 16 in most time zones
     };
     service = createPlaylists(deps);
+    const undo = (e: Parameters<typeof service.undo>[0]): void => {
+      service.undo(e);
+    };
+    registerUndo(new UndoLog(db, deps.now ?? Date.now), deps.notify, {
+      playlist_edit: undo,
+      playlist_delete: undo,
+      tag_edit: () => undefined,
+      file_move: () => undefined,
+    });
   });
   const run = (id: string, args: unknown) => dispatch(id, args, 'menu');
   const names = (): string[] => service.list().map((p) => p.name);

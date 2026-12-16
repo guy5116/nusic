@@ -1,8 +1,12 @@
 // The undo log (data-model.md §Undo): newest entry first, kept 30 days or 500 entries, whichever
 // comes first, across restarts. Payloads are zod-validated JSON. Milestone 1.6 writes the
-// playlist kinds; tag edits, file moves and library removals join with their milestones.
+// playlist kinds, 4.6 tag edits and file moves; library removals join with their milestone.
+// `edit.undo` takes the newest entry and hands it to its kind's handler (registerUndo).
 import type Database from 'better-sqlite3';
 import { z } from 'zod';
+import type { EventPayload } from '../../shared/ipc/contract';
+import { EDIT_MAX } from '../../shared/tag-edit';
+import { onMainCommand } from '../commands/dispatcher';
 
 export const UNDO_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 export const UNDO_MAX = 500;
@@ -29,6 +33,16 @@ export const DeletedPlaylistSchema = z.object({
 });
 export type DeletedPlaylist = z.output<typeof DeletedPlaylistSchema>;
 
+/**
+ * Tag edits and renames (ADR-270): the tracks, and the snapshot file in `userData/undo/` that
+ * holds what each file had before. It lives as long as its entry.
+ */
+export const FilesUndoSchema = z.object({
+  snapshot: z.string().regex(/^[0-9a-f-]{36}\.json$/),
+  trackIds: z.array(z.number().int().positive()).max(EDIT_MAX),
+});
+export type FilesUndo = z.output<typeof FilesUndoSchema>;
+
 export const UndoEntrySchema = z.discriminatedUnion('kind', [
   /** Items of a playlist before an edit: restoring the snapshot reverts it. */
   z.object({
@@ -36,6 +50,10 @@ export const UndoEntrySchema = z.discriminatedUnion('kind', [
     payload: z.object({ snapshotId: z.number().int().positive() }),
   }),
   z.object({ kind: z.literal('playlist_delete'), payload: DeletedPlaylistSchema }),
+  /** Tags written, and maybe files renamed with them. */
+  z.object({ kind: z.literal('tag_edit'), payload: FilesUndoSchema }),
+  /** Files renamed only (filename from tags). */
+  z.object({ kind: z.literal('file_move'), payload: FilesUndoSchema }),
 ]);
 export type UndoEntry = z.output<typeof UndoEntrySchema>;
 
@@ -58,6 +76,8 @@ export class UndoLog {
       newest: p(`SELECT id, kind, payload_json AS json FROM undo_log WHERE expires_at > ?
         ORDER BY id DESC LIMIT 1`),
       drop: p('DELETE FROM undo_log WHERE id = ?'),
+      snapshots: p(`SELECT payload_json ->> '$.snapshot' FROM undo_log
+        WHERE kind IN ('tag_edit', 'file_move')`),
     };
   }
 
@@ -67,6 +87,11 @@ export class UndoLog {
     this.s.insert.run(e.kind, JSON.stringify(e.payload), at, at + UNDO_TTL_MS);
     this.s.prune.run(at);
     this.s.orphans.run();
+  }
+
+  /** Snapshot files that live entries point at (ADR-270). */
+  snapshots(): Set<string> {
+    return new Set(this.s.snapshots.pluck().all() as string[]);
   }
 
   /** The newest live entry's ID: what a notice's Undo button undoes. */
@@ -94,4 +119,34 @@ export class UndoLog {
     const parsed = UndoEntrySchema.safeParse({ kind: row.kind, payload });
     return parsed.success ? parsed.data : 'invalid';
   }
+}
+
+type Handlers = {
+  [K in UndoEntry['kind']]: (e: Extract<UndoEntry, { kind: K }>) => void | Promise<void>;
+};
+
+/**
+ * `edit.undo`: takes the newest live entry (or `entry`, if it is still the newest) and has its
+ * kind's handler revert it (data-model.md §Undo).
+ */
+export function registerUndo(
+  log: UndoLog,
+  notify: (n: EventPayload<'app.notice'>) => void,
+  handlers: Handlers,
+): void {
+  onMainCommand('edit.undo', async ({ entry }) => {
+    const e = log.pop(entry);
+    if (e === null || e === 'stale') {
+      notify({
+        level: 'info',
+        messageKey: e === null ? 'notice.undo.nothing' : 'notice.undo.stale',
+      });
+      return;
+    }
+    if (e === 'invalid') {
+      notify({ level: 'warning', messageKey: 'notice.undo.invalid' });
+      return;
+    }
+    await (handlers[e.kind] as (x: UndoEntry) => void | Promise<void>)(e);
+  });
 }

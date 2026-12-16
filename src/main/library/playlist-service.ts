@@ -12,6 +12,7 @@ import { writeFileAtomic } from '../util/atomic';
 import { logger } from '../util/logger';
 import { exportFileName, m3u8 } from './m3u';
 import { PlaylistRepo } from './playlists';
+import type { UndoEntry } from './undo';
 
 const log = logger('playlists');
 
@@ -31,6 +32,8 @@ export interface PlaylistDeps {
 }
 
 export interface Playlists {
+  /** Reverts a playlist edit or deletion `edit.undo` took off the log (registerUndo). */
+  undo(e: Extract<UndoEntry, { kind: 'playlist_edit' | 'playlist_delete' }>): void;
   list(): PlaylistRow[];
   get(id: number): PlaylistDetail | null;
   exists(id: number): boolean;
@@ -160,25 +163,16 @@ export function createPlaylists(deps: PlaylistDeps): Playlists {
     });
     return ok({});
   });
-  // ponytail: the undo log holds playlist entries only; tag edits, file moves and library
-  // removals (data-model.md §Undo) move this handler to one place that dispatches by kind.
-  onMainCommand('edit.undo', ({ entry }) => {
-    const e = repo.undoLog.pop(entry);
-    if (e === null || e === 'stale') {
-      info(e === null ? 'notice.undo.nothing' : 'notice.undo.stale');
-      return;
-    }
-    const id = e === 'invalid' ? null : repo.undo(e);
-    if (id === null) {
-      const messageKey = e === 'invalid' ? 'notice.undo.invalid' : 'notice.undo.gone';
-      deps.notify({ level: 'warning', messageKey });
-      return;
-    }
-    deps.onChanged();
-    info('notice.undo.done', { name: repo.name(id) ?? '' });
-  });
-
   return {
+    undo(e) {
+      const id = repo.undo(e);
+      if (id === null) {
+        deps.notify({ level: 'warning', messageKey: 'notice.undo.gone' });
+        return;
+      }
+      deps.onChanged();
+      info('notice.undo.done', { name: repo.name(id) ?? '' });
+    },
     list: () => repo.list(),
     get: (id) => repo.get(id),
     exists: (id) => repo.name(id) !== null,

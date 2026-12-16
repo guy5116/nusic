@@ -286,6 +286,7 @@ export class PlaylistRepo {
         this.st(INSERT_ITEMS).run({ id, items: JSON.stringify(items) });
         return id;
       }
+      if (e.kind !== 'playlist_edit') return null; // not a playlist's
       const snap = this.st(
         'SELECT playlist_id AS id, items_json AS json FROM playlist_snapshots WHERE id = ?',
       ).get(e.payload.snapshotId) as { id: number; json: string } | undefined;
