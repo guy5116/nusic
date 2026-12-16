@@ -267,6 +267,13 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
   - **Fixed on the way:** type-to-find swallowed a Space pressed within 800 ms of a letter; it now ends at any other key or a click.
   - **Verified:** check passes (792 tests after the rebase), and the full E2E passes (82, 3 skipped), including the `[local]` keyboard walkthrough in `tests/e2e/keys.spec.ts`.
   - **Not verified:** Windows key handling (Meta counted as Ctrl, AltGr).
+- **4.6, tag editor and auto-tag** (ADR-270–275).
+  - Edit one song or many, with a preview before anything is written; a case fixer, tags from file names, and renaming files to their tags. Files in watched folders need a native confirmation that names them.
+  - Undo restores tags and old paths exactly; snapshots are saved file by file, so a crash mid-batch keeps undo.
+  - The scanner deletes the tagger's own crash leftovers (`.nusic-tmp-<uuid>-<name>`, over an hour old) and nothing else.
+  - Auto-tag (MusicBrainz) is a setting, off by default. AcoustID is unavailable: no key, and Arch's ffmpeg has no chromaprint.
+  - **Verified:** 956 unit tests; full E2E (92: 88 + the 10 gapless after regenerating fixtures).
+  - **Not verified:** Windows (rename retries, busy files during undo); APEv2 tags in MP3s.
 - **2.7, error UX and diagnostics** (ADR-145–149).
   - **Error table:** every row of ytdlp-runner.md §6 has a code, a message, its fixes and a fake yt-dlp scenario. Six were captured from yt-dlp 2026.12.06 and nine transcribed from yt-dlp's source. Downloads run with `--no-quiet`, so the size-cap and live-stream skips can be recognized (ADR-146).
   - **Fix buttons:** failed rows and failed import cards offer Retry, "Raise the limit and retry", "Update yt-dlp" (ADR-145: for every site), or open Download tools, Diagnostics or Library folders. "Wait" and "Skip" are hints: main waits out a paused site itself, and "Retry all failed" leaves out skipped and size-capped jobs.
@@ -399,6 +406,8 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
   - **Vim `d d`** can delete a sidebar playlist (after a confirm).
   - **ADR-327:** a generated Settings page until 6.6.
   - **ADR-329:** the lyrics key says lyrics are coming, until 4.7.
+- 4.6 choices to confirm: ADR-271 (a track number alone keeps its total), ADR-272 (editor values from the library; the confirmation lists 10 files), ADR-273 (stale rows become ghosts), ADR-274 (lookups capped at 100 songs), ADR-275 (fpcalc, and the AcoustID key).
+- `[manual]` 4.6: register an AcoustID key. `[local]` 4.6: auto-tag against real MusicBrainz.
 - 2.7 choices to confirm:
   - **ADR-147:** no cookies option. Should it come later, and in which milestone? security.md allows it off by default with a warning.
   - **ADR-145:** "Update yt-dlp" is offered for every site's errors, not only YouTube's.
