@@ -48,6 +48,13 @@ describe('yt-dlp arguments (ytdlp-runner.md §1)', () => {
       expect(args).toContain('--extract-audio');
       expect(after(args, '--convert-thumbnails')).toBe('jpg');
       expect(args).toContain('--write-thumbnail');
+      // Audio, thumbnail and chapter files are all named by the item's ID, never its title.
+      const outputs = args.flatMap((a, i) => (args[i - 1] === '--output' ? [a] : []));
+      expect(outputs.map((t) => t.replace(/^(?:thumbnail|chapter):/u, ''))).toEqual([
+        '%(id)s.%(ext)s',
+        '%(id)s.%(ext)s',
+        '%(id)s.%(section_number)03d.%(ext)s',
+      ]);
     }
   });
 
