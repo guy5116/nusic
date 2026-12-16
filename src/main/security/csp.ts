@@ -1,0 +1,76 @@
+// Per-window Content Security Policy (security.md §2, ADR-013).
+import type { WindowKind } from '../../shared/windows';
+
+const base = "object-src 'none'; base-uri 'none'; frame-ancestors 'none'";
+
+const policies: Record<WindowKind | 'asset', Record<string, string>> = {
+  ui: {
+    'default-src': "'none'",
+    'script-src': "'self'",
+    'style-src': "'self'",
+    'img-src': "'self' nusic-media: data: blob:",
+    'font-src': "'self'",
+    'connect-src': "'self'",
+    'worker-src': "'self' blob:",
+    'frame-src': 'nusic-viz:',
+    'media-src': "'none'",
+    'form-action': "'none'",
+  },
+  engine: {
+    'default-src': "'none'",
+    'script-src': "'self'",
+    'connect-src': "'self' nusic-media:",
+    'media-src': 'nusic-media: blob:',
+    'worker-src': "'self' blob:",
+    'form-action': "'none'",
+  },
+  tasks: {
+    'default-src': "'none'",
+    'script-src': "'self'",
+    'img-src': 'nusic-media: data: blob:',
+    'connect-src': "'self' nusic-media:",
+    'worker-src': "'self' blob:",
+  },
+  // Scripts loaded as workers take the policy of their own response.
+  asset: {
+    'default-src': "'none'",
+    'script-src': "'self'",
+    'connect-src': "'self'",
+  },
+  mini: {},
+};
+policies.mini = policies.ui;
+
+export interface DevCspOptions {
+  origin: string;
+  styleNonce: string;
+}
+
+export function cspFor(kind: WindowKind | 'asset', dev?: DevCspOptions): string {
+  const p = { ...policies[kind] };
+  if (dev) {
+    // Dev builds may add the Vite origin and its websocket (security.md §2), plus ADR-019's nonce.
+    const ws = dev.origin.replace(/^http/, 'ws');
+    p['script-src'] = `${p['script-src'] ?? "'self'"} ${dev.origin}`;
+    p['connect-src'] = `${p['connect-src'] ?? "'self'"} ${dev.origin} ${ws}`;
+    if (p['style-src']) p['style-src'] = `${p['style-src']} 'nonce-${dev.styleNonce}'`;
+  }
+  return [...Object.entries(p).map(([k, v]) => `${k} ${v}`), base].join('; ');
+}
+
+/** Which window a document path belongs to: /renderer/ → ui, /engine/ → engine, … */
+export function kindForPath(pathname: string): WindowKind | 'asset' {
+  const first = pathname.split('/')[1] ?? '';
+  switch (first) {
+    case 'renderer':
+      return 'ui';
+    case 'mini':
+      return 'mini';
+    case 'engine':
+      return 'engine';
+    case 'tasks':
+      return 'tasks';
+    default:
+      return 'asset';
+  }
+}
