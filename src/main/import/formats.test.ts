@@ -71,6 +71,14 @@ describe('CSV', () => {
     ).toMatchObject([{ title: 'B', artists: ['A'] }]);
   });
 
+  it('leaves out rows whose title cell is empty', () => {
+    const t = parseCsv('Title,Artist\n,Low Tide\n\u0007,Kite Club\nPaper Orbit,Marigold\n');
+    const m = { title: 0, artist: 1, album: null, duration: null, isrc: null };
+    expect(itemsFromTable(t, m).map((i) => i.title)).toEqual(['Paper Orbit']);
+    expect(itemsFromTable(t, { ...m, title: 1, artist: null })).toHaveLength(3);
+    expect(itemsFromTable(parseCsv('Title,Artist\n,A\n'), m)).toEqual([]);
+  });
+
   it('reads quoted cells with delimiters, quotes and line breaks, and CRLF or CR rows', () => {
     const t = parseCsv('Title,Artist\r\n"a, ""b""\nc",d\r"x",y\n');
     expect(t.header).toEqual(['Title', 'Artist']);

@@ -548,7 +548,8 @@
       "failed": "Reading this file failed.",
       "timeout": "Reading this file took too long, so it was stopped.",
       "draftGone": "That file was already imported or discarded. Choose it again.",
-      "noTitle": "Choose the column that holds the song titles."
+      "noTitle": "Choose the column that holds the song titles.",
+      "saveFailed": "The import couldn’t be saved, so nothing was added. Try again."
     }
   },
   "notice": {

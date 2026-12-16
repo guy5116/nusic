@@ -292,7 +292,16 @@ export function createImports(deps: ImportsDeps): Imports {
     pending = null;
     deps.publishDraft(null);
   });
-  onMainCommand('import.start', async ({ token, lists, mapping: chosenMapping, name }) => {
+  /**
+   * Every chosen playlist with its session and items, in one transaction: an import exists whole
+   * or not at all, so a crash can't leave some of a file's playlists behind (ADR-151).
+   */
+  const createAll = sqlite.transaction(
+    (chosen: { name: string; items: ImportItem[] }[], d: Pending): number[] =>
+      chosen.map((list) => create(list, d)),
+  );
+
+  onMainCommand('import.start', ({ token, lists, mapping: chosenMapping, name }) => {
     const d = pending;
     if (d?.draft.token !== token) return fail('IMPORT_DRAFT_GONE', 'error.importFile.draftGone');
     // The columns the user chose, else the ones the header named.
@@ -308,18 +317,19 @@ export function createImports(deps: ImportsDeps): Imports {
       return fail('IMPORT_FILE_EMPTY', 'error.importFile.empty');
     const only = chosen.length === 1 ? chosen[0] : undefined;
     if (only && name) only.name = name;
+    let first: number | undefined;
+    try {
+      [first] = createAll(chosen, d);
+    } catch (e) {
+      log.error('import could not be saved', e); // rolled back; the draft stays for a retry
+      return fail('IMPORT_SAVE_FAILED', 'error.importFile.saveFailed');
+    }
     pending = null;
     deps.publishDraft(null);
-    let first: number | null = null;
-    for (const list of chosen) {
-      const playlistId = create(list, d);
-      first ??= playlistId;
-      deps.changed();
-      await new Promise((r) => setImmediate(r)); // a big export doesn't hold main in one go
-    }
+    deps.changed();
     deps.playlistsChanged();
     // One playlist opens, filling in; several stay on the import view with their progress.
-    if (only && first !== null) deps.open(`playlist/${String(first)}`);
+    if (only && first !== undefined) deps.open(`playlist/${String(first)}`);
     void run();
     return ok({});
   });

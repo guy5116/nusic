@@ -432,22 +432,24 @@ export function durationOf(value: string, header: string): number | null {
   return ms(h.endsWith('ms') || h.includes('millis') || n > 36_000 ? n : n * 1000);
 }
 
-/** A CSV's rows as items, through the columns the user confirmed. */
+/** A CSV's rows as items, through the columns the user confirmed; rows without a title are left out. */
 export function itemsFromTable(table: Table, m: CsvMapping): ImportItem[] {
   const at = (row: readonly string[], col: number | null): string =>
     col === null ? '' : (row[col] ?? '');
-  return table.rows.map((row) =>
-    item({
-      title: at(row, m.title),
-      artists: at(row, m.artist) ? [at(row, m.artist)] : [],
-      album: at(row, m.album) || null,
-      durationMs:
-        m.duration === null
-          ? null
-          : durationOf(at(row, m.duration), table.header[m.duration] ?? ''),
-      isrc: isrcOf(at(row, m.isrc)),
-    }),
-  );
+  return table.rows
+    .map((row) =>
+      item({
+        title: at(row, m.title),
+        artists: at(row, m.artist) ? [at(row, m.artist)] : [],
+        album: at(row, m.album) || null,
+        durationMs:
+          m.duration === null
+            ? null
+            : durationOf(at(row, m.duration), table.header[m.duration] ?? ''),
+        isrc: isrcOf(at(row, m.isrc)),
+      }),
+    )
+    .filter((i) => i.title !== '');
 }
 
 // ---------------------------------------------------------------------------------------------

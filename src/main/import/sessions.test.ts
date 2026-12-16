@@ -394,6 +394,32 @@ describe('resuming', () => {
     expect(s.db.prepare('SELECT count(*) FROM playlist_items').pluck().get()).toBe(13);
   });
 
+  it('saves a file’s playlists all together or not at all', async () => {
+    let made = 0;
+    let db: Database.Database | null = null;
+    const s = setup(12, {
+      createPlaylist: (name) => {
+        if (++made === 2) throw new Error('crash'); // between the first and second playlist
+        const row = db
+          ?.prepare("INSERT INTO playlists (name, kind) VALUES (?, 'manual')")
+          .run(name);
+        return Number(row?.lastInsertRowid);
+      },
+    });
+    db = s.db;
+    const lists = [
+      { name: 'One', songs: s.library.slice(0, 3) },
+      { name: 'Two', songs: s.library.slice(3, 5) },
+    ];
+    const draft = await choose(s, 'Playlist1.json', spotifyPlaylists(lists));
+    expect((await dispatch('import.start', { token: draft.token }, 'menu')).ok).toBe(false);
+    expect(sessionRows(s)).toEqual([]);
+    expect(s.db.prepare('SELECT count(*) FROM import_items').pluck().get()).toBe(0);
+    expect(s.db.prepare('SELECT count(*) FROM playlists').pluck().get()).toBe(0);
+    // The draft is still there to try again.
+    expect(s.imports.draft()?.token).toBe(draft.token);
+  });
+
   it('stops an import whose playlist was deleted', async () => {
     const s = setup(12, { batch: 2 });
     const draft = await choose(s, 'l.txt', textList(s.library));
