@@ -10,6 +10,8 @@ import {
   FolderRootSchema,
   GenreRowSchema,
   ListSourceSchema,
+  PlaylistDetailSchema,
+  PlaylistRowSchema,
   SearchResultSchema,
   TrackRowSchema,
 } from '../library';
@@ -116,7 +118,10 @@ export const DiagnosticsSchema = z.object({
 export const NoticeSchema = z.object({
   level: z.enum(['info', 'warning', 'error']),
   messageKey: z.string(),
-  params: z.record(z.string(), z.string()).optional(),
+  /** Numbers stay numbers, so i18n picks the plural form. */
+  params: z.record(z.string(), z.union([z.string(), z.number()])).optional(),
+  /** Shows an Undo button that runs `edit.undo` (phase-1 §1.6). */
+  undo: z.boolean().optional(),
 });
 
 /** resources/licenses/third-party.json, written by scripts/licenses.ts. */
@@ -231,6 +236,17 @@ export const requests = {
   'library.search': {
     input: z.object({ query: z.string().max(500) }),
     output: SearchResultSchema,
+    windows: ['ui'],
+  },
+  /** The sidebar's playlists, in their order (phase-1 §1.6). */
+  'playlists.list': {
+    input: empty,
+    output: z.object({ playlists: z.array(PlaylistRowSchema) }),
+    windows: ['ui'],
+  },
+  'playlists.get': {
+    input: z.object({ id: dbId }),
+    output: z.object({ playlist: PlaylistDetailSchema.nullable() }),
     windows: ['ui'],
   },
   /** A window of Up Next beyond the snapshot's first entries (ADR-063). */

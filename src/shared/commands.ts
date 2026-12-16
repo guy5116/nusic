@@ -1,5 +1,6 @@
 // Command registry metadata (architecture.md §5). Handlers live in the owning process.
 import { z } from 'zod';
+import { ItemTargetSchema, PlaylistNameSchema } from './library';
 import { CONTEXT_MAX, ContextSourceSchema, QueueKeySchema, RepeatSchema } from './player';
 
 export type CommandTarget = 'main' | 'engine' | 'ui';
@@ -211,19 +212,115 @@ const player = [
     needsVisibleUi: false,
   }),
   defineCommand({
-    // Registered now; the handler arrives with playlists in 1.6, so dispatch answers
-    // CMD_NO_HANDLER and the Up Next button stays disabled until then.
+    // The playing track and all of Up Next, in order (ADR-077). Without a name: "Up Next, <date>".
     id: 'queue.saveAsPlaylist',
     titleKey: 'cmd.queue.saveAsPlaylist',
-    args: none,
+    args: z.object({ name: PlaylistNameSchema.optional() }),
     target: 'main',
     when: 'always',
     needsVisibleUi: false,
   }),
 ] as const;
 
+const playlistId = z.number().int().positive();
+const itemIds = z.array(z.number().int().positive()).min(1).max(CONTEXT_MAX);
+
+/** Manual playlists (phase-1 §1.6). Edits to items are snapshotted so `edit.undo` reverts them. */
+const playlists = [
+  defineCommand({
+    // Opens the new playlist. Without a name: "New playlist", numbered if that is taken.
+    id: 'playlist.create',
+    titleKey: 'cmd.playlist.create',
+    args: z.object({ name: PlaylistNameSchema.optional(), trackIds: trackIds.optional() }),
+    target: 'main',
+    when: 'always',
+    needsVisibleUi: false,
+  }),
+  defineCommand({
+    id: 'playlist.rename',
+    titleKey: 'cmd.playlist.rename',
+    args: z.object({ id: playlistId, name: PlaylistNameSchema }),
+    target: 'main',
+    when: 'always',
+    needsVisibleUi: false,
+  }),
+  defineCommand({
+    id: 'playlist.duplicate',
+    titleKey: 'cmd.playlist.duplicate',
+    args: z.object({ id: playlistId }),
+    target: 'main',
+    when: 'always',
+    needsVisibleUi: false,
+  }),
+  defineCommand({
+    // Asks first, in a native dialog (security.md §7); undoable. Never touches audio files.
+    id: 'playlist.delete',
+    titleKey: 'cmd.playlist.delete',
+    args: z.object({ id: playlistId }),
+    target: 'main',
+    when: 'always',
+    needsVisibleUi: false,
+  }),
+  defineCommand({
+    // Appends, or inserts at `at` (a drop between rows).
+    id: 'playlist.add',
+    titleKey: 'cmd.playlist.add',
+    args: z.object({ id: playlistId, trackIds, at: ItemTargetSchema.optional() }),
+    target: 'main',
+    when: 'always',
+    needsVisibleUi: false,
+  }),
+  defineCommand({
+    id: 'playlist.remove',
+    titleKey: 'cmd.playlist.remove',
+    args: z.object({ id: playlistId, itemIds }),
+    target: 'main',
+    when: 'always',
+    needsVisibleUi: false,
+  }),
+  defineCommand({
+    id: 'playlist.move',
+    titleKey: 'cmd.playlist.move',
+    args: z.object({ id: playlistId, itemIds, target: ItemTargetSchema }),
+    target: 'main',
+    when: 'always',
+    needsVisibleUi: false,
+  }),
+  defineCommand({
+    // The playlist's place in the sidebar.
+    id: 'playlist.reorder',
+    titleKey: 'cmd.playlist.reorder',
+    args: z.object({
+      id: playlistId,
+      target: z.object({ id: playlistId, position: z.enum(['before', 'after']) }),
+    }),
+    target: 'main',
+    when: 'always',
+    needsVisibleUi: false,
+  }),
+  defineCommand({
+    // M3U8 with paths relative to the file, saved where the user picks (ADR-078).
+    id: 'playlist.export',
+    titleKey: 'cmd.playlist.export',
+    args: z.object({ id: playlistId }),
+    target: 'main',
+    when: 'always',
+    needsVisibleUi: false,
+  }),
+  defineCommand({
+    // keybindings.md: Ctrl+Z. Reverts the newest entry of the undo log (data-model.md §Undo).
+    id: 'edit.undo',
+    titleKey: 'cmd.edit.undo',
+    args: none,
+    target: 'main',
+    when: '!textInput',
+    needsVisibleUi: false,
+  }),
+] as const;
+
 export const commandList = [
   ...player,
+  ...playlists,
   defineCommand({
     id: 'window.show',
     titleKey: 'cmd.window.show',

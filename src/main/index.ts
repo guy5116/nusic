@@ -46,6 +46,7 @@ import { playbackInfo, trackSummaries } from './db/summaries';
 import { fixtureResolver } from './dev-fixtures';
 import { APP_VERSION, FLAVOR } from './flavor';
 import { emit, registerIpc } from './ipc/router';
+import { createPlaylists } from './library/playlist-service';
 import { Search } from './library/search';
 import { createLibrary, type Library } from './library/service';
 import { createAppProtocolHandler } from './security/app-protocol';
@@ -276,6 +277,38 @@ async function start(): Promise<void> {
   });
   const lib = library;
   const reader = new Search(sqlite);
+  const playlists = createPlaylists({
+    sqlite,
+    upNext: () => player.upNextTracks(),
+    confirm: async ({ message, detail, yes }) => {
+      const ui = getWindow('ui');
+      const opts = {
+        type: 'warning' as const,
+        message,
+        detail,
+        buttons: [yes, t('dialog.cancel')],
+        defaultId: 1,
+        cancelId: 1,
+        noLink: true,
+      };
+      const r = ui ? await dialog.showMessageBox(ui, opts) : await dialog.showMessageBox(opts);
+      return r.response === 0;
+    },
+    saveFile: async (name) => {
+      const ui = getWindow('ui');
+      const opts = {
+        defaultPath: join(app.getPath('music'), name),
+        filters: [{ name: t('playlist.m3u8'), extensions: ['m3u8', 'm3u'] }],
+      };
+      const r = ui ? await dialog.showSaveDialog(ui, opts) : await dialog.showSaveDialog(opts);
+      return r.canceled || !r.filePath ? null : r.filePath;
+    },
+    notify,
+    onChanged: () => {
+      emit('library.changed', { kinds: ['playlists'] });
+    },
+    open: (view) => void dispatch('nav.go', { view }, 'menu'),
+  });
   app.on('will-quit', () => {
     lib.stop();
   });
@@ -358,6 +391,8 @@ async function start(): Promise<void> {
     'library.folders': () => ok({ roots: reader.folders() }),
     'library.search': ({ query }) => ok(reader.search(query)),
     'player.upNext': ({ section, offset, limit }) => ok(player.upNext(section, offset, limit)),
+    'playlists.list': () => ok({ playlists: playlists.list() }),
+    'playlists.get': ({ id }) => ok({ playlist: playlists.get(id) }),
     'covers.done': (result) => {
       coverDecoded(result);
       return ok({});

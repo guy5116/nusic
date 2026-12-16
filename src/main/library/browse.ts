@@ -134,6 +134,12 @@ export class Browse {
               `${dir.slice(0, -1)}0`, // '0' follows '/': the end of everything under dir
             );
       }
+      case 'playlist':
+        return this.ids(
+          `SELECT track_id FROM playlist_items WHERE playlist_id = ? AND track_id IS NOT NULL
+           ORDER BY position, id`,
+          source.id,
+        );
     }
   }
 

@@ -44,12 +44,26 @@
       "add": "Add to queue",
       "remove": "Remove from queue",
       "move": "Move in queue",
-      "saveAsPlaylist": "Save queue as playlist"
+      "saveAsPlaylist": "Save Up Next as a playlist"
     },
     "library": {
       "addFolder": "Add a folder to the library…",
       "removeFolder": "Remove folder from the library",
       "rescan": "Rescan library folders"
+    },
+    "playlist": {
+      "create": "New playlist",
+      "rename": "Rename playlist",
+      "duplicate": "Duplicate playlist",
+      "delete": "Delete playlist",
+      "add": "Add to playlist",
+      "remove": "Remove from playlist",
+      "move": "Move in playlist",
+      "reorder": "Move playlist in the sidebar",
+      "export": "Export playlist as M3U8…"
+    },
+    "edit": {
+      "undo": "Undo"
     }
   },
   "set": {
@@ -138,6 +152,13 @@
       "unreadable": "Nusic can't open that folder.",
       "exists": "That folder is already in your library.",
       "overlap": "That folder is inside another library folder, or contains one. Library folders can't overlap."
+    },
+    "playlist": {
+      "unknown": "That playlist no longer exists.",
+      "exportFailed": "Nusic couldn’t write the playlist file. Check that you can save in that folder."
+    },
+    "queue": {
+      "empty": "Up Next is empty, so there is nothing to save."
     }
   },
   "notice": {
@@ -150,6 +171,25 @@
     },
     "player": {
       "unplayable": "Nusic couldn’t play a track. The file may be missing, damaged or in a format this version doesn’t support."
+    },
+    "playlist": {
+      "saved_one": "Saved Up Next as “{{name}}” ({{count, number}} song).",
+      "saved_other": "Saved Up Next as “{{name}}” ({{count, number}} songs).",
+      "deleted": "Deleted the playlist “{{name}}”. Your music files are untouched.",
+      "added_one": "Added {{count, number}} song to “{{name}}”.",
+      "added_other": "Added {{count, number}} songs to “{{name}}”.",
+      "removed_one": "Removed {{count, number}} song from “{{name}}”.",
+      "removed_other": "Removed {{count, number}} songs from “{{name}}”.",
+      "exported_one": "Exported “{{name}}” as {{file}} ({{count, number}} song).",
+      "exported_other": "Exported “{{name}}” as {{file}} ({{count, number}} songs).",
+      "exportedSome_one": "Exported “{{name}}” as {{file}} ({{count, number}} song). {{skipped, number}} more are no longer in your library and were left out.",
+      "exportedSome_other": "Exported “{{name}}” as {{file}} ({{count, number}} songs). {{skipped, number}} more are no longer in your library and were left out."
+    },
+    "undo": {
+      "action": "Undo",
+      "nothing": "Nothing to undo.",
+      "gone": "That change can’t be undone any more: its playlist was deleted since.",
+      "done": "Undid the last change to “{{name}}”."
     }
   },
   "dialog": {
@@ -159,7 +199,8 @@
     },
     "dbTooNew": {
       "title": "Newer library"
-    }
+    },
+    "cancel": "Cancel"
   },
   "nav": {
     "label": "Library",
@@ -176,7 +217,8 @@
     "about": "About Nusic",
     "folders": "Library folders",
     "genres": "Genres",
-    "folderTree": "Folders"
+    "folderTree": "Folders",
+    "newPlaylist": "New playlist…"
   },
   "diagnostics": {
     "title": "Diagnostics",
@@ -281,7 +323,6 @@
     "playingFrom": "Playing from {{context}}",
     "remove": "Remove {{title}} from the queue",
     "clear": "Clear",
-    "saveAsPlaylistLater": "Save as playlist (arrives with playlists)",
     "context": {
       "view": "{{name}}",
       "album": "{{name}}",
@@ -292,7 +333,8 @@
       "genre": "{{name}}",
       "folder": "{{name}}"
     },
-    "itemMenu": "Queue item actions"
+    "itemMenu": "Queue item actions",
+    "saveAsPlaylist": "Save as playlist"
   },
   "library": {
     "folders": {
@@ -399,5 +441,37 @@
     "exactWords": "exact words",
     "none": "Nothing in your library matches “{{query}}”.",
     "showing": "Showing the first {{shown, number}} of {{total, number}} songs."
+  },
+  "playlist": {
+    "kicker": "Playlist",
+    "newName": "New playlist",
+    "numbered": "{{name}} {{n}}",
+    "copyName": "{{name}} (copy)",
+    "upNextName": "Up Next, {{date}}",
+    "deleteConfirm": "Delete the playlist “{{name}}”?",
+    "deleteDetail": "The songs stay in your library and your files are untouched. Ctrl+Z brings the playlist back.",
+    "delete": "Delete",
+    "m3u8": "M3U8 playlist",
+    "unavailable": "Song no longer in your library",
+    "empty": "This playlist is empty. Drag songs here, or choose Add to playlist in a song’s menu.",
+    "menu": "Playlist actions",
+    "rename": "Rename…",
+    "duplicate": "Duplicate",
+    "export": "Export as M3U8…",
+    "deleteMenu": "Delete…",
+    "addTo": "Add to playlist",
+    "newWith": "New playlist…",
+    "remove": "Remove from playlist",
+    "list": "Playlists",
+    "dialog": {
+      "create": "New playlist",
+      "rename": "Rename playlist",
+      "saveQueue": "Save Up Next as a playlist",
+      "name": "Name",
+      "createAction": "Create",
+      "renameAction": "Rename",
+      "saveAction": "Save",
+      "cancel": "Cancel"
+    }
   }
 }

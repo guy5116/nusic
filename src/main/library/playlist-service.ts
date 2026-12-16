@@ -1,0 +1,165 @@
+// Playlist commands and reads in main (phase-1 §1.6). Electron specifics (native dialogs, the
+// UI's route) are injected by src/main/index.ts, as for the library (service.ts).
+import { basename, dirname } from 'node:path';
+import type Database from 'better-sqlite3';
+import { i18n, t } from '../../shared/i18n';
+import type { EventPayload } from '../../shared/ipc/contract';
+import type { PlaylistDetail, PlaylistRow } from '../../shared/library';
+import { err, ok, type Result } from '../../shared/result';
+import { onMainCommand } from '../commands/dispatcher';
+import { writeFileAtomic } from '../util/atomic';
+import { logger } from '../util/logger';
+import { exportFileName, m3u8 } from './m3u';
+import { PlaylistRepo } from './playlists';
+
+const log = logger('playlists');
+
+export interface PlaylistDeps {
+  sqlite: Database.Database;
+  /** The playing track and Up Next, in order (Player.upNextTracks). */
+  upNext: () => number[];
+  /** A native yes/no question (security.md §7: themes can't hide it); true for yes. */
+  confirm: (q: { message: string; detail: string; yes: string }) => Promise<boolean>;
+  /** A native save dialog; the path the user chose, or null. */
+  saveFile: (defaultName: string) => Promise<string | null>;
+  notify: (n: EventPayload<'app.notice'>) => void;
+  onChanged: () => void;
+  /** Shows a view in the UI (`nav.go`). */
+  open: (view: string) => void;
+  now?: () => number;
+}
+
+export interface Playlists {
+  list(): PlaylistRow[];
+  get(id: number): PlaylistDetail | null;
+}
+
+const unknown = (): Result<never> => err('PLAYLIST_UNKNOWN', 'error.playlist.unknown');
+
+export function createPlaylists(deps: PlaylistDeps): Playlists {
+  const now = deps.now ?? Date.now;
+  const repo = new PlaylistRepo(deps.sqlite, now);
+  const info = (
+    messageKey: string,
+    params: Record<string, string | number> = {},
+    undo = false,
+  ): void => {
+    deps.notify({ level: 'info', messageKey, params, ...(undo ? { undo } : {}) });
+  };
+  /** `base`, or "base 2", "base 3"… when a playlist already has that name. */
+  const freshName = (base: string): string => {
+    const taken = new Set(repo.list().map((p) => p.name));
+    let name = base;
+    for (let n = 2; taken.has(name); n++) name = t('playlist.numbered', { name: base, n });
+    return name;
+  };
+  const dates = new Intl.DateTimeFormat(i18n.language, { dateStyle: 'medium' });
+
+  onMainCommand('playlist.create', ({ name, trackIds }) => {
+    const id = repo.create(name ?? freshName(t('playlist.newName')), trackIds ?? []);
+    deps.onChanged();
+    deps.open(`playlist/${String(id)}`);
+  });
+  onMainCommand('queue.saveAsPlaylist', ({ name }) => {
+    const tracks = deps.upNext();
+    if (tracks.length === 0) return err('QUEUE_EMPTY', 'error.queue.empty');
+    const chosen = name ?? freshName(t('playlist.upNextName', { date: dates.format(now()) }));
+    repo.create(chosen, tracks);
+    deps.onChanged();
+    info('notice.playlist.saved', { name: chosen, count: tracks.length });
+    return ok({});
+  });
+  onMainCommand('playlist.rename', ({ id, name }) => {
+    if (!repo.rename(id, name)) return unknown();
+    deps.onChanged();
+    return ok({});
+  });
+  onMainCommand('playlist.duplicate', ({ id }) => {
+    const name = repo.name(id);
+    if (name === null) return unknown();
+    repo.duplicate(id, freshName(t('playlist.copyName', { name })));
+    deps.onChanged();
+    return ok({});
+  });
+  onMainCommand('playlist.delete', async ({ id }) => {
+    const name = repo.name(id);
+    if (name === null) return unknown();
+    const yes = await deps.confirm({
+      message: t('playlist.deleteConfirm', { name }),
+      detail: t('playlist.deleteDetail'),
+      yes: t('playlist.delete'),
+    });
+    if (yes && repo.delete(id)) {
+      deps.onChanged();
+      info('notice.playlist.deleted', { name }, true);
+    }
+    return ok({});
+  });
+  onMainCommand('playlist.add', ({ id, trackIds, at }) => {
+    const name = repo.name(id);
+    if (name === null) return unknown();
+    const count = repo.add(id, trackIds, at);
+    if (count > 0) {
+      deps.onChanged();
+      info('notice.playlist.added', { name, count }, true);
+    }
+    return ok({});
+  });
+  onMainCommand('playlist.remove', ({ id, itemIds }) => {
+    const name = repo.name(id);
+    if (name === null) return unknown();
+    const count = repo.remove(id, itemIds);
+    if (count > 0) {
+      deps.onChanged();
+      info('notice.playlist.removed', { name, count }, true);
+    }
+    return ok({});
+  });
+  onMainCommand('playlist.move', ({ id, itemIds, target }) => {
+    if (repo.move(id, itemIds, target)) deps.onChanged();
+  });
+  onMainCommand('playlist.reorder', ({ id, target }) => {
+    if (repo.reorder(id, target)) deps.onChanged();
+  });
+  onMainCommand('playlist.export', async ({ id }) => {
+    const name = repo.name(id);
+    if (name === null) return unknown();
+    const file = await deps.saveFile(exportFileName(name));
+    if (file === null) return ok({});
+    const out = m3u8(name, repo.exportRows(id), dirname(file));
+    try {
+      await writeFileAtomic(file, out.text, 0o644);
+    } catch (e) {
+      log.warn('export failed', e);
+      return err('EXPORT_FAILED', 'error.playlist.exportFailed');
+    }
+    info(out.skipped > 0 ? 'notice.playlist.exportedSome' : 'notice.playlist.exported', {
+      name,
+      file: basename(file),
+      count: out.written,
+      skipped: out.skipped,
+    });
+    return ok({});
+  });
+  // ponytail: the undo log holds playlist entries only; tag edits, file moves and library
+  // removals (data-model.md §Undo) move this handler to one place that dispatches by kind.
+  onMainCommand('edit.undo', () => {
+    const e = repo.undoLog.pop();
+    if (e === null) {
+      info('notice.undo.nothing');
+      return;
+    }
+    const id = e === 'invalid' ? null : repo.undo(e);
+    if (id === null) {
+      deps.notify({ level: 'warning', messageKey: 'notice.undo.gone' });
+      return;
+    }
+    deps.onChanged();
+    info('notice.undo.done', { name: repo.name(id) ?? '' });
+  });
+
+  return {
+    list: () => repo.list(),
+    get: (id) => repo.get(id),
+  };
+}

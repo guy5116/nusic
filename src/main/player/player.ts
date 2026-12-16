@@ -88,6 +88,11 @@ export class Player {
     return q.upNext(this.queue, section, offset, limit);
   }
 
+  /** What "save as playlist" saves (ADR-077). */
+  upNextTracks(): number[] {
+    return q.upNextTracks(this.queue);
+  }
+
   /** Seconds into the current track, extrapolated from the last report while playing. */
   position(): number {
     const d = this.deck;

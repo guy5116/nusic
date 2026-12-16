@@ -18,6 +18,7 @@ import {
   setShuffle,
   snapshot,
   upNext,
+  upNextTracks,
   type QueueState,
   type Rng,
 } from './queue';
@@ -260,6 +261,14 @@ describe('removing and reordering', () => {
     s = move(s, ['c1', 'c2'], { key: 'c4', position: 'after' });
     expect(snapshot(s, 100).upcoming.map((e) => e.trackId)).toEqual([104, 105, 102, 103]);
     expect(move(s, ['c1'], { key: 'c1', position: 'after' })).toEqual(s);
+  });
+
+  it('Up Next as a list: the playing track, the manual queue, then the rest of the context', () => {
+    expect(upNextTracks(emptyQueue())).toEqual([]);
+    let s = addToQueue(step(play(ids(5))), [900, 900]);
+    s = move(s, ['c4'], { key: 'c2', position: 'before' });
+    expect(upNextTracks(s)).toEqual([102, 900, 900, 105, 103, 104]);
+    expect(upNextTracks(clear(s))).toEqual([102]);
   });
 
   it('a track removed from the library leaves the queue but finishes if playing', () => {

@@ -327,6 +327,15 @@ export function upNext(
   };
 }
 
+/** The playing track, then the manual queue, then the upcoming context: Up Next as shown. */
+export function upNextTracks(s: QueueState): number[] {
+  return [
+    ...(s.current ? [s.current.trackId] : []),
+    ...s.manual.map((e) => e.trackId),
+    ...s.order.slice(s.index + 1).map((ci) => s.tracks[ci] ?? 0),
+  ].filter((id) => id > 0);
+}
+
 export function snapshot(s: QueueState, limit: number): QueueSnapshot {
   const manual = upNext(s, 'manual', 0, limit);
   const upcoming = upNext(s, 'upcoming', 0, limit);

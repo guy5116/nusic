@@ -1,0 +1,395 @@
+// Playlists on real SQLite (testing.md §2): fractional positions and rebalancing (property tests,
+// testing.md §2 "position rebalancing"), snapshots and the undo log, and the commands.
+import { mkdtempSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import type Database from 'better-sqlite3';
+import fc from 'fast-check';
+import { beforeEach, describe, expect, it } from 'vitest';
+import { planLibrary, planRecords } from '../../../scripts/lib/library-plan';
+import type { EventPayload } from '../../shared/ipc/contract';
+import { dispatch } from '../commands/dispatcher';
+import { openDatabase } from '../db/database';
+import { Browse } from './browse';
+import { createPlaylists, type PlaylistDeps } from './playlist-service';
+import { MIN_GAP, PlaylistRepo, positionsBetween } from './playlists';
+import { LibraryRepo } from './repo';
+import { UNDO_MAX, UNDO_TTL_MS } from './undo';
+
+const ROOT = join(tmpdir(), 'nusic-playlists-root');
+
+/** A database with a root and `n` tracks; returns it and the track IDs. */
+function open(n = 12): { db: Database.Database; tracks: number[] } {
+  const dir = mkdtempSync(join(tmpdir(), 'nusic-playlists-'));
+  const opened = openDatabase({
+    file: join(dir, 'library.sqlite'),
+    migrationsDir: join(import.meta.dirname, '../db/migrations'),
+    backupsDir: join(dir, 'backups'),
+    appVersion: '0.0.1',
+  });
+  if (!opened.ok) throw new Error(opened.error.code);
+  const db = opened.value.sqlite;
+  db.prepare("INSERT INTO library_roots (path, mode) VALUES (?, 'watched')").run(ROOT);
+  new LibraryRepo(db).applyBatch(1, planRecords(planLibrary(n)).slice(0, n), 1);
+  const tracks = db.prepare('SELECT id FROM tracks ORDER BY id').pluck().all() as number[];
+  return { db, tracks };
+}
+
+const trackOrder = (repo: PlaylistRepo, id: number): (number | null)[] =>
+  repo.get(id)?.trackIds ?? [];
+const items = (repo: PlaylistRepo, id: number): number[] => repo.get(id)?.itemIds ?? [];
+
+describe('positionsBetween', () => {
+  it('fills an empty list, appends, prepends and splits a gap', () => {
+    expect(positionsBetween(null, null, 3)).toEqual([1, 2, 3]);
+    expect(positionsBetween(5, null, 2)).toEqual([6, 7]);
+    expect(positionsBetween(null, 5, 2)).toEqual([3, 4]);
+    expect(positionsBetween(1, 2, 3)).toEqual([1.25, 1.5, 1.75]);
+    expect(positionsBetween(1, 1 + MIN_GAP, 1)).toBeNull();
+  });
+
+  it('places k increasing positions strictly inside the gap, or says the gap is too small', () => {
+    fc.assert(
+      fc.property(
+        fc.double({ min: -1e6, max: 1e6, noNaN: true }),
+        fc.double({ min: 0, max: 10, noNaN: true }),
+        fc.integer({ min: 1, max: 50 }),
+        (lo, gap, k) => {
+          const hi = lo + gap;
+          const out = positionsBetween(lo, hi, k);
+          if (out === null) return gap / (k + 1) < MIN_GAP;
+          return out.every(
+            (p, i) => p > lo && p < hi && (i === 0 || p > (out[i - 1] ?? -Infinity)),
+          );
+        },
+      ),
+    );
+  });
+});
+
+describe('PlaylistRepo', () => {
+  let db: Database.Database;
+  let tracks: number[];
+  let repo: PlaylistRepo;
+  let clock: number;
+  beforeEach(() => {
+    ({ db, tracks } = open());
+    clock = 1_000_000;
+    repo = new PlaylistRepo(db, () => clock);
+  });
+  const t = (i: number): number => tracks[i] ?? 0;
+
+  it('creates playlists at the end of the sidebar; the same track may appear twice', () => {
+    const a = repo.create('A', [t(0), t(1), t(0)]);
+    const b = repo.create('B');
+    expect(repo.list()).toEqual([
+      { id: a, name: 'A', count: 3 },
+      { id: b, name: 'B', count: 0 },
+    ]);
+    const detail = repo.get(a);
+    expect(detail?.trackIds).toEqual([t(0), t(1), t(0)]);
+    expect(new Set(detail?.itemIds).size).toBe(3);
+    expect(detail?.durationMs).toBeGreaterThan(0);
+    expect(repo.get(9999)).toBeNull();
+  });
+
+  it('adds at the end or at a drop line, and moves items before or after another', () => {
+    const p = repo.create('P', [t(0), t(1), t(2)]);
+    const [i0, i1, i2] = items(repo, p);
+    expect(repo.add(p, [t(3)])).toBe(1);
+    expect(repo.add(p, [t(4), t(5)], { itemId: i1 ?? 0, position: 'before' })).toBe(2);
+    expect(trackOrder(repo, p)).toEqual([t(0), t(4), t(5), t(1), t(2), t(3)]);
+    expect(repo.move(p, [i2 ?? 0, i0 ?? 0], { itemId: i1 ?? 0, position: 'after' })).toBe(true);
+    expect(trackOrder(repo, p)).toEqual([t(4), t(5), t(1), t(0), t(2), t(3)]);
+    // Onto itself, or an item of another playlist: nothing happens.
+    expect(repo.move(p, [i1 ?? 0], { itemId: i1 ?? 0, position: 'before' })).toBe(false);
+    const other = repo.create('Other', [t(6)]);
+    const [o0] = items(repo, other);
+    expect(repo.move(p, [i1 ?? 0], { itemId: o0 ?? 0, position: 'before' })).toBe(false);
+    // Unknown tracks are left out.
+    expect(repo.add(p, [987_654])).toBe(0);
+  });
+
+  it('keeps the model order through any edits, renumbering when gaps run out', () => {
+    fc.assert(
+      fc.property(
+        fc.array(
+          fc.tuple(
+            fc.constantFrom('add', 'insert', 'move', 'remove'),
+            fc.nat(),
+            fc.nat(),
+            fc.boolean(),
+          ),
+          { maxLength: 40 },
+        ),
+        (ops) => {
+          const p = repo.create('M', [t(0), t(1)]);
+          let model = items(repo, p).map((id, i) => ({ id, track: t(i) }));
+          for (const [op, a, b, before] of ops) {
+            const target = model[a % Math.max(1, model.length)];
+            const track = t(b % tracks.length);
+            const position = before ? 'before' : 'after';
+            if (op === 'add') repo.add(p, [track]);
+            else if (op === 'insert' && target)
+              repo.add(p, [track], { itemId: target.id, position });
+            else if (op === 'remove' && target) repo.remove(p, [target.id]);
+            else if (op === 'move' && target) {
+              const mover = model[b % model.length];
+              if (mover && mover.id !== target.id)
+                repo.move(p, [mover.id], { itemId: target.id, position });
+            }
+            // The model: what each operation means.
+            const ids = items(repo, p);
+            const added = ids.filter((id) => !model.some((m) => m.id === id));
+            if (op === 'add') model.push({ id: added[0] ?? 0, track });
+            else if (op === 'insert' && target) {
+              model.splice(model.indexOf(target) + (before ? 0 : 1), 0, {
+                id: added[0] ?? 0,
+                track,
+              });
+            } else if (op === 'remove' && target) model = model.filter((m) => m !== target);
+            else if (op === 'move' && target) {
+              const mover = model[b % model.length];
+              if (mover && mover !== target) {
+                model = model.filter((m) => m !== mover);
+                model.splice(model.indexOf(target) + (before ? 0 : 1), 0, mover);
+              }
+            }
+            expect(ids).toEqual(model.map((m) => m.id));
+          }
+          expect(trackOrder(repo, p)).toEqual(model.map((m) => m.track));
+        },
+      ),
+      { numRuns: 60 },
+    );
+  });
+
+  it('renumbers the playlist when an insert finds no room between neighbors', () => {
+    const p = repo.create('Dense', [t(0), t(1)]);
+    const [, last] = items(repo, p);
+    // Each insert before the last item halves the gap: 1e-6 is reached after about 20.
+    for (let i = 0; i < 30; i++) repo.add(p, [t(2)], { itemId: last ?? 0, position: 'before' });
+    const positions = db
+      .prepare('SELECT position FROM playlist_items WHERE playlist_id = ? ORDER BY position')
+      .pluck()
+      .all(p) as number[];
+    expect(positions.length).toBe(32);
+    for (let i = 1; i < positions.length; i++)
+      expect((positions[i] ?? 0) - (positions[i - 1] ?? 0)).toBeGreaterThanOrEqual(MIN_GAP);
+    expect(trackOrder(repo, p).at(-1)).toBe(t(1));
+  });
+
+  it('renames, duplicates next to the original and reorders the sidebar', () => {
+    const a = repo.create('A', [t(0)]);
+    const b = repo.create('B');
+    expect(repo.rename(a, 'Road trip')).toBe(true);
+    expect(repo.rename(999, 'x')).toBe(false);
+    const copy = repo.duplicate(a, 'Road trip (copy)');
+    expect(repo.list().map((x) => x.name)).toEqual(['Road trip', 'Road trip (copy)', 'B']);
+    expect(trackOrder(repo, copy ?? 0)).toEqual([t(0)]);
+    expect(repo.reorder(b, { id: a, position: 'before' })).toBe(true);
+    expect(repo.list().map((x) => x.id)).toEqual([b, a, copy]);
+    expect(repo.reorder(a, { id: a, position: 'after' })).toBe(false);
+  });
+
+  it('undoes adds, removals and moves one step at a time, newest first', () => {
+    const p = repo.create('P', [t(0), t(1), t(1), t(2)]);
+    const [i0, , i2] = items(repo, p);
+    repo.add(p, [t(5)]);
+    repo.remove(p, [i2 ?? 0]);
+    repo.move(p, [i0 ?? 0], { itemId: i2 ?? 0, position: 'after' }); // gone: no change, no entry
+    repo.move(p, [i0 ?? 0], { itemId: items(repo, p).at(-1) ?? 0, position: 'after' });
+    expect(trackOrder(repo, p)).toEqual([t(1), t(2), t(5), t(0)]);
+    const undo = (): void => {
+      const e = repo.undoLog.pop();
+      if (e === null || e === 'invalid') throw new Error('no entry');
+      expect(repo.undo(e)).toBe(p);
+    };
+    undo();
+    expect(trackOrder(repo, p)).toEqual([t(0), t(1), t(2), t(5)]);
+    undo();
+    expect(trackOrder(repo, p)).toEqual([t(0), t(1), t(1), t(2), t(5)]);
+    undo();
+    expect(trackOrder(repo, p)).toEqual([t(0), t(1), t(1), t(2)]);
+    expect(repo.undoLog.pop()).toBeNull();
+    // Used snapshots are gone too.
+    expect(db.prepare('SELECT count(*) FROM playlist_snapshots').pluck().get()).toBe(0);
+  });
+
+  it('undoes a delete with the same ID and items; an edit to a deleted playlist is gone', () => {
+    const p = repo.create('Keep', [t(0), t(1), t(0)]);
+    repo.reorder(repo.create('Other'), { id: p, position: 'before' });
+    repo.remove(p, [items(repo, p)[0] ?? 0]);
+    expect(repo.delete(p)).toBe(true);
+    expect(repo.get(p)).toBeNull();
+    const del = repo.undoLog.pop();
+    if (del === null || del === 'invalid') throw new Error('no entry');
+    expect(repo.undo(del)).toBe(p);
+    expect(repo.list().map((x) => x.name)).toEqual(['Other', 'Keep']);
+    expect(trackOrder(repo, p)).toEqual([t(1), t(0)]);
+    // The removal's snapshot went with the deleted playlist.
+    const edit = repo.undoLog.pop();
+    if (edit === null || edit === 'invalid') throw new Error('no entry');
+    expect(repo.undo(edit)).toBeNull();
+  });
+
+  it('a restored playlist takes a new ID when its old one was reused', () => {
+    const p = repo.create('Last', [t(0)]);
+    repo.delete(p);
+    const reused = repo.create('Newer');
+    expect(reused).toBe(p);
+    const e = repo.undoLog.pop();
+    if (e === null || e === 'invalid') throw new Error('no entry');
+    const back = repo.undo(e);
+    expect(back).not.toBe(p);
+    expect(repo.get(back ?? 0)?.name).toBe('Last');
+  });
+
+  it('keeps undo entries 30 days or 500 entries, whichever comes first', () => {
+    const p = repo.create('P', [t(0)]);
+    repo.add(p, [t(1)]);
+    clock += UNDO_TTL_MS;
+    expect(repo.undoLog.pop()).toBeNull();
+    for (let i = 0; i < UNDO_MAX + 5; i++) repo.add(p, [t(2)]);
+    expect(db.prepare('SELECT count(*) FROM undo_log').pluck().get()).toBe(UNDO_MAX);
+    expect(db.prepare('SELECT count(*) FROM playlist_snapshots').pluck().get()).toBe(UNDO_MAX);
+  });
+
+  it('an item whose track is deleted stays as a ghost: listed, exported as missing, not played', () => {
+    const p = repo.create('P', [t(0), t(1), t(2)]);
+    db.prepare('DELETE FROM tracks WHERE id = ?').run(t(1));
+    expect(trackOrder(repo, p)).toEqual([t(0), null, t(2)]);
+    expect(new Browse(db).list({ kind: 'playlist', id: p })).toEqual([t(0), t(2)]);
+    const rows = repo.exportRows(p);
+    expect(rows.map((r) => r.root)).toEqual([ROOT, null, ROOT]);
+    // A snapshot taken now restores the ghost as a ghost.
+    repo.add(p, [t(3)]);
+    const e = repo.undoLog.pop();
+    if (e === null || e === 'invalid') throw new Error('no entry');
+    repo.undo(e);
+    expect(trackOrder(repo, p)).toEqual([t(0), null, t(2)]);
+  });
+});
+
+describe('playlist commands', () => {
+  let db: Database.Database;
+  let tracks: number[];
+  let notices: EventPayload<'app.notice'>[];
+  let opened: string[];
+  let answer: boolean;
+  let saveTo: string | null;
+  let upNext: number[];
+  let changes: number;
+  let service: ReturnType<typeof createPlaylists>;
+
+  beforeEach(() => {
+    ({ db, tracks } = open());
+    notices = [];
+    opened = [];
+    answer = true;
+    saveTo = null;
+    upNext = [];
+    changes = 0;
+    const deps: PlaylistDeps = {
+      sqlite: db,
+      upNext: () => upNext,
+      confirm: () => Promise.resolve(answer),
+      saveFile: () => Promise.resolve(saveTo),
+      notify: (n) => notices.push(n),
+      onChanged: () => {
+        changes++;
+      },
+      open: (v) => opened.push(v),
+      now: () => Date.UTC(2026, 11, 16, 12), // noon: Dec 16 in most time zones
+    };
+    service = createPlaylists(deps);
+  });
+  const run = (id: string, args: unknown) => dispatch(id, args, 'menu');
+  const names = (): string[] => service.list().map((p) => p.name);
+
+  it('creates with a fresh name and opens the new playlist', async () => {
+    expect(await run('playlist.create', {})).toEqual({ ok: true, value: {} });
+    await run('playlist.create', {});
+    await run('playlist.create', { name: '  Mine  ', trackIds: tracks.slice(0, 2) });
+    expect(names()).toEqual(['New playlist', 'New playlist 2', 'Mine']);
+    expect(opened).toEqual(service.list().map((p) => `playlist/${String(p.id)}`));
+    expect(await run('playlist.create', { name: '\n' })).toMatchObject({ ok: false });
+    expect(await run('playlist.rename', { id: 999, name: 'x' })).toMatchObject({
+      ok: false,
+      error: { code: 'PLAYLIST_UNKNOWN' },
+    });
+  });
+
+  it('saves Up Next as a playlist, dated when unnamed; an empty queue saves nothing', async () => {
+    expect(await run('queue.saveAsPlaylist', {})).toMatchObject({ ok: false });
+    upNext = [tracks[2] ?? 0, tracks[0] ?? 0, tracks[2] ?? 0];
+    await run('queue.saveAsPlaylist', {});
+    await run('queue.saveAsPlaylist', { name: 'Later' });
+    expect(names()).toEqual(['Up Next, Dec 16, 2026', 'Later']);
+    expect(service.get(service.list()[0]?.id ?? 0)?.trackIds).toEqual(upNext);
+    expect(notices.at(-1)).toMatchObject({
+      messageKey: 'notice.playlist.saved',
+      params: { name: 'Later', count: 3 },
+    });
+  });
+
+  it('deletes only after the native confirmation, and undoes from the notice', async () => {
+    await run('playlist.create', { name: 'Gone', trackIds: tracks.slice(0, 3) });
+    const id = service.list()[0]?.id ?? 0;
+    answer = false;
+    await run('playlist.delete', { id });
+    expect(names()).toEqual(['Gone']);
+    answer = true;
+    await run('playlist.delete', { id });
+    expect(names()).toEqual([]);
+    expect(notices.at(-1)).toMatchObject({ messageKey: 'notice.playlist.deleted', undo: true });
+    await run('edit.undo', {});
+    expect(service.get(id)?.trackIds).toEqual(tracks.slice(0, 3));
+    expect(notices.at(-1)).toMatchObject({ messageKey: 'notice.undo.done' });
+    await run('edit.undo', {});
+    expect(notices.at(-1)).toMatchObject({ messageKey: 'notice.undo.nothing' });
+  });
+
+  it('adds, removes, moves and duplicates, telling the UI each time', async () => {
+    await run('playlist.create', { name: 'P', trackIds: tracks.slice(0, 2) });
+    const id = service.list()[0]?.id ?? 0;
+    const before = changes;
+    await run('playlist.add', { id, trackIds: [tracks[0] ?? 0] });
+    expect(notices.at(-1)).toMatchObject({
+      messageKey: 'notice.playlist.added',
+      params: { name: 'P', count: 1 },
+      undo: true,
+    });
+    const [a, b, c] = service.get(id)?.itemIds ?? [];
+    await run('playlist.move', { id, itemIds: [c], target: { itemId: a, position: 'before' } });
+    await run('playlist.remove', { id, itemIds: [b] });
+    expect(service.get(id)?.trackIds).toEqual([tracks[0], tracks[0]]);
+    await run('playlist.duplicate', { id });
+    expect(names()).toEqual(['P', 'P (copy)']);
+    expect(changes - before).toBe(4);
+  });
+
+  it('exports M3U8 next to the music with paths relative to the file', async () => {
+    await run('playlist.create', { name: 'Trip/Mix', trackIds: tracks.slice(0, 2) });
+    const id = service.list()[0]?.id ?? 0;
+    await run('playlist.export', { id }); // cancelled: nothing written
+    saveTo = join(mkdtempSync(join(tmpdir(), 'nusic-m3u-')), 'trip.m3u8');
+    await run('playlist.export', { id });
+    const text = readFileSync(saveTo, 'utf8');
+    const paths = text.split('\n').filter((l) => l !== '' && !l.startsWith('#'));
+    const rels = db
+      .prepare('SELECT rel_path FROM tracks WHERE id IN (?, ?) ORDER BY id')
+      .pluck()
+      .all(tracks[0], tracks[1]) as string[];
+    expect(text.startsWith('#EXTM3U\n#PLAYLIST:Trip/Mix\n#EXTINF:')).toBe(true);
+    expect(paths).toHaveLength(2);
+    for (const [i, p] of paths.entries()) {
+      expect(p.startsWith('../')).toBe(true);
+      expect(p.endsWith(rels[i] ?? '')).toBe(true);
+    }
+    expect(notices.at(-1)).toMatchObject({
+      messageKey: 'notice.playlist.exported',
+      params: { file: 'trip.m3u8', count: 2, skipped: 0 },
+    });
+  });
+});
