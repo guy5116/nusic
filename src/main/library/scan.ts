@@ -140,11 +140,8 @@ export class Scanner {
   private async scan(rootId: number): Promise<ScanSummary | null> {
     const root = this.deps.rootPath(rootId);
     if (root === null) return null;
-    const { sqlite, repo } = this.deps;
-    const totalChanges = (): number =>
-      sqlite.prepare('SELECT total_changes()').pluck().get() as number;
+    const { repo } = this.deps;
     const start = this.now();
-    const changesBefore = totalChanges();
     const summary: ScanSummary = {
       rootId,
       reachable: true,
@@ -180,7 +177,8 @@ export class Scanner {
           `scanner crashed twice on one file${pass2 ? ' reading its cover' : ''}; skipping it`,
         );
         // A cover that crashes the scanner leaves the track without one; the track stays.
-        if (pass2) this.writeCovers(rootId, [{ rel: record.rel, art: 'crashed', hash: null }]);
+        if (pass2)
+          this.writeCovers(rootId, [{ rel: record.rel, art: 'crashed', hash: null }], summary);
         else this.write(rootId, [{ ...record, tags: null, error: 'crashed' }], summary);
         suspects.delete(only.rel);
       }
@@ -195,10 +193,11 @@ export class Scanner {
     }
 
     if (summary.added + summary.updated + summary.moved + summary.failed + summary.missing > 0) {
-      repo.pruneOrphans();
+      this.counted(summary, () => {
+        repo.pruneOrphans();
+      });
     }
-    if (totalChanges() > changesBefore) await this.deps.covers.prune();
-    summary.changes = totalChanges() - changesBefore;
+    if (summary.changes > 0) await this.deps.covers.prune();
     summary.ms = this.now() - start;
     this.summaries.set(rootId, summary);
     this.failed.delete(rootId);
@@ -211,8 +210,21 @@ export class Scanner {
     return summary;
   }
 
+  /**
+   * Runs one of the scan's writes and counts its rows. Not total_changes() over the whole scan:
+   * loudness analysis and thumbnails write on the same connection meanwhile.
+   */
+  private counted<T>(summary: ScanSummary, write: () => T): T {
+    const total = (): number =>
+      this.deps.sqlite.prepare('SELECT total_changes()').pluck().get() as number;
+    const before = total();
+    const r = write();
+    summary.changes += total() - before;
+    return r;
+  }
+
   private write(rootId: number, records: ScanRecord[], summary: ScanSummary): void {
-    const c = this.deps.repo.applyBatch(rootId, records, this.now());
+    const c = this.counted(summary, () => this.deps.repo.applyBatch(rootId, records, this.now()));
     summary.added += c.added;
     summary.updated += c.updated;
     summary.moved += c.moved;
@@ -220,8 +232,9 @@ export class Scanner {
     if (c.added + c.updated + c.moved > 0) this.deps.onChanged();
   }
 
-  private writeCovers(rootId: number, records: readonly CoverRecord[]): void {
-    if (this.deps.repo.applyCovers(rootId, records) > 0) this.deps.onChanged();
+  private writeCovers(rootId: number, records: readonly CoverRecord[], summary: ScanSummary): void {
+    if (this.counted(summary, () => this.deps.repo.applyCovers(rootId, records)) > 0)
+      this.deps.onChanged();
   }
 
   private attempt(
@@ -274,7 +287,9 @@ export class Scanner {
             summary.reachable = m.reachable;
             summary.total = m.total;
             toParse = m.toParse;
-            const missing = this.deps.repo.applyWalk(rootId, m.vanished, this.now());
+            const missing = this.counted(summary, () =>
+              this.deps.repo.applyWalk(rootId, m.vanished, this.now()),
+            );
             summary.missing += missing;
             if (missing > 0) this.deps.onChanged();
             this.emit({ rootId, phase: 'parsing', done: 0, total: toParse });
@@ -308,7 +323,7 @@ export class Scanner {
             covers = covers
               .then(async () => {
                 await this.deps.covers.store(images);
-                if (!stopped) this.writeCovers(rootId, records);
+                if (!stopped) this.writeCovers(rootId, records, summary);
               })
               .catch((e: unknown) => {
                 log.error('storing covers failed', e);
