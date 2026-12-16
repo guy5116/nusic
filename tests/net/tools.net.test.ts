@@ -220,6 +220,24 @@ describe('download contract (ytdlp-runner.md, against the installed yt-dlp)', ()
     );
     expect(missing).toMatchObject({ ok: false, error: { code: 'UNAVAILABLE' } });
 
+    // YouTube, resolve only (no audio): Deno under the scrubbed env solves the challenges.
+    // jNQXAC9IVRw ("Me at the zoo") is long-lived; only its metadata is fetched (ADR-108).
+    const deno = await manager.resolve('deno');
+    if (!deno.ok) throw new Error('deno missing');
+    const yt = await timed('resolve a YouTube video with Deno', () =>
+      resolveUrl(
+        ytdlp.value,
+        resolveArgs({ ...o, deno: deno.value }, 'https://www.youtube.com/watch?v=jNQXAC9IVRw'),
+        ctx,
+      ),
+    );
+    if (!yt.ok) throw new Error(`YouTube resolve: ${yt.error.code}`);
+    expect([isPlaylist(yt.value), isLive(yt.value), yt.value.id]).toEqual([
+      false,
+      false,
+      'jNQXAC9IVRw',
+    ]);
+
     if (process.env.NUSIC_RECORD_YTDLP) {
       // Parsed fields only: the raw -J output carries the site's session cookies.
       const staged0 = staged[0] ?? '';
