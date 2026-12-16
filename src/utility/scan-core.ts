@@ -237,7 +237,8 @@ export async function runJob(job: ScanJob, post: (m: ScannerMessage) => void): P
   };
   const one = async (e: WalkEntry): Promise<void> => {
     post({ t: 'file', rel: e.rel, size: e.size, mtimeMs: e.mtimeMs });
-    batch.push(await readFile(e));
+    const record = await readFile(e); // before touching `batch`: flush() may replace it meanwhile
+    batch.push(record);
     if (batch.length >= SCAN_BATCH_SIZE) flush();
   };
 

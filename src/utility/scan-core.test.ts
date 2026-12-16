@@ -11,7 +11,8 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { id3v24 } from '../../scripts/lib/id3';
 import { hostileTitles } from '../../tests/fixtures/hostile';
-import { looksLikeAudio, readFile, sniffAudio, walk } from './scan-core';
+import type { ScannerMessage } from '../shared/scanner-protocol';
+import { looksLikeAudio, readFile, runJob, sniffAudio, walk } from './scan-core';
 
 const audio = join(import.meta.dirname, '../../tests/fixtures/generated/audio');
 const hostile = join(import.meta.dirname, '../../tests/fixtures/generated/hostile');
@@ -51,6 +52,26 @@ describe('walk', () => {
 
   it('fails for a missing root (the caller treats it as unreachable)', async () => {
     await expect(walk(join(tmpdir(), 'nusic-does-not-exist'))).rejects.toThrow();
+  });
+});
+
+describe('runJob', () => {
+  it('reports every file exactly once across many batches', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'nusic-batches-'));
+    for (let i = 0; i < 1234; i++) writeFileSync(join(root, `${String(i)}.mp3`), 'not audio');
+    const messages: ScannerMessage[] = [];
+    // Clone like postMessage does, so later mutation cannot hide a lost record.
+    await runJob({ t: 'scan', root, known: [], isolate: [] }, (m) =>
+      messages.push(structuredClone(m)),
+    );
+    const rels = messages.flatMap((m) =>
+      m.t === 'batch' ? (m.records as { rel: string }[]).map((r) => r.rel) : [],
+    );
+    expect(rels.length).toBe(1234);
+    expect(new Set(rels).size).toBe(1234);
+    expect(messages.filter((m) => m.t === 'batch').length).toBe(3);
+    expect(messages.at(0)?.t).toBe('walked');
+    expect(messages.at(-1)?.t).toBe('done');
   });
 });
 

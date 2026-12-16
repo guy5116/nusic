@@ -50,14 +50,11 @@ function fakeSpawn(crashOn?: string): () => ScannerChild {
     };
     const child: ScannerChild = {
       postMessage: (job: ScanJob) => {
-        void runJob(structuredClone(job), (m) => {
+        void runJob(structuredClone(job), (message) => {
           if (dead) return;
-          if (m.t === 'file' && m.rel === crashOn) {
-            setImmediate(() => ee.emit('message', structuredClone(m)));
-            die(1);
-            return;
-          }
-          setImmediate(() => ee.emit('message', structuredClone(m)));
+          const m = structuredClone(message); // cloned now, as postMessage does
+          setImmediate(() => ee.emit('message', m));
+          if (m.t === 'file' && m.rel === crashOn) die(1);
         });
       },
       on: (event: string, listener: (arg: never) => void) =>
