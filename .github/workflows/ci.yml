@@ -69,14 +69,16 @@ jobs:
         continue-on-error: true
         shell: bash
         run: |
+          set +e
           npx electron-vite build
+          echo "::warning title=argv probe env::timeout=$(command -v timeout) electron=$(ls node_modules/electron/dist/electron.exe 2>&1)"
           export NUSIC_USER_DATA="$RUNNER_TEMP/argv-probe"
           for mode in direct cmd; do
             rm -rf "$NUSIC_USER_DATA"
             if [ "$mode" = direct ]; then
-              out=$(timeout 45 node_modules/electron/dist/electron.exe out/main/index.js --smoke-test --toggle "nusic://import?url=https%3A%2F%2Fmusic.youtube.com%2Fwatch%3Fv%3Dabc" --next --add https://evil.example 2>&1); code=$?
+              out=$(node_modules/electron/dist/electron.exe out/main/index.js --smoke-test --toggle "nusic://import?url=https%3A%2F%2Fmusic.youtube.com%2Fwatch%3Fv%3Dabc" --next --add https://evil.example 2>&1); code=$?
             else
-              out=$(timeout 45 cmd //d //s //c "\"node_modules\electron\dist\electron.exe\" \"out\main\index.js\" \"--smoke-test\" \"--toggle\" \"nusic://import?url=https%3A%2F%2Fmusic.youtube.com%2Fwatch%3Fv%3Dabc\" \"--next\" \"--add\" \"https://evil.example\"" 2>&1); code=$?
+              out=$(cmd //d //s //c "\"node_modules\electron\dist\electron.exe\" \"out\main\index.js\" \"--smoke-test\" \"--toggle\" \"nusic://import?url=https%3A%2F%2Fmusic.youtube.com%2Fwatch%3Fv%3Dabc\" \"--next\" \"--add\" \"https://evil.example\"" 2>&1); code=$?
             fi
             out="$out
           --- main.log
