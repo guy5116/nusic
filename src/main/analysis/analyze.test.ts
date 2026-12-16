@@ -1,0 +1,213 @@
+// Phase-4 exit criterion: one analysis pass yields loudness, silence offsets and peaks, and a
+// hostile playlist-as-audio fixture is rejected before ffmpeg runs. The loudness fixture is
+// generated here: a 1 kHz stereo sine at −20 dBFS reads −20 LUFS and −20 dBTP (EBU Tech 3341),
+// between 1 s of silence before it and 1.5 s after.
+import { copyFileSync, mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { describe, expect, it, vi } from 'vitest';
+import { sine, wav } from '../../../scripts/lib/wav';
+import { ok } from '../../shared/result';
+import { ffmpegSync, testFfmpegDir } from '../../../tests/fixtures/fake-tools/install';
+import { analysisArgs, analyzeFile, logParser, type Analysis } from './analyze';
+
+const ffmpegDir = testFfmpegDir();
+const exe = join(ffmpegDir ?? '', process.platform === 'win32' ? 'ffmpeg.exe' : 'ffmpeg');
+const fixtures = join(import.meta.dirname, '../../../tests/fixtures/generated');
+
+const RATE = 48_000;
+const AMP = 0.1; // −20 dBFS
+const silence = (s: number): Float32Array => new Float32Array(Math.round(s * RATE) * 2);
+const LEAD_S = 1;
+const TONE_S = 6;
+const TAIL_S = 1.5;
+
+function setup() {
+  const root = mkdtempSync(join(tmpdir(), 'nusic-analysis-'));
+  const resolve = vi.fn(() => Promise.resolve(ok(exe)));
+  return { root, deps: { tools: { resolve }, userData: root }, resolve };
+}
+
+async function analyze(root: string, file: string, deps = setup().deps): Promise<Analysis> {
+  const r = await analyzeFile({ path: join(root, file), root }, deps, {
+    signal: new AbortController().signal,
+    durationMs: null,
+    sampleRate: null, // blocks of 4,410 samples: binned by time, whatever the file's rate
+  });
+  if (!r.ok) throw new Error(r.error.code);
+  return r.value;
+}
+
+describe.runIf(ffmpegDir)('one ffmpeg pass', () => {
+  const { root, deps } = setup();
+  const pcm = new Float32Array([
+    ...silence(LEAD_S),
+    ...sine(1000, TONE_S, RATE, 2, AMP),
+    ...silence(TAIL_S),
+  ]);
+  writeFileSync(join(root, 'known.wav'), wav(pcm, RATE, 2));
+
+  it('measures loudness, true peak, leading and trailing silence and peaks from a known file', async () => {
+    const a = await analyze(root, 'known.wav', deps);
+    // The 400 ms blocks that straddle the edges of the tone pull the gated mean down a little.
+    expect(a.lufs).toBeGreaterThan(-20.5);
+    expect(a.lufs).toBeLessThan(-19.7);
+    expect(a.truePeak).toBeCloseTo(-20, 0);
+    expect(Math.abs(a.silenceStartMs - LEAD_S * 1000)).toBeLessThan(30);
+    expect(Math.abs((a.silenceEndMs ?? 0) - (LEAD_S + TONE_S) * 1000)).toBeLessThan(30);
+    // One peak per 100 ms: silence is 0, the tone is 0.1 of full scale.
+    expect(Math.abs(a.peaks.length - (LEAD_S + TONE_S + TAIL_S) * 10)).toBeLessThanOrEqual(1);
+    expect(a.peaks[5]).toBe(0);
+    expect(Math.abs((a.peaks[40] ?? 0) - AMP * 255)).toBeLessThanOrEqual(1);
+    expect(a.peaks.at(-2)).toBe(0);
+  });
+
+  it.each([
+    ['mp3', ['-c:a', 'libmp3lame', '-b:a', '192k']],
+    ['flac', ['-c:a', 'flac']],
+    ['m4a', ['-c:a', 'aac', '-b:a', '192k']],
+    ['opus', ['-c:a', 'libopus', '-b:a', '128k']],
+    ['ogg', ['-c:a', 'libvorbis', '-q:a', '5']],
+    ['aac', ['-c:a', 'aac', '-b:a', '192k', '-f', 'adts']],
+  ])('finds the same loudness and silence in %s', async (ext, codec) => {
+    ffmpegSync([
+      '-v',
+      'error',
+      '-i',
+      join(root, 'known.wav'),
+      ...codec,
+      join(root, `known.${ext}`),
+    ]);
+    const [ref, a] = await Promise.all([
+      analyze(root, 'known.wav', deps),
+      analyze(root, `known.${ext}`, deps),
+    ]);
+    expect(Math.abs((a.lufs ?? 0) - (ref.lufs ?? 0))).toBeLessThan(0.5);
+    expect(Math.abs((a.truePeak ?? 0) - (ref.truePeak ?? 0))).toBeLessThan(0.5);
+    // Encoder delay is trimmed by the decoder; what remains is a frame at most.
+    expect(Math.abs(a.silenceStartMs - ref.silenceStartMs)).toBeLessThan(60);
+    expect(Math.abs((a.silenceEndMs ?? 0) - (ref.silenceEndMs ?? 0))).toBeLessThan(60);
+    expect(Math.abs(a.peaks.length - ref.peaks.length)).toBeLessThanOrEqual(1);
+  });
+
+  it('skips the cover art and reads each generated sine (mono and stereo, VBR, with art)', async () => {
+    const files = ['sine.wav', 'sine-cbr.mp3', 'sine-vbr-xing.mp3', 'sine.m4a', 'sine.ogg'];
+    files.push('sine.opus', 'sine.flac');
+    for (const f of files) copyFileSync(join(fixtures, 'audio', f), join(root, f));
+    for (const a of await Promise.all(files.map((f) => analyze(root, f, deps)))) {
+      // 440 Hz at 1/8 of full scale; a mono file counts as heard on two speakers (+3 dB).
+      expect(a.lufs).toBeGreaterThan(-22.5);
+      expect(a.lufs).toBeLessThan(-18.5);
+      expect(a.silenceStartMs).toBeLessThan(60);
+      expect(a.silenceEndMs).toBeNull();
+      expect(Math.abs(a.peaks.length - 30)).toBeLessThanOrEqual(1);
+    }
+  });
+});
+
+describe('before ffmpeg runs', () => {
+  it('refuses a playlist posing as audio without resolving ffmpeg', async () => {
+    const { root, deps, resolve } = setup();
+    // The same bytes as tests/fixtures/generated/hostile/playlist-as-audio.mp3.
+    writeFileSync(join(root, 'playlist.mp3'), '#EXTM3U\n/etc/passwd\nhttp://127.0.0.1/x\n');
+    // A WAV named as FLAC is refused too: the demuxer always follows the extension.
+    writeFileSync(join(root, 'wave.flac'), wav(sine(440, 0.1), 44_100, 2));
+    for (const f of ['playlist.mp3', 'wave.flac', 'notes.txt']) {
+      const r = await analyzeFile({ path: join(root, f), root }, deps, {
+        signal: new AbortController().signal,
+        durationMs: null,
+        sampleRate: null,
+      });
+      expect(r).toMatchObject({ ok: false, error: { code: 'ANALYSIS_UNSUPPORTED' } });
+    }
+    expect(resolve).not.toHaveBeenCalled();
+  });
+
+  it('refuses a file whose real path leaves its library folder', async () => {
+    const { root, deps, resolve } = setup();
+    const outside = mkdtempSync(join(tmpdir(), 'nusic-outside-'));
+    writeFileSync(join(outside, 'a.wav'), wav(sine(440, 0.1), 44_100, 2));
+    mkdirSync(join(root, 'lib'));
+    try {
+      symlinkSync(join(outside, 'a.wav'), join(root, 'lib', 'a.wav'));
+    } catch {
+      return; // Windows without symlink rights
+    }
+    const r = await analyzeFile(
+      { path: join(root, 'lib', 'a.wav'), root: join(root, 'lib') },
+      deps,
+      { signal: new AbortController().signal, durationMs: null, sampleRate: null },
+    );
+    expect(r).toMatchObject({ ok: false, error: { code: 'SECURITY_PATH' } });
+    expect(resolve).not.toHaveBeenCalled();
+  });
+
+  it('passes -nostdin, the protocol whitelist and an explicit demuxer before the input', () => {
+    const args = analysisArgs('mp3', '/m/a.mp3', 48_000);
+    const input = args.indexOf('-i');
+    expect(args[0]).toBe('-nostdin');
+    expect(args.slice(0, input)).toEqual(
+      expect.arrayContaining(['-protocol_whitelist', 'file,pipe', '-f', 'mp3']),
+    );
+    expect(args.indexOf('-f')).toBeLessThan(input);
+    expect(args[input + 1]).toBe('/m/a.mp3');
+  });
+});
+
+describe('the log parser', () => {
+  // What ametadata prints to stdout for one block.
+  const block = (t: number, db: string): string[] => [
+    `frame:${String(t * 10)}    pts:${String(t * 44_100)}       pts_time:${String(t)}`,
+    `lavfi.astats.Overall.Peak_level=${db}`,
+  ];
+  const summary = (i: string, peak: string): string[] => [
+    '[Parsed_ebur128_0 @ 0x1] Summary:',
+    '',
+    '  Integrated loudness:',
+    `    I:         ${i} LUFS`,
+    '    Threshold: -30.0 LUFS',
+    '  True peak:',
+    `    Peak:      ${peak} dBFS`,
+  ];
+  const parse = (lines: string[]): Analysis | null => {
+    const p = logParser();
+    for (const l of lines) p.line(l);
+    return p.result();
+  };
+
+  it('takes trailing silence that an older ffmpeg never closed', () => {
+    const a = parse([
+      '[Parsed_silencedetect_1 @ 0x2] silence_start: 0',
+      ...block(0, '-inf'),
+      '[Parsed_silencedetect_1 @ 0x2] silence_end: 0.5 | silence_duration: 0.5',
+      ...block(0.6, '-20.000000'),
+      '[Parsed_silencedetect_1 @ 0x2] silence_start: 2.25',
+      ...block(2.9, '-inf'),
+      ...summary('-20.0', '-19.9'),
+    ]);
+    // Blocks land in their 100 ms slot; a slot no block started in reads as silence.
+    const peaks = new Uint8Array(30);
+    peaks[6] = 26;
+    expect(a).toEqual({
+      lufs: -20,
+      truePeak: -19.9,
+      silenceStartMs: 500,
+      silenceEndMs: 2250,
+      peaks,
+    });
+  });
+
+  it('leaves a silent track alone and gives it no loudness', () => {
+    const a = parse([
+      '[Parsed_silencedetect_1 @ 0x2] silence_start: 0',
+      ...block(0.1, '-inf'),
+      '[Parsed_silencedetect_1 @ 0x2] silence_end: 0.15 | silence_duration: 0.15',
+      ...summary('-70.0', ' -inf'),
+    ]);
+    expect(a).toMatchObject({ lufs: null, truePeak: null, silenceStartMs: 0, silenceEndMs: null });
+  });
+
+  it('is null when ffmpeg printed no summary', () => {
+    expect(parse(block(0.1, '-20.0'))).toBeNull();
+  });
+});

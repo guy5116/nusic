@@ -4,6 +4,7 @@
 // the whole process tree (src/main/tools/kill.ts). Output is read line by line: sentinels drive
 // the stages, everything else goes to the redacted log.
 import { spawn } from 'node:child_process';
+import { constants, setPriority } from 'node:os';
 import { err, ok, type AppError, type Result } from '../../shared/result';
 import { DETACHED, killTree } from '../tools/kill';
 import { logger } from '../util/logger';
@@ -36,6 +37,8 @@ export interface RunContext {
   signal: AbortSignal;
   /** Each plain log line (never stdout JSON), for the job's log excerpt. */
   onLog?: (line: string) => void;
+  /** Runs at the lowest CPU priority: background work such as loudness analysis (ADR-234). */
+  background?: boolean;
 }
 
 type Ending = 'exit' | 'timeout' | 'canceled' | 'overflow' | 'spawn';
@@ -59,6 +62,15 @@ export function runTool(
     env: ctx.env,
     stdio: ['ignore', 'pipe', 'pipe'],
   });
+  if (ctx.background && child.pid !== undefined) {
+    // ponytail: Linux nice is per thread; threads the tool starts later inherit it, ones it
+    // already started do not. ffmpeg starts its decoder threads after probing, so this holds.
+    try {
+      setPriority(child.pid, constants.priority.PRIORITY_LOW);
+    } catch {
+      // already gone, or not permitted: it runs at normal priority
+    }
+  }
   let ending: Ending = 'exit';
   const stop = (why: Ending): void => {
     if (ending === 'exit') ending = why;
