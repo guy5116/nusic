@@ -28,7 +28,7 @@ const bannedSyntax = [
   },
   {
     selector:
-      "CallExpression[callee.object.name='nativeImage'][callee.property.name=/^createFrom(Buffer|DataURL|Bitmap)$/]",
+      "CallExpression[callee.object.name='nativeImage'][callee.property.name=/^create(FromBuffer|FromDataURL|FromBitmap|FromPath|ThumbnailFromPath)$/]",
     message: 'Untrusted images are never decoded in main (ADR-015).',
   },
 ];

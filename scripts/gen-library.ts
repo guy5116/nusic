@@ -130,9 +130,15 @@ const bases = [1, 2, 3, 4].map((sec) => {
   ]);
   return readFileSync(f);
 });
-const cover = join(tmp, 'cover.png');
-ffmpeg(['-f', 'lavfi', '-i', 'color=c=0x3a6ea5:s=300x300:d=1', '-frames:v', '1', cover]);
-const coverBytes = readFileSync(cover);
+// Eight gradient covers, so albums look different in screenshots.
+const palette = ['3a6ea5', 'd08a2a', '7a2e4d', '2e6b5e', 'c4553a', '4b3f8c', 'a8a23a', '1f4f7a'];
+const covers = palette.map((c0, i) => {
+  const f = join(tmp, `cover-${String(i)}.png`);
+  const c1 = palette[(i + 3) % palette.length] ?? c0;
+  const src = `gradients=s=300x300:c0=0x${c0}:c1=0x${c1}:x0=0:y0=0:x1=300:y1=300:nb_colors=2:d=1`;
+  ffmpeg(['-f', 'lavfi', '-i', src, '-frames:v', '1', f]);
+  return readFileSync(f);
+});
 
 let written = 0;
 let albumNo = 0;
@@ -146,8 +152,12 @@ while (written < count) {
   const year = String(1965 + Math.floor(rand() * 60));
   const genre = pick(genres);
   const withCover = rand() < 0.7;
+  const coverBytes = covers[albumNo % covers.length] as Buffer;
+  // Every third album with art keeps it in a folder image instead of the tags.
+  const folderCover = withCover && albumNo % 3 === 0;
   const dir = join(out, `album-${String(albumNo).padStart(5, '0')}`);
   mkdirSync(dir, { recursive: true });
+  if (folderCover) writeFileSync(join(dir, 'cover.png'), coverBytes);
   for (let d = 1; d <= discs && written < count; d++) {
     for (let t = 1; t <= perDisc && written < count; t++) {
       const trackArtist = isCompilation ? pick(artists) : albumArtist;
@@ -166,7 +176,7 @@ while (written < count) {
             year,
             genre,
             compilation: isCompilation,
-            ...(withCover && t === 1 && d === 1
+            ...(withCover && !folderCover && t === 1 && d === 1
               ? { cover: { mime: 'image/png', data: coverBytes } }
               : {}),
           };

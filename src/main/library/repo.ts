@@ -2,7 +2,7 @@
 // the "Couldn't import" list and the FTS indexes, each batch in one transaction. Main is the
 // only writer (architecture.md §1).
 import type Database from 'better-sqlite3';
-import type { ScanRecord, Tags } from '../../shared/scanner-protocol';
+import type { CoverRecord, ScanRecord, Tags } from '../../shared/scanner-protocol';
 import { albumIdentity, normalize, sortKey, splitArtists } from './text';
 
 export interface BatchCounts {
@@ -22,6 +22,22 @@ function prepare(db: Database.Database) {
   return {
     knownTracks: p('SELECT rel_path, size, mtime_ms FROM tracks WHERE root_id = ?'),
     knownIssues: p('SELECT rel_path, size, mtime_ms FROM scan_issues WHERE root_id = ?'),
+    knownArt: p('SELECT rel_path, art_sig FROM tracks WHERE root_id = ? AND scan_error IS NULL'),
+    // A cover whose bytes never got stored leaves art_sig NULL, so the next scan tries again.
+    setCover: p(`UPDATE tracks SET cover_hash = (SELECT hash FROM covers WHERE hash = @hash),
+      art_sig = CASE WHEN @hash IS NULL OR EXISTS (SELECT 1 FROM covers WHERE hash = @hash)
+        THEN @art END
+      WHERE root_id = @root AND rel_path = @rel RETURNING album_id`),
+    // An album shows the cover of its first track that has one.
+    albumCover: p(`UPDATE albums SET cover_hash = (SELECT t.cover_hash FROM tracks t
+      WHERE t.album_id = albums.id AND t.cover_hash IS NOT NULL
+      ORDER BY t.disc_no IS NULL, t.disc_no, t.track_no IS NULL, t.track_no, t.id LIMIT 1)
+      WHERE id = ?`),
+    staleAlbumCovers: p(`UPDATE albums SET cover_hash = (SELECT t.cover_hash FROM tracks t
+      WHERE t.album_id = albums.id AND t.cover_hash IS NOT NULL
+      ORDER BY t.disc_no IS NULL, t.disc_no, t.track_no IS NULL, t.track_no, t.id LIMIT 1)
+      WHERE cover_hash IS NOT NULL AND NOT EXISTS (SELECT 1 FROM tracks t
+      WHERE t.album_id = albums.id AND t.cover_hash = albums.cover_hash)`),
     markMissing: p(`UPDATE tracks SET missing_since = @now WHERE root_id = @root
       AND missing_since IS NULL AND rel_path IN (SELECT value FROM json_each(@list))`),
     unmarkPresent: p(`UPDATE tracks SET missing_since = NULL WHERE root_id = @root
@@ -49,8 +65,8 @@ function prepare(db: Database.Database) {
       disc_no = @discNo, year = @year, genres_json = @genres, isrc = @isrc,
       mb_recording_id = @mbRecordingId, rg_track_gain = @rgTrackGain,
       rg_track_peak = @rgTrackPeak, has_lyrics = @hasLyrics,
-      has_synced_lyrics = @hasSyncedLyrics, missing_since = NULL, scan_error = NULL
-      WHERE id = @id`),
+      has_synced_lyrics = @hasSyncedLyrics, missing_since = NULL, scan_error = NULL,
+      art_sig = NULL WHERE id = @id`),
     trackError: p(`UPDATE tracks SET size = ?, mtime_ms = ?, scan_error = ?, missing_since = NULL
       WHERE id = ?`),
     override: p('SELECT album_id FROM album_overrides WHERE track_id = ?'),
@@ -110,6 +126,34 @@ export class LibraryRepo {
     return rows.map((r) => [r.rel_path, r.size, r.mtime_ms]);
   }
 
+  /** Pass-2 state of a root's tracks that may get a cover (not those that failed to parse). */
+  art(rootId: number): [string, string | null][] {
+    return (this.s.knownArt.all(rootId) as { rel_path: string; art_sig: string | null }[]).map(
+      (r) => [r.rel_path, r.art_sig],
+    );
+  }
+
+  /**
+   * Scan pass 2: each track's cover and where it came from; its album's cover follows. A hash
+   * main did not store (rejected or never sent) becomes "no cover". Returns rows written.
+   */
+  applyCovers(rootId: number, records: readonly CoverRecord[]): number {
+    if (records.length === 0) return 0;
+    return this.db.transaction(() => {
+      const albums = new Set<number>();
+      let changes = 0;
+      for (const r of records) {
+        const row = this.s.setCover.get({ root: rootId, rel: r.rel, art: r.art, hash: r.hash }) as
+          { album_id: number | null } | undefined;
+        if (!row) continue;
+        changes++;
+        if (row.album_id !== null) albums.add(row.album_id);
+      }
+      for (const id of albums) changes += this.s.albumCover.run(id).changes;
+      return changes;
+    })();
+  }
+
   /** After the walk: vanished files go missing (stats kept), files seen again come back. */
   applyWalk(rootId: number, vanished: readonly string[], now: number): number {
     const params = { root: rootId, list: json(vanished), now };
@@ -156,6 +200,7 @@ export class LibraryRepo {
   /** Drops albums and artists nothing points at any more, with their search entries. */
   pruneOrphans(): void {
     this.db.transaction(() => {
+      this.s.staleAlbumCovers.run(); // a track moved to another album took its cover along
       this.s.orphanAlbumNames.run();
       this.s.orphanAlbums.run();
       this.s.orphanArtistNames.run();

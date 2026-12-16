@@ -5,9 +5,13 @@
 // twice is listed as "Couldn't import" (reason `crashed`) and skipped from then on.
 import type Database from 'better-sqlite3';
 import {
+  CoverImageSchema,
+  CoverRecordSchema,
   isTrackPath,
   ScannerMessageSchema,
   ScanRecordSchema,
+  type CoverImage,
+  type CoverRecord,
   type ScanJob,
   type ScanRecord,
 } from '../../shared/scanner-protocol';
@@ -57,12 +61,20 @@ export interface ScannerDeps {
   rootPath: (rootId: number) => string | null;
   onProgress: (p: ScanProgress) => void;
   onChanged: () => void;
+  /** The cover store (phase-1 §1.2). */
+  covers: {
+    hashes(): string[];
+    store(images: readonly CoverImage[]): Promise<void>;
+    prune(): Promise<void>;
+  };
   now?: () => number;
   backoffMs?: number;
   hangMs?: number;
 }
 
-type Attempt = { done: true } | { done: false; inflight: Map<string, ScanRecord> };
+/** A file the scanner announced; `pass2` when it was reading the file's cover. */
+type InFlight = ScanRecord & { pass2: boolean };
+type Attempt = { done: true } | { done: false; inflight: Map<string, InFlight> };
 
 export class Scanner {
   private readonly queue: number[] = [];
@@ -163,8 +175,13 @@ export class Scanner {
       for (const rel of outcome.inflight.keys()) suspects.set(rel, (suspects.get(rel) ?? 0) + 1);
       const [only] = outcome.inflight.values();
       if (outcome.inflight.size === 1 && only && (suspects.get(only.rel) ?? 0) >= 2) {
-        log.warn('scanner crashed twice on one file; skipping it');
-        this.write(rootId, [{ ...only, tags: null, error: 'crashed' }], summary);
+        const { pass2, ...record } = only;
+        log.warn(
+          `scanner crashed twice on one file${pass2 ? ' reading its cover' : ''}; skipping it`,
+        );
+        // A cover that crashes the scanner leaves the track without one; the track stays.
+        if (pass2) this.writeCovers(rootId, [{ rel: record.rel, art: 'crashed', hash: null }]);
+        else this.write(rootId, [{ ...record, tags: null, error: 'crashed' }], summary);
         suspects.delete(only.rel);
       }
       if (++restarts > MAX_RESTARTS) {
@@ -180,6 +197,7 @@ export class Scanner {
     if (summary.added + summary.updated + summary.moved + summary.failed + summary.missing > 0) {
       repo.pruneOrphans();
     }
+    if (totalChanges() > changesBefore) await this.deps.covers.prune();
     summary.changes = totalChanges() - changesBefore;
     summary.ms = this.now() - start;
     this.summaries.set(rootId, summary);
@@ -202,6 +220,10 @@ export class Scanner {
     if (c.added + c.updated + c.moved > 0) this.deps.onChanged();
   }
 
+  private writeCovers(rootId: number, records: readonly CoverRecord[]): void {
+    if (this.deps.repo.applyCovers(rootId, records) > 0) this.deps.onChanged();
+  }
+
   private attempt(
     rootId: number,
     root: string,
@@ -210,7 +232,9 @@ export class Scanner {
   ): Promise<Attempt> {
     return new Promise((resolve) => {
       const child = this.deps.spawn();
-      const inflight = new Map<string, ScanRecord>();
+      const inflight = new Map<string, InFlight>();
+      // Covers are stored (async file writes) in arrival order; the attempt ends after them.
+      let covers: Promise<void> = Promise.resolve();
       let finished = false;
       let stopped = false;
       let walkedDirs = 0;
@@ -263,8 +287,34 @@ export class Scanner {
               mtimeMs: m.mtimeMs,
               tags: null,
               error: null,
+              pass2: m.pass === 2,
             });
             break;
+          case 'covers': {
+            const records = m.records.flatMap((r) => {
+              const ok = CoverRecordSchema.safeParse(r);
+              if (!ok.success) log.warn('ignored a malformed cover record');
+              return ok.success ? [ok.data] : [];
+            });
+            const images = m.images.flatMap((r) => {
+              const ok = CoverImageSchema.safeParse(r);
+              if (!ok.success) log.warn('ignored a malformed cover image');
+              return ok.success ? [ok.data] : [];
+            });
+            for (const r of records) {
+              inflight.delete(r.rel);
+              suspects.delete(r.rel);
+            }
+            covers = covers
+              .then(async () => {
+                await this.deps.covers.store(images);
+                if (!stopped) this.writeCovers(rootId, records);
+              })
+              .catch((e: unknown) => {
+                log.error('storing covers failed', e);
+              });
+            break;
+          }
           case 'batch': {
             const records: ScanRecord[] = [];
             for (const r of m.records) {
@@ -301,7 +351,9 @@ export class Scanner {
             finished = true;
             clearTimeout(hang);
             child.kill();
-            resolve({ done: true });
+            void covers.then(() => {
+              resolve({ done: true });
+            });
             break;
         }
       });
@@ -310,10 +362,20 @@ export class Scanner {
         if (this.stopRunning === stop) this.stopRunning = undefined; // a later attempt may own it
         if (finished) return;
         log.warn('scanner exited early', code);
-        resolve({ done: false, inflight });
+        void covers.then(() => {
+          resolve({ done: false, inflight });
+        });
       });
       const isolate = [...suspects.keys()];
-      child.postMessage({ t: 'scan', root, known: this.deps.repo.known(rootId), isolate });
+      const { repo } = this.deps;
+      child.postMessage({
+        t: 'scan',
+        root,
+        known: repo.known(rootId),
+        isolate,
+        art: repo.art(rootId),
+        covers: this.deps.covers.hashes(),
+      });
     });
   }
 }

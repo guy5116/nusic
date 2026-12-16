@@ -2,6 +2,7 @@
 // validates every request against it. `windows` is each channel's per-window allowlist.
 import { z } from 'zod';
 import { DeckReportSchema, QueueSnapshotSchema, TrackSummarySchema } from '../player';
+import { CoverHashSchema, CoverResultSchema } from '../covers';
 import type { Result } from '../result';
 import { IssueReasonSchema } from '../scanner-protocol';
 import type { WindowKind } from '../windows';
@@ -87,6 +88,8 @@ export const DiagnosticsSchema = z.object({
     watched: int,
     /** Roots rescanned on a timer instead of watched, and why (phase-1 §1.1). */
     periodic: z.array(z.object({ name: z.string(), reason: z.enum(['network', 'limit']) })),
+    /** Covers by thumbnail state (phase-1 §1.2). */
+    covers: z.object({ ready: int, pending: int, failed: int }),
   }),
 });
 
@@ -140,6 +143,23 @@ export const requests = {
     output: z.object({ roots: z.array(RootInfoSchema), tracks: int, hasManaged: z.boolean() }),
     windows: ['ui'],
   },
+  /** Newest albums, until 1.3's views. `art` is a cover hash with thumbnails, or null. */
+  'library.recentAlbums': {
+    input: z.object({ limit: int.min(1).max(50) }),
+    output: z.object({
+      albums: z.array(
+        z.object({
+          id: int,
+          title: z.string(),
+          artist: z.string().nullable(),
+          art: CoverHashSchema.nullable(),
+        }),
+      ),
+    }),
+    windows: ['ui'],
+  },
+  /** The tasks window's thumbnails (or failure) for the cover main sent it. */
+  'covers.done': { input: CoverResultSchema, output: empty, windows: ['tasks'] },
   /** The "Couldn't import" list across active roots. */
   'library.issues': {
     input: z.object({ offset: int.min(0), limit: int.min(1).max(500) }),
@@ -187,6 +207,14 @@ export const events = {
     windows: ['engine'],
   },
   'library.scan': { payload: ScanProgressSchema, windows: ['ui'] },
+  /** Main → tasks window: decode these original cover bytes and make thumbnails. */
+  'covers.decode': {
+    payload: z.object({
+      hash: CoverHashSchema,
+      bytes: z.custom<Uint8Array>((b) => b instanceof Uint8Array),
+    }),
+    windows: ['tasks'],
+  },
   'library.changed': {
     payload: z.object({ kinds: z.array(z.enum(['tracks', 'albums', 'artists', 'playlists'])) }),
     windows: ['ui'],

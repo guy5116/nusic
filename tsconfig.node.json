@@ -9,6 +9,7 @@
     "src/preload/**/*",
     "src/utility/**/*",
     "src/shared/**/*",
+    "src/tasks/**/*.test.ts",
     "scripts/**/*",
     "tests/**/*",
     "*.config.ts",

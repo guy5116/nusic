@@ -22,7 +22,7 @@
 | Main | Everything privileged. Never decodes untrusted media or images. | Full |
 | UI, mini player | React UI. Sandboxed, no Node, own preload. | Low |
 | Engine | Hidden window (`show: false`, `backgroundThrottling: false`, `autoplayPolicy: 'no-user-gesture-required'`). All audio lives here. | Low |
-| Tasks | Hidden sandboxed renderer created on demand and destroyed after 60 s idle. Decodes and resizes images (`createImageBitmap` + `OffscreenCanvas` in a Worker) and extracts palettes. | Low |
+| Tasks | Hidden sandboxed renderer created on demand and destroyed after 60 s idle. Decodes and resizes images (`createImageBitmap` + `OffscreenCanvas`, on the page itself: ADR-057) and extracts palettes. | Low |
 | Utility: scanner | Walks folders, parses tags with music-metadata, returns batches. | Medium (no Electron APIs) |
 | Utility: analyzer | Drives ffmpeg for loudness, silence and waveform peaks. | Medium |
 | Utility: tagger | Reads and writes tags behind `TagWriter` (ADR-009; proposed implementation: taglib-wasm). Started on demand, closed after 60 s idle. | Medium (no Electron APIs) |
@@ -62,7 +62,7 @@ Register schemes before `app.ready`.
 
 `nusic-media` handler:
 
-1. Resolve the ID to a database row, then to an absolute path. `realpath` it and assert it is inside a registered root (or the app cache for `art`, `thumb`, `preview`). Unknown IDs and escapes return 404.
+1. Resolve the ID to a database row, then to an absolute path. `realpath` it and assert it is inside a registered root (or `userData/covers` for `art`, ADR-056; the app cache for `thumb`, `preview`). Unknown IDs and escapes return 404.
 2. Implement HTTP Range by hand. Parse a single `bytes=` range and open `fs.createReadStream(path, { start, end })`. Return 206 with `Content-Range`, `Accept-Ranges: bytes`, `Content-Length` and the right `Content-Type`. An unsatisfiable range gets 416 with `Content-Range: bytes */<size>`. A multi-range request gets 200 with the full body. HEAD gets the same headers and no body.
 
    Chromium's media loader only sends open-ended `bytes=N-` requests: one at load, one for the file's tail, and one per seek outside its buffer. It aborts the previous request each time, so a cancelled response body must close its file stream.

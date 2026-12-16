@@ -31,7 +31,8 @@ tracks(id, root_id → library_roots, rel_path, size, mtime_ms,
        year, genres_json, explicit, isrc, mb_recording_id,
        rg_track_gain, rg_track_peak, lufs, true_peak,
        silence_start_ms, silence_end_ms, enc_delay, enc_padding,
-       cover_hash, has_lyrics, has_synced_lyrics,
+       cover_hash, art_sig,             -- art_sig: where scan pass 2 found the cover (ADR-055)
+       has_lyrics, has_synced_lyrics,
        rating, loved, play_count, skip_count, last_played_at,
        added_at, missing_since, scan_error,
        UNIQUE(root_id, rel_path))
@@ -48,8 +49,9 @@ track_sources(track_id → tracks ON DELETE CASCADE, kind, source_id, url,
               import_item_id, match_score, tool_version, downloaded_at,
               UNIQUE(kind, source_id))
 
-covers(hash PK, mime, width, height, bytes)      -- original image stored by content hash on disk;
-                                                 -- thumbnails 64/256/1024 px (WebP) made by the tasks window
+covers(hash PK, mime, width, height, bytes,      -- original image stored by content hash on disk;
+       state 'pending'|'ready'|'failed')         -- thumbnails 64/256/1024 px (WebP) made by the tasks window
+                                                 -- (ADR-056); failed covers show the placeholder
 waveforms(track_id PK → tracks ON DELETE CASCADE, peaks BLOB, version)
 ```
 

@@ -1,6 +1,7 @@
 // Messages between main and the scanner utility process (architecture.md §1, phase-1 §1.1).
 // Main validates everything the scanner sends; one bad record never sinks its batch.
 import { z } from 'zod';
+import { COVER_MAX_BYTES, CoverHashSchema } from './covers';
 
 export const SCAN_BATCH_SIZE = 500;
 /** Some filesystems round timestamps; a rescan treats closer mtimes as unchanged. */
@@ -136,6 +137,29 @@ export const ScanRecordSchema = z.object({
 });
 export type ScanRecord = z.output<typeof ScanRecordSchema>;
 
+/**
+ * Pass 2 (phase-1 §1.2) for one track: its cover (null for none) and `art`, what the cover was
+ * taken from. `tag` (embedded) is only looked at again when the file changes; `dir:<sig>` is the
+ * folder images' signature, so a new or changed `cover.jpg` is picked up on the next scan.
+ */
+export const CoverRecordSchema = z.object({
+  rel: RelPathSchema,
+  art: z.string().min(1).max(64),
+  hash: CoverHashSchema.nullable(),
+});
+export type CoverRecord = z.output<typeof CoverRecordSchema>;
+
+/** Original cover bytes, sent once per scan for each hash main does not have yet. */
+export const CoverImageSchema = z.object({
+  hash: CoverHashSchema,
+  bytes: z
+    .custom<Uint8Array>((b) => b instanceof Uint8Array)
+    .refine((b) => b.byteLength <= COVER_MAX_BYTES),
+});
+export type CoverImage = z.output<typeof CoverImageSchema>;
+/** Image bytes per `covers` message before the scanner flushes it. */
+export const COVER_BATCH_BYTES = 32 * 1024 * 1024;
+
 export const ScannerMessageSchema = z.discriminatedUnion('t', [
   /** The walk finished. `vanished` are known files no longer there (all of them if unreachable). */
   z.object({
@@ -145,15 +169,22 @@ export const ScannerMessageSchema = z.discriminatedUnion('t', [
     total: z.number().int().nonnegative(),
     toParse: z.number().int().nonnegative(),
   }),
-  /** About to parse this file (crash attribution, architecture.md §10). */
+  /** About to parse this file (crash attribution, architecture.md §10); `pass` 2 is covers. */
   z.object({
     t: z.literal('file'),
     rel: RelPathSchema,
     size: z.number().int().nonnegative(),
     mtimeMs: z.number().int(),
+    pass: z.literal(2).optional(),
   }),
   /** Records are validated one by one in main. */
   z.object({ t: z.literal('batch'), records: z.array(z.unknown()).max(SCAN_BATCH_SIZE) }),
+  /** Pass 2 results; records and images are validated one by one in main. */
+  z.object({
+    t: z.literal('covers'),
+    records: z.array(z.unknown()).max(SCAN_BATCH_SIZE),
+    images: z.array(z.unknown()).max(SCAN_BATCH_SIZE),
+  }),
   z.object({ t: z.literal('done') }),
   /** Still walking: folders read so far (sent every WALK_BEAT_MS). */
   z.object({ t: z.literal('walking'), dirs: z.number().int().nonnegative() }),
@@ -167,4 +198,8 @@ export interface ScanJob {
   known: [rel: string, size: number, mtimeMs: number][];
   /** Files in flight during an earlier crash: parsed one at a time, first. */
   isolate: string[];
+  /** Pass-2 state of known tracks that may get a cover: [rel, art] (null: not looked at yet). */
+  art: [rel: string, art: string | null][];
+  /** Cover hashes main already stores: their bytes are not sent again. */
+  covers: string[];
 }

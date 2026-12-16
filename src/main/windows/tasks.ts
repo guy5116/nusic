@@ -1,0 +1,43 @@
+// Main ↔ tasks window for cover thumbnails (architecture.md §1, §10; ADR-057). One cover at a
+// time. The tasks window decodes untrusted bytes, so its answer is validated by the IPC router
+// (zod, `covers.done`) and only accepted for the cover main is waiting on.
+import type { CoverResult } from '../../shared/covers';
+import { EVENT_CHANNEL } from '../../shared/ipc/contract';
+import { tasksWindow } from './create';
+
+const DECODE_TIMEOUT_MS = 30_000;
+let waiting: { hash: string; finish: (r: CoverResult) => void } | undefined;
+
+/**
+ * Sends one original to the tasks window. A crash (a decompression bomb, say) or a hang ends in
+ * `crashed` or `timeout`, so the cover is marked failed instead of retried. Rejects only when
+ * the window could not be started.
+ */
+export async function decodeCover(hash: string, bytes: Uint8Array): Promise<CoverResult> {
+  const win = await tasksWindow();
+  if (win.isDestroyed()) throw new Error('tasks window closed before use');
+  return new Promise((resolve) => {
+    const finish = (r: CoverResult): void => {
+      clearTimeout(timer);
+      win.off('closed', gone);
+      waiting = undefined;
+      resolve(r);
+    };
+    // The window is destroyed when its renderer dies (create.ts) and recreated on next use.
+    const gone = (): void => {
+      finish({ hash, ok: false, reason: 'crashed' });
+    };
+    const timer = setTimeout(() => {
+      finish({ hash, ok: false, reason: 'timeout' });
+      win.destroy();
+    }, DECODE_TIMEOUT_MS);
+    win.once('closed', gone);
+    waiting = { hash, finish };
+    win.webContents.send(EVENT_CHANNEL, 'covers.decode', { hash, bytes });
+  });
+}
+
+/** The tasks window's `covers.done`, already validated by the router. */
+export function coverDecoded(result: CoverResult): void {
+  if (waiting?.hash === result.hash) waiting.finish(result);
+}

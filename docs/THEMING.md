@@ -16,6 +16,7 @@ Defaults are the "Nightshift" theme in `src/renderer/theme/tokens.css`.
 | `--surface-3` | Slider rails, focused menu item, disabled primary button | `oklch(0.31 0.016 60)` |
 | `--text-0` / `--text-1` / `--text-2` | Primary, secondary, muted text | `oklch(0.96/0.80/0.62 0.01 80)` |
 | `--accent` / `--accent-contrast` | The one accent and the text on it | amber / dark amber |
+| `--art-placeholder-bg` / `--art-placeholder-fg` | Album art placeholder (no cover, not ready yet, or unreadable) and its note icon | `var(--surface-2)` / `var(--text-2)` |
 | `--radius-1` / `-2` / `-3` / `--radius-art` | Controls, menus, panels, album art | `6px` / `10px` / `16px` / `8px` |
 | `--space-unit`, `--density` | Spacing base and density multiplier | `4px`, `1` |
 | `--titlebar-height`, `--sidebar-width`, `--panel-width`, `--bar-height`, `--bar-art-size` | Layout | `40px`, `232px`, `320px`, `84px`, `56px` |
@@ -37,6 +38,9 @@ Structural elements carry `data-ui="<name>"` and, where useful, `data-state="<st
 | `library-view` | A library view (Songs, Albums…) | |
 | `empty-state` | The message shown when a view has nothing in it | |
 | `library-summary` | The track count shown in library views until 1.3's lists | |
+| `recent-albums` | The newest albums strip in library views until 1.3's lists | |
+| `album-tile` | One album in that strip | |
+| `art` | Album art, wherever it is shown | `ready`, `placeholder` |
 | `library-folders` | The Library folders page (`#/folders`) | |
 | `library-root` | One library folder on that page | `idle`, `scanning`, `unavailable`, `failed` |
 | `scan-issues` | The "Couldn't import" list | |

@@ -52,3 +52,20 @@ describe('parseInput', () => {
     expect(parseInput('settings.set', { id: 'window.titlebar', value: 'native' }).ok).toBe(true);
   });
 });
+
+describe('the tasks window', () => {
+  const tasks = { isMainFrame: true, origin: 'nusic-app://nusic', kind: 'tasks' as const };
+  it('may only report cover results, and nothing else may', () => {
+    expect(checkSender(tasks, 'covers.done', allowed).ok).toBe(true);
+    expect(checkSender(tasks, 'settings.getAll', allowed).ok).toBe(false);
+    expect(checkSender({ ...tasks, kind: 'ui' }, 'covers.done', allowed).ok).toBe(false);
+  });
+
+  it('has its results validated before main sees them', () => {
+    const hash = 'a'.repeat(64);
+    const done = (v: unknown): boolean => parseInput('covers.done', v).ok;
+    expect(done({ hash, ok: false, reason: 'undecodable' })).toBe(true);
+    expect(done({ hash, ok: true, width: 1, height: 1, thumbs: [] })).toBe(false);
+    expect(done({ hash: '../x', ok: false, reason: 'crashed' })).toBe(false);
+  });
+});

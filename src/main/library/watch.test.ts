@@ -5,11 +5,15 @@ import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { RootWatcher } from './watch';
 
-type FakeWatcher = EventEmitter & { close: () => Promise<void> };
+type Ignored = (p: string, stats?: { isFile(): boolean }) => boolean;
+type FakeWatcher = EventEmitter & { close: () => Promise<void>; ignored: Ignored };
 const watchers: FakeWatcher[] = [];
 vi.mock('chokidar', () => ({
-  watch: (): FakeWatcher => {
-    const w = Object.assign(new EventEmitter(), { close: vi.fn(() => Promise.resolve()) });
+  watch: (_: unknown, opts: { ignored: Ignored }): FakeWatcher => {
+    const w = Object.assign(new EventEmitter(), {
+      close: vi.fn(() => Promise.resolve()),
+      ignored: opts.ignored,
+    });
     watchers.push(w);
     return w;
   },
@@ -30,6 +34,20 @@ describe('RootWatcher', () => {
     chokidar?.emit('error', Object.assign(new Error('limit'), { code: 'ENOSPC' }));
     expect(w.status(1)).toEqual({ mode: 'periodic', reason: 'limit' });
     expect(chokidar?.close).toHaveBeenCalled();
+    w.close();
+  });
+
+  it('wakes for audio files and folder covers only, never for dot-folders', async () => {
+    const root = folder();
+    const w = new RootWatcher(() => undefined);
+    await w.sync([{ id: 1, path: root }]);
+    const ignored = watchers.at(-1)?.ignored;
+    const file = { isFile: () => true };
+    const cases = { 'a.mp3': false, 'cover.jpg': false, 'Folder.PNG': false, 'back.jpg': true };
+    for (const [name, skip] of Object.entries(cases))
+      expect(ignored?.(join(root, 'Album', name), file)).toBe(skip);
+    expect(ignored?.(join(root, 'Album'))).toBe(false);
+    expect(ignored?.(join(root, '.thumbs'))).toBe(true);
     w.close();
   });
 
