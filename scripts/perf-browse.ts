@@ -11,6 +11,8 @@
 //
 // Frame work is main-thread time per frame: from the rAF timestamp to a MessageChannel task
 // that runs after the paint. Every userData is a scratch profile; never point it at your own.
+// Memory: file-backed PSS is split with every process mapping the same Electron binary, so run
+// it with no other Electron app open; `anonMb` does not depend on that.
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
@@ -176,6 +178,7 @@ async function reading(app: ElectronApplication, at: string): Promise<void> {
     JSON.stringify({
       at,
       totalMb: mb(rows.reduce((s, r) => s + r.pss, 0)),
+      anonMb: mb(rows.reduce((s, r) => s + r.anon, 0)),
       mainHeapMb: {
         total: mb(heap.total / 2 ** 20),
         used: mb(heap.used / 2 ** 20),
