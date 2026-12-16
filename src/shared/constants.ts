@@ -1,0 +1,26 @@
+// Every product name, scheme and well-known file name lives here (CLAUDE.md).
+// Never hardcode these anywhere else. This file must stay plain, erasable TypeScript:
+// build scripts import it directly through Node's type stripping.
+
+export const APP_NAME = 'Nusic';
+export const APP_SLUG = 'nusic';
+export const TAGLINE = 'The new way to listen to music';
+
+// Maintainer decision #1 (docs/STATUS.md): owner taken from the git remote, pending confirmation.
+export const APP_OWNER = 'guy5116';
+export const APP_ID = `io.github.${APP_OWNER}.${APP_SLUG}`;
+export const REPO_URL = `https://github.com/${APP_OWNER}/${APP_SLUG}`;
+
+export const SCHEME_APP = 'nusic-app';
+export const APP_HOST = 'nusic';
+export const APP_ORIGIN = `${SCHEME_APP}://${APP_HOST}`;
+export const SCHEME_MEDIA = 'nusic-media';
+export const SCHEME_VIZ = 'nusic-viz';
+export const SCHEME_DEEPLINK = 'nusic';
+
+export const THEME_PACK_EXT = '.nusictheme';
+export const PORTABLE_LIBRARY_DIR = '.nusic';
+export const DEFAULT_MANAGED_DIR_NAME = 'Nusic';
+
+export const MINI_WINDOW_TITLE = 'Nusic Mini';
+export const READY_SENTINEL = 'NUSIC_READY';
