@@ -1,0 +1,4 @@
+# A bot check at resolve, transcribed like botcheck.download (ytdlp-runner.md §6): a look-up
+# that meets it pauses the site.
+err ERROR: [youtube] nusic-busy: Sign in to confirm you're not a bot. Use --cookies-from-browser or --cookies for the authentication.
+exit 1

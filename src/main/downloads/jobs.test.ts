@@ -1,12 +1,13 @@
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import type Database from 'better-sqlite3';
 import { describe, expect, it } from 'vitest';
 import { DownloadJobSchema, LOG_KEPT } from '../../shared/downloads';
 import { openDatabase } from '../db/database';
-import { forUi, HISTORY_KEPT, JobStore, ulid } from './jobs';
+import { forUi, HISTORY_KEPT, JobStore, NO_CHOICES, ulid } from './jobs';
 
-function open(): { jobs: JobStore; file: string } {
+function open(): { jobs: JobStore; file: string; sqlite: Database.Database } {
   const dir = mkdtempSync(join(tmpdir(), 'nusic-jobs-'));
   const file = join(dir, 'library.sqlite');
   const r = openDatabase({
@@ -16,7 +17,7 @@ function open(): { jobs: JobStore; file: string } {
     appVersion: '0.0.1',
   });
   if (!r.ok) throw new Error(r.error.code);
-  return { jobs: new JobStore(r.value.sqlite), file };
+  return { jobs: new JobStore(r.value.sqlite), file, sqlite: r.value.sqlite };
 }
 
 const urls = (n: number) =>
@@ -27,6 +28,31 @@ const urls = (n: number) =>
 const order = (jobs: JobStore) => jobs.queued().map((q) => jobs.get(q.id)?.url.slice(-1));
 
 describe('the job store', () => {
+  it("keeps each job's import choices; older rows and bad fields fall back", () => {
+    const { jobs, sqlite } = open();
+    const choices = {
+      rootId: 3,
+      template: '{artist} - {title}.{ext}',
+      splitChapters: true,
+      musicbrainz: true,
+      sponsorblock: false,
+      playlistId: 7,
+      group: 'https://archive.org/details/x',
+    };
+    const [job] = jobs.add([{ url: 'https://youtu.be/c', source: 'youtube', choices }]);
+    expect(jobs.get(job?.id ?? '')?.choices).toEqual(choices);
+    const [old, bad] = jobs.add(urls(2));
+    // A row from before 2.5, and one whose choices don't parse.
+    sqlite
+      .prepare('UPDATE download_jobs SET options_json = ? WHERE id = ?')
+      .run('{"format":"original"}', old?.id);
+    sqlite
+      .prepare('UPDATE download_jobs SET options_json = ? WHERE id = ?')
+      .run('{"rootId":-1,"musicbrainz":"yes","template":7}', bad?.id);
+    expect(jobs.get(old?.id ?? '')).toMatchObject({ format: 'original', choices: NO_CHOICES });
+    expect(jobs.get(bad?.id ?? '')?.choices).toEqual(NO_CHOICES);
+  });
+
   it('makes ULIDs that sort by time', () => {
     const a = ulid(1_000);
     const b = ulid(2_000);

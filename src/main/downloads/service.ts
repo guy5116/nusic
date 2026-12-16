@@ -409,14 +409,14 @@ export function createDownloads(deps: DownloadsDeps): Downloads {
     if (!screened.ok) return screened;
     const { href, host, source } = screened.value;
     if (settings.get('network.offline')) return err('NET_OFFLINE', 'error.net.offline');
-    if (dropped || deps.outside.has(link)) {
+    if (dropped || deps.outside.has(href)) {
       const sure = await deps.ask({
         message: t('import.outside.title'),
         detail: t('import.outside.detail', { url: href }),
         yes: t('import.outside.yes'),
       });
       if (!sure) return DECLINED;
-      deps.outside.delete(link);
+      deps.outside.delete(href);
     }
     if (!(await tryOther(screened.value))) return DECLINED;
     const tools = await findTools(youtube(source), true);
@@ -429,6 +429,9 @@ export function createDownloads(deps: DownloadsDeps): Downloads {
     const dir = join(stagingRoot, `lookup-${ulid()}`);
     try {
       const bucket = bucketOf(source);
+      // A site that asked to slow down isn't asked again until it said (§2.3).
+      if (budget.resumeAt(bucket) !== null)
+        return err('RATE_LIMITED', 'error.download.rateLimited');
       while (!budget.take(bucket)) {
         await new Promise((r) => setTimeout(r, budget.tokenWait(bucket)));
         if (abort.signal.aborted) return err('CANCELED', 'error.download.canceled');
@@ -449,7 +452,15 @@ export function createDownloads(deps: DownloadsDeps): Downloads {
         { cwd: dir, env: toolEnv({ userData, tmpDir: dir, toolDirs: [] }), signal: abort.signal },
         timeouts,
       );
-      if (!r.ok) return r;
+      if (!r.ok) {
+        // A bot check or HTTP 429 pauses the site for look-ups and its jobs alike (§2.3).
+        if (SLOW_DOWN.has(r.error.code)) {
+          budget.backoff(bucket);
+          interrupt(bucket);
+        }
+        return r;
+      }
+      budget.succeeded(bucket);
       if (isLive(r.value)) return err('LIVE', 'error.download.live');
       const preview = previewOf(link, screened.value, r.value);
       if (stopped) return ok(undefined);
@@ -471,15 +482,24 @@ export function createDownloads(deps: DownloadsDeps): Downloads {
   function previewOf(link: string, s: ScreenedUrl, r: Resolved): Preview {
     const playlist = isPlaylist(r);
     const entries: PreviewEntry[] = [];
-    let skipped = 0;
-    for (const e of playlist ? (r.entries ?? []) : []) {
+    const seen = new Set<string>();
+    const listed = playlist ? (r.entries ?? []) : [];
+    // Entries past the first 5,000, or unreadable, never got here.
+    let skipped = Math.max(0, (r.playlist_count ?? 0) - listed.length);
+    for (const e of listed) {
       const url = entryUrl(e, s.source);
       const es = url === null ? null : screenUrl(url, allowLocal());
-      // An entry on another unknown site would need its own confirmation: it is left out.
-      if (!es?.ok || (es.value.source === 'other' && es.value.host !== s.host)) {
+      // An entry on another unknown site would need its own confirmation: it is left out. So is
+      // a second copy of one already listed.
+      if (
+        !es?.ok ||
+        (es.value.source === 'other' && es.value.host !== s.host) ||
+        seen.has(es.value.href)
+      ) {
         skipped++;
         continue;
       }
+      seen.add(es.value.href);
       entries.push({
         url: es.value.href,
         title: tagText(e.track ?? e.title ?? e.id) || e.id,
@@ -496,7 +516,7 @@ export function createDownloads(deps: DownloadsDeps): Downloads {
       source: s.source,
       experimental: s.source === 'other',
       title: tagText(r.title ?? r.id) || r.id,
-      uploader: r.uploader ?? r.channel ?? null,
+      uploader: tagText(r.uploader ?? r.channel ?? '', 500) || null,
       durationS: r.duration ?? null,
       thumb: null,
       tags,
@@ -505,7 +525,7 @@ export function createDownloads(deps: DownloadsDeps): Downloads {
       inLibrary: !playlist && known(bucketOf(s.source), r.id),
       chapters: chapters.length,
       entries,
-      count: playlist ? (r.playlist_count ?? entries.length + skipped) : null,
+      count: playlist ? Math.max(r.playlist_count ?? 0, listed.length) : null,
       skipped,
     };
   }
@@ -523,25 +543,25 @@ export function createDownloads(deps: DownloadsDeps): Downloads {
     const screened = screenUrl(link, allowLocal());
     if (!screened.ok) return screened;
     if (settings.get('network.offline')) return err('NET_OFFLINE', 'error.net.offline');
-    if (deps.outside.has(link)) {
+    if (deps.outside.has(screened.value.href)) {
       const sure = await deps.ask({
         message: t('download.outside.title'),
         detail: t('download.outside.detail', { url: screened.value.href }),
         yes: t('download.outside.yes'),
       });
       if (!sure) return ok(undefined);
-      deps.outside.delete(link);
+      deps.outside.delete(screened.value.href);
     }
     if (!(await tryOther(screened.value))) return ok(undefined);
     // A playlist's entries on its own site or a known one; anything else was left out of the
     // preview and is left out here too.
-    const items: ScreenedUrl[] = [];
+    const items = new Map<string, ScreenedUrl>();
     for (const e of entries ?? [link]) {
       const es = screenUrl(e, allowLocal());
       if (es.ok && (es.value.source !== 'other' || es.value.host === screened.value.host))
-        items.push(es.value);
+        items.set(es.value.href, es.value); // the same entry twice is queued once
     }
-    if (items.length === 0) return err('IMPORT_URL_INVALID', 'error.importUrl.invalid');
+    if (items.size === 0) return err('IMPORT_URL_INVALID', 'error.importUrl.invalid');
     if (!settings.get('downloads.noticeAccepted')) {
       const agreed = await deps.ask({
         message: t('download.notice.title'),
@@ -552,7 +572,7 @@ export function createDownloads(deps: DownloadsDeps): Downloads {
       await settings.set('downloads.noticeAccepted', true);
     }
     const tools = await findTools(
-      items.some((i) => youtube(i.source)),
+      [...items.values()].some((i) => youtube(i.source)),
       true,
     );
     if (!tools.ok) return tools;
@@ -565,7 +585,7 @@ export function createDownloads(deps: DownloadsDeps): Downloads {
     // per host, and a host that resolves locally takes its entries with it.
     const hosts = new Map<string, Awaited<ReturnType<typeof dnsScreen>>>();
     const queued: ScreenedUrl[] = [];
-    for (const i of items) {
+    for (const i of items.values()) {
       const checked = hosts.get(i.host) ?? (await dnsScreen(i.href));
       hosts.set(i.host, checked);
       if (!checked.ok) {
@@ -655,7 +675,8 @@ export function createDownloads(deps: DownloadsDeps): Downloads {
     // "Download anyway" answered every question below.
     if (job.confirmed) return null;
     const kind = bucketOf(job.source); // YouTube Music items are YouTube videos: one ID space
-    if (q.excluded.get(kind, sourceId))
+    // A video split by chapters is excluded by its own ID as well as its first chapter's.
+    if (q.excluded.get(kind, sourceId) || q.excluded.get(kind, r.id))
       return {
         status: 'skipped_duplicate',
         error: fail('EXCLUDED', 'error.download.excluded'),
@@ -882,8 +903,9 @@ export function createDownloads(deps: DownloadsDeps): Downloads {
       save({ ...named, status: 'downloading', stage: 'downloading' });
 
       await nextRun();
-      // SponsorBlock knows YouTube videos only; yt-dlp asks it, so the row is written here.
-      const sponsorblock = job.choices.sponsorblock && youtube(job.source);
+      // SponsorBlock knows YouTube videos only; yt-dlp asks it, so the row is written here. Not
+      // with chapters: cutting segments first would drop or shorten chapters (ADR-137).
+      const sponsorblock = job.choices.sponsorblock && youtube(job.source) && chapters === null;
       if (sponsorblock)
         deps.record({
           at: Date.now(),
@@ -1015,6 +1037,24 @@ export function createDownloads(deps: DownloadsDeps): Downloads {
         artist: artist || null,
       });
       const filedAs: { rootId: number; rel: string; piece: Piece }[] = [];
+      const trackIds: number[] = [];
+      /** Indexes the filed pieces and records their sources, so a retry finds them. */
+      const indexFiled = async (): Promise<boolean> => {
+        for (const f of filedAs.slice(trackIds.length)) {
+          const trackId = await deps.library.index(f.rootId, f.rel);
+          if (trackId === null) return false;
+          trackIds.push(trackId);
+          q.source.run(
+            trackId,
+            bucketOf(job.source),
+            f.piece.sourceId,
+            done.value.webpage_url ?? url,
+            tools.value.version,
+            Date.now(),
+          );
+        }
+        return true;
+      };
       for (const piece of pieces) {
         const template =
           job.choices.template ??
@@ -1027,6 +1067,8 @@ export function createDownloads(deps: DownloadsDeps): Downloads {
         const ext = extname(piece.audio).slice(1).toLowerCase();
         const into = await fileInto(root.path, where.dirs, where.stem, ext, piece.audio);
         if (!into.ok) {
+          // Chapters filed before this one are in the library: they are indexed all the same.
+          await indexFiled();
           end(into.error);
           return;
         }
@@ -1035,22 +1077,9 @@ export function createDownloads(deps: DownloadsDeps): Downloads {
       }
 
       save({ status: 'indexing', stage: 'indexing' });
-      const trackIds: number[] = [];
-      for (const f of filedAs) {
-        const trackId = await deps.library.index(f.rootId, f.rel);
-        if (trackId === null) {
-          end(fail('INDEX_FAILED', 'error.download.index'));
-          return;
-        }
-        trackIds.push(trackId);
-        q.source.run(
-          trackId,
-          bucketOf(job.source),
-          f.piece.sourceId,
-          done.value.webpage_url ?? url,
-          tools.value.version,
-          Date.now(),
-        );
+      if (!(await indexFiled())) {
+        end(fail('INDEX_FAILED', 'error.download.index'));
+        return;
       }
       // ponytail: tracks join the playlist in the order their downloads finish, which can differ
       // from the playlist's with two at once; keep the entry index with the job if that matters.

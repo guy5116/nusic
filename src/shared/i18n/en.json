@@ -240,8 +240,8 @@
       "chapters_other": "{{count, number}} chapters",
       "inLibrary": "Already in library",
       "experimental": "Other (experimental)",
-      "skipped_one": "{{count, number}} item is left out: it is on another site, or past the first 5,000.",
-      "skipped_other": "{{count, number}} items are left out: they are on another site, or past the first 5,000."
+      "skipped_one": "{{count, number}} item is left out: it is listed twice, on another site, unreadable, or past the first 5,000.",
+      "skipped_other": "{{count, number}} items are left out: they are listed twice, on another site, unreadable, or past the first 5,000."
     },
     "entries": {
       "picked": "{{count, number}} of {{total, number}} picked",

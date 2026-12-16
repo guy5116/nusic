@@ -106,6 +106,7 @@ function setup(
   const previews: Preview[] = [];
   /** Playlists created for imports, and the tracks appended to each (the next ID is 7). */
   const lists: { name: string; tracks: number[] }[] = [];
+  const rootsAsked: (number | null)[] = [];
   const transport: Transport = (req) => {
     requests.push(req.url);
     return o.transport ? o.transport(req) : Promise.reject(new Error('no network in tests'));
@@ -147,7 +148,10 @@ function setup(
     },
     previewed: (p) => previews.push(p),
     library: {
-      managedRoot: () => (o.managed === false ? undefined : { id: 1, path: root, mode: 'managed' }),
+      managedRoot: (id?: number | null) => {
+        rootsAsked.push(id ?? null);
+        return o.managed === false ? undefined : { id: 1, path: root, mode: 'managed' };
+      },
       index: (rootId: number, rel: string) =>
         Promise.resolve(
           Number(
@@ -229,6 +233,7 @@ function setup(
     requests,
     previews,
     lists,
+    rootsAsked,
     start,
     lookUp,
     jobs,
@@ -712,8 +717,9 @@ describe.skipIf(!ffmpegDir)('imports', () => {
     await s.start(
       link('ia-chopin'),
       { template: '{album|artist} - {title}.{ext}', playlist: { name: 'Chopin' } },
-      [...entries, 'https://example.com/elsewhere', 'file:///etc/passwd'],
+      [...entries, entries[0] ?? '', 'https://example.com/elsewhere', 'file:///etc/passwd'],
     );
+    // The same entry twice is queued once.
     expect(s.jobs().map((j) => j.url)).toEqual(entries);
     const done = await s.settle();
     // Every entry here replays the same capture: the second is the first again.
@@ -721,6 +727,24 @@ describe.skipIf(!ffmpegDir)('imports', () => {
     expect(files(s.root)).toEqual(['aaron@musopen.org - Prelude Op. 28 no. 14.mp3']);
     expect(s.lists).toEqual([{ name: 'Chopin', tracks: [done[0]?.trackId] }]);
     expect(s.asked).toEqual([]);
+
+    // An existing playlist by ID; one that is gone takes none. The folder is the one chosen.
+    await s.start(link('song'), { playlist: { id: 7 }, rootId: 5 });
+    await s.start(link('album'), { playlist: { id: 99 } });
+    const more = await s.settle();
+    const song = more.find((j) => j.url === link('song'));
+    expect(s.lists).toEqual([{ name: 'Chopin', tracks: [done[0]?.trackId, song?.trackId] }]);
+    expect(s.rootsAsked).toContain(5);
+  });
+
+  it('a bot check during a look-up pauses the site; look-ups wait for it no longer', async () => {
+    const s = setup();
+    const r = await s.lookUp(link('busy'));
+    expect(r.ok || r.error.code).toBe('YT_BOT_CHECK');
+    const before = runs(s.userData).length;
+    const again = await s.lookUp(link('song'));
+    expect(again.ok || again.error.code).toBe('RATE_LIMITED');
+    expect(runs(s.userData)).toHaveLength(before);
   });
 
   it('asks natively before looking up a link from outside or dropped; no is "declined"', async () => {
@@ -887,6 +911,12 @@ describe.skipIf(!ffmpegDir)('imports', () => {
     await s.start('https://www.youtube.com/watch?v=nusic-song');
     expect((await s.settle()).map((j) => j.status)).toEqual(['done', 'done']);
     expect(last()).toContain('--sponsorblock-remove music_offtopic');
+    expect(s.rows.filter((r) => r.host === 'sponsor.ajay.app')).toHaveLength(1);
+    // Not with chapters: cutting first would drop or shorten them (ADR-137).
+    await s.start('https://www.youtube.com/watch?v=nusic-chapters', { splitChapters: true });
+    expect((await s.settle()).at(-1)?.status).toBe('done');
+    expect(last()).toContain('--split-chapters');
+    expect(last()).toContain('--no-sponsorblock');
     expect(s.rows.filter((r) => r.host === 'sponsor.ajay.app')).toHaveLength(1);
   });
 });

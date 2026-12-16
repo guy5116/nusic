@@ -1194,13 +1194,17 @@ Not built:
 - "Add to a playlist": none, an existing playlist, or a new one per playlist link, named after it. `downloads.addToPlaylist` preselects the new one. Tracks are appended as their jobs finish, so the playlist's order is the finishing order.
 - `downloads.start` takes the chosen entries (at most 5,000) and these options; main validates both with zod and re-screens every entry.
 
-**Consequences.** Finishing order is usually queue order but not always (two run at once); sorting the new playlist by track number is the fix if that annoys. A template typed for one import is lost when the sheet closes.
+- Choosing None or "a new playlist" in the sheet sets `downloads.addToPlaylist`; choosing a particular playlist applies to this import only.
+- Only tracks this import adds go into the playlist: entries already in the library start unpicked and aren't added.
+
+**Consequences.** Finishing order is usually queue order but not always (two run at once); sorting the new playlist by track number is the fix if that annoys. A template typed for one import is lost when the sheet closes. A new playlist for a link whose songs are partly in the library is missing those songs; adding them is the fix if users expect a copy of the source playlist.
 
 ## ADR-137 — Chapters become numbered album tracks with their own source IDs
 
 **Context.** ADR-125 deferred chapter splitting: `track_sources` is unique on `(kind, source_id)`, and yt-dlp keeps the unsplit file beside the chapter files.
 **Decision.** With `downloads.splitChapters` on and more than one chapter, `--split-chapters` is passed. Chapter files (`<id>.NNN.<ext>`) are taken in order and the unsplit file is discarded. Each chapter is a track: its title from the resolve data, the video's album or else its cleaned title as the album, the first artist as album artist, track `n` of `total`. Its source ID is `<id>#<n>`; the duplicate guard and the "already in library" badge look for `<id>#1` too. The preview's naming line shows the first chapter's path when splitting is on.
-**Consequences.** Splitting the same video twice is a duplicate; downloading it whole after splitting it is not (different source IDs).
+SponsorBlock is not applied to a video split by chapters: yt-dlp cuts the segments before it splits, which drops or shortens chapters, and the files would no longer pair with the chapter list. An exclusion of the video's own ID also stops its split download. If filing chapter k fails, the chapters filed before it are indexed with their sources before the job fails, so a retry sees them as duplicates.
+**Consequences.** Splitting the same video twice is a duplicate; downloading it whole after splitting it is not (different source IDs). A split album keeps its talk sections; the user can turn splitting off to have them cut.
 
 ## ADR-138 — No clipboard watching; preview thumbnails are kept for the session only
 
@@ -1212,4 +1216,5 @@ Not built:
 
 **Context.** A look-up is a yt-dlp run against the site, like a job's resolve. Passing the look-up's resolve data to the job would save one run, but the data would come from the renderer or need a cache keyed by link with its own lifetime.
 **Decision.** Look-ups run one at a time in main, each taking one token from the site's budget and writing a Network Activity row. Jobs resolve again as they always did. Stopping the app aborts look-ups in flight.
+A look-up that meets a bot check or HTTP 429 pauses the site's bucket and sends its running jobs back to the queue, as a job's would; while a site is paused, look-ups for it fail at once with "Too many requests for now" instead of waiting in line. Look-ups and downloads alike compare outside links in their screened form, so a deep link spelled differently is still asked about. A playlist's duplicate entries are listed and queued once.
 **Consequences.** One extra yt-dlp run per downloaded link (the E2E tests count it). With 240 YouTube requests an hour, looking up 50 links costs 50 of them; a cache is the fix if that is ever felt.

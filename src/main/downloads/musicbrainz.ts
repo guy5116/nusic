@@ -155,7 +155,8 @@ export function createMusicBrainz(deps: {
       const url = `${RECORDING_SEARCH}?${new URLSearchParams({ query, fmt: 'json', limit: '25' }).toString()}`;
       await turn();
       const r = await deps.http.json(
-        { url, purpose: 'musicbrainz', timeoutMs: 20_000 },
+        // No retries: they would skip the one-a-second turn.
+        { url, purpose: 'musicbrainz', timeoutMs: 20_000, retries: 0 },
         SearchSchema,
       );
       if (!r.ok) {

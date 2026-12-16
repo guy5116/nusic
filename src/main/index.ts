@@ -53,6 +53,7 @@ import { createLibrary, displayPath, type Library } from './library/service';
 import { createNetClient } from './net/client';
 import { electronTransport } from './net/electron-transport';
 import { netLogWriter } from './net/net-log';
+import { screenUrl } from './net/screen';
 import { createAppProtocolHandler } from './security/app-protocol';
 import { cspFor, kindForPath } from './security/csp';
 import { installNavigationGuards, installPermissionHandlers } from './security/guards';
@@ -651,7 +652,9 @@ async function showUi(): Promise<boolean> {
 async function runActions(actions: CliAction[]): Promise<void> {
   for (const a of actions) {
     const url = a.id === 'import.openSheet' ? (a.args as { url?: unknown }).url : undefined;
-    if (typeof url === 'string') outsideUrls.add(url.trim());
+    // Kept as screened, so the same link spelled differently is still from outside (ADR-131).
+    const screened = typeof url === 'string' ? screenUrl(url, true) : null;
+    if (screened?.ok) outsideUrls.add(screened.value.href);
     const r = await dispatch(a.id, a.args, a.origin);
     if (!r.ok) log.warn('argv command refused', a.id, r.error.code);
   }

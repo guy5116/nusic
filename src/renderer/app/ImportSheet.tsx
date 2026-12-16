@@ -43,7 +43,7 @@ export function ImportSheet(): React.JSX.Element {
 
 /** Main has opened Download tools or Library folders to fix this: the sheet gets out of the way. */
 const sendsAway = (code: string | null): boolean =>
-  code !== null && (code.startsWith('TOOL_') || code === 'NO_MANAGED_FOLDER');
+  code !== null && (/^TOOLS?_/u.test(code) || code === 'NO_MANAGED_FOLDER');
 
 function ImportBody({ close }: { close: () => void }): React.JSX.Element {
   const cards = useImports((s) => s.cards);
@@ -52,7 +52,12 @@ function ImportBody({ close }: { close: () => void }): React.JSX.Element {
   const [refused, setRefused] = useState<string | null>(null);
   const [template, setTemplate] = useState('');
   const addToPlaylist = useSetting('downloads.addToPlaylist');
-  const [playlist, setPlaylist] = useState<string>(addToPlaylist ? 'new' : 'none');
+  const [playlist, pickPlaylist] = useState<string>(addToPlaylist ? 'new' : 'none');
+  const setPlaylist = (v: string): void => {
+    pickPlaylist(v);
+    // None or New is the next import's default too; a particular playlist is this import's.
+    if (v === 'none' || v === 'new') setSetting('downloads.addToPlaylist', v === 'new');
+  };
   const format = useSetting('downloads.format');
   const mp3Quality = useSetting('downloads.mp3Quality');
   const rootId = useSetting('downloads.destination');
@@ -60,7 +65,7 @@ function ImportBody({ close }: { close: () => void }): React.JSX.Element {
   const musicbrainz = useSetting('downloads.musicbrainz');
   const sponsorblock = useSetting('downloads.sponsorblock');
   const ready = cards.filter((c): c is Card & { preview: Preview } => c.preview !== null);
-  const picked = ready.reduce((n, c) => n + (c.preview.entries.length > 0 ? c.picked.size : 1), 0);
+  const picked = ready.reduce((n, c) => n + (c.preview.count === null ? 1 : c.picked.size), 0);
   const badTemplate = template.trim() !== '' && parseTemplate(template.trim()) === null;
 
   const look = async (): Promise<void> => {
@@ -70,7 +75,9 @@ function ImportBody({ close }: { close: () => void }): React.JSX.Element {
     if (links.length === 0) return;
     setText('');
     addLinks(links, 'typed');
-    for (const link of links) {
+    const shown = useImports.getState().cards;
+    // A card already looked up isn't looked up again (each costs a request to the site).
+    for (const link of links.filter((l) => shown.find((c) => c.link === l)?.state !== 'ready')) {
       const code = await lookUp(link);
       if (sendsAway(code)) {
         close();
@@ -93,17 +100,18 @@ function ImportBody({ close }: { close: () => void }): React.JSX.Element {
     for (const c of ready) {
       const p = c.preview;
       const entries = p.entries.filter((e) => c.picked.has(e.url)).map((e) => e.url);
-      if (p.entries.length > 0 && entries.length === 0) continue;
+      const list = p.count !== null;
+      if (list && entries.length === 0) continue;
       const r = await window.nusic.commands.dispatch({
         id: 'downloads.start',
         args: {
           url: p.url,
-          ...(p.entries.length > 0 ? { entries } : {}),
+          ...(list ? { entries } : {}),
           options: {
             ...options,
             // "New" makes one per playlist link, named after it; a single song joins none.
             playlist:
-              playlist === 'none' || (playlist === 'new' && p.entries.length === 0)
+              playlist === 'none' || (playlist === 'new' && !list)
                 ? null
                 : playlist === 'new'
                   ? { name: p.title.slice(0, PLAYLIST_NAME_MAX) }
