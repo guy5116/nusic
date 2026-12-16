@@ -35,7 +35,7 @@ Every exit criterion in a phase file starts with one label.
 
 - Render DSP paths (EQ, limiter, normalization, crossfade curves, gapless scheduling) through an `OfflineAudioContext` and assert on the samples.
 - For the live engine, an analyser or worklet tap reports levels and timing to the test.
-- "No audible gap" is asserted as: a continuous sine split across two files shows no discontinuity above a threshold and a boundary gap under 5 ms.
+- "No audible gap" is asserted as: a continuous sine split across two files shows, at the seam, a shift under 5 ms and no residual above 10% of the amplitude. Both are found by least-squares fitting the sine's phase on each side of the seam (method: `spikes/s2/page/analysis.mjs`).
 - Listening quality itself is `[manual]`.
 
 ## 5. Fixtures
@@ -76,6 +76,6 @@ Reference machine: a 6–8-core desktop CPU with an SSD. Record measurements in 
 | Scan pass 1 (tags only, SSD) | ≥ 300 files/s; the 2,000-track CI fixture in ≤ 10 s including process start |
 | Idle CPU while playing, no visualizer | < 2% of one core |
 | Memory, all processes, 20,000-track library, element playback | < 450 MB |
-| Decoded gapless buffers | Budgeted separately; ≤ 300 MB by default (a setting) |
-| Click → audio, element deck | < 150 ms |
-| Click → audio at the start of a gapless run | Per ADR-008; target ≤ 700 ms worst case |
+| Decoded gapless buffers | Current + next track only; ≤ 300 MB by default (a setting; ADR-008) |
+| Click → audio, element deck | < 150 ms from the command to the first frame rendered by the graph (worklet tap). Record `ctx.outputLatency` separately: device latency is outside Nusic's control (PipeWire's Pulse server reports 230–260 ms) |
+| Click → audio at the start of a gapless run | Same as the element deck; the click never waits for a decode (ADR-008) |

@@ -49,7 +49,7 @@ Nusic owns everything after yt-dlp exits.
 6. **Write tags** through `TagWriter` (ADR-009; proposed implementation: taglib-wasm): title, artists, album, album artist, track and disc numbers with totals, year, genres, front cover, and a `NUSIC_SOURCE` custom field with the source URL (a setting can turn the source field off). Multiple artists and genres are stored as separate values, each format in its native way. MP3 gets an ID3v2 tag in the version set by `tags.id3v2Version` (default 2.4) and no ID3v1.
 7. **File** it with the naming template (naming.md), index it, clean staging.
 
-Format options: **MP3 V0** (default) or **Original** (best available stream, no re-encode). The UI explains that converting YouTube's Opus or AAC to MP3 loses a little quality and costs space, and offers V2 and 320 kbps as alternatives. A source that is already MP3 is copied, not re-encoded.
+Format options: **MP3 V0** (default) or **Original** (best available stream, no re-encode). The UI explains that converting YouTube's Opus or AAC to MP3 loses a little quality and costs space, and offers V2 and 320 kbps as alternatives. A source that is already MP3 is copied, not re-encoded. Encodes keep their gapless metadata: MP3 output keeps ffmpeg's Xing/LAME header (never `-write_xing 0`), and M4A keeps its edit list. Chromium trims encoder delay from these, and Nusic does not (ADR-008).
 
 ## 2.5 Import UX
 

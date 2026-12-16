@@ -6,9 +6,9 @@ Read with: architecture.md §7, data-model.md, security.md §8, ADR-008 and ADR-
 
 ## 4.1 Engine v2: gapless and crossfade
 
-- Implement the gapless strategy chosen in ADR-008. Fixed rules regardless of strategy (architecture.md §7): both sides of a gapless boundary are scheduled on the audio clock; decoded buffers respect the memory cap; over the cap, fall back to a short crossfade handoff.
+- Implement ADR-008: element first, background `decodeAudioData` of the current and next track, cross-correlation-aligned element → buffer handoff mid-track, then buffer → buffer boundaries scheduled on the audio clock. Decoded buffers respect the memory cap (current + next only); over the cap, fall back to a short crossfade.
 - A **gapless run** is consecutive tracks of the same album in order (setting: always attempt).
-- Trim encoder delay and padding from LAME/iTunSMPB information only if spike S2 showed Chromium does not already do it.
+- Do not trim encoder delay or padding: `decodeAudioData` already does it for MP3 (Xing/LAME), MP4 (edit list), Opus and Vorbis (ADR-008).
 - **Crossfade** 0–12 s, equal-power. Album-aware: off between consecutive tracks of one album.
 - **Skip silence** at track boundaries uses the analyzer's offsets at playback time only; files are untouched.
 - OS media controls keep working during buffer playback (ADR-007).
@@ -74,7 +74,9 @@ Each check produces a list and a previewed, undoable batch fix:
 
 ## Exit criteria
 
-- [ ] `[auto]` A generated continuous sine split across two files plays through a gapless boundary with a measured gap under 5 ms (rendered through an `OfflineAudioContext` or an analyser tap; testing.md §4).
+- [ ] `[auto]` A generated continuous sine split across two files plays through a gapless boundary with a measured gap under 5 ms for WAV, FLAC, MP3 (Xing/LAME), M4A (edit list), Ogg Vorbis and Opus, rendered through an `OfflineAudioContext` at 44.1 and 48 kHz (phase fit on both sides of the seam; testing.md §4).
+- [ ] `[auto]` In the e2e flavor, the element → buffer handoff on a noise fixture lands within ±1 frame of the element's position, measured on the worklet tap.
+- [ ] `[auto]` A play command at the start of a gapless run never waits on `decodeAudioData`: click → audio matches the element deck's budget (testing.md §8).
 - [ ] `[auto]` A +12 dB EQ boost never clips at the output (auto-preamp plus limiter, measured).
 - [ ] `[auto]` Decoded-buffer memory stays under the cap across a 20-track album run.
 - [ ] `[auto]` One analysis pass yields loudness, silence offsets and peaks; a hostile playlist-as-audio fixture is rejected before ffmpeg runs.

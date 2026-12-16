@@ -170,12 +170,20 @@ interface Deck {
 ```
 
 - **MediaElementDeck:** `<audio>` → `MediaElementAudioSourceNode`. Streams, starts fast, supports pitch-preserving speed. Its timing is not on the audio clock.
-- **BufferDeck:** `fetch` + `decodeAudioData` → `AudioBufferSourceNode`. Sample-accurate start. Costs memory: seconds × sample rate × channels × 4 bytes (a 5-minute stereo track at 48 kHz is about 115 MB).
+- **BufferDeck:** `fetch` + `decodeAudioData` → `AudioBufferSourceNode`. Sample-accurate start. `decodeAudioData` resamples to the context rate and already trims encoder delay and padding from MP3 (Xing/LAME), MP4 (edit list), Opus and Vorbis (ADR-008). Costs memory at the context rate: seconds × rate × channels × 4 bytes (23.0 MB per stereo minute at 48 kHz; a 5-minute track is 115 MB).
 
 Rules that follow from this:
 
-- A gapless boundary needs **both** tracks on BufferDecks, scheduled on the audio clock (`next.start(prevStart + prevDuration)`). How the first track of a run gets onto a BufferDeck is decided by spike S2 (ADR-008): hand off from the element after a background decode, decode first, or streaming decode with WebCodecs and an AudioWorklet.
-- Decoded buffers are capped (default 300 MB, a setting). Over the cap, fall back to element-to-element handoff with a short crossfade.
+- A gapless boundary needs **both** tracks on BufferDecks, scheduled on the audio clock (`next.start(prevStart + prevDuration)`).
+- **Getting the first track of a run onto a BufferDeck (ADR-008).** Playback always starts on the MediaElementDeck. If the track starts a gapless run and current + next fit the cap, the engine decodes the current track, then the next, in the background. When the current buffer is ready, it hands off from element to buffer mid-track:
+  - Capture 2048 frames of the element deck's output through an AudioWorklet tap that reports `currentFrame`.
+  - Locate them in the decoded buffer by normalized cross-correlation (±20 ms around the `el.currentTime` estimate; accept a peak ≥ 0.9, otherwise retry on a later window).
+  - Start the BufferDeck at a scheduled time T at the matched offset, and ramp element out and buffer in over 10 ms at T.
+
+  The element clock alone is 1–3 ms off, which is not good enough. If no handoff succeeds by 2 s before the end, the boundary uses the crossfade fallback.
+- Decoded buffers: at most the current and the next track, budgeted before decoding as duration × context rate × channels × 4 bytes and capped (default 300 MB, a setting). A buffer is released when its track ends. Over the cap, skip the handoff and fall back to a short crossfade.
+- Nusic does not trim encoder delay or padding itself. Files without gapless metadata (MP3 without a Xing/LAME tag, MP4 without an edit list) play with their codec priming (23–30 ms).
+- AudioWorklet modules are bundled files served from `nusic-app://`; the engine CSP (`script-src 'self'`) blocks `blob:` worklets.
 - Speed other than 1× with pitch preservation forces the MediaElementDeck and disables gapless for that session.
 - Volume uses a perceptual curve (gain = v³). No instant jump larger than 6 dB.
 - The preview deck (review-queue and Find-music clips) ducks the main mix; it never enters the queue.
