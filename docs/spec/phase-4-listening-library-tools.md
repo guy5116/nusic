@@ -44,7 +44,7 @@ Read with: architecture.md §7, data-model.md, security.md §8, ADR-008 and ADR-
 ## 4.6 Metadata editor and auto-tag
 
 - Single and bulk edits with a diff preview, "apply to whole album", case fixer, tags from filename, filename from tags.
-- Writes go through `TagWriter`: atomic, preserving frames Nusic doesn't understand, recorded in the undo log with the previous tag block.
+- Writes go through `TagWriter` (ADR-009). They are atomic, preserve frames Nusic doesn't understand, and keep an existing ID3v2 tag's version. Each write goes into the undo log with a snapshot of the previous tags.
 - Editing tags on watched-root files is an explicit action and says which files will change.
 - **Auto-tag** (opt-in): MusicBrainz lookup; AcoustID fingerprints through fpcalc for unknown files. Always proposed as a diff. Release choice follows the rule in phase-2-downloads.md §2.4.
 
@@ -79,7 +79,7 @@ Each check produces a list and a previewed, undoable batch fix:
 - [ ] `[auto]` Decoded-buffer memory stays under the cap across a 20-track album run.
 - [ ] `[auto]` One analysis pass yields loudness, silence offsets and peaks; a hostile playlist-as-audio fixture is rejected before ffmpeg runs.
 - [ ] `[auto]` Smart playlists update when play counts change; rule compilation is parameterized (injection fixture).
-- [ ] `[auto]` A forced kill during a tag write never corrupts the file (fault injection); undo restores the previous tags byte-for-byte.
+- [ ] `[auto]` A forced kill during a tag write never corrupts the file (fault injection); undo restores every previous tag value and picture exactly, leaves frames Nusic never wrote untouched, and leaves the audio packets unchanged (padding and text encodings may differ).
 - [ ] `[auto]` Speed ≠ 1× switches to the element deck and back without losing position.
 - [ ] `[local]` Analysis of the 20,000-track fixture runs in the background without breaking the idle-CPU budget for playback; throughput recorded.
 - [ ] `[manual]` Listening check: no audible gap on a real gapless album; crossfade and normalization sound right; device switching applies the right EQ.

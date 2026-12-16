@@ -53,6 +53,7 @@ Things that behave differently per OS, plus packaging and CI. Items marked *(ver
 - **Paths:** the sanitizer handles reserved names and trailing dots; warn near the 240-character limit.
 - **Window material:** Mica and Acrylic through `backgroundMaterial` on Windows 11 only.
 - **Child processes:** `windowsHide: true`; kill trees with `taskkill /T /F`.
+- **Tag writes:** replacing a file that another program holds open fails; the tagger retries for 2 s, then reports it. With taglib-wasm (proposed, ADR-009), UNC paths and drives mounted after the tagger started are outside its WASI preopens; those writes use buffer mode, up to 128 MB.
 
 ## macOS (best effort)
 

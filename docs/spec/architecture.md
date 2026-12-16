@@ -12,8 +12,8 @@
 ┌───▼──────┐  ┌────▼───────┐  ┌────▼──────────────┐ ┌──▼─────────┐ ┌──▼──────────────┐
 │ UI       │  │ Mini player│  │ Engine (hidden)   │ │ Tasks      │ │ utilityProcess  │
 │ renderer │  │ renderer   │  │ Web Audio graph,  │ │ (hidden,   │ │ scanner,        │
-│  └ viz   │◄─┼─ state + ──┼──┤ decks, EQ,        │ │ on demand) │ │ analyzer        │
-│ (iframe) │  │ audio data │  │ analysers         │ │ image work │ │                 │
+│  └ viz   │◄─┼─ state + ──┼──┤ decks, EQ,        │ │ on demand) │ │ analyzer,       │
+│ (iframe) │  │ audio data │  │ analysers         │ │ image work │ │ tagger          │
 └──────────┘  └────────────┘  └───────────────────┘ └────────────┘ └─────────────────┘
 ```
 
@@ -25,6 +25,7 @@
 | Tasks | Hidden sandboxed renderer created on demand and destroyed after 60 s idle. Decodes and resizes images (`createImageBitmap` + `OffscreenCanvas` in a Worker) and extracts palettes. | Low |
 | Utility: scanner | Walks folders, parses tags with music-metadata, returns batches. | Medium (no Electron APIs) |
 | Utility: analyzer | Drives ffmpeg for loudness, silence and waveform peaks. | Medium |
+| Utility: tagger | Reads and writes tags behind `TagWriter` (ADR-009; proposed implementation: taglib-wasm). Started on demand, closed after 60 s idle. | Medium (no Electron APIs) |
 | Viz frame | `nusic-viz://` iframe for Butterchurn. No preload, no IPC. | Untrusted |
 
 Rules:
@@ -254,13 +255,13 @@ nusic/
 │  │  ├─ player/              # queue state, session persistence, media controls
 │  │  ├─ downloads/           # scheduler, state machine, runner, pipeline steps
 │  │  ├─ import/              # source adapters, sessions, matcher
-│  │  ├─ tags/                # TagWriter interface + implementation (ADR-009)
+│  │  ├─ tags/                # TagWriter interface + the client that drives the tagger utility (ADR-009)
 │  │  ├─ tools/               # managed binaries: install, verify, update, rollback
 │  │  ├─ net/                 # the only HTTP client: allowlist, timeouts, activity log
 │  │  ├─ services/            # musicbrainz, coverart, lrclib, scrobblers, discord
 │  │  ├─ remote/              # LAN remote server (Phase 5)
 │  │  └─ util/                # paths, sanitize, logger, result types
-│  ├─ utility/                # scanner.ts, analyzer.ts
+│  ├─ utility/                # scanner.ts, analyzer.ts, tagger.ts
 │  ├─ preload/                # ui.ts, engine.ts, tasks.ts (separate, minimal)
 │  ├─ engine/                 # audio engine, no React
 │  ├─ tasks/                  # image worker page

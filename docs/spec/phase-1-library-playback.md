@@ -8,7 +8,7 @@ Read with: architecture.md (§7 engine, §8 queue, §11 text), data-model.md, ke
 
 - Add and remove library folders. Modes: `watched` (existing folders Nusic indexes but never reorganizes) and `managed` (where downloads go and Nusic organizes files; default `~/Music/Nusic`).
 - Roots may not overlap or nest. Compare by `realpath`. Follow symlinks inside a root only when the target stays inside it; detect loops.
-- Scanner (utility process): walk → filter by extension and magic bytes → parse tags with music-metadata → batches of 500 to main.
+- Scanner (utility process): walk → filter by extension and magic bytes → parse tags with music-metadata → batches of 500 to main. It skips `.nusic-tmp-*` files left by an interrupted tag write and deletes any older than one hour (ADR-009).
   - Pass 1 reads tags and technical info only (`skipCovers`), so the library becomes browsable fast.
   - Pass 2 extracts embedded cover bytes (1.2).
 - Incremental rescans compare `(size, mtime_ms)` with a 2-second tolerance (some filesystems round timestamps).

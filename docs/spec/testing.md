@@ -44,7 +44,7 @@ All generated; nothing copyrighted is committed.
 
 | Fixture | Made by | Contents |
 |---|---|---|
-| Audio set | `npm run gen:fixtures` | Short sine and noise clips in MP3 (CBR, VBR with and without a Xing header), M4A, Opus, Ogg Vorbis, FLAC, WAV, with tags and embedded art; a sine split across two files for gapless tests |
+| Audio set | `npm run gen:fixtures` | Short sine and noise clips in MP3 (CBR, VBR with and without a Xing header), M4A, Opus, Ogg Vorbis, FLAC, WAV, with tags and embedded art; data Nusic never writes, for preservation tests (TXXX, PRIV, an experimental ID3 frame, an iTunes freeform atom, a FLAC APPLICATION block, a custom Vorbis comment); an M4A with `moov` before `mdat`; an ID3v2.3 MP3; a sine split across two files for gapless tests |
 | Library | `npm run gen:library -- --tracks N` | N tiny tagged files with realistic variety: multi-disc albums, compilations, featured artists, non-Latin titles (CJK, Cyrillic, Arabic), missing tags, duplicate titles. CI uses 2,000; local perf runs use 20,000 and 50,000 |
 | Hostile inputs | `npm run gen:fixtures` | Titles and tags with path traversal, reserved names, HTML, 300+ characters, RTL overrides; oversized and corrupt cover images; a playlist file disguised as audio; a zip-slip theme pack; a theme that tries to hide a security prompt; injection URLs; malicious deep links; M3U files pointing outside the library |
 | Fake tools | `tests/fixtures/fake-tools/` | Scripts that replay captured yt-dlp and ffmpeg output for each success and error path |
