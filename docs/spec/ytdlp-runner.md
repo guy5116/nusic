@@ -63,6 +63,7 @@ const args = [
   '--progress-template', 'download:NUSIC_PROGRESS %(progress)j',
   '--progress-template', 'postprocess:NUSIC_PP %(progress)j',
   '--print', 'after_move:NUSIC_DONE %(.{id,title,track,artist,artists,album,album_artist,album_artists,track_number,disc_number,genre,genres,release_year,release_date,duration,channel,channel_id,uploader,webpage_url,filepath})j', // ADR-124
+  '--no-quiet',                                                   // undoes --print's --quiet: size-cap and filter skips get printed (ADR-146)
   '--', url,                                                      // already validated: new URL(), http(s), screened
 ];
 spawn(tools.ytdlp, args, { shell: false, windowsHide: true, cwd: stagingDir, env: toolEnv(), detached: isPosix });
@@ -75,7 +76,7 @@ Notes:
 - Remote components stay disabled (yt-dlp's default). Official binaries include the challenge-solver scripts; with a system yt-dlp, Diagnostics checks for the "no supported JavaScript runtime" and "challenge solving failed" warnings.
 - If the user chose a system Node instead of Deno, pass `--no-js-runtimes --js-runtimes node:<path>`.
 - With `--split-chapters`, yt-dlp may keep the unsplit file; the pipeline deletes it. Chapter titles come from the resolve JSON, not from file names.
-- Parse stdout and stderr line by line. Sentinel prefixes (`NUSIC_PROGRESS`, `NUSIC_PP`, `NUSIC_DONE`) are unambiguous; every other line goes to the job log, redacted. `NUSIC_PP` lines arrive on stderr, the others on stdout (ADR-101).
+- Parse stdout and stderr line by line. Sentinel prefixes (`NUSIC_PROGRESS`, `NUSIC_PP`, `NUSIC_DONE`) are unambiguous; every other line goes to the job log, redacted. With `--no-quiet`, all three and yt-dlp's own `[download]` lines arrive on stdout, warnings and errors on stderr; nothing may rely on an order between the two pipes (ADR-101, ADR-146).
 - Do not use the YouTube Music search URL (`…/search?q=…#songs`) for candidates: yt-dlp's flat entries for it carry only `id` and `title` (ADR-012). `music.youtube.com` links are still resolved and downloaded as usual.
 - `youtubetab:skip=webpage` skips the client-config page, so a search costs one request. If searches start failing, drop it before anything else.
 - Don't use `--playlist-end`: it is a deprecated alias that is missing from `--help`. Where a limit is needed, use `-I :N`. `ytsearch10:` already caps results.
@@ -144,6 +145,14 @@ Heuristic patterns; keep them in one module with tests built from captured outpu
 | ffmpeg or ffprobe not found | `FFMPEG_MISSING` | ffmpeg isn't installed | Install via Tools |
 | `ENOSPC` | `DISK_FULL` | Out of disk space | Pause the queue; open Storage settings |
 | Stage timeout | `TIMEOUT` | The download stalled | Retry |
+
+As built (phase-2 §2.7, ADR-145 to ADR-149):
+
+- The patterns live in `src/main/downloads/errors.ts`; the fixes per code in `fixesFor` (`src/shared/downloads.ts`). Each row has a fake yt-dlp scenario of captured or transcribed output (`tests/fixtures/fake-tools/scenarios/`, the header says which) and a test in `runner.test.ts`.
+- An `ERROR:` line decides the code, except that a warning naming its cause wins over the error it caused: a `JS_RUNTIME` or `PO_TOKEN` warning before "Requested format is not available" or a 403.
+- A fix is a button that runs a command (`downloads.retry`, `tools.update`, `nav.go` to Download tools, Diagnostics or Library folders) or something main does by itself: "Pause the source" requeues the job and the row says when it resumes; "Skip" leaves the job out of "Retry all failed", and Retry stays available. "Open Storage settings" opens Library folders until the settings UI exists (6.6). "Retry when online" is a Retry, after main has tried the job three times in all by itself (ADR-112).
+- Not built: cookies for `YT_BOT_CHECK` and `AGE_GATE` (ADR-147), "try nightly" (the yt-dlp channel setting does that), and "open source" (every failed row already links its source).
+- "Details" shows the job's redacted log as text; "Copy debug report" puts a redacted report on the clipboard (ADR-148).
 
 ## 7. Binaries
 

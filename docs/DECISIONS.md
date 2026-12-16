@@ -1306,6 +1306,48 @@ A look-up that meets a bot check or HTTP 429 pauses the site's bucket and sends 
 **Decision.** `ok.search` was captured from yt-dlp 2026.12.12 for "daft punk get lucky" (both targets) by `tests/net/find.net.test.ts` with `NUSIC_RECORD_YTDLP=1`, keeping only the fields Nusic parses (id, title, description, duration, channel, verification, live status, thumbnail URLs and widths). `botcheck.search` replays the bot-check error. The fake yt-dlp chooses search mode when a target starts `ytsearch`. The net test checks the shape of two live pages and that the top result is an art track, and prints the top eight for five queries (the `[local]` criterion).
 **Consequences.** The fixture ages; re-record it when the pinned yt-dlp changes the search output.
 
+## ADR-145 — One fix table; main applies "wait" and "skip" itself
+
+**Context.** §2.7 asks for a fix button per error code, each running a registered command. ytdlp-runner.md §6's fix column mixes buttons ("Update yt-dlp", "Install via Tools") with things main already does (2.3 pauses a site on a bot check or 429 and requeues the job) and with "Skip", which isn't a command. The renderer must know the fixes without main's patterns.
+**Decision.**
+- `fixesFor(code)` in `src/shared/downloads.ts` lists each code's fixes, the main one first. Buttons: Retry and "Raise the limit and retry" (`downloads.retry`; for `TOO_LARGE` it counts as confirmed, so the retry lifts the size cap as "Download anyway" does, ADR-113), "Update yt-dlp" (`tools.update`, for any site now, not only YouTube), "Open Download tools", "Open Diagnostics" and "Open Library folders" (`nav.go`). "Open Storage settings" opens Library folders until 6.6.
+- "Wait" is a hint with the site's resume time: on a row, that main retries by itself; on an import card, when to look up again. Main keeps listing a paused site in the queue state with nothing queued, so a card can say so, and publishes the queue when a site pauses.
+- "Skip" (unavailable, geo-blocked, age-gated, members-only, live) leaves the job out of "Retry all failed" with a hint saying so. Retry on the row still works.
+- Every row also offers a plain Retry when the table has none, as before. A card's Retry is "Look up again". The sites list (`EXTRACTORS`, `sourceOf`) moved to `src/shared/import.ts` so the card can name its site; `src/main/net/services.ts` re-exports it.
+**Consequences.** The table is code, tested per row against a fake scenario (`runner.test.ts`). A new code needs a row there or it gets no button beyond Retry.
+
+## ADR-146 — Downloads run with `--no-quiet`
+
+**Context.** `--print` implies `--quiet`, which hides yt-dlp's "File is larger than max-filesize" and the match filter's "does not pass filter" lines. A run skipped for either exits 0 with nothing printed, so `TOO_LARGE` and `LIVE` could never be mapped. Checked in yt-dlp 2026.12.06's source and against a local server: `--no-quiet` after `--print` keeps the `NUSIC_*` templates and the `--print` line, and prints yt-dlp's `[download]` and `[info]` lines to stdout.
+**Decision.** Download runs pass `--no-quiet` after `--print`. The extra stdout lines are logged as any other line. The flag is checked against the pinned binary's `--help` like the rest (`ytdlp-flags.ts`).
+**Consequences.** Job logs are longer (a few lines per run), still capped at 200. `NUSIC_PP` now arrives on stdout; the runner never relied on its pipe.
+
+## ADR-147 — No cookies in 2.7
+
+**Context.** ytdlp-runner.md §6 offers "optional cookies with warning" for `YT_BOT_CHECK` and `AGE_GATE`, and §4 describes per-job `--cookies-from-browser`. Building it means a per-job opt-in, a warning, browser-profile discovery and passing the keyring's environment, all security-relevant, for a fix §2.7 lists only by example.
+**Decision.** Not built in 2.7. Age-gated items are skipped; a bot check waits and offers "Update yt-dlp". The debug report and logs still treat any cookie text as secret.
+**Consequences.** For the maintainer: decide whether cookies come later (and in which milestone). Until then, age-restricted items can't be downloaded.
+
+## ADR-148 — The debug report: built by main, on the clipboard, never sent
+
+**Context.** §2.7: "Copy debug report" produces a redacted bundle with app and tool versions, the job's sanitized arguments and the last 200 log lines. The job log kept 200 lines; arguments weren't kept. A failed look-up has no job.
+**Decision.**
+- Each job keeps its latest run's last 200 redacted lines and its yt-dlp command lines (the resolve and the download, at most 10), redacted, in `download_jobs.log_tail` as `{lines, commands}`. Logs written before (a plain array) still read. No migration.
+- A failed look-up's lines and command are kept in main's memory by link (the 100 newest), dropped when the link is looked up again and works.
+- `downloads.copyReport` takes a job ID or a card's link. Main builds the report (`src/main/downloads/report.ts`), runs it through `redact()` once more as a whole, and writes it to the clipboard itself; the renderer never receives the text. A notice says it was copied and asks the user to read it before sharing it. Nothing is sent anywhere. Saving to a file is left out: the clipboard covers pasting into an issue.
+- The report is English, not translated: it is for a bug report.
+- "Details" (was "Log") shows the job's or the look-up's redacted lines as text in a `<pre>`, with "Copy debug report" under them.
+**Consequences.** A retried job's report shows its latest run only. Look-up traces are lost on restart, as the cards are.
+
+## ADR-149 — What redaction strips, and how the fixtures were made
+
+**Context.** §2.7 and security.md: home paths become `~`; cookies, tokens, auth headers and cookie-file paths go; non-public URLs lose their query; the user's name goes from paths.
+**Decision.**
+- `redact()` (`src/main/util/logger.ts`, used by the log file, job logs and the report) also strips: auth-like `X-…` headers (`X-Goog-Visitor-Id`, `X-Youtube-Identity-Token`, …), Google's cookie names written bare (`SAPISID=…`, `__Secure-3PSID=…`), Netscape cookie-file lines, `visitor_data` and `data_sync_id`, a `--cookies` value that is a path, any path containing "cookie", userinfo in URLs, and the query and fragment of any URL whose host isn't one of the import sites (whose query is the video ID). The home folder is matched with either separator and, on Windows, any case; the user name is replaced as a path segment anywhere (another drive, `/run/media/<user>`, an 8.3 short name).
+- Tested with a hostile log fixture (`tests/fixtures/hostile.ts`) through `redact()` and through the whole report.
+- The fake yt-dlp's scenarios say in their header whether they were captured from yt-dlp 2026.12.06 against a local server (429, 403, offline, disk full, missing ffmpeg, size cap) or transcribed from yt-dlp's source where only YouTube produces the message (bot check, session limit, JS runtime, PO token, no format, geo, age, members-only, upcoming stream).
+**Consequences.** A user name that is also a common word ("music") disappears from paths in logs; that costs readability, not safety. Transcribed messages may drift from what YouTube shows; `test:net` doesn't cover them, because triggering them on purpose is not acceptable.
+
 ## ADR-150 — Playlist files are read in a parser utility process, one per file
 
 **Context.** §3.1 imports files from other apps and from the web: CSV, JSON, XML and text, any of which may be hostile (security.md threats 17 and 19). CLAUDE.md says untrusted bytes are never decoded in main; the spec doesn't say whether text counts. No XML or CSV library is approved (rule 8).
