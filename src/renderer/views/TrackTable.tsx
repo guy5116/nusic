@@ -251,8 +251,6 @@ export function TrackTable({
       } else if (!mod) changeSelection(select(sel, ids, i, 'replace'));
       focusRow(i);
     };
-    const targets = (): number[] =>
-      sel.keys.size > 0 ? selectedIds(sel, ids) : actionTarget(sel, ids, f);
     switch (e.key) {
       case 'ArrowDown':
         move(f + 1);
@@ -292,9 +290,9 @@ export function TrackTable({
       // keybindings.md: Q adds the selection to the queue, Shift+Q plays it next.
       case 'q':
       case 'Q':
-        if (mod || e.altKey) return;
-        if (e.shiftKey) playNext(targets(), 'keybinding');
-        else addToQueue(targets(), 'keybinding');
+        if (mod || e.altKey || sel.keys.size === 0) return;
+        if (e.shiftKey) playNext(selectedIds(sel, ids), 'keybinding');
+        else addToQueue(selectedIds(sel, ids), 'keybinding');
         break;
       case 'ContextMenu':
       case 'F10': {

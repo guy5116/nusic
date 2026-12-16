@@ -315,9 +315,10 @@ function QueueList({
     if (key === undefined) return [];
     return selected.has(key) ? [...selected].slice(0, 1000) : [key];
   };
-  const remove = (index: number): void => {
-    const keys = targets(index);
-    if (keys.length > 0) runCommand('queue.remove', { keys }, 'keybinding');
+  /** keybindings.md: Delete removes the selection. */
+  const remove = (): void => {
+    if (selected.size === 0) return;
+    runCommand('queue.remove', { keys: [...selected].slice(0, 1000) }, 'keybinding');
     setSelected(new Set());
   };
   /** Alt+↑/↓ and the menu: move the entries one place, keeping focus on them. */
@@ -353,7 +354,8 @@ function QueueList({
         id: 'remove',
         label: t('cmd.queue.remove'),
         run: () => {
-          remove(index);
+          runCommand('queue.remove', { keys: targets(index) });
+          setSelected(new Set());
         },
       },
     ]);
@@ -408,8 +410,7 @@ function QueueList({
     else if (e.key === 'PageUp') move(focus - page);
     else if (e.key === 'Home') move(0);
     else if (e.key === 'End') move(total - 1);
-    // keybindings.md: Delete removes the selection.
-    else if (e.key === 'Delete') remove(focus);
+    else if (e.key === 'Delete') remove();
     else if (e.key === 'ContextMenu' || (e.key === 'F10' && e.shiftKey)) {
       const el = grid.current?.querySelector(`[data-index="${String(focus)}"]`);
       if (el) openMenu(focus, pointIn(el));
