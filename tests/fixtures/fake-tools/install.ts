@@ -23,6 +23,12 @@ const WINDOWS = process.platform === 'win32';
 const exe = (name: string): string => (WINDOWS ? `${name}.exe` : name);
 /** What the fake "downloads": a generated tone with its own tags and cover (testing.md §5). */
 export const FAKE_AUDIO = join(here, '../generated/audio/sine-vbr-xing.mp3');
+/** The Original format's files, and the thumbnail: an 800×600 JPEG, so the cover is cropped. */
+const FAKE_OTHER = {
+  'audio.opus': 'sine.opus',
+  'audio.m4a': 'sine.m4a',
+  'thumb.jpg': 'cover.jpg',
+};
 export const FAKE_VERSION = '2026.12.12';
 
 let compiled: string | undefined;
@@ -53,6 +59,8 @@ export function fakeTree(dir: string): string {
   writeFileSync(join(dir, 'yt-dlp.node'), process.execPath);
   cpSync(join(here, 'scenarios'), join(dir, 'scenarios'), { recursive: true });
   copyFileSync(FAKE_AUDIO, join(dir, 'audio.mp3'));
+  for (const [name, fixture] of Object.entries(FAKE_OTHER))
+    copyFileSync(join(here, '../generated/audio', fixture), join(dir, name));
   return launcher;
 }
 
@@ -122,4 +130,11 @@ export async function provideFfmpeg(userData: string): Promise<void> {
       for (const b of ['ffmpeg', 'ffprobe']) copyFileSync(join(dir, exe(b)), join(root, exe(b)));
     },
   );
+}
+
+/** Runs the test ffmpeg (testFfmpegDir) and returns what it printed: fixtures and checks only. */
+export function ffmpegSync(args: readonly string[]): string {
+  const dir = testFfmpegDir();
+  if (!dir) throw new Error('these tests need ffmpeg (set NUSIC_TEST_FFMPEG_DIR)');
+  return execFileSync(join(dir, exe('ffmpeg')), args, { encoding: 'utf8' });
 }

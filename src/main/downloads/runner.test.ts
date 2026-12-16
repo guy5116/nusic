@@ -3,17 +3,13 @@
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { parseFile } from 'music-metadata';
 import { describe, expect, it, vi } from 'vitest';
-import { fakeTree, FAKE_AUDIO, testFfmpegDir } from '../../../tests/fixtures/fake-tools/install';
+import { fakeTree, testFfmpegDir } from '../../../tests/fixtures/fake-tools/install';
 import { toolEnv } from '../tools/env';
-import { downloadUrl, resolveUrl, tagMp3, TIMEOUTS, type Timeouts } from './runner';
+import { downloadUrl, resolveUrl, TIMEOUTS, type Timeouts } from './runner';
 import { downloadArgs, resolveArgs } from './ytdlp';
 
 const ffmpegDir = testFfmpegDir();
-const FFMPEG = ffmpegDir
-  ? join(ffmpegDir, process.platform === 'win32' ? 'ffmpeg.exe' : 'ffmpeg')
-  : '';
 
 function setup(): {
   exe: string;
@@ -35,7 +31,10 @@ function setup(): {
     exe,
     staging,
     ctx: { cwd: staging, env, signal: ac.signal },
-    args: (url) => ({ resolve: resolveArgs(o, url), download: downloadArgs(o, url) }),
+    args: (url) => ({
+      resolve: resolveArgs(o, url),
+      download: downloadArgs({ ...o, format: 'mp3', mp3Quality: 'v0' }, url),
+    }),
     log: () =>
       readFileSync(join(dir, 'toolhome', 'fake-yt-dlp.log'), 'utf8')
         .trim()
@@ -178,36 +177,5 @@ describe('downloads runner (fake yt-dlp)', () => {
     await vi.waitFor(() => {
       for (const pid of pids) expect(alive(pid)).toBe(false);
     });
-  });
-});
-
-describe.skipIf(!ffmpegDir)('tagMp3 (real ffmpeg)', () => {
-  it('replaces the tags and keeps the audio frames and the Xing/LAME header', async () => {
-    const s = setup();
-    const out = join(s.staging, 'tagged.mp3');
-    const title = 'Hostile <script>"/../x" ✓';
-    const r = await tagMp3(FFMPEG, FAKE_AUDIO, out, { title, artist: 'Ärtist, Two' }, s.ctx);
-    expect(r).toEqual({ ok: true, value: undefined });
-    const before = await parseFile(FAKE_AUDIO, { duration: true });
-    const after = await parseFile(out, { duration: true });
-    expect(after.common.title).toBe(title);
-    expect(after.common.artist).toBe('Ärtist, Two');
-    expect(after.common.album).toBeUndefined();
-    expect(after.common.picture).toBeUndefined();
-    expect(after.format.tagTypes).toEqual(['ID3v2.4']);
-    expect(after.format.duration).toBeCloseTo(before.format.duration ?? 0, 3);
-    expect(readFileSync(out).includes(Buffer.from('Xing'))).toBe(true);
-  });
-
-  it('fails cleanly on a file that is not MP3', async () => {
-    const s = setup();
-    const r = await tagMp3(
-      FFMPEG,
-      s.exe,
-      join(s.staging, 'x.mp3'),
-      { title: 't', artist: 'a' },
-      s.ctx,
-    );
-    expect(r.ok ? null : r.error.code).toBe('TAGGING_FAILED');
   });
 });

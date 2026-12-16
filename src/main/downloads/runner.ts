@@ -44,7 +44,7 @@ interface Run {
   done: Promise<{ code: number | null; ending: Ending }>;
 }
 
-function runTool(
+export function runTool(
   exe: string,
   args: readonly string[],
   ctx: RunContext & { totalMs: number; onLine: (line: string, stream: 'out' | 'err') => void },
@@ -122,7 +122,7 @@ function runTool(
   };
 }
 
-const ENDINGS: Record<Exclude<Ending, 'exit'>, AppError> = {
+export const ENDINGS: Record<Exclude<Ending, 'exit'>, AppError> = {
   timeout: { code: 'TIMEOUT', messageKey: 'error.download.timeout' },
   canceled: { code: 'CANCELED', messageKey: 'error.download.canceled' },
   overflow: { code: 'DOWNLOAD_FAILED', messageKey: 'error.download.failed' },
@@ -132,7 +132,7 @@ const ENDINGS: Record<Exclude<Ending, 'exit'>, AppError> = {
 const fail = (e: AppError): Result<never> => ({ ok: false, error: e });
 
 /** Plain output goes to the log, redacted by the logger and cut short. */
-const logLine = (tool: string, line: string): void => {
+export const logLine = (tool: string, line: string): void => {
   log.info(`${tool}:`, line.length > 500 ? `${line.slice(0, 500)}…` : line);
 };
 
@@ -237,72 +237,4 @@ export async function downloadUrl(
     );
   }
   return ok(done);
-}
-
-/**
- * Writes the title and artist into a copy of the MP3 (ADR-103): a stream copy, so the audio and
- * its Xing/LAME gapless header stay as they are. ffmpeg reads only local files, as MP3
- * (security.md threat 5); the old tags and any embedded picture are dropped.
- */
-export async function tagMp3(
-  ffmpeg: string,
-  input: string,
-  output: string,
-  meta: { title: string; artist: string },
-  ctx: RunContext,
-  timeoutMs = TIMEOUTS.ppMinMs,
-): Promise<Result<void>> {
-  const lines: string[] = [];
-  const run = runTool(
-    ffmpeg,
-    [
-      '-nostdin',
-      '-hide_banner',
-      '-loglevel',
-      'error',
-      '-protocol_whitelist',
-      'file,pipe',
-      '-f',
-      'mp3',
-      '-i',
-      input,
-      '-map',
-      '0:a:0',
-      '-c',
-      'copy',
-      '-map_metadata',
-      '-1',
-      '-metadata',
-      `title=${meta.title}`,
-      '-metadata',
-      `artist=${meta.artist}`,
-      '-id3v2_version',
-      '4',
-      '-write_id3v1',
-      '0',
-      '-f',
-      'mp3',
-      output,
-    ],
-    {
-      ...ctx,
-      totalMs: timeoutMs,
-      onLine: (line) => {
-        lines.push(line);
-        logLine('ffmpeg', line);
-        ctx.onLog?.(line);
-      },
-    },
-  );
-  const { code, ending } = await run.done;
-  if (ending !== 'exit') return fail(ENDINGS[ending]);
-  if (code !== 0) {
-    const e = mapToolError(lines);
-    return fail(
-      e.code === 'DOWNLOAD_FAILED'
-        ? { code: 'TAGGING_FAILED', messageKey: 'error.download.tagging' }
-        : e,
-    );
-  }
-  return ok(undefined);
 }
