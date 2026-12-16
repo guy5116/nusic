@@ -176,6 +176,7 @@ export function JobRow({
   job,
   queue = null,
   announce = false,
+  away,
 }: {
   job: DownloadJob;
   /** In the queue: the first queued job, and the drop line drawn on this row. */
@@ -185,6 +186,8 @@ export function JobRow({
    * list: virtualized rows remount on scroll, and every history error would be read out.
    */
   announce?: boolean;
+  /** A fix opened another view: the import sheet gets out of the way. */
+  away?: () => void;
 }): React.JSX.Element {
   const [remember, setRemember] = useState(false);
   const working = isWorking(job.status);
@@ -295,7 +298,7 @@ export function JobRow({
             {t('download.skip')}
           </Button>
         )}
-        <FixButtons code={code} retry={retry} />
+        <FixButtons code={code} retry={retry} {...(away ? { away } : {})} />
         {queue && queue.first !== job.id && (
           <Button
             onPress={() => {
@@ -314,7 +317,8 @@ export function JobRow({
             {t('download.cancel')}
           </Button>
         )}
-        {!working && job.status !== 'queued' && (
+        {/* A queued job with an error is waiting out a pause or a retry: its log says why. */}
+        {!working && (job.status !== 'queued' || job.error !== null) && (
           <>
             {/* Opens in the browser through the window-open handler (openExternalSafe). */}
             <a className={styles.link} href={job.url} target="_blank" rel="noreferrer">

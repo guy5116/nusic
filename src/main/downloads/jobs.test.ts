@@ -149,7 +149,7 @@ describe('the job store', () => {
 
   it('leaves out of "Retry all failed" what retrying cannot help (ADR-145)', () => {
     const { jobs } = open();
-    const [a, b] = jobs.add(urls(2));
+    const [a, b, c] = jobs.add(urls(3));
     jobs.set(a?.id ?? '', {
       status: 'failed',
       error: { code: 'GEO_BLOCKED', messageKey: 'error.download.geoBlocked' },
@@ -158,8 +158,13 @@ describe('the job store', () => {
       status: 'failed',
       error: { code: 'HTTP_403', messageKey: 'error.download.http403' },
     });
+    jobs.set(c?.id ?? '', {
+      status: 'failed',
+      error: { code: 'TOO_LARGE', messageKey: 'error.download.tooLarge' },
+    });
     expect(jobs.retryFailed().map((j) => j.url)).toEqual([b?.url]);
     expect(jobs.get(a?.id ?? '')?.status).toBe('failed');
+    expect(jobs.get(c?.id ?? '')?.status).toBe('failed');
   });
 
   it('at launch requeues work caught mid-flight, fails work caught filing, and trims history', () => {

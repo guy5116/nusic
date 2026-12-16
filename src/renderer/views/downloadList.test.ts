@@ -80,6 +80,19 @@ describe('queueLines', () => {
     expect(pacing).toContain('at most 240 requests an hour');
   });
 
+  it('leaves a paused site with nothing queued out of the ETA', () => {
+    const [eta] = queueLines(
+      q({
+        sources: [
+          { bucket: 'youtube', queued: 0, running: 0, etaS: 2 * 3600, resumeAt: 5 },
+          { bucket: 'soundcloud', queued: 3, running: 0, etaS: 2 * 60, resumeAt: null },
+        ],
+      }),
+      String,
+    );
+    expect(eta).toBe('About 2 minutes for 3 songs.');
+  });
+
   it('says why nothing moves, and when a site that asked to slow down resumes', () => {
     const lines = queueLines(
       q({

@@ -103,6 +103,14 @@ export function hostileLog(
       `TEMP is C:\\Users\\${short}\\AppData\\Local\\Temp`,
       "ERROR: [youtube] abc: Sign in to confirm you're not a bot. Use --cookies-from-browser or --cookies for the authentication.",
       'Visit https://www.youtube.com/watch?v=dQw4w9WgXcQ&list=PL1 again',
+      // URLs that don't start a word, a bare path's query, headers without an X-, and a PO
+      // token in a public link's query (found in review).
+      'redirect url=https://cdn.example.net/a?sig=MidWordSigSecret',
+      '(see https://cdn.example.net/b?sig=BracketSigSecret)',
+      'Max retries exceeded with url: /a.mp3?Signature=BarePathSigSecret',
+      'Api-Key: apiKeyHeaderSecret',
+      'Ocp-Apim-Subscription-Key: subscriptionKeySecret',
+      'GET https://www.youtube.com/watch?v=dQw4w9WgXcQ&pot=PublicPotSecret&signature=PublicSigSecret',
     ],
     secrets: [
       home,
@@ -131,6 +139,13 @@ export function hostileLog(
       `/${user}/`,
       `\\${user}\\`,
       `\\${short}\\`,
+      'MidWordSigSecret',
+      'BracketSigSecret',
+      'BarePathSigSecret',
+      'apiKeyHeaderSecret',
+      'subscriptionKeySecret',
+      'PublicPotSecret',
+      'PublicSigSecret',
     ],
     kept: [
       'https://www.youtube.com/watch?v=dQw4w9WgXcQ',

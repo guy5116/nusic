@@ -582,6 +582,8 @@ test('a bot check waits by itself and offers a newer yt-dlp', async () => {
   await expect(waiting.locator('[data-ui="fix-hint"]')).toContainText(
     'Nusic tries Internet Archive again by itself at',
   );
+  // Waiting, not failed, yet its log and report are there.
+  await expect(waiting.getByRole('button', { name: 'Details' })).toBeVisible();
   expect((await seen()).requests).toEqual([]);
   await waiting.getByRole('button', { name: 'Update yt-dlp' }).click();
   // The update asks GitHub for the latest release (no network here: the request is recorded).

@@ -5,7 +5,7 @@ import { constants, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { fakeTree, testFfmpegDir } from '../../../tests/fixtures/fake-tools/install';
-import { fixesFor } from '../../shared/downloads';
+import { fixesFor, type Fix } from '../../shared/downloads';
 import { hasKey } from '../../shared/i18n';
 import { toolEnv } from '../tools/env';
 import { downloadUrl, resolveUrl, runTool, TIMEOUTS, type Timeouts } from './runner';
@@ -208,27 +208,28 @@ describe('downloads runner (fake yt-dlp)', () => {
  * runner, as a job would meet it; TIMEOUT is the stall test above.
  */
 describe('ytdlp-runner.md §6, row by row', () => {
-  const rows: [scenario: string, code: string][] = [
-    ['botcheck', 'YT_BOT_CHECK'],
-    ['ratelimit', 'RATE_LIMITED'],
-    ['sessionlimit', 'RATE_LIMITED'],
-    ['jsruntime', 'JS_RUNTIME'],
-    ['potoken', 'PO_TOKEN'],
-    ['forbidden', 'HTTP_403'],
-    ['noformat', 'NO_FORMAT'],
-    ['unavailable', 'UNAVAILABLE'], // a resolve, below
-    ['geo', 'GEO_BLOCKED'],
-    ['agegate', 'AGE_GATE'],
-    ['members', 'MEMBERS_ONLY'],
-    ['upcoming', 'LIVE'],
-    ['toolarge', 'TOO_LARGE'],
-    ['offline', 'OFFLINE'],
-    ['noffmpeg', 'FFMPEG_MISSING'],
-    ['diskfull', 'DISK_FULL'],
+  // The fix column as built (ADR-145), the main fix first.
+  const rows: [scenario: string, code: string, fixes: Fix[]][] = [
+    ['botcheck', 'YT_BOT_CHECK', ['wait', 'update']],
+    ['ratelimit', 'RATE_LIMITED', ['wait']],
+    ['sessionlimit', 'RATE_LIMITED', ['wait']],
+    ['jsruntime', 'JS_RUNTIME', ['diagnostics', 'update']],
+    ['potoken', 'PO_TOKEN', ['update']],
+    ['forbidden', 'HTTP_403', ['update', 'retry']],
+    ['noformat', 'NO_FORMAT', ['update']],
+    ['unavailable', 'UNAVAILABLE', ['skip']], // a resolve, below
+    ['geo', 'GEO_BLOCKED', ['skip']],
+    ['agegate', 'AGE_GATE', ['skip']],
+    ['members', 'MEMBERS_ONLY', ['skip']],
+    ['upcoming', 'LIVE', ['skip']],
+    ['toolarge', 'TOO_LARGE', ['raiseLimit']],
+    ['offline', 'OFFLINE', ['retry']],
+    ['noffmpeg', 'FFMPEG_MISSING', ['tools']],
+    ['diskfull', 'DISK_FULL', ['folders']],
   ];
   it.each(rows)(
-    'nusic-%s → %s, with a message, a fix and no tool output',
-    async (scenario, code) => {
+    'nusic-%s → %s, with a message, fixes %j and no tool output',
+    async (scenario, code, fixes) => {
       const s = setup();
       const url = `https://archive.org/details/nusic-${scenario}`;
       const r =
@@ -245,7 +246,7 @@ describe('ytdlp-runner.md §6, row by row', () => {
       expect(r.error.code).toBe(code);
       expect(r.error.detail).toBeUndefined();
       expect(hasKey(r.error.messageKey)).toBe(true);
-      expect(fixesFor(code)).not.toEqual([]);
+      expect(fixesFor(code)).toEqual(fixes);
     },
   );
 });

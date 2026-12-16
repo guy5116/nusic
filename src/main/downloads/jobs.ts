@@ -358,13 +358,16 @@ export class JobStore {
 
   /**
    * Every failed job back to the queue, in one transaction; not one that retrying can't help
-   * (unavailable, blocked, members only: `skip`, ADR-145), which would only spend the budget.
+   * (unavailable, blocked, members only: `skip`, ADR-145), nor one that fails the same way until
+   * the user raises its size limit (`raiseLimit`): either would only spend the budget.
    */
   retryFailed(): JobRecord[] {
     return this.sqlite
       .transaction(() =>
         (this.q.ofStatus.all('failed') as Row[])
-          .filter((r) => !fixesFor(r.error_code ?? '').includes('skip'))
+          .filter(
+            (r) => !fixesFor(r.error_code ?? '').some((f) => f === 'skip' || f === 'raiseLimit'),
+          )
           .map((r) =>
             this.requeue(r.id, {
               keep: false,

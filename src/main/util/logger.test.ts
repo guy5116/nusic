@@ -51,4 +51,15 @@ describe('redact', () => {
     const each = lines.map(redact).join('\n');
     for (const s of secrets) expect(each).not.toContain(s);
   });
+
+  it('takes linear time on long hostile lines (security.md threat 17)', () => {
+    // Each of these took seconds when a repeat before a fixed text was unbounded.
+    const n = 64 * 1024;
+    for (const unit of ['x-', '/', '\\', '__Secure-', 'a', 'a-', 'http://', 'a.', '?&']) {
+      const line = `[info] x: ${unit.repeat(Math.ceil(n / unit.length))}`;
+      const start = performance.now();
+      redact(line);
+      expect(performance.now() - start, unit).toBeLessThan(300);
+    }
+  });
 });

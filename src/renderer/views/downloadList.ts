@@ -54,8 +54,9 @@ export function queueLines(q: QueueState, clock: (ms: number) => string): string
   const songs = q.sources.reduce((n, s) => n + s.queued + s.running, 0);
   if (songs === 0) return lines;
   if (!q.paused && !q.offline) {
-    // Sites download side by side: the slowest decides.
-    const eta = Math.max(...q.sources.map((s) => s.etaS));
+    // Sites download side by side: the slowest with songs decides. A site paused by a look-up,
+    // with nothing queued, is listed too (ADR-145) and must not lengthen the wait.
+    const eta = Math.max(...q.sources.filter((s) => s.queued + s.running > 0).map((s) => s.etaS));
     lines.push(t('download.view.eta', { count: songs, time: duration(eta) }));
   }
   for (const s of q.sources)

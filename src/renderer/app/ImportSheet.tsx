@@ -243,7 +243,7 @@ function ImportBody({ close }: { close: () => void }): React.JSX.Element {
       )}
       {job && (
         <section className={styles.job} data-ui="download-job" data-state={job.status}>
-          <JobRow job={job} announce />
+          <JobRow job={job} announce away={close} />
         </section>
       )}
       <div className={styles.actions}>

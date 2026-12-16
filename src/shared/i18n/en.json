@@ -597,7 +597,7 @@
       "needsTool": "Install {{name}} to download music.",
       "toolProblem": "{{name}} can’t be used right now. See Download tools.",
       "diskFull": "Out of disk space. Downloads are paused until you resume them.",
-      "reportCopied": "Debug report copied. It has no home folder, cookies or tokens in it; read it before you share it."
+      "reportCopied": "Debug report copied. {{app}} took out your home folder and the cookies and tokens it recognized; read it before you share it."
     },
     "lyricsLater": "Lyrics arrive with lyrics support."
   },
@@ -1051,7 +1051,6 @@
     "noLog": "Nothing was logged.",
     "copyReport": "Copy debug report",
     "fix": {
-      "retry": "Retry",
       "raiseLimit": "Raise the limit and retry",
       "update": "Update yt-dlp",
       "tools": "Open Download tools",
