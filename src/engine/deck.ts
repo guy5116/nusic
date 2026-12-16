@@ -1,25 +1,67 @@
-// MediaElementDeck (architecture.md §7): an <audio> element through a MediaElementAudioSourceNode.
-// Streams and starts fast; its timing is not on the audio clock. The Deck interface and the
-// BufferDeck arrive with gapless playback (4.1).
+// Decks (architecture.md §7). Each deck has its own gain stages before the mix:
+//
+//   source ─► trackGain ─► fade ─► mix
+//
+// `trackGain` is the per-track loudness stage (4.2's normalization sets it, ADR-222); `fade` is
+// the transport's, for crossfades and the element → buffer handoff. Two decks can sound at once
+// (a crossfade), so neither stage can live after the mix.
 import { SCHEME_MEDIA } from '../shared/constants';
 
-export class MediaElementDeck {
+export interface Deck {
+  readonly kind: 'element' | 'buffer';
+  readonly trackGain: GainNode;
+  readonly fade: GainNode;
+  readonly trackId: number | null;
+  readonly playing: boolean;
+  /** Seconds into the track. */
+  readonly position: number;
+  /** Seconds; 0 while unknown. */
+  readonly duration: number;
+  /** The position may be off by the format's seek error (ADR-018). */
+  readonly approximate: boolean;
+  /** `when` is on the AudioContext clock; only the BufferDeck honours it. */
+  play(when?: number): Promise<void>;
+  pause(): void;
+  seek(seconds: number): void;
+  onEnded(cb: () => void): void;
+}
+
+export const trackUrl = (trackId: number): string => `${SCHEME_MEDIA}://track/${String(trackId)}`;
+
+function stages(ctx: BaseAudioContext, into: AudioNode): { trackGain: GainNode; fade: GainNode } {
+  const trackGain = ctx.createGain();
+  const fade = ctx.createGain();
+  trackGain.connect(fade).connect(into);
+  return { trackGain, fade };
+}
+
+/**
+ * MediaElementDeck: an <audio> element through a MediaElementAudioSourceNode. Streams and starts
+ * fast; its timing is not on the audio clock.
+ */
+export class MediaElementDeck implements Deck {
   readonly kind = 'element';
-  readonly output: AudioNode;
+  readonly trackGain: GainNode;
+  readonly fade: GainNode;
   readonly element = new Audio();
   private current: number | null = null;
   /** The library's duration; the element's is a bitrate guess for MP3 without a Xing header. */
   private known: number | null = null;
   private attempts = 0;
-  /** The format seeks approximately (from the library), and the position follows a seek. */
-  private approximateSeek = false;
-  private seekedAway = false;
+  /** The format seeks approximately (from the library). */
+  approximateSeek = false;
+  /** The position follows a seek, or a load that started past 0 (ADR-018). */
+  seekedAway = false;
+  /** Seeks so far, and when the last one was asked for (performance.now()). */
+  seeks = 0;
+  seekedAt = 0;
 
-  constructor(ctx: AudioContext) {
+  constructor(ctx: AudioContext, into: AudioNode) {
     // Without this (and CORS on nusic-media) Web Audio hears silence.
     this.element.crossOrigin = 'anonymous';
     this.element.preload = 'auto';
-    this.output = ctx.createMediaElementSource(this.element);
+    ({ trackGain: this.trackGain, fade: this.fade } = stages(ctx, into));
+    ctx.createMediaElementSource(this.element).connect(this.trackGain);
   }
 
   get trackId(): number | null {
@@ -34,7 +76,6 @@ export class MediaElementDeck {
     return this.element.currentTime;
   }
 
-  /** The position may be off by the format's seek error (ADR-018), so it is shown as such. */
   get approximate(): boolean {
     return this.approximateSeek && this.seekedAway;
   }
@@ -56,7 +97,9 @@ export class MediaElementDeck {
     this.known = opts.durationMs ? opts.durationMs / 1000 : null;
     this.approximateSeek = opts.approximateSeek ?? false;
     this.seekedAway = (opts.startAt ?? 0) > 0;
-    if (!same) this.element.src = `${SCHEME_MEDIA}://track/${String(trackId)}`;
+    this.seeks += 1;
+    this.seekedAt = performance.now();
+    if (!same) this.element.src = trackUrl(trackId);
     // The same track again: an element whose load failed (or never got metadata) loads again,
     // since the file may be back (a drive reconnected).
     else if (this.element.error || this.element.readyState === HTMLMediaElement.HAVE_NOTHING)
@@ -90,7 +133,7 @@ export class MediaElementDeck {
    */
   private reload(): void {
     this.attempts += 1;
-    this.element.src = `${SCHEME_MEDIA}://track/${String(this.current)}?attempt=${String(this.attempts)}`;
+    this.element.src = `${trackUrl(this.current ?? 0)}?attempt=${String(this.attempts)}`;
   }
 
   pause(): void {
@@ -102,10 +145,104 @@ export class MediaElementDeck {
     const end = this.duration || Number.MAX_SAFE_INTEGER;
     const to = Math.min(Math.max(0, seconds), end);
     this.seekedAway = to > 0;
+    this.seeks += 1;
+    this.seekedAt = performance.now();
     this.element.currentTime = to;
   }
 
   onEnded(cb: () => void): void {
     this.element.addEventListener('ended', cb);
+  }
+}
+
+/**
+ * BufferDeck: a decoded AudioBuffer through AudioBufferSourceNodes, sample-accurate on the audio
+ * clock (ADR-008). Built from a buffer the transport decoded under the memory cap.
+ */
+export class BufferDeck implements Deck {
+  readonly kind = 'buffer';
+  readonly trackGain: GainNode;
+  readonly fade: GainNode;
+  readonly approximate = false;
+  private src: AudioBufferSourceNode | null = null;
+  /** Context time at which `from` plays. */
+  private t0 = 0;
+  private from = 0;
+  private ended: (() => void)[] = [];
+
+  constructor(
+    private readonly ctx: BaseAudioContext,
+    into: AudioNode,
+    readonly trackId: number,
+    readonly buffer: AudioBuffer,
+  ) {
+    ({ trackGain: this.trackGain, fade: this.fade } = stages(ctx, into));
+  }
+
+  get playing(): boolean {
+    return this.src !== null;
+  }
+
+  get duration(): number {
+    return this.buffer.duration;
+  }
+
+  get position(): number {
+    if (!this.src) return this.from;
+    return Math.min(this.duration, this.from + Math.max(0, this.ctx.currentTime - this.t0));
+  }
+
+  /** Context time at which the buffer runs out, while playing. */
+  get endsAt(): number {
+    return this.t0 + (this.duration - this.from);
+  }
+
+  /** Starts at context time `when` (now by default) from `offset` seconds into the track. */
+  play(when = this.ctx.currentTime, offset = this.from): Promise<void> {
+    this.stopSource();
+    const src = new AudioBufferSourceNode(this.ctx, { buffer: this.buffer });
+    src.connect(this.trackGain);
+    src.onended = () => {
+      if (this.src !== src) return; // stopped, not finished
+      this.src = null;
+      this.from = this.duration;
+      for (const cb of this.ended) cb();
+    };
+    this.from = Math.min(Math.max(0, offset), this.duration);
+    this.t0 = when;
+    src.start(when, this.from);
+    this.src = src;
+    return Promise.resolve();
+  }
+
+  pause(): void {
+    const at = this.position;
+    this.stopSource();
+    this.from = at;
+  }
+
+  /** A seek restarts the source at the new offset (ADR-008). */
+  seek(seconds: number): void {
+    const to = Math.min(Math.max(0, seconds), this.duration);
+    if (this.src) void this.play(this.ctx.currentTime, to);
+    else this.from = to;
+  }
+
+  onEnded(cb: () => void): void {
+    this.ended.push(cb);
+  }
+
+  /** Stops and disconnects; the transport drops its buffer. */
+  dispose(): void {
+    this.stopSource();
+    this.ended = [];
+    this.fade.disconnect();
+  }
+
+  private stopSource(): void {
+    const s = this.src;
+    this.src = null;
+    s?.stop();
+    s?.disconnect();
   }
 }

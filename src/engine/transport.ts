@@ -1,0 +1,545 @@
+// Engine v2 (phase-4 §4.1, ADR-008, ADR-220–223): plays the current track on a deck and joins it
+// to the next one by itself. Main says what plays now and what follows (`Next`); the transport
+// reports when it advanced.
+//
+// - A play always starts on a MediaElementDeck. In a gapless run that fits the memory cap, the
+//   current and then the next track are decoded behind it, and the element hands off to a
+//   BufferDeck mid-track, aligned by cross-correlation on the tap. From then on each join is
+//   buffer → buffer, `next.start(prevEnd)` on the audio clock.
+// - Crossfades and cuts start the next track on the spare element, which was preloaded.
+// - A gapless join that cannot be exact (no handoff, over the cap) is a short crossfade.
+import type { Next, PlayItem } from '../shared/player';
+import { decodedBytes, equalPower, locate, monoSlice } from './align';
+import { BufferDeck, MediaElementDeck, trackUrl, type Deck } from './deck';
+import type { Tap } from './graph';
+
+/** The crossfade a gapless join falls back to (ADR-223). */
+export const FALLBACK_SECONDS = 0.3;
+/** Frames captured for the handoff (ADR-008). */
+const CAPTURE = 2048;
+/** The element ramps out and the buffer in over this, at the handoff. */
+const HANDOFF_RAMP = 0.01;
+/** The handoff gives up this long before the end; the join then falls back. */
+const HANDOFF_DEADLINE = 2;
+/** Capture waits this long after a seek: the first MP3 frame after one decodes to silence. */
+const AFTER_SEEK_MS = 250;
+/** Search window around the element's position: ±20 ms (ADR-008), widened after a seek. */
+const WINDOW = 0.02;
+const WINDOW_MAX = 3;
+const MIN_PEAK = 0.9;
+
+export interface TransportHooks {
+  /** A discrete change: play, pause, seek, load, duration. */
+  changed: () => void;
+  /** Audio is flowing for the current track. */
+  started: () => void;
+  /** The transport joined into `next`; `item` is now that track. */
+  advanced: () => void;
+  /** The current track ended and nothing follows. */
+  ended: () => void;
+  /** The current track is unplayable. */
+  failed: () => void;
+}
+
+/** What tests read back (debug builds only expose it). */
+export interface TransportLog {
+  /** Element → buffer handoffs: audio-clock frame, buffer frame, correlation. */
+  handoffs: { frame: number; offset: number; peak: number }[];
+  /** Joins: when (context seconds), how long the fade, and the kind. */
+  joins: { at: number; fade: number; kind: Next['join'] | 'fallback'; trackId: number }[];
+  peakBytes: number;
+}
+
+const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
+
+/** Schedules `next` to start the frame `prev` runs out: a gapless join (ADR-008). */
+export function queueAfter(prev: BufferDeck, next: BufferDeck): number {
+  const at = prev.endsAt;
+  void next.play(at, 0);
+  return at;
+}
+
+export class Transport {
+  readonly elements: [MediaElementDeck, MediaElementDeck];
+  cur: Deck;
+  item: PlayItem | null = null;
+  private next: Next | null = null;
+  /** The spare element, preloaded with `next`. */
+  private spare: MediaElementDeck | null = null;
+  /** `next` on a BufferDeck, scheduled to start when `cur` runs out. */
+  private queued: BufferDeck | null = null;
+  /** Context time at which `queued` starts. */
+  private queuedAt = 0;
+  /** The deck fading out (a crossfade or the handoff ramp). */
+  private fading: Deck | null = null;
+  private fadeTimer: ReturnType<typeof setTimeout> | undefined;
+  private joinTimer: ReturnType<typeof setTimeout> | undefined;
+  /** Bumped by every load: async work from an older one stops. */
+  private gen = 0;
+  private handing = false;
+  private readonly buffers = new Map<number, AudioBuffer>();
+  private readonly decoding = new Map<number, Promise<AudioBuffer | null>>();
+  capMb = 300;
+  tap: Tap | null = null;
+  readonly log: TransportLog = { handoffs: [], joins: [], peakBytes: 0 };
+  private readonly curve = equalPower();
+
+  constructor(
+    private readonly ctx: AudioContext,
+    private readonly into: AudioNode,
+    private readonly hooks: TransportHooks,
+  ) {
+    this.elements = [new MediaElementDeck(ctx, into), new MediaElementDeck(ctx, into)];
+    this.cur = this.elements[0];
+    for (const el of this.elements) {
+      const on = (type: string, fn: () => void): void => {
+        el.element.addEventListener(type, () => {
+          if (this.cur === el) fn();
+        });
+      };
+      for (const type of ['play', 'pause', 'seeked', 'durationchange']) on(type, hooks.changed);
+      // `play` fires as soon as play() is called, even for a file that will fail to load;
+      // `playing` only once media data flows.
+      on('playing', hooks.started);
+      // The element's clock drifts from the timer's; re-aim the join as it plays.
+      on('timeupdate', () => {
+        this.arm();
+      });
+      on('ended', () => {
+        this.join(true);
+      });
+      // MEDIA_ERR_SRC_NOT_SUPPORTED covers formats Chromium cannot decode (4.4 adds a fallback).
+      on('error', hooks.failed);
+    }
+  }
+
+  get playing(): boolean {
+    return this.cur.playing;
+  }
+
+  /** Decoded buffers held, in bytes (ADR-008: current + next, under the cap). */
+  get bytes(): number {
+    let sum = 0;
+    for (const b of this.buffers.values()) sum += b.length * b.numberOfChannels * 4;
+    return sum;
+  }
+
+  get held(): number[] {
+    return [...this.buffers.keys()];
+  }
+
+  /** Main's `player.load`: this track at `startAt`, then `next`. */
+  load(item: PlayItem | null, startAt: number, play: boolean, next: Next | null): void {
+    const el = this.elements[0];
+    if (item && !this.fading && item.trackId === this.cur.trackId) {
+      // The same track: seek, or load again after a failure (MediaElementDeck.load).
+      if (this.cur instanceof MediaElementDeck) this.cur.load(item.trackId, opts(item, startAt));
+      else this.cur.seek(startAt);
+    } else {
+      this.reset();
+      this.cur = el;
+      if (item) {
+        el.load(item.trackId, opts(item, startAt));
+        this.level(el, item);
+      } else el.unload();
+    }
+    this.item = item;
+    this.setNext(next, true);
+    if (play) void this.play();
+    else this.pause();
+  }
+
+  /** Main's `player.next`, or the `next` of a load. */
+  setNext(next: Next | null, force = false): void {
+    if (!force && JSON.stringify(next) === JSON.stringify(this.next)) return;
+    this.next = next;
+    this.dropSpare();
+    this.unqueue();
+    this.prune();
+    this.prepare();
+  }
+
+  async play(): Promise<void> {
+    if (this.ctx.state !== 'running') await this.ctx.resume();
+    const deck = this.cur;
+    try {
+      await deck.play();
+    } catch (e) {
+      // A newer load aborting this play() is expected; a failed load has already fired `error`.
+      const el = deck instanceof MediaElementDeck ? deck.element : null;
+      if ((e instanceof DOMException && e.name === 'AbortError') || el?.error) return;
+      this.hooks.failed();
+      return;
+    }
+    if (deck instanceof BufferDeck) this.hooks.changed();
+    this.prepare();
+  }
+
+  pause(): void {
+    this.settle();
+    this.cur.pause();
+    this.unqueue();
+    clearTimeout(this.joinTimer);
+    if (this.cur instanceof BufferDeck) this.hooks.changed();
+  }
+
+  seek(seconds: number): void {
+    this.settle();
+    this.cur.seek(seconds);
+    this.unqueue();
+    this.prepare();
+    if (this.cur instanceof BufferDeck) this.hooks.changed();
+  }
+
+  /** Stops everything; decoded buffers for the new track survive `prune`. */
+  private reset(): void {
+    this.gen += 1;
+    clearTimeout(this.joinTimer);
+    this.settle();
+    this.unqueue();
+    this.dropSpare();
+    this.release(this.cur);
+    this.elements[0].pause();
+    this.elements[1].unload();
+  }
+
+  /**
+   * The deck's per-track gain stage (ADR-222). Loudness normalization (4.2) sets it from the
+   * item; until then every track plays at unity.
+   */
+  private level(deck: Deck, _item: PlayItem): void {
+    deck.trackGain.gain.value = 1;
+  }
+
+  /**
+   * Readies the join into `next`: preload the spare element, decode for a gapless run, hand off,
+   * queue the next buffer, and aim the timer. Safe to call again after any change.
+   */
+  private prepare(): void {
+    const n = this.next;
+    if (!n || this.fading) {
+      this.arm();
+      return;
+    }
+    if (!this.spare) {
+      const el = this.elements.find((e) => e !== this.cur) ?? null;
+      if (el) {
+        el.load(n.item.trackId, opts(n.item, n.inAt));
+        el.fade.gain.value = 0;
+        this.level(el, n.item);
+      }
+      this.spare = el;
+    }
+    if (n.join === 'gapless') void this.decodeRun(this.gen);
+    this.arm();
+  }
+
+  /**
+   * Decodes the current track, then the next, when both fit the cap; then hands off or queues.
+   * Budgeted before decoding as duration × context rate × stereo × 4 bytes (ADR-008).
+   */
+  private async decodeRun(gen: number): Promise<void> {
+    const n = this.next;
+    const cur = this.cur;
+    const item = this.item;
+    if (!n || !item || cur.trackId !== item.trackId || this.capMb <= 0) return;
+    const rate = this.ctx.sampleRate;
+    const curBytes =
+      cur instanceof BufferDeck
+        ? bytesOf(cur.buffer)
+        : item.durationMs && decodedBytes(item.durationMs / 1000, rate);
+    const nextBytes = n.item.durationMs && decodedBytes(n.item.durationMs / 1000, rate);
+    if (!curBytes || !nextBytes || curBytes + nextBytes > this.capMb * 1e6) return;
+    if (cur instanceof MediaElementDeck) {
+      const buffer = await this.decode(item.trackId);
+      if (gen !== this.gen || !buffer) return;
+      if (!this.handing && this.cur === cur && cur.playing) void this.handoff(gen, cur, buffer);
+    }
+    const buffer = await this.decode(n.item.trackId);
+    if (gen !== this.gen || !buffer || this.next !== n) return;
+    if (this.bytes > this.capMb * 1e6) {
+      // Larger than budgeted (more channels): drop it, and the join falls back.
+      this.buffers.delete(n.item.trackId);
+      return;
+    }
+    this.enqueue();
+  }
+
+  private decode(trackId: number): Promise<AudioBuffer | null> {
+    const held = this.buffers.get(trackId);
+    if (held) return Promise.resolve(held);
+    let p = this.decoding.get(trackId);
+    if (!p) {
+      p = fetch(trackUrl(trackId))
+        .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(String(r.status)))))
+        .then((bytes) => this.ctx.decodeAudioData(bytes))
+        .then(
+          (buffer) => {
+            if (this.decoding.get(trackId) !== p) return null; // pruned meanwhile
+            this.decoding.delete(trackId);
+            this.buffers.set(trackId, buffer);
+            this.log.peakBytes = Math.max(this.log.peakBytes, this.bytes);
+            return buffer;
+          },
+          () => {
+            this.decoding.delete(trackId);
+            return null;
+          },
+        );
+      this.decoding.set(trackId, p);
+    }
+    return p;
+  }
+
+  /** Holds only the current and the next track (ADR-008), and one still fading out. */
+  private prune(): void {
+    const keep = new Set([this.cur.trackId, this.next?.item.trackId, this.fading?.trackId]);
+    for (const id of this.buffers.keys()) if (!keep.has(id)) this.buffers.delete(id);
+    for (const id of this.decoding.keys()) if (!keep.has(id)) this.decoding.delete(id);
+  }
+
+  /**
+   * Element → buffer, mid-track (ADR-008): capture 2048 frames of the mix on the tap, find them
+   * in the decoded track by normalized cross-correlation, then start the buffer at T at the
+   * matching offset and ramp the element out and the buffer in over 10 ms.
+   */
+  private async handoff(gen: number, el: MediaElementDeck, buffer: AudioBuffer): Promise<void> {
+    this.handing = true;
+    try {
+      const sr = this.ctx.sampleRate;
+      const channels = Array.from({ length: buffer.numberOfChannels }, (_, c) =>
+        buffer.getChannelData(c),
+      );
+      while (gen === this.gen && this.cur === el) {
+        if (el.position > el.duration - HANDOFF_DEADLINE) return;
+        const w = searchWindow(el, buffer);
+        if (w === null) return; // unbounded after a seek: skip (ADR-018)
+        // Paused: play() prepares again, which restarts the handoff.
+        if (!el.playing) return;
+        const settled = performance.now() - el.seekedAt > AFTER_SEEK_MS;
+        if (!this.tap || el.element.seeking || this.fading || !settled) {
+          await sleep(100);
+          continue;
+        }
+        const seeks = el.seeks;
+        const cap = await this.tap.capture(CAPTURE);
+        // Where the element was at the capture's first frame, by its own clock.
+        const est = el.position - (this.ctx.currentTime - cap.start / sr);
+        const span = Math.round(w * sr);
+        const base = Math.round(est * sr) - span;
+        const hay = monoSlice(channels, base, base + 2 * span + CAPTURE);
+        const { lag, peak } = await locate(cap.data, hay, 0, 2 * span);
+        const moved = el.seeks !== seeks || !el.playing || this.fading;
+        if (gen !== this.gen || this.cur !== el || moved) continue;
+        if (peak < MIN_PEAK) {
+          await sleep(250); // silence, or a glitch: a later window
+          continue;
+        }
+        const at = Math.max(0, base) + lag; // buffer frame heard at cap.start
+        const frame = Math.ceil((this.ctx.currentTime + 0.1) * sr);
+        const when = frame / sr;
+        const offset = at + (frame - cap.start);
+        const deck = new BufferDeck(this.ctx, this.into, el.trackId ?? 0, buffer);
+        this.watch(deck);
+        deck.trackGain.gain.value = el.trackGain.gain.value;
+        ramp(deck.fade.gain, 0, 1, when, HANDOFF_RAMP);
+        ramp(el.fade.gain, 1, 0, when, HANDOFF_RAMP);
+        void deck.play(when, offset / sr);
+        this.log.handoffs.push({ frame, offset, peak });
+        this.cur = deck;
+        this.fadeOut(el, when + HANDOFF_RAMP - this.ctx.currentTime);
+        this.hooks.changed();
+        return;
+      }
+    } finally {
+      this.handing = false;
+    }
+  }
+
+  /** A BufferDeck that becomes current advances or ends with its track. */
+  private watch(deck: BufferDeck): void {
+    deck.onEnded(() => {
+      if (this.cur === deck) this.join(true);
+    });
+  }
+
+  /** Queues `next` on a BufferDeck at the frame the current buffer runs out. */
+  private enqueue(): void {
+    const n = this.next;
+    const cur = this.cur;
+    const buffer = n && this.buffers.get(n.item.trackId);
+    if (this.queued || !n || !buffer || !(cur instanceof BufferDeck) || !cur.playing) return;
+    if (this.fading) return;
+    const deck = new BufferDeck(this.ctx, this.into, n.item.trackId, buffer);
+    this.level(deck, n.item);
+    this.watch(deck);
+    this.queued = deck;
+    this.queuedAt = queueAfter(cur, deck);
+    clearTimeout(this.joinTimer);
+  }
+
+  private unqueue(): void {
+    this.queued?.dispose();
+    this.queued = null;
+  }
+
+  private dropSpare(): void {
+    if (this.spare && this.spare !== this.cur) this.spare.unload();
+    this.spare = null;
+  }
+
+  /** Aims the timer at the join: the fade's start before `outAt` or the end. */
+  private arm(): void {
+    clearTimeout(this.joinTimer);
+    const n = this.next;
+    const d = this.cur;
+    if (!n || this.queued || this.fading || !d.playing) return;
+    const end = n.outAt ?? d.duration;
+    const len = this.fadeLength(n, end);
+    // A cut at the real end waits for the deck's own `ended`.
+    if (len === 0 && n.outAt === null) return;
+    if (end <= 0) return;
+    this.joinTimer = setTimeout(
+      () => {
+        this.join(false);
+      },
+      Math.max(0, (end - len - d.position) * 1000),
+    );
+  }
+
+  private fadeLength(n: Next, end: number): number {
+    const want = n.join === 'crossfade' ? n.fade : n.join === 'gapless' ? FALLBACK_SECONDS : 0;
+    const nextLength = (n.item.durationMs ?? Infinity) / 1000 - n.inAt;
+    return Math.max(0, Math.min(want, end / 2, nextLength / 2));
+  }
+
+  /**
+   * Joins into `next`: the queued buffer if the current one `ended` into it, else the spare
+   * element, crossfading equal-power over the fade length (a cut at 0).
+   */
+  private join(ended: boolean): void {
+    clearTimeout(this.joinTimer);
+    const n = this.next;
+    const from = this.cur;
+    if (!n) {
+      if (ended) this.hooks.ended();
+      return;
+    }
+    if (ended && this.queued) {
+      this.log.joins.push({ at: this.queuedAt, fade: 0, kind: 'gapless', trackId: n.item.trackId });
+      this.release(from);
+      this.advance(this.queued);
+      return;
+    }
+    const to = this.spare;
+    if (!to || this.fading) {
+      // Nothing ready to join into: main moves on instead.
+      if (ended) this.hooks.ended();
+      return;
+    }
+    const end = n.outAt ?? from.duration;
+    const len = ended ? 0 : Math.min(this.fadeLength(n, end), Math.max(0, end - from.position));
+    const now = this.ctx.currentTime;
+    const kind = n.join === 'gapless' ? 'fallback' : n.join;
+    this.log.joins.push({ at: now, fade: len, kind, trackId: n.item.trackId });
+    this.unqueue();
+    void to.play();
+    if (len > 0.005) {
+      const g = to.fade.gain;
+      g.cancelScheduledValues(0);
+      g.setValueCurveAtTime(this.curve.in, now, len);
+      from.fade.gain.cancelScheduledValues(0);
+      from.fade.gain.setValueCurveAtTime(this.curve.out, now, len);
+      this.fadeOut(from, len);
+    } else {
+      to.fade.gain.cancelScheduledValues(0);
+      to.fade.gain.value = 1;
+      this.release(from);
+    }
+    this.advance(to);
+    if (to.element.error) this.hooks.failed();
+  }
+
+  private advance(to: Deck): void {
+    const n = this.next;
+    if (!n) return;
+    this.cur = to;
+    this.item = n.item;
+    this.next = null;
+    this.spare = null;
+    this.queued = null;
+    this.prune();
+    this.hooks.advanced();
+    if (to instanceof BufferDeck) this.hooks.started();
+  }
+
+  /** `deck` keeps sounding for `seconds` (its fade), then stops. */
+  private fadeOut(deck: Deck, seconds: number): void {
+    this.fading = deck;
+    clearTimeout(this.fadeTimer);
+    this.fadeTimer = setTimeout(
+      () => {
+        this.settle();
+      },
+      Math.max(0, seconds * 1000) + 50,
+    );
+  }
+
+  /** Ends a fade at once: the outgoing deck stops, the current one is at full level. */
+  private settle(): void {
+    const f = this.fading;
+    if (!f) return;
+    this.fading = null;
+    clearTimeout(this.fadeTimer);
+    this.release(f);
+    const g = this.cur.fade.gain;
+    g.cancelScheduledValues(0);
+    g.value = 1;
+    this.prune();
+    this.prepare();
+  }
+
+  /** Stops a deck that no longer sounds; `prune` then drops its buffer with its track. */
+  private release(deck: Deck): void {
+    if (deck instanceof BufferDeck) deck.dispose();
+    else if (deck instanceof MediaElementDeck && deck !== this.cur) deck.unload();
+    const g = deck.fade.gain;
+    g.cancelScheduledValues(0);
+    g.value = 1;
+  }
+}
+
+function opts(
+  item: PlayItem,
+  startAt: number,
+): { startAt: number; durationMs: number | null; approximateSeek: boolean } {
+  return { startAt, durationMs: item.durationMs, approximateSeek: item.approximateSeek };
+}
+
+function bytesOf(b: AudioBuffer): number {
+  return b.length * b.numberOfChannels * 4;
+}
+
+function ramp(p: AudioParam, from: number, to: number, at: number, seconds: number): void {
+  p.cancelScheduledValues(0);
+  p.setValueAtTime(from, at);
+  p.linearRampToValueAtTime(to, at + seconds);
+}
+
+/**
+ * The handoff's search window in seconds (ADR-018): ±20 ms before any seek or for Exact formats;
+ * after a seek on an approximate format, widened by its class bound (about 1% of the duration
+ * for VBR MP3, 0.5 s for Vorbis); null (skip) after a seek on an MP3 without a Xing header,
+ * whose element duration is a bitrate guess.
+ */
+export function searchWindow(el: MediaElementDeck, buffer: AudioBuffer): number | null {
+  if (!el.seekedAway || !el.approximateSeek) return WINDOW;
+  const guess = el.element.duration;
+  if (
+    !Number.isFinite(guess) ||
+    Math.abs(guess - buffer.duration) > Math.max(1, 0.02 * buffer.duration)
+  )
+    return null;
+  // ponytail: capped at ±3 s (0.6 G multiply-adds); a wider TOC error falls back to a crossfade.
+  return Math.min(WINDOW_MAX, WINDOW + Math.max(0.5, 0.01 * buffer.duration));
+}

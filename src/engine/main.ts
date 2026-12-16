@@ -1,14 +1,17 @@
 // The hidden engine window owns all audio (ADR-001). Main owns the queue and says what to load
-// (`player.load`); the engine owns the live deck and reports it: to the UI over the MessagePort,
-// to main over IPC on changes and every 5 s (ADR-040).
+// (`player.load`) and what follows (`player.next`); the engine owns the live decks, joins tracks
+// by itself (transport.ts) and reports: to the UI over the MessagePort, to main over IPC on
+// changes and every 5 s (ADR-040, ADR-220).
 import type { CommandArgs } from '../shared/commands';
 import { APP_NAME } from '../shared/constants';
 import { PORT_MESSAGE_TYPE, type FromEngine } from '../shared/engine-protocol';
 import { volumeGain, type DeckReport, type DeckState } from '../shared/player';
-import { MediaElementDeck } from './deck';
-import { createGraph, peakLevel } from './graph';
+import { BufferDeck, MediaElementDeck, trackUrl } from './deck';
+import { createGraph, peakLevel, Tap } from './graph';
 import { createAnchor, reportActions, showPlayback, showTrack } from './media-session';
 import { createPreviewDeck } from './preview';
+import tapModule from './tap.worklet?worker&url';
+import { queueAfter, Transport } from './transport';
 
 // OS media shells show the page title until the first metadata (ADR-007).
 document.title = APP_NAME;
@@ -21,25 +24,48 @@ const REPORT_EVERY_MS = 5_000;
 
 const ctx = new AudioContext({ latencyHint: 'playback' });
 const graph = createGraph(ctx);
-const deck = new MediaElementDeck(ctx);
-deck.output.connect(graph.mix);
+const transport = new Transport(ctx, graph.mix, {
+  changed: () => {
+    post();
+    report('state');
+    syncSession();
+  },
+  started: () => {
+    report('started');
+  },
+  advanced: () => {
+    showTrack(transport.item?.meta ?? null);
+    report('advanced');
+    post();
+    syncSession();
+  },
+  ended: () => {
+    post();
+    report('ended');
+  },
+  failed,
+});
 const anchor = createAnchor(ctx, graph.mix);
 reportActions((a) => void window.nusic.player.mediaAction(a));
+// The tap arrives a moment after startup; the handoff waits for it (ADR-221).
+const tapReady = Tap.attach(ctx, graph.mix, tapModule).then((tap) => (transport.tap = tap));
 
 let seq = 0;
 let volume = 1;
 let muted = false;
 let cap = 1;
+let lastLoad: { ctx: number; wall: number } | null = null;
 
 function state(): DeckState {
+  const d = transport.cur;
   return {
-    trackId: deck.trackId,
-    playing: deck.playing,
-    position: deck.position,
-    duration: deck.duration,
+    trackId: d.trackId,
+    playing: d.playing,
+    position: d.position,
+    duration: d.duration,
     volume,
     muted,
-    approximate: deck.approximate,
+    approximate: d.approximate,
   };
 }
 
@@ -78,86 +104,53 @@ function applyOutput(): void {
   post();
 }
 
-async function play(): Promise<void> {
-  if (ctx.state !== 'running') await ctx.resume();
-  try {
-    await deck.play();
-  } catch (e) {
-    // A newer load aborting this play() is expected; a failed load has already fired `error`.
-    if ((e instanceof DOMException && e.name === 'AbortError') || deck.element.error) return;
-    failed();
-  }
-}
-
 /**
- * OS media controls follow the transport, and so does the session anchor (ADR-007): after every
- * load, and on the element's play, pause, seeked and durationchange events.
+ * OS media controls follow the transport, and so does the session anchor (ADR-007): it keeps
+ * the session alive while only a BufferDeck sounds.
  */
 function syncSession(): void {
-  if (deck.playing) anchor.play().catch(() => undefined);
+  const d = transport.cur;
+  if (d.playing) anchor.play().catch(() => undefined);
   else anchor.pause();
   showPlayback({
-    loaded: deck.trackId !== null,
-    playing: deck.playing,
-    position: deck.position,
-    duration: deck.duration,
-    rate: deck.element.playbackRate,
+    loaded: d.trackId !== null,
+    playing: d.playing,
+    position: d.position,
+    duration: d.duration,
+    rate: d instanceof MediaElementDeck ? d.element.playbackRate : 1,
   });
 }
 
-/** Unplayable: main counts it and may skip; the element pauses so nothing claims to be playing. */
+/** Unplayable: main counts it and may skip; the deck pauses so nothing claims to be playing. */
 function failed(): void {
   report('error');
-  deck.pause();
+  transport.cur.pause();
   post();
 }
 
-const el = deck.element;
-for (const type of ['play', 'pause', 'seeked'] as const) {
-  el.addEventListener(type, () => {
-    post();
-    report('state');
-    syncSession();
-  });
-}
-el.addEventListener('durationchange', () => {
-  post();
-  syncSession();
-});
-el.addEventListener('emptied', () => {
-  post();
-});
-// `play` fires as soon as play() is called, even for a file that will fail to load; `playing`
-// only once media data flows, so it is what tells main a track is playable.
-el.addEventListener('playing', () => {
-  report('started');
-});
-el.addEventListener('timeupdate', () => {
-  post(false);
-});
-deck.onEnded(() => {
-  post();
-  report('ended');
-});
-// MEDIA_ERR_SRC_NOT_SUPPORTED covers formats Chromium cannot decode (4.4 adds a fallback).
-el.addEventListener('error', failed);
 setInterval(() => {
-  if (deck.playing) report('state');
+  if (transport.playing) report('state');
 }, REPORT_EVERY_MS);
+// Position for the UI; a BufferDeck has no timeupdate events.
+setInterval(() => {
+  if (transport.playing) post(false);
+}, POSITION_POST_MS);
 
 window.nusic.on('player.load', (p) => {
+  lastLoad = { ctx: ctx.currentTime, wall: performance.timeOrigin + performance.now() };
   seq = p.seq;
   // Metadata goes out before playback starts (ADR-007).
   showTrack(p.trackId === null ? null : p.meta);
-  if (p.trackId === null) deck.unload();
-  else
-    deck.load(p.trackId, {
-      startAt: p.position,
-      durationMs: p.durationMs,
-      approximateSeek: p.approximateSeek,
-    });
-  if (p.play) void play();
-  else deck.pause();
+  const item =
+    p.trackId === null
+      ? null
+      : {
+          trackId: p.trackId,
+          durationMs: p.durationMs,
+          approximateSeek: p.approximateSeek,
+          meta: p.meta,
+        };
+  transport.load(item, p.position, p.play, p.next);
   post();
   syncSession();
 });
@@ -168,15 +161,25 @@ window.nusic.on('player.analysis', (p) => {
   graph.normalization.gain.setTargetAtTime(10 ** (p.gainDb / 20), ctx.currentTime, RAMP_SECONDS);
 });
 
+window.nusic.on('player.next', (p) => {
+  // For a track the engine has already left: stale.
+  if (p.trackId !== transport.cur.trackId) return;
+  seq = p.seq;
+  transport.setNext(p.next);
+});
+
 window.nusic.on('player.output', (p) => {
   volume = p.volume;
   muted = p.muted;
   cap = p.cap;
+  transport.capMb = p.bufferCapMb;
   applyOutput();
 });
 
 window.nusic.on('settings.changed', ({ id, value }) => {
-  if (id !== 'device.volumeCap' || typeof value !== 'number') return;
+  if (typeof value !== 'number') return;
+  if (id === 'playback.bufferCapMb') transport.capMb = value;
+  if (id !== 'device.volumeCap') return;
   cap = value;
   applyOutput();
   reportOutputSoon();
@@ -186,22 +189,22 @@ window.nusic.on('settings.changed', ({ id, value }) => {
 window.nusic.on('commands.run', ({ id, args }) => {
   switch (id) {
     case 'playback.toggle':
-      if (deck.playing) deck.pause();
-      else void play();
+      if (transport.playing) transport.pause();
+      else void transport.play();
       break;
     case 'playback.play':
-      void play();
+      void transport.play();
       break;
     case 'playback.pause':
-      deck.pause();
+      transport.pause();
       break;
     case 'playback.stop':
-      deck.pause();
-      deck.seek(0);
+      transport.pause();
+      transport.seek(0);
       break;
     case 'player.seek': {
       const a = args as CommandArgs<'player.seek'>;
-      deck.seek('to' in a ? a.to : deck.position + a.by);
+      transport.seek('to' in a ? a.to : transport.cur.position + a.by);
       break;
     }
     case 'player.volume': {
@@ -233,21 +236,54 @@ window.addEventListener('message', (e: MessageEvent<unknown>) => {
 if (__NUSIC_FLAVOR__ !== 'release') {
   window.nusicEngineDebug = {
     level: () => peakLevel(graph.analysers.left),
-    tap: () => deck.output,
-    state: () => ({
-      paused: el.paused,
-      seeking: el.seeking,
-      currentTime: el.currentTime,
-      duration: deck.duration,
-      elementDuration: el.duration,
-      src: el.src,
-      trackId: deck.trackId,
-      volume,
-      muted,
-      gain: graph.master.gain.value,
-      mix: graph.mix.gain.value,
-      preview: { paused: preview.element.paused, src: preview.element.src },
-      anchor: { paused: anchor.paused, muted: anchor.muted, loop: anchor.loop, src: anchor.src },
-    }),
+    tap: () => graph.mix,
+    state: () => {
+      const d = transport.cur;
+      const el = d instanceof MediaElementDeck ? d.element : null;
+      return {
+        paused: !d.playing,
+        seeking: el?.seeking ?? false,
+        currentTime: d.position,
+        duration: d.duration,
+        elementDuration: el?.duration ?? NaN,
+        src: el ? el.src : d.trackId === null ? '' : trackUrl(d.trackId),
+        trackId: d.trackId,
+        volume,
+        muted,
+        gain: graph.master.gain.value,
+        mix: graph.mix.gain.value,
+        preview: { paused: preview.element.paused, src: preview.element.src },
+        anchor: { paused: anchor.paused, muted: anchor.muted, loop: anchor.loop, src: anchor.src },
+        deck: d.kind,
+        buffers: transport.held,
+        bytes: transport.bytes,
+        peakBytes: transport.log.peakBytes,
+        handoffs: transport.log.handoffs,
+        joins: transport.log.joins,
+        sampleRate: ctx.sampleRate,
+        lastLoad,
+      };
+    },
+    capture: async (frames) => {
+      const { start, data } = await (await tapReady).capture(frames);
+      return { start, samples: Array.from(data) };
+    },
+    onset: async (level) => (await tapReady).onset(level),
+    renderGapless: async (ids, rate, around) => {
+      const decode = async (c: BaseAudioContext, id: number): Promise<AudioBuffer> =>
+        c.decodeAudioData(await (await fetch(trackUrl(id))).arrayBuffer());
+      const probe = new OfflineAudioContext(2, 1, rate);
+      const [a, b] = await Promise.all(ids.map((id) => decode(probe, id)));
+      if (!a || !b) throw new Error('two tracks');
+      const off = new OfflineAudioContext(2, a.length + b.length + rate, rate);
+      const g = createGraph(off);
+      const first = new BufferDeck(off, g.mix, ids[0], a);
+      const second = new BufferDeck(off, g.mix, ids[1], b);
+      void first.play(0, 0);
+      const seam = Math.round(queueAfter(first, second) * rate);
+      const out = await off.startRendering();
+      const ch = out.getChannelData(0).subarray(seam - around.before, seam + around.after);
+      return { seam, samples: Array.from(ch), frames: [a.length, b.length] };
+    },
   };
 }

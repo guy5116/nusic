@@ -1,9 +1,14 @@
+import type { TapReply, TapRequest } from './tap.worklet';
+
 // The fixed audio graph (architecture.md §7). Later phases add nodes between the placeholders,
 // so decks, EQ and analysers never need re-plumbing.
 //
-// deck A ─┐
-// deck B ─┼─► mix ─► normalization ─► EQ chain ─► balance ─► master ─► limiter ─► destination
-// preview ┘                                                              └─► analysers
+// deck ─► trackGain ─► fade ─┐   (each deck, deck.ts)
+// deck ─► trackGain ─► fade ─┼─► mix ─► normalization ─► EQ chain ─► balance ─► master ─► limiter
+// preview ───────────────────┘    └─► tap (worklet)                       analysers ◄─┴─► destination
+//
+// Per-track loudness belongs on each deck's trackGain, since two tracks sound together during a
+// crossfade (ADR-222); `normalization` stays a whole-mix pass-through.
 
 export interface Graph {
   readonly ctx: BaseAudioContext;
@@ -70,4 +75,52 @@ export function peakLevel(analyser: AnalyserNode): number {
   let peak = 0;
   for (const v of buf) peak = Math.max(peak, Math.abs(v));
   return peak;
+}
+
+/**
+ * The engine's AudioWorklet tap on the mix (ADR-221): it sees every deck before the master
+ * volume, with frame-exact audio-clock stamps. A side branch into a silent gain, so a fault in
+ * the worklet can never silence playback.
+ */
+export class Tap {
+  private id = 0;
+  private readonly waiting = new Map<number, (r: TapReply) => void>();
+
+  private constructor(private readonly node: AudioWorkletNode) {
+    node.port.onmessage = (e: MessageEvent<TapReply>) => {
+      this.waiting.get(e.data.id)?.(e.data);
+      this.waiting.delete(e.data.id);
+    };
+  }
+
+  /** Loads the worklet module (a 'self' URL: the engine CSP blocks blob: worklets). */
+  static async attach(ctx: AudioContext, from: AudioNode, moduleUrl: string): Promise<Tap> {
+    await ctx.audioWorklet.addModule(moduleUrl);
+    const node = new AudioWorkletNode(ctx, 'nusic-tap', { outputChannelCount: [2] });
+    const sink = ctx.createGain();
+    sink.gain.value = 0;
+    from.connect(node).connect(sink).connect(ctx.destination);
+    return new Tap(node);
+  }
+
+  /** The next `frames` frames (mono), and the audio-clock frame of the first. */
+  capture(frames: number): Promise<{ start: number; data: Float32Array }> {
+    return this.ask({ frames }).then((r) => ({
+      start: r.start,
+      data: r.data ?? new Float32Array(),
+    }));
+  }
+
+  /** The audio-clock frame of the next frame louder than `level`. */
+  onset(level: number): Promise<number> {
+    return this.ask({ level }).then((r) => r.start);
+  }
+
+  private ask(req: { frames: number } | { level: number }): Promise<TapReply> {
+    const id = ++this.id;
+    return new Promise((resolve) => {
+      this.waiting.set(id, resolve);
+      this.node.port.postMessage({ id, ...req } satisfies TapRequest);
+    });
+  }
 }
