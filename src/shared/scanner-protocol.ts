@@ -79,7 +79,8 @@ export const RelPathSchema = z
   .refine((p) => p.split('/').every((s) => s !== '' && s !== '.' && s !== '..'));
 
 export const TagsSchema = z.object({
-  durationMs: count,
+  /** Unknown is null, never 0 (the deck would trust a zero length). */
+  durationMs: z.number().int().positive().nullable(),
   container: text,
   codec: text,
   bitrate: count,

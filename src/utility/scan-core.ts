@@ -178,7 +178,7 @@ const idOf = (s: string | undefined): string | null => (s ? s.slice(0, 100) : nu
 export function toTags(m: IAudioMetadata): Tags {
   const { format: f, common: c } = m;
   return {
-    durationMs: f.duration === undefined ? null : whole(f.duration * 1000),
+    durationMs: f.duration === undefined ? null : whole(f.duration * 1000) || null,
     container: clip(f.container),
     codec: clip(f.codec),
     bitrate: whole(f.bitrate),

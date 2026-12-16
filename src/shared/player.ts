@@ -68,7 +68,8 @@ export const TrackSummarySchema = z.object({
   title: z.string(),
   artist: z.string(),
   album: z.string(),
-  durationMs: z.number().int().nonnegative().nullable(),
+  /** Unknown is null, never 0. */
+  durationMs: z.number().int().positive().nullable(),
 });
 export type TrackSummary = z.output<typeof TrackSummarySchema>;
 
