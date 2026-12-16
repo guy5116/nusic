@@ -14,7 +14,8 @@ _Last updated: 2026-12-16_
   - Foundations: the net client, import-URL screening and the tool-integrity core (ADR-080–087), pulled forward under rule 2.
   - 2.1 (tool manager) is done (ADR-090–099), and on main.
   - 2.2 (one URL to a playable file) is done (ADR-100–109), and on main.
-  - 2.3 (job system and rate budget) is built (ADR-110–116). Next: 2.4, post-processing.
+  - 2.3 (job system and rate budget) is done (ADR-110–116), and on main.
+  - 2.4 (post-processing) is built (ADR-120–126). One criterion, tag round-trips, waits on taglib-wasm approval. Next: 2.5, the import UX.
 
 ## Decisions for the maintainer
 
@@ -210,6 +211,22 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
     - Windows: kill at quit, and the speed display;
     - real bot-check and 429 output;
     - the size guard, which uses resolve's default-format size.
+- **2.4 Post-processing** (ADR-120–126).
+  - **Formats:** MP3 V0 (default), V2 or 320 kbps, or Original. The choice is "Save as" in the import sheet; each job keeps the format it was queued with (ADR-121).
+  - **Tags:** taken from yt-dlp's fields, or else from the cleaned title (noise brackets, featured artists, "- Topic" channels; ADR-124).
+  - **Cover:** the thumbnail, squared to 500–1400 px by the tasks window; main never decodes it (ADR-123). Loudness waits for 4.2's analyzer.
+  - **Naming:** a template parser shared with the UI, with album and singles templates as settings. The album default makes the track number optional; naming.md is updated (ADR-122).
+  - **Fix:** yt-dlp converts the thumbnail before the download starts, and that skipped the download stage (ADR-126, ytdlp-runner.md updated).
+  - **`TagWriter`** is ffmpeg until taglib-wasm is approved (ADR-120).
+    - **Writes:** each write stream-copies into a temp sibling, fsyncs and renames. The audio packets are unchanged in all five formats.
+    - **Can't do:** separate values per artist and genre (joined with "; ", which Nusic's scanner splits); NUSIC_SOURCE on M4A; keeping unknown ID3 frames or FLAC blocks; an exact Ogg Vorbis end (≈8 ms added). 9 tests are skipped as "pending taglib-wasm".
+    - **Criterion:** "tag round-trips pass on all five formats" stays unticked.
+    - **Scope:** it writes only inside a download's staging folder. The tag editor (4.6) is blocked until the `tagger` utility exists; see Blockers.
+  - **Moved to 2.5:** MusicBrainz, Cover Art Archive and chapter splitting (ADR-125).
+  - **Verified:** 613 unit tests (10 skipped: 9 pending taglib-wasm, 1 as before); E2E 60 passed, 2 skipped. Phase review: no blockers; findings fixed or in ADRs. The import sheet screenshot was read.
+  - **Not verified:**
+    - Windows: the rename retry, and the ffmpeg flags on Chocolatey's build;
+    - a real thumbnail: `test:net`'s CC0 file has none.
 - **Screenshot review (rule 5):** I read these at 1440×900: Albums, Songs, the playlist page with a track playing, album, folders, about, Download tools and Diagnostics.
   - art, placeholders, the virtualized tables, the sidebar playlists and the now-playing bar render correctly;
   - non-Latin titles render;
@@ -217,11 +234,11 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
 
 ## In progress (exact next step)
 
-- Merge `m2.3-jobs` into main once Ubuntu and Windows CI are green.
+- Merge `m2.4-postprocess` into main once Ubuntu and Windows CI are green.
 
 ## Next up
 
-- 2.4: post-processing (formats, art, loudness, tags). The tag writer is `taglib-wasm` (ADR-009), which needs your approval as a new dependency. Until then, 2.4 keeps ffmpeg tagging behind the `TagWriter` interface.
+- 2.5: the import UX (playlists and albums from a link, MusicBrainz and Cover Art Archive, chapters, the review of uncertain items).
 - Phase 1's open items are your decisions, not gates (rule 3).
 
 ## Awaiting maintainer (`[manual]` checks)
@@ -241,6 +258,9 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
 
 ## Blockers and questions
 
+- **taglib-wasm (ADR-009, ADR-120)** is a new dependency that needs your approval (rule 8). Until it's approved:
+  - **Blocked:** 4.6, the tag editor, and any tag write outside a download's staging folder. security.md puts those in the `tagger` utility.
+  - **Unticked:** 2.4's tag round-trip criterion.
 - ADR-010: `@tanstack/react-virtual` (MIT, plus `@tanstack/virtual-core`) is a new dependency for the virtualized tables. It's installed and used by 1.3 pending your approval (rule 8). To undo, revert 1.3's `build(deps)` commit.
 - ADR-010 / testing.md §8, scrolling at 144 Hz. In the real Songs view at 50k rows, wheel, fling and slow scroll stay under 6.9 ms at the 99th percentile, with a few isolated 20–32 ms frames. Scrollbar jumps (median 9.4 ms) and 25-rows-per-frame sweeps (median 7.3 ms) miss. The budget is unchanged; relaxing it to a 99th-percentile target is your call.
 - testing.md §8, memory (ADR-050, ADR-051): all processes, 20k tracks, playing.
@@ -263,6 +283,9 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
 - Decision #4 (MP3 V0 default): VBR MP3 seeks are approximate (ADR-018). Opus or M4A seek exactly, if that matters to you.
 - CLAUDE.md's stack table still says React Aria handles "virtualized tables" and doesn't list taglib-wasm. I left CLAUDE.md alone; update it if you approve the two dependencies (ADR-009, ADR-010).
 - ADR-029: the whole yt-dlp tree (148 files) is verified against its manifest before the first spawn in each session. It takes about 285 ms on this machine (ADR-083, ADR-098).
+- 2.4 choices to confirm:
+  - **ADR-120:** ffmpeg writes download tags in its own child process, not in the `tagger` utility security.md describes, and only inside staging. Approve taglib-wasm to get the utility, true multi-value tags and the round-trip criterion.
+  - **ADR-125:** MusicBrainz, Cover Art Archive and chapters move from 2.4 to 2.5.
 - 2.3 choices to confirm:
   - **ADR-111, throughput:** each song costs two requests, resolve and download. The default 240 an hour therefore allows about 110 songs an hour per site. §2.3's own example ("about 50 minutes for 200 tracks") assumes one request a song. Nusic takes the stricter reading; raising the default (the setting allows up to 300) is your call.
   - **ADR-114:** a job interrupted while filing or indexing fails instead of restarting.
