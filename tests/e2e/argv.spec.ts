@@ -12,7 +12,7 @@ async function expectOnlyImportSheet(args: string[]): Promise<void> {
   const app = await launch({ args });
   try {
     const ui = await uiWindow(app);
-    await expect(ui.getByTestId('import-url')).toHaveText('https://music.youtube.com/watch?v=abc');
+    await expect(ui.getByLabel('Link')).toHaveValue('https://music.youtube.com/watch?v=abc');
     const engine = await engineWindow(app);
     const state = await engine.evaluate(() => window.nusicEngineDebug.state());
     expect(state.paused).toBe(true);
