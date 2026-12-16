@@ -162,6 +162,12 @@ window.nusic.on('player.load', (p) => {
   syncSession();
 });
 
+// Normalization (phase-4 §4.2): the graph's one gain stage after the mix, set for each track
+// main loads (ADR-237). The silence offsets in the same message are for 4.1's skip-silence.
+window.nusic.on('player.analysis', (p) => {
+  graph.normalization.gain.setTargetAtTime(10 ** (p.gainDb / 20), ctx.currentTime, RAMP_SECONDS);
+});
+
 window.nusic.on('player.output', (p) => {
   volume = p.volume;
   muted = p.muted;

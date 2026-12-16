@@ -96,6 +96,16 @@ export const RootInfoSchema = z.object({
     .nullable(),
 });
 
+export const AnalysisStatusSchema = z.object({
+  done: int,
+  pending: int,
+  failed: int,
+  running: int,
+  workers: int,
+  /** `battery`: paused on battery power; `tool`: ffmpeg is missing or refused. */
+  state: z.enum(['idle', 'running', 'battery', 'tool']),
+});
+
 export const DiagnosticsSchema = z.object({
   versions: AppInfoSchema,
   secrets: z.object({ backend: z.string(), weak: z.boolean() }),
@@ -117,6 +127,8 @@ export const DiagnosticsSchema = z.object({
     /** Covers by thumbnail state (phase-1 §1.2). */
     covers: z.object({ ready: int, pending: int, failed: int }),
   }),
+  /** Loudness analysis progress over present tracks (phase-4 §4.2). */
+  analysis: AnalysisStatusSchema,
 });
 
 export const NoticeSchema = z.object({
@@ -306,6 +318,20 @@ export const events = {
       approximateSeek: z.boolean(),
       /** For OS media controls; null for a track the library does not know. */
       meta: TrackMetaSchema.nullable(),
+    }),
+    windows: ['engine'],
+  },
+  /**
+   * Main → engine, before each `player.load` of a track and when a normalization setting
+   * changes: the track's normalization gain (phase-4 §4.2) and its silence offsets, for 4.1's
+   * skip-silence (ADR-232, ADR-237). The offsets are null until the analyzer has run.
+   */
+  'player.analysis': {
+    payload: z.object({
+      trackId: z.number().int().positive(),
+      gainDb: z.number().min(-80).max(12),
+      silenceStartMs: z.number().int().nonnegative().nullable(),
+      silenceEndMs: z.number().int().nonnegative().nullable(),
     }),
     windows: ['engine'],
   },

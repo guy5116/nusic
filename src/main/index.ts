@@ -1,10 +1,12 @@
 // Lifecycle, single-instance lock, argv → commands (architecture.md §1, §5).
 import { readFileSync, statSync } from 'node:fs';
+import { availableParallelism } from 'node:os';
 import { join } from 'node:path';
 import {
   app,
   dialog,
   MessageChannelMain,
+  powerMonitor,
   protocol,
   safeStorage,
   session,
@@ -33,6 +35,9 @@ import {
 import { err, ok } from '../shared/result';
 import { settingById } from '../shared/settings';
 import type { WindowKind } from '../shared/windows';
+import { analyzeFile } from './analysis/analyze';
+import { resolveMode, trackAnalysis } from './analysis/gain';
+import { createAnalysis, type AnalysisQueue } from './analysis/service';
 import { parseArgv, type CliAction } from './cli';
 import { dispatch, onMainCommand, setDispatchTransport } from './commands/dispatcher';
 import {
@@ -131,6 +136,11 @@ let downloadsSetting = (_id: string): void => undefined;
 let downloadsThumb = (_id: string): MediaTarget | null => null;
 /** Find music's preview clips for `nusic-media://preview/…` (phase-2 §2.6). */
 let downloadsClip = (_token: string): MediaTarget | null => null;
+let analysisSetting = (_id: string): void => undefined;
+/** Loudness analysis (phase-4 §4.2); created with the library. */
+let analysis: AnalysisQueue | undefined;
+/** The tool manager has looked for ffmpeg; analysis waits until then. */
+let toolsUp = false;
 const DEVICE_KEY = 'default'; // the engine reports real output devices from 4.3
 
 if (!app.requestSingleInstanceLock()) {
@@ -229,14 +239,24 @@ async function start(): Promise<void> {
     (id, value) => {
       if (!settingById.get(id)?.hidden) emit('settings.changed', { id, value });
       downloadsSetting(id);
+      analysisSetting(id);
     },
   );
   await settings.load();
 
+  // Normalization gain and silence offsets for the engine (phase-4 §4.2, ADR-237).
+  const analysisFor = (trackId: number): EventPayload<'player.analysis'> =>
+    trackAnalysis(
+      sqlite,
+      trackId,
+      resolveMode(settings.get('playback.normalization'), player.snapshot()),
+      settings.get('playback.targetLufs'),
+    );
   const queueFile = jsonFile(join(userData, 'session', 'queue.json'), QueueStateSchema);
   const deckFile = jsonFile(join(userData, 'session', 'deck.json'), DeckMemoSchema);
   player = new Player({
     load: (p) => {
+      if (p.trackId !== null) emit('player.analysis', analysisFor(p.trackId));
       emit('player.load', p);
     },
     output: (p) => {
@@ -244,6 +264,7 @@ async function start(): Promise<void> {
     },
     publish: (s) => {
       emit('player.changed', s);
+      analysis?.kick(); // the playing track and Up Next go first
     },
     saveQueue: (s) => {
       queueFile.write(s);
@@ -296,9 +317,42 @@ async function start(): Promise<void> {
     },
     onChanged: (p) => {
       emit('library.changed', p);
+      if (p.kinds.includes('tracks')) analysis?.kick(); // scans and downloads alike
     },
   });
   const lib = library;
+  // One ffmpeg pass per track, in the background (phase-4 §4.2, ADR-230, ADR-233).
+  const analysisQueue = createAnalysis({
+    sqlite,
+    analyze: async ({ id, durationMs, sampleRate }, signal) => {
+      const target = lib.resolveTrack(String(id));
+      if (!target) return err('ANALYSIS_MISSING', 'error.analysis.missing');
+      return analyzeFile(target, { tools, userData }, { signal, durationMs, sampleRate });
+    },
+    priority: () => player.upNextTracks(),
+    workers: () =>
+      settings.get('analysis.workers') || Math.max(1, Math.floor(availableParallelism() / 2)),
+    paused: () =>
+      !toolsUp
+        ? 'tool'
+        : settings.get('analysis.pauseOnBattery') && powerMonitor.isOnBatteryPower()
+          ? 'battery'
+          : null,
+  });
+  analysis = analysisQueue;
+  powerMonitor.on('on-ac', () => {
+    analysisQueue.kick();
+  });
+  app.on('will-quit', () => {
+    analysisQueue.stop();
+  });
+  analysisSetting = (id) => {
+    if (id.startsWith('analysis.')) analysisQueue.kick();
+    // A normalization change applies to the playing track at once.
+    const current = player.snapshot().current;
+    if ((id === 'playback.normalization' || id === 'playback.targetLufs') && current !== null)
+      emit('player.analysis', analysisFor(current));
+  };
   const reader = new Search(sqlite);
   // Native, so no theme can restyle or hide it (security.md §7). Cancel is the default.
   const confirm = async ({
@@ -363,6 +417,7 @@ async function start(): Promise<void> {
     notify,
     changed: () => {
       if (ready.has('ui')) emit('tools.changed', {});
+      if (toolsUp) analysis?.toolsChanged();
     },
     ui: () => getWindow('ui'),
     workerFile: join(import.meta.dirname, 'tool-verify.js'),
@@ -390,7 +445,7 @@ async function start(): Promise<void> {
     }),
     sqlite,
     tools,
-    library: lib,
+    library: lib, // an indexed download changes tracks, which kicks the analysis (ADR-233)
     http,
     playlists,
     settings,
@@ -493,6 +548,7 @@ async function start(): Promise<void> {
           backups: listBackups(backupsDir).length,
         },
         library: lib.diagnostics(),
+        analysis: analysisQueue.status(),
       });
     },
     'player.snapshot': () => ok(player.snapshot()),
@@ -584,7 +640,11 @@ async function start(): Promise<void> {
     .catch((e: unknown) => {
       log.error('tool manager failed to start', e);
     })
-    .finally(toolsStarted);
+    .finally(() => {
+      toolsUp = true;
+      analysisQueue.toolsChanged();
+      toolsStarted();
+    });
   await runActions(parseArgv(process.argv));
 }
 

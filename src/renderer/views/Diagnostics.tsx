@@ -18,12 +18,21 @@ function bytes(n: number): string {
 export function Diagnostics(): React.JSX.Element {
   const [data, setData] = useState<Data | null>(null);
   useEffect(() => {
-    void window.nusic.diagnostics.get({}).then((r) => {
-      if (r.ok) setData(r.value);
-    });
+    const load = (): void => {
+      void window.nusic.diagnostics.get({}).then((r) => {
+        if (r.ok) setData(r.value);
+      });
+    };
+    load();
+    // Loudness analysis runs in the background; its progress refreshes while this is open.
+    const timer = setInterval(load, 2000);
+    return () => {
+      clearInterval(timer);
+    };
   }, []);
   if (!data) return <div className={styles.page} data-ui="diagnostics" />;
   const v = data.versions;
+  const a = data.analysis;
   // [label key or, when a third item is present, the test id] → value [, literal label]
   const sections: [string, [string, string, string?][]][] = [
     [
@@ -65,6 +74,19 @@ export function Diagnostics(): React.JSX.Element {
           t(`diagnostics.periodicReason.${p.reason}`),
           p.name,
         ]),
+      ],
+    ],
+    [
+      'diagnostics.analysis',
+      [
+        ['diagnostics.analysisState', t(`diagnostics.analysisStates.${a.state}`)],
+        ['diagnostics.analysisDone', String(a.done)],
+        ['diagnostics.analysisPending', String(a.pending)],
+        ['diagnostics.analysisFailed', String(a.failed)],
+        [
+          'diagnostics.analysisRunning',
+          t('diagnostics.analysisRunningValue', { running: a.running, workers: a.workers }),
+        ],
       ],
     ],
   ];

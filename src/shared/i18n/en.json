@@ -102,6 +102,22 @@
       "label": "Crossfade",
       "desc": "Seconds of overlap between tracks. Off between tracks of the same album."
     },
+    "normalization": {
+      "label": "Volume normalization",
+      "desc": "Plays every track at the same loudness, or every album, keeping the differences between its songs. Auto uses the album’s loudness while an album plays in order."
+    },
+    "targetLufs": {
+      "label": "Normalization target",
+      "desc": "Loudness to play at, in LUFS. −14 matches most streaming services. Quiet tracks are raised only as far as they can go without clipping."
+    },
+    "analysisWorkers": {
+      "label": "Loudness analysis at once",
+      "desc": "Tracks analyzed in parallel in the background. 0 uses half of this computer’s cores."
+    },
+    "analysisPauseOnBattery": {
+      "label": "Pause analysis on battery",
+      "desc": "Loudness analysis waits while the computer runs on battery."
+    },
     "namingTemplate": {
       "label": "File naming: album tracks",
       "desc": "How downloaded songs from an album are named inside the managed folder."
@@ -301,6 +317,11 @@
       "tooLarge": "This file is too large to tag in this location.",
       "outside": "This file is outside the folders {{app}} may change, so its tags weren’t written.",
       "timeout": "Writing the tags took too long."
+    },
+    "analysis": {
+      "failed": "Couldn’t measure this file’s loudness.",
+      "unsupported": "This file isn’t audio of the kind its name says.",
+      "missing": "The file couldn’t be found."
     },
     "ipc": {
       "forbidden": "That request is not allowed here.",
@@ -536,7 +557,20 @@
       "network": "Checked every 15 minutes (network folder)",
       "limit": "Checked every 15 minutes (watch limit reached)"
     },
-    "watchLimit": "The system's file watch limit was reached. On Linux, raise fs.inotify.max_user_watches to watch every folder."
+    "watchLimit": "The system's file watch limit was reached. On Linux, raise fs.inotify.max_user_watches to watch every folder.",
+    "analysis": "Loudness analysis",
+    "analysisDone": "Analyzed",
+    "analysisPending": "Waiting",
+    "analysisFailed": "Couldn’t be analyzed",
+    "analysisRunning": "Running now",
+    "analysisRunningValue": "{{running}} of {{workers}}",
+    "analysisState": "State",
+    "analysisStates": {
+      "idle": "Done",
+      "running": "Running",
+      "battery": "Paused on battery",
+      "tool": "Waiting for ffmpeg (Download tools)"
+    }
   },
   "empty": {
     "library": {
