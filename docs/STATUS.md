@@ -4,7 +4,7 @@ _Last updated: 2026-12-15_
 
 ## Current position
 
-Phase 0 — Foundation, security baseline and spikes · milestone **0.1 code-complete**, next **0.2 Shell**
+Phase 0 — Foundation, security baseline and spikes · milestones **0.1–0.2 code-complete**, next **0.3 Persistence and logging**
 
 ## Decisions for the maintainer
 
@@ -26,9 +26,13 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
 
 - **0.1 Scaffold:** electron-vite (Vite 8) with strict TS 6.0, separate bundles for main, three sandboxed CJS preloads, and the UI / engine / tasks pages. ESLint (strict-type-checked, react-hooks, security bans), Stylelint (token-only colors), Prettier, Vitest (on Electron's Node, ADR-021), Playwright `_electron`. Every command in CLAUDE.md exists (`golden:*` are stubs until 3.2). `gen:fixtures` (ffmpeg audio set, gapless pair, seek clicks, hostile files) and `gen:library` (2,000 tracks in < 1 s) work. CI workflow for Ubuntu and Windows. Local `npm run package` builds AppImage, pacman and deb; `fuses:check` passes on the release flavor.
 
+- **0.2 Shell:** `nusic-app://` serves bundles with per-window CSP headers; dev adds only the Vite origin, its websocket and the ADR-019 nonce. `nusic-media://` with hand-rolled Range + CORS (unit-tested, incl. symlink escapes and a fast-check property on range parsing); until 1.1 it serves generated fixtures by ID when `NUSIC_FIXTURE_DIR` is set (non-release only). Navigation/new-window guards, deny-by-default permissions with the expected S7 allowlist. Typed IPC contract → generated preload API, router with sender/origin/window/zod checks. `defineCommand` + dispatcher with origin allowlists and a deep-link rate limit; `defineSetting` with all four scopes (app/profile in atomic, versioned JSON files; library/device in memory until 0.3). Single-instance argv → CLI parser; a `nusic://` URL makes every other argument ignored. Engine window with the full graph skeleton and an element deck; engine ↔ UI MessagePort brokered by main. `--smoke-test`.
+- E2E (unpackaged and packaged e2e flavor, 9 tests): webPreferences, per-window CSP, inline-script and UI→media blocking, navigation/new-window blocking, IPC validation, the engine hearing a generated tone through the Web Audio path, argv deep link, packaged build ignoring the dev origin. `npm run smoke` passes; `fuses:check` passes on both flavors.
+- Looked at `npm run shot -- shell` (dark warm background, serif wordmark, window controls top right). Dev mode loads under its CSP with no console errors.
+
 ## In progress (exact next step)
 
-- 0.2 Shell: protocols, per-window CSP, typed IPC, command and setting registries, single-instance argv, `--smoke-test`.
+- 0.3 Persistence: better-sqlite3 + Drizzle migrations, `meta`, `quick_check`, backups; library/device setting scopes on the database; secrets via `safeStorage`; log files with rotation; Diagnostics stub; failure handling.
 
 ## Next up
 
