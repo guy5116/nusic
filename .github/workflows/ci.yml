@@ -63,30 +63,6 @@ jobs:
         if: runner.os == 'Linux'
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
 
-      # ponytail: temporary probe for the Windows-only argv launch failure; remove once fixed.
-      - name: Probe argv launch through cmd (Windows)
-        if: runner.os == 'Windows'
-        continue-on-error: true
-        shell: bash
-        run: |
-          set +e
-          npx electron-vite build
-          echo "::warning title=argv probe env::timeout=$(command -v timeout) electron=$(ls node_modules/electron/dist/electron.exe 2>&1)"
-          export NUSIC_USER_DATA="$RUNNER_TEMP/argv-probe"
-          for mode in direct cmd; do
-            rm -rf "$NUSIC_USER_DATA"
-            if [ "$mode" = direct ]; then
-              out=$(node_modules/electron/dist/electron.exe out/main/index.js --smoke-test --toggle "nusic://import?url=https%3A%2F%2Fmusic.youtube.com%2Fwatch%3Fv%3Dabc" --next --add https://evil.example 2>&1); code=$?
-            else
-              out=$(cmd //d //s //c "\"node_modules\electron\dist\electron.exe\" \"out\main\index.js\" \"--smoke-test\" \"--toggle\" \"nusic://import?url=https%3A%2F%2Fmusic.youtube.com%2Fwatch%3Fv%3Dabc\" \"--next\" \"--add\" \"https://evil.example\"" 2>&1); code=$?
-            fi
-            out="$out
-          --- main.log
-          $(tail -c 1500 "$NUSIC_USER_DATA/logs/main.log" 2>/dev/null)"
-            rm -rf "$NUSIC_USER_DATA"
-            body=$(printf '%s' "$out" | tail -c 3000 | sed 's/%/%25/g' | sed ':a;N;$!ba;s/\n/%0A/g')
-            echo "::warning title=argv probe ($mode, exit $code)::$body"
-          done
       - name: E2E (unpackaged build)
         shell: bash
         run: |
