@@ -38,10 +38,11 @@ function prepare(db: Database.Database) {
     insertTrack: p(`INSERT INTO tracks (root_id, rel_path, size, mtime_ms, duration_ms,
       container, codec, bitrate, sample_rate, channels, title, sort_key, album_id, track_no,
       track_total, disc_no, year, genres_json, isrc, mb_recording_id, rg_track_gain,
-      rg_track_peak, has_lyrics, has_synced_lyrics, added_at)
+      rg_track_peak, has_lyrics, has_synced_lyrics, artist_sort, album_sort, added_at)
       VALUES (@root, @rel, @size, @mtime, @duration, @container, @codec, @bitrate, @sampleRate,
       @channels, @title, @sortKey, @albumId, @trackNo, @trackTotal, @discNo, @year, @genres,
-      @isrc, @mbRecordingId, @rgTrackGain, @rgTrackPeak, @hasLyrics, @hasSyncedLyrics, @now)`),
+      @isrc, @mbRecordingId, @rgTrackGain, @rgTrackPeak, @hasLyrics, @hasSyncedLyrics,
+      @artistSort, @albumSort, @now)`),
     updateTrack: p(`UPDATE tracks SET root_id = @root, rel_path = @rel, size = @size,
       mtime_ms = @mtime, duration_ms = @duration, container = @container, codec = @codec,
       bitrate = @bitrate, sample_rate = @sampleRate, channels = @channels, title = @title,
@@ -49,21 +50,23 @@ function prepare(db: Database.Database) {
       disc_no = @discNo, year = @year, genres_json = @genres, isrc = @isrc,
       mb_recording_id = @mbRecordingId, rg_track_gain = @rgTrackGain,
       rg_track_peak = @rgTrackPeak, has_lyrics = @hasLyrics,
-      has_synced_lyrics = @hasSyncedLyrics, missing_since = NULL, scan_error = NULL
+      has_synced_lyrics = @hasSyncedLyrics, artist_sort = @artistSort, album_sort = @albumSort,
+      missing_since = NULL, scan_error = NULL
       WHERE id = @id`),
     trackError: p(`UPDATE tracks SET size = ?, mtime_ms = ?, scan_error = ?, missing_since = NULL
       WHERE id = ?`),
     override: p('SELECT album_id FROM album_overrides WHERE track_id = ?'),
     insertArtist: p(`INSERT INTO artists (name, name_norm, sort_key) VALUES (?, ?, ?)
       ON CONFLICT(name_norm) DO NOTHING`),
-    artistId: p('SELECT id FROM artists WHERE name_norm = ?'),
+    artistId: p('SELECT id, sort_key FROM artists WHERE name_norm = ?'),
     insertAlbum: p(`INSERT INTO albums (title, title_norm, album_artist_id, year, is_compilation,
       mb_release_id, mb_release_group_id, disc_total, rg_album_gain, rg_album_peak,
-      identity_key, added_at)
+      identity_key, sort_key, added_at)
       VALUES (@title, @titleNorm, @artistId, @year, @compilation, @mbReleaseId,
-      @mbReleaseGroupId, @discTotal, @rgAlbumGain, @rgAlbumPeak, @key, @now)
+      @mbReleaseGroupId, @discTotal, @rgAlbumGain, @rgAlbumPeak, @key, @sortKey, @now)
       ON CONFLICT(identity_key) DO NOTHING`),
     albumId: p('SELECT id FROM albums WHERE identity_key = ?'),
+    albumSort: p('SELECT sort_key FROM albums WHERE id = ?'),
     names: p('INSERT INTO names_fts (kind, ref_id, name) VALUES (?, ?, ?)'),
     clearCredits: p('DELETE FROM track_artists WHERE track_id = ?'),
     credit: p(`INSERT OR IGNORE INTO track_artists (track_id, artist_id, role, position)
@@ -93,6 +96,13 @@ function prepare(db: Database.Database) {
       AND NOT EXISTS (SELECT 1 FROM albums WHERE album_artist_id = artists.id)`),
   };
 }
+
+interface Ref {
+  id: number;
+  sortKey: string;
+}
+/** Artists resolved within one batch, by normalized name. */
+type ArtistCache = Map<string, Ref>;
 
 export class LibraryRepo {
   private readonly s: ReturnType<typeof prepare>;
@@ -131,7 +141,7 @@ export class LibraryRepo {
 
   applyBatch(rootId: number, records: readonly ScanRecord[], now: number): BatchCounts {
     const counts: BatchCounts = { added: 0, updated: 0, moved: 0, failed: 0 };
-    const artistIds = new Map<string, number>();
+    const artistIds: ArtistCache = new Map();
     this.db.transaction(() => {
       for (const r of records) {
         const existing = this.s.byPath.get(rootId, r.rel) as { id: number } | undefined;
@@ -178,23 +188,19 @@ export class LibraryRepo {
     return (rows.find((c) => baseName(c.rel_path) === name) ?? rows[0])?.id;
   }
 
-  private artist(name: string, sortName: string | null, ids: Map<string, number>): number {
+  private artist(name: string, sortName: string | null, ids: ArtistCache): Ref {
     const norm = normalize(name);
     const cached = ids.get(norm);
     if (cached !== undefined) return cached;
     const inserted = this.s.insertArtist.run(name, norm, sortKey(name, sortName)).changes > 0;
-    const id = (this.s.artistId.get(norm) as { id: number }).id;
-    if (inserted) this.s.names.run('artist', id, name);
-    ids.set(norm, id);
-    return id;
+    const row = this.s.artistId.get(norm) as { id: number; sort_key: string };
+    if (inserted) this.s.names.run('artist', row.id, name);
+    const ref = { id: row.id, sortKey: row.sort_key };
+    ids.set(norm, ref);
+    return ref;
   }
 
-  private album(
-    t: Tags,
-    primary: string | undefined,
-    now: number,
-    ids: Map<string, number>,
-  ): number | null {
+  private album(t: Tags, primary: string | undefined, now: number, ids: ArtistCache): Ref | null {
     const title = t.album?.trim();
     if (!title) return null;
     const albumArtist = t.albumArtist?.trim() || (t.compilation ? VARIOUS : (primary ?? ''));
@@ -203,7 +209,8 @@ export class LibraryRepo {
       title,
       t.mbReleaseGroupId,
     );
-    const artistId = albumArtist ? this.artist(albumArtist, null, ids) : null;
+    const artistId = albumArtist ? this.artist(albumArtist, null, ids).id : null;
+    const sort = sortKey(title);
     const inserted =
       this.s.insertAlbum.run({
         title,
@@ -217,11 +224,17 @@ export class LibraryRepo {
         rgAlbumGain: t.rgAlbumGain,
         rgAlbumPeak: t.rgAlbumPeak,
         key,
+        sortKey: sort,
         now,
       }).changes > 0;
     const id = (this.s.albumId.get(key) as { id: number }).id;
     if (inserted) this.s.names.run('album', id, title);
-    return id;
+    // An existing album keeps the sort key of the title it was created with.
+    return { id, sortKey: inserted ? sort : this.albumSortKey(id) };
+  }
+
+  private albumSortKey(id: number): string {
+    return (this.s.albumSort.get(id) as { sort_key: string } | undefined)?.sort_key ?? '';
   }
 
   private writeTrack(
@@ -230,13 +243,24 @@ export class LibraryRepo {
     t: Tags,
     id: number | undefined,
     now: number,
-    ids: Map<string, number>,
+    ids: ArtistCache,
   ): void {
     const credits = (t.artists.length > 1 ? t.artists : [t.artist ?? '']).flatMap(splitArtists);
     const primary = credits[0]?.name;
     const override =
       id === undefined ? undefined : (this.s.override.get(id) as { album_id: number } | undefined);
-    const albumId = override?.album_id ?? this.album(t, primary, now, ids);
+    const album = override
+      ? { id: override.album_id, sortKey: this.albumSortKey(override.album_id) }
+      : this.album(t, primary, now, ids);
+    const all = [
+      ...credits,
+      ...t.remixers.flatMap(splitArtists).map((c) => ({ ...c, role: 'remixer' as const })),
+    ];
+    // The artist sort tag names the whole credit, so it only applies to a lone artist.
+    const soleSort = credits.length === 1 ? t.artistSort : null;
+    const refs = all.map((c, position) =>
+      this.artist(c.name, position === 0 ? soleSort : null, ids),
+    );
     const title = t.title?.trim() || stem(r.rel);
     const row = {
       root: rootId,
@@ -251,7 +275,7 @@ export class LibraryRepo {
       channels: t.channels,
       title,
       sortKey: sortKey(title, t.titleSort),
-      albumId,
+      albumId: album?.id ?? null,
       trackNo: t.trackNo,
       trackTotal: t.trackTotal,
       discNo: t.discNo,
@@ -263,6 +287,8 @@ export class LibraryRepo {
       rgTrackPeak: t.rgTrackPeak,
       hasLyrics: t.hasLyrics ? 1 : 0,
       hasSyncedLyrics: t.hasSyncedLyrics ? 1 : 0,
+      artistSort: credits.length > 0 ? (refs[0]?.sortKey ?? '') : '',
+      albumSort: album?.sortKey ?? '',
     };
     let trackId: number;
     if (id === undefined) {
@@ -274,15 +300,8 @@ export class LibraryRepo {
       this.s.ftsDelete.run(id);
       this.s.triDelete.run(id);
     }
-    const all = [
-      ...credits,
-      ...t.remixers.flatMap(splitArtists).map((c) => ({ ...c, role: 'remixer' as const })),
-    ];
-    // The artist sort tag names the whole credit, so it only applies to a lone artist.
-    const soleSort = credits.length === 1 ? t.artistSort : null;
     all.forEach((c, position) => {
-      const artistId = this.artist(c.name, position === 0 ? soleSort : null, ids);
-      this.s.credit.run(trackId, artistId, c.role, position);
+      this.s.credit.run(trackId, refs[position]?.id, c.role, position);
     });
     const artistText = credits.map((c) => c.name).join(', ');
     const albumText = t.album?.trim() ?? '';

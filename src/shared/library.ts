@@ -1,0 +1,117 @@
+// Browse views and search (phase-1 §1.3): what the UI asks main for and what it gets back.
+// Lists travel as ordered track IDs; row details are fetched by ID for what is on screen
+// (ADR-060), so no request ships a whole library.
+import { z } from 'zod';
+
+const id = z.number().int().positive();
+const int = z.number().int();
+
+/** Columns of the track tables, in their default order. */
+export const columnIds = [
+  'title',
+  'artist',
+  'album',
+  'year',
+  'genre',
+  'track',
+  'duration',
+  'plays',
+  'added',
+] as const;
+export const ColumnIdSchema = z.enum(columnIds);
+export type ColumnId = z.output<typeof ColumnIdSchema>;
+
+export const SortSchema = z.object({ by: ColumnIdSchema, desc: z.boolean() });
+export type Sort = z.output<typeof SortSchema>;
+
+/** A list of tracks. Only `all` (the Songs view) takes a sort; the others have a natural order. */
+export const ListSourceSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('all'), sort: SortSchema }),
+  z.object({ kind: z.literal('album'), id }),
+  z.object({ kind: z.literal('artist'), id }),
+  z.object({ kind: z.literal('genre'), name: z.string().max(1000) }),
+  /** `dir` is a folder inside the root, `''` or ending in `/`; subfolders are included. */
+  z.object({
+    kind: z.literal('folder'),
+    rootId: id,
+    dir: z
+      .string()
+      .max(4096)
+      .refine((d) => d === '' || (d.endsWith('/') && !d.startsWith('/'))),
+  }),
+]);
+export type ListSource = z.output<typeof ListSourceSchema>;
+
+export const TrackRowSchema = z.object({
+  id,
+  title: z.string(),
+  /** Credited artists (primary and featured), joined for display. */
+  artist: z.string(),
+  /** The first credited artist, for "Go to artist". */
+  artistId: id.nullable(),
+  album: z.string(),
+  albumId: id.nullable(),
+  year: int.nullable(),
+  genre: z.string(),
+  trackNo: int.nullable(),
+  discNo: int.nullable(),
+  durationMs: int.nullable(),
+  plays: int,
+  addedAt: int,
+});
+export type TrackRow = z.output<typeof TrackRowSchema>;
+
+export const AlbumRowSchema = z.object({
+  id,
+  title: z.string(),
+  artist: z.string().nullable(),
+  artistId: id.nullable(),
+  year: int.nullable(),
+  /**
+   * Cover hash with thumbnails ready, or null for the placeholder. Always null until
+   * milestone 1.2's covers are merged; that is the one place art connects (ADR-064).
+   */
+  art: z.string().nullable(),
+});
+export type AlbumRow = z.output<typeof AlbumRowSchema>;
+
+export const ArtistRowSchema = z.object({ id, name: z.string() });
+export type ArtistRow = z.output<typeof ArtistRowSchema>;
+
+export const AlbumDetailSchema = AlbumRowSchema.extend({
+  durationMs: int,
+  genres: z.array(z.string()),
+  trackIds: z.array(id),
+});
+export type AlbumDetail = z.output<typeof AlbumDetailSchema>;
+
+export const ArtistDetailSchema = ArtistRowSchema.extend({
+  albums: z.array(AlbumRowSchema),
+  /** Most played first (local plays), at most TOP_TRACKS. */
+  top: z.array(id),
+  trackCount: int,
+});
+export type ArtistDetail = z.output<typeof ArtistDetailSchema>;
+
+export const TOP_TRACKS = 10;
+/** Track results a search returns; `trackTotal` says how many matched. */
+export const SEARCH_TRACKS = 1000;
+/** Albums and artists a search returns. */
+export const SEARCH_GROUP = 12;
+
+export const SearchResultSchema = z.object({
+  tracks: z.array(id),
+  trackTotal: int,
+  albums: z.array(AlbumRowSchema),
+  artists: z.array(ArtistRowSchema),
+});
+export type SearchResult = z.output<typeof SearchResultSchema>;
+
+export const GenreRowSchema = z.object({ name: z.string(), count: int });
+export const FolderRootSchema = z.object({
+  id,
+  name: z.string(),
+  /** Every folder holding tracks, with its own track count (not counting subfolders). */
+  dirs: z.array(z.object({ dir: z.string(), count: int })),
+});
+export type FolderRoot = z.output<typeof FolderRootSchema>;
