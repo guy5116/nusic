@@ -357,3 +357,15 @@ Confirms manual Range handling and CORS for `nusic-media://` under Web Audio, an
 **Context.** Spike S3 (ADR-018) sets the per-format seek criterion; 1.4 needs a test now.
 **Decision.** `tests/e2e/playback.spec.ts` seeks each `clicks-*` fixture and requires the reported position within 250 ms, then plays from 4.6 s and times the 5 s beep on the analyser. Measured on this machine: CBR and Xing VBR MP3 +47 ms, FLAC, M4A and Opus +27 ms (the analyser window accounts for most of it), VBR MP3 without a Xing header **+706 ms**: Chromium seeks it by bitrate estimate. That format is exempt from the audible check and recorded as a test annotation.
 **Consequences.** S3 decides the remedy for header-less VBR MP3 (for example a seek index or a BufferDeck) and tightens the bound.
+
+## ADR-043 — "Save queue as playlist" waits for playlists (1.6)
+
+**Context.** Phase 1 lists "save as playlist" in the 1.4 Up Next panel, but playlists (tables, naming, snapshots for undo) arrive in 1.6.
+**Decision.** 1.4 registers `queue.saveAsPlaylist` without a handler (dispatch answers `CMD_NO_HANDLER`) and shows the panel button disabled, labelled and titled "Save as playlist (arrives with playlists)" (`queue.saveAsPlaylistLater`). 1.6 adds the handler, enables the button and restores the plain label.
+**Consequences.** No throwaway playlist storage in 1.4. The 1.4 "save as playlist" item stays open until 1.6.
+
+## ADR-044 — MediaElementDeck departs from the §7 Deck interface until 4.1
+
+**Context.** architecture.md §7 defines `Deck` with an async `load()` and `play(when?)` on the AudioContext clock, for two implementations. 1.4 has one deck, and an `<audio>` element can neither be scheduled on the audio clock nor usefully awaited (load errors arrive as `error` events).
+**Decision.** `src/engine/deck.ts` exports the concrete `MediaElementDeck` with a synchronous `load()`, `play()` without `when`, and an `unload()` the interface lacks; there is no `Deck` interface yet (one implementation). Failures reach main as `error` reports and audio flowing as `started` reports.
+**Consequences.** 4.1 (gapless and crossfade) introduces `BufferDeck`, extracts the `Deck` interface, and reconciles it with §7 (async load, `when`) or amends §7.
