@@ -171,6 +171,20 @@ test('overlapping folders are refused with a message', async () => {
     await ui.getByRole('button', { name: 'Add a folder…' }).click();
     await expect(ui.getByRole('alert')).toContainText("Library folders can't overlap");
     expect((await roots(ui)).roots).toHaveLength(1);
+
+    // The new channel and commands validate their input; a path is never accepted from a renderer.
+    expect(
+      await ui.evaluate(() => window.nusic.library.issues({ offset: 0, limit: 5000 })),
+    ).toMatchObject({ ok: false, error: { code: 'IPC_INVALID' } });
+    for (const args of [{ mode: 'portable' }, { mode: 'watched', path: '/etc' }, { rootId: -1 }]) {
+      const id = 'rootId' in args ? 'library.removeFolder' : 'library.addFolder';
+      const r = await ui.evaluate(
+        ([i, a]) => window.nusic.commands.dispatch({ id: i, args: a, origin: 'menu' }),
+        [id, args] as const,
+      );
+      if ('path' in args) expect((await roots(ui)).roots.map((x) => x.name)).not.toContain('etc');
+      else expect(r).toMatchObject({ ok: false, error: { code: 'CMD_INVALID_ARGS' } });
+    }
   } finally {
     await app.close();
   }
