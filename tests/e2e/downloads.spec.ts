@@ -24,19 +24,25 @@ let ui: Page;
 let userData: string;
 let music: string;
 
-/** Launches with the fake yt-dlp (unless `tools` is false), a managed folder and no network. */
+/**
+ * Launches with the fake yt-dlp (unless `tools` is false), a managed folder and no network.
+ * `again` relaunches the last profile as it was left. Downloads start without the 5–10 s
+ * spacing (ADR-114).
+ */
 async function start(
-  o: { tools?: boolean; env?: Record<string, string>; args?: string[] } = {},
+  o: { tools?: boolean; env?: Record<string, string>; args?: string[]; again?: boolean } = {},
 ): Promise<void> {
-  userData = mkdtempSync(join(tmpdir(), 'nusic-e2e-'));
-  music = mkdtempSync(join(tmpdir(), 'nusic-e2e-music-'));
-  if (o.tools !== false) {
-    await installFakeYtdlp(userData);
-    await provideFfmpeg(userData);
+  if (!o.again) {
+    userData = mkdtempSync(join(tmpdir(), 'nusic-e2e-'));
+    music = mkdtempSync(join(tmpdir(), 'nusic-e2e-music-'));
+    if (o.tools !== false) {
+      await installFakeYtdlp(userData);
+      await provideFfmpeg(userData);
+    }
   }
   app = await launch({
     userData,
-    ...(o.env ? { env: o.env } : {}),
+    env: { NUSIC_TEST_SPACING_MS: '0', ...o.env },
     ...(o.args ? { args: o.args } : {}),
   });
   await app.evaluate(({ app: a, dialog, net }, dir) => {
@@ -62,6 +68,7 @@ async function start(
     a.setPath('music', dir);
   }, music);
   ui = await uiWindow(app);
+  if (o.again) return;
   const added = await ui.evaluate(() =>
     window.nusic.commands.dispatch({
       id: 'library.addFolder',
@@ -159,11 +166,16 @@ test('a pasted link becomes a tagged, filed, playable track', async () => {
   expect(runs.flat()).not.toContain('--cookies-from-browser');
   expect(staged()).toEqual([]);
 
-  // The notice is shown once; the second download goes straight ahead.
+  // The notice is shown once. The same link again is a duplicate (phase-2 §2.3): skipped after
+  // resolving, unless the user says "Download anyway".
   const sheet = ui.locator('[data-ui="import-sheet"]');
   await sheet.getByRole('button', { name: 'Close', exact: true }).click();
   await expect(sheet).toHaveCount(0);
   await paste(IA);
+  await expect(job).toHaveAttribute('data-state', 'skipped_duplicate', { timeout: 30_000 });
+  await expect(job).toContainText('This song is already in your library.');
+  expect(libraryFiles()).toHaveLength(1);
+  await job.getByRole('button', { name: 'Download anyway' }).click();
   await expect.poll(() => libraryFiles().length, { timeout: 60_000 }).toBe(2);
   await expect(job).toHaveAttribute('data-state', 'done');
   expect((await seen()).dialogs).toHaveLength(1);
@@ -277,4 +289,124 @@ test('a missing tool sends the user to Download tools to consent to an install',
   const s = await seen();
   expect(s.requests).toEqual([]); // installing waits for consent in its own dialog
   expect(s.lookups).toEqual([]);
+});
+
+// The queue (phase-2 §2.3). `slow-N` links are the captured download with a 2 s pause in the
+// middle and N in their IDs and titles; `flaky-N` fails its first download with HTTP 403.
+
+const link = (scenario: string): string => `https://archive.org/details/nusic-${scenario}`;
+const WORKING = ['resolving', 'downloading', 'postprocessing', 'tagging', 'filing', 'indexing'];
+
+/** Queues these links one after another, as pasting them would. */
+async function queue(urls: string[]): Promise<void> {
+  const results = await ui.evaluate(async (list) => {
+    const out = [];
+    for (const url of list)
+      out.push(
+        await window.nusic.commands.dispatch({
+          id: 'downloads.start',
+          args: { url },
+          origin: 'menu',
+        }),
+      );
+    return out;
+  }, urls);
+  for (const r of results) expect(r.ok).toBe(true);
+}
+
+/** Opens the Downloads view and starts counting the most rows ever working at once. */
+async function openDownloads(): Promise<void> {
+  await ui.locator('[data-ui="sidebar"]').getByRole('link', { name: 'Downloads' }).click();
+  await expect(ui.getByRole('heading', { level: 1 })).toHaveText('Downloads');
+  await ui.evaluate((working) => {
+    const w = window as unknown as { most: number };
+    w.most = 0;
+    setInterval(() => {
+      const rows = document.querySelectorAll<HTMLElement>('[data-ui="download-row"]');
+      const now = [...rows].filter((r) => working.includes(r.dataset.state ?? '')).length;
+      w.most = Math.max(w.most, now);
+    }, 20);
+  }, WORKING);
+}
+const most = (): Promise<number> => ui.evaluate(() => (window as unknown as { most: number }).most);
+const row = (text: string) => ui.locator('[data-ui="download-row"]').filter({ hasText: text });
+const states = (): Promise<(string | null)[]> =>
+  ui
+    .locator('[data-ui="download-row"]')
+    .evaluateAll((rows) => rows.map((r) => r.getAttribute('data-state')));
+
+test('queued downloads run two at a time; a waiting one can be canceled', async () => {
+  test.setTimeout(120_000);
+  await start();
+  await openDownloads();
+  await queue([1, 2, 3, 4].map((n) => link(`slow-${String(n)}`)).concat(link('stall-5')));
+  // The fifth waits behind four: cancel it before it starts.
+  const fifth = row('nusic-stall-5');
+  await expect(fifth).toHaveAttribute('data-state', 'queued');
+  await fifth.getByRole('button', { name: 'Cancel' }).click();
+  await expect(fifth).toHaveAttribute('data-state', 'canceled');
+
+  for (const n of [1, 2, 3, 4])
+    await expect(row(`Prelude ${String(n)}`)).toHaveAttribute('data-state', 'done', {
+      timeout: 60_000,
+    });
+  expect(await most()).toBe(2); // downloads.concurrency's default
+  expect(libraryFiles()).toHaveLength(4);
+  expect(fakeLog().some((l) => l.includes('nusic-stall-5'))).toBe(false);
+  expect(staged()).toEqual([]);
+});
+
+test('pause sends running downloads back to the queue; resume finishes them', async () => {
+  test.setTimeout(120_000);
+  await start();
+  await openDownloads();
+  await queue([1, 2, 3].map((n) => link(`slow-${String(n)}`)));
+  await expect.poll(states, { timeout: 30_000 }).toContain('downloading');
+  await ui.getByRole('button', { name: 'Pause', exact: true }).click();
+  await expect.poll(states, { timeout: 30_000 }).toEqual(['queued', 'queued', 'queued']);
+  await expect(ui.locator('[data-ui="download-pacing"]')).toContainText('Downloads are paused.');
+  await expect.poll(staged).toEqual([]);
+  expect(libraryFiles()).toEqual([]);
+
+  await ui.getByRole('button', { name: 'Resume', exact: true }).click();
+  await expect.poll(states, { timeout: 60_000 }).toEqual(['done', 'done', 'done']);
+  expect(libraryFiles()).toHaveLength(3);
+});
+
+test('a restart mid-queue resumes it: jobs caught downloading start again', async () => {
+  test.setTimeout(150_000);
+  await start();
+  await openDownloads();
+  await queue([1, 2, 3].map((n) => link(`slow-${String(n)}`)));
+  await expect
+    .poll(async () => (await states()).filter((s) => s === 'downloading').length, {
+      timeout: 30_000,
+    })
+    .toBe(2);
+  await app.close();
+  expect(libraryFiles()).toEqual([]);
+
+  await start({ again: true });
+  await openDownloads();
+  await expect.poll(states, { timeout: 60_000 }).toEqual(['done', 'done', 'done']);
+  expect(libraryFiles()).toHaveLength(3);
+  expect(staged()).toEqual([]);
+  // Each job caught downloading resolved again after the restart.
+  const resolves = fakeLog().filter((l) => l.split(' ')[1] === 'resolve');
+  expect(resolves).toHaveLength(5);
+});
+
+test('a failed download can be retried, alone or with every other failure', async () => {
+  test.setTimeout(120_000);
+  await start();
+  await openDownloads();
+  await queue([link('flaky-1'), link('flaky-2')]);
+  await expect.poll(states, { timeout: 30_000 }).toEqual(['failed', 'failed']);
+  await expect(row('Prelude 1')).toContainText('The site refused the download.');
+
+  await row('Prelude 1').getByRole('button', { name: 'Retry' }).click();
+  await expect(row('Prelude 1')).toHaveAttribute('data-state', 'done', { timeout: 60_000 });
+  await ui.getByRole('button', { name: 'Retry all failed' }).click();
+  await expect(row('Prelude 2')).toHaveAttribute('data-state', 'done', { timeout: 60_000 });
+  expect(libraryFiles()).toHaveLength(2);
 });
