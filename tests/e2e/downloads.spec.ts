@@ -5,7 +5,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readdirSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { expect, test, type ElectronApplication, type Page } from '@playwright/test';
+import { expect, test, type ElectronApplication, type Locator, type Page } from '@playwright/test';
 import { parseFile, type IAudioMetadata } from 'music-metadata';
 import { APP_NAME } from '../../src/shared/constants';
 import { imageSize } from '../../src/tasks/image-size';
@@ -128,11 +128,26 @@ const libraryFiles = (): string[] =>
     f.endsWith('.mp3'),
   );
 
-async function paste(url: string): Promise<void> {
+const sheet = (): Locator => ui.locator('[data-ui="import-sheet"]');
+const card = (text: string): Locator =>
+  ui.locator('[data-ui="import-card"]').filter({ hasText: text });
+
+/** Opens the import sheet and looks these links up (phase-2 §2.5). */
+async function lookUp(...urls: string[]): Promise<void> {
   // The sidebar's Import button; the empty library's Paste a link goes once a track is in.
-  await ui.locator('[data-ui="sidebar"]').getByRole('button', { name: 'Import…' }).click();
-  await ui.getByLabel('Link').fill(url);
-  await ui.getByRole('button', { name: 'Download', exact: true }).click();
+  if ((await sheet().count()) === 0)
+    await ui.locator('[data-ui="sidebar"]').getByRole('button', { name: 'Import…' }).click();
+  await ui.getByLabel('Links').fill(urls.join('\n'));
+  await sheet().locator('form').getByRole('button', { name: 'Look up', exact: true }).click();
+}
+
+/** Looks a link up and downloads it once its card is ready. */
+async function paste(url: string): Promise<void> {
+  await lookUp(url);
+  await expect(ui.locator('[data-ui="import-card"]')).toHaveAttribute('data-state', 'ready', {
+    timeout: 30_000,
+  });
+  await sheet().getByRole('button', { name: 'Download', exact: true }).click();
 }
 
 test('a pasted link becomes a tagged, filed, playable track', async () => {
@@ -160,21 +175,25 @@ test('a pasted link becomes a tagged, filed, playable track', async () => {
   const s = await seen();
   expect(s.dialogs).toEqual(['Before you download']);
   expect(s.requests).toEqual([]);
-  expect(s.lookups).toEqual(['archive.org']);
+  // Looking up and downloading each screen the host and run yt-dlp (ADR-139).
+  expect(s.lookups).toEqual(['archive.org', 'archive.org']);
   const runs = fakeLog()
     .map((l) => l.split(' ').slice(1))
     .filter((r) => r[0] !== 'sleep');
-  expect(runs.map((r) => r[0])).toEqual(['resolve', 'download']);
+  expect(runs.map((r) => r[0])).toEqual(['resolve', 'resolve', 'download']);
   for (const r of runs) expect(r.slice(-2)).toEqual(['--', IA]);
   expect(runs.flat()).not.toContain('--cookies-from-browser');
   expect(staged()).toEqual([]);
 
   // The notice is shown once. The same link again is a duplicate (phase-2 §2.3): skipped after
-  // resolving, unless the user says "Download anyway".
-  const sheet = ui.locator('[data-ui="import-sheet"]');
-  await sheet.getByRole('button', { name: 'Close', exact: true }).click();
-  await expect(sheet).toHaveCount(0);
-  await paste(IA);
+  // resolving, unless the user says "Download anyway". Its card says so first.
+  await sheet().getByRole('button', { name: 'Close', exact: true }).click();
+  await expect(sheet()).toHaveCount(0);
+  await lookUp(IA);
+  await expect(card('Prelude Op. 28 no. 14')).toContainText('Already in library', {
+    timeout: 30_000,
+  });
+  await sheet().getByRole('button', { name: 'Download', exact: true }).click();
   await expect(job).toHaveAttribute('data-state', 'skipped_duplicate', { timeout: 30_000 });
   await expect(job).toContainText('This song is already in your library.');
   expect(libraryFiles()).toHaveLength(1);
@@ -195,7 +214,6 @@ test('post-processing: MP3 and Original files end tagged, with square art, named
   test.setTimeout(120_000);
   await start();
   const job = ui.locator('[data-ui="download-job"]');
-  const sheet = ui.locator('[data-ui="import-sheet"]');
   const square = async (file: string): Promise<IAudioMetadata> => {
     const m = await parseFile(file);
     const [art, ...more] = m.common.picture ?? [];
@@ -224,11 +242,11 @@ test('post-processing: MP3 and Original files end tagged, with square art, named
 
   // Original keeps the Opus stream; a title with no structured fields is parsed, and a song
   // with no album is a single.
-  await sheet.getByRole('button', { name: 'Close', exact: true }).click();
-  await ui.locator('[data-ui="sidebar"]').getByRole('button', { name: 'Import…' }).click();
-  await sheet.locator('[data-ui="import-format"]').getByText('Original', { exact: true }).click();
-  await ui.getByLabel('Link').fill('https://archive.org/details/nusic-song');
-  await ui.getByRole('button', { name: 'Download', exact: true }).click();
+  await sheet().getByRole('button', { name: 'Close', exact: true }).click();
+  await lookUp('https://archive.org/details/nusic-song');
+  await expect(card('Song of Tests')).toHaveAttribute('data-state', 'ready', { timeout: 30_000 });
+  await sheet().locator('[data-ui="import-format"]').getByText('Original', { exact: true }).click();
+  await sheet().getByRole('button', { name: 'Download', exact: true }).click();
   await expect(job).toContainText('Song of Tests');
   await expect(job).toHaveAttribute('data-state', 'done', { timeout: 60_000 });
   const opus = join(music, APP_NAME, 'Nusic Test Band', 'Singles', 'Song of Tests.opus');
@@ -263,7 +281,7 @@ test('cancel kills the download and its process tree and adds nothing', async ()
   await expect(job).toContainText('Download canceled. Nothing was added.');
 
   const pids = fakeLog().map((l) => Number(l.split(' ')[0]));
-  expect(pids).toHaveLength(3); // resolve, download, and the download's child
+  expect(pids).toHaveLength(4); // look-up, resolve, download, and the download's child
   const alive = (pid: number): boolean => {
     try {
       process.kill(pid, 0);
@@ -284,14 +302,12 @@ test('a refused link starts nothing and says why', async () => {
     ['http://127.0.0.1:8080/x', 'That link points to this computer or your local network.'],
     ['https://user:pw@www.youtube.com/watch?v=abc', "user name or password can't be imported"],
     // Streaming services are metadata sources only (CLAUDE.md hard rules).
-    ['https://open.spotify.com/track/abc', 'can download from YouTube, YouTube Music'],
-    ['https://example.com/song.mp3', 'can download from YouTube, YouTube Music'],
+    ['https://open.spotify.com/track/abc', 'never downloads from streaming services'],
   ];
-  await ui.locator('[data-ui="sidebar"]').getByRole('button', { name: 'Import…' }).click();
+  await lookUp(...refusals.map(([url]) => url));
   for (const [url, why] of refusals) {
-    await ui.getByLabel('Link').fill(url);
-    await ui.getByRole('button', { name: 'Download', exact: true }).click();
-    await expect(ui.locator('[data-ui="import-refused"]')).toContainText(why);
+    await expect(card(url)).toHaveAttribute('data-state', 'failed');
+    await expect(card(url).locator('[data-ui="import-refused"]')).toContainText(why);
   }
   await expect(ui.locator('[data-ui="download-job"]')).toHaveCount(0);
   const s = await seen();
@@ -299,11 +315,12 @@ test('a refused link starts nothing and says why', async () => {
   expect(fakeLog()).toEqual([]);
 });
 
-test('a deep link only fills the sheet; downloading it asks natively first', async () => {
+test('a deep link only shows its card; looking it up asks natively first', async () => {
   const deepLink = `nusic://import?url=${encodeURIComponent(IA)}`;
   await start({ args: ['--', deepLink] });
-  const field = ui.getByLabel('Link');
-  await expect(field).toHaveValue(IA);
+  const waiting = card(IA);
+  await expect(waiting).toHaveAttribute('data-state', 'waiting');
+  await expect(waiting).toContainText('came from outside Nusic');
   // Nothing ran and nothing was looked up for the link itself (security.md §4).
   expect(fakeLog()).toEqual([]);
   expect((await seen()).lookups).toEqual([]);
@@ -312,22 +329,26 @@ test('a deep link only fills the sheet; downloading it asks natively first', asy
   await app.evaluate(() => {
     (globalThis as { answer?: number }).answer = 1; // Cancel
   });
-  const sheet = ui.locator('[data-ui="import-sheet"]');
-  await sheet.getByRole('button', { name: 'Download', exact: true }).click();
-  await expect.poll(async () => (await seen()).dialogs).toEqual(['Download this link?']);
+  await waiting.getByRole('button', { name: 'Look up', exact: true }).click();
+  await expect.poll(async () => (await seen()).dialogs).toEqual(['Look up this link?']);
+  await expect(waiting).toHaveAttribute('data-state', 'waiting');
   expect(fakeLog()).toEqual([]);
   expect((await seen()).lookups).toEqual([]);
 
   await app.evaluate(() => {
     (globalThis as { answer?: number }).answer = 0;
   });
-  await sheet.getByRole('button', { name: 'Download', exact: true }).click();
+  await waiting.getByRole('button', { name: 'Look up', exact: true }).click();
+  const ready = card('Prelude Op. 28 no. 14');
+  await expect(ready).toHaveAttribute('data-state', 'ready', { timeout: 30_000 });
+  await sheet().getByRole('button', { name: 'Download', exact: true }).click();
   await expect(ui.locator('[data-ui="download-job"]')).toHaveAttribute('data-state', 'done', {
     timeout: 60_000,
   });
+  // Confirmed once: downloading it doesn't ask again.
   expect((await seen()).dialogs).toEqual([
-    'Download this link?',
-    'Download this link?',
+    'Look up this link?',
+    'Look up this link?',
     'Before you download',
   ]);
 });
@@ -335,7 +356,7 @@ test('a deep link only fills the sheet; downloading it asks natively first', asy
 test('offline mode refuses a download before anything runs', async () => {
   await start();
   await ui.evaluate(() => window.nusic.settings.set({ id: 'network.offline', value: true }));
-  await paste(IA);
+  await lookUp(IA);
   await expect(ui.locator('[data-ui="import-refused"]')).toHaveText('Offline mode is on.');
   const s = await seen();
   expect([s.dialogs, s.requests, s.lookups]).toEqual([[], [], []]);
@@ -345,7 +366,7 @@ test('offline mode refuses a download before anything runs', async () => {
 test('a missing tool sends the user to Download tools to consent to an install', async () => {
   // No managed tools, and nothing on PATH.
   await start({ tools: false, env: { PATH: mkdtempSync(join(tmpdir(), 'nusic-e2e-path-')) } });
-  await paste(IA);
+  await lookUp(IA);
   await expect(ui.locator('[data-ui="import-sheet"]')).toHaveCount(0);
   await expect(ui.getByRole('heading', { level: 1 })).toHaveText('Download tools');
   await expect(ui.locator('[data-ui="notices"]')).toContainText(
@@ -495,4 +516,217 @@ test('a failed download can be retried, alone or with every other failure', asyn
   await ui.getByRole('button', { name: 'Retry all failed' }).click();
   await expect(row('Prelude 2')).toHaveAttribute('data-state', 'done', { timeout: 60_000 });
   expect(libraryFiles()).toHaveLength(2);
+});
+
+// Import (phase-2 §2.5): links are looked up into preview cards first, and the sheet's options
+// shape the files.
+
+const answer = (n: number): Promise<void> =>
+  app.evaluate((_e, a) => {
+    (globalThis as { answer?: number }).answer = a;
+  }, n);
+const download = (): Promise<void> =>
+  sheet().getByRole('button', { name: 'Download', exact: true }).click();
+const ready = (c: Locator): Promise<void> =>
+  expect(c).toHaveAttribute('data-state', 'ready', { timeout: 30_000 });
+
+test('several pasted links become cards, then downloads', async () => {
+  test.setTimeout(120_000);
+  await start();
+  await lookUp('https://archive.org/details/nusic-album', 'https://archive.org/details/nusic-song');
+  const cards = ui.locator('[data-ui="import-card"]');
+  await expect(cards).toHaveCount(2);
+  await ready(card('Song of Tests'));
+  await ready(cards.first());
+  await expect(card('Song of Tests')).toContainText('Internet Archive');
+  await expect(sheet()).toContainText('2 items');
+  await download();
+  await expect(cards).toHaveCount(0);
+  await expect.poll(() => libraryFiles().length, { timeout: 60_000 }).toBe(2);
+});
+
+test('a playlist previews its entries to pick; ones in the library are marked', async () => {
+  test.setTimeout(120_000);
+  await start();
+  const chopin = 'https://archive.org/details/nusic-ia-chopin';
+  const list = card('Musopen - The Complete Chopin Collection');
+  /** Scrolls the entry list until this entry is drawn. */
+  const entry = async (title: string): Promise<Locator> => {
+    const row = list.locator('[data-ui="import-entry"]').filter({ hasText: title });
+    const pane = list.locator('[data-ui="import-entry-list"]');
+    await expect
+      .poll(
+        async () => {
+          await pane.evaluate((el) => {
+            el.scrollTop += 160;
+          });
+          return row.count();
+        },
+        { intervals: [50], timeout: 15_000 },
+      )
+      .toBe(1);
+    return row;
+  };
+
+  await lookUp(chopin);
+  await ready(list);
+  await expect(list).toContainText('104 items');
+  await expect(list).toContainText('104 of 104 picked');
+  // Only the rows in view are drawn.
+  expect(await list.locator('[data-ui="import-entry"]').count()).toBeLessThan(30);
+  await list.getByRole('button', { name: 'None', exact: true }).click();
+  await expect(list).toContainText('0 of 104 picked');
+  await expect(sheet().getByRole('button', { name: 'Download', exact: true })).toBeDisabled();
+
+  // One entry, into a new playlist named after the link.
+  const prelude = await entry('Prelude Op. 28 no. 14');
+  await prelude.getByText('Prelude Op. 28 no. 14').click();
+  await expect(prelude.getByRole('checkbox')).toBeChecked();
+  await expect(list).toContainText('1 of 104 picked');
+  await sheet()
+    .getByRole('button', { name: /Add to a playlist/ })
+    .click();
+  await ui.getByRole('option', { name: 'A new playlist for each playlist link' }).click();
+  await download();
+  await expect(ui.locator('[data-ui="download-job"]')).toHaveAttribute('data-state', 'done', {
+    timeout: 60_000,
+  });
+  expect(libraryFiles()).toEqual([
+    join('aaron@musopen.org', 'Singles', 'Prelude Op. 28 no. 14.mp3'),
+  ]);
+  const lists = await ui.evaluate(() => window.nusic.playlists.list({}));
+  expect(lists.ok && lists.value.playlists.map((p) => [p.name, p.count])).toEqual([
+    ['Musopen - The Complete Chopin Collection', 1],
+  ]);
+
+  // Looked up again, the entry is marked and starts unpicked.
+  await lookUp(chopin);
+  await ready(list);
+  await expect(list).toContainText('103 of 104 picked');
+  const again = await entry('Prelude Op. 28 no. 14');
+  await expect(again).toHaveAttribute('data-state', 'in-library');
+  await expect(again).toContainText('Already in library');
+  await expect(again.getByRole('checkbox')).not.toBeChecked();
+});
+
+test('links dropped on the window wait in the sheet until looked up', async () => {
+  await start();
+  await ui.evaluate(() => {
+    const data = new DataTransfer();
+    data.setData(
+      'text/plain',
+      'Listen: https://archive.org/details/nusic-song, and https://archive.org/details/nusic-album.',
+    );
+    const at = document.querySelector('[data-ui="app"]');
+    for (const type of ['dragover', 'drop'])
+      at?.dispatchEvent(
+        new DragEvent(type, { dataTransfer: data, bubbles: true, cancelable: true }),
+      );
+  });
+  const song = card('https://archive.org/details/nusic-song');
+  await expect(ui.locator('[data-ui="import-card"]')).toHaveCount(2);
+  await expect(card('https://archive.org/details/nusic-album')).toHaveAttribute(
+    'data-state',
+    'waiting',
+  );
+  await expect(song).toHaveAttribute('data-state', 'waiting');
+  await expect(song).toContainText('Dropped on Nusic');
+  expect(fakeLog()).toEqual([]);
+  expect((await seen()).lookups).toEqual([]);
+
+  await answer(1);
+  await song.getByRole('button', { name: 'Look up', exact: true }).click();
+  await expect.poll(async () => (await seen()).dialogs).toEqual(['Look up this link?']);
+  await expect(song).toHaveAttribute('data-state', 'waiting');
+  expect(fakeLog()).toEqual([]);
+  await answer(0);
+  await song.getByRole('button', { name: 'Look up', exact: true }).click();
+  await ready(card('Song of Tests'));
+});
+
+test('the import options shape the files: chapters, naming and format', async () => {
+  test.setTimeout(120_000);
+  await start();
+  await lookUp('https://archive.org/details/nusic-chapters');
+  const suite = card('Generated Suite');
+  await ready(suite);
+  await expect(suite).toContainText('3 chapters');
+  const preview = sheet().locator('[data-ui="import-naming-preview"]');
+  await expect(preview).toHaveText('Saved as Nusic Test Band/Singles/Generated Suite.mp3');
+  await sheet().getByText('Split by chapters').click();
+  await expect(preview).toHaveText('Saved as Nusic Test Band/Generated Suite/01 - Opening.mp3');
+  await sheet().getByLabel('Name files').fill('{album}/{track:02}. {title}.{ext}');
+  await expect(preview).toHaveText('Saved as Generated Suite/01. Opening.mp3');
+  await sheet().locator('[data-ui="import-format"]').getByText('MP3 320 kbps').click();
+  await download();
+  await expect(ui.locator('[data-ui="download-job"]')).toHaveAttribute('data-state', 'done', {
+    timeout: 60_000,
+  });
+  expect(libraryFiles().sort()).toEqual(
+    ['01. Opening.mp3', '02. Middle Part.mp3', '03. Finale.mp3'].map((f) =>
+      join('Generated Suite', f),
+    ),
+  );
+  const m = await parseFile(join(music, APP_NAME, 'Generated Suite', '02. Middle Part.mp3'));
+  expect([m.common.title, m.common.album, m.common.trackNumber, m.common.trackTotal]).toEqual([
+    'Middle Part',
+    'Generated Suite',
+    2,
+    3,
+  ]);
+  const line = fakeLog().findLast((l) => l.split(' ')[1] === 'download') ?? '';
+  expect(line).toContain('--split-chapters');
+  expect(line).toContain('--audio-quality 320K');
+  // The format and the switch are the next import's defaults; the template was this import's.
+  const all = await ui.evaluate(() => window.nusic.settings.getAll({}));
+  expect(
+    all.ok && [all.value['downloads.mp3Quality'], all.value['downloads.splitChapters']],
+  ).toEqual(['320', true]);
+});
+
+test('a link on a site Nusic does not know is tried only when confirmed', async () => {
+  test.setTimeout(90_000);
+  await start();
+  const other = 'https://music.example.org/nusic-song';
+  await answer(1);
+  await lookUp(other);
+  await expect.poll(async () => (await seen()).dialogs).toEqual(['Try this site?']);
+  await expect(card(other)).toHaveAttribute('data-state', 'waiting');
+  expect(fakeLog()).toEqual([]);
+
+  await answer(0);
+  await card(other).getByRole('button', { name: 'Look up', exact: true }).click();
+  const tried = card('Song of Tests');
+  await ready(tried);
+  await expect(tried).toContainText('Other (experimental)');
+  await download();
+  await expect(ui.locator('[data-ui="download-job"]')).toHaveAttribute('data-state', 'done', {
+    timeout: 60_000,
+  });
+  // Confirmed once for this link.
+  expect((await seen()).dialogs).toEqual([
+    'Try this site?',
+    'Try this site?',
+    'Before you download',
+  ]);
+});
+
+test('MusicBrainz and SponsorBlock are off by default: a download asks neither', async () => {
+  test.setTimeout(90_000);
+  await start();
+  await lookUp('https://archive.org/details/nusic-maple');
+  await ready(card('Maple Leaf Rag'));
+  for (const name of ['Look up tags on MusicBrainz', 'Cut non-music sections (SponsorBlock)'])
+    await expect(sheet().getByRole('switch', { name })).not.toBeChecked();
+  await download();
+  await expect(ui.locator('[data-ui="download-job"]')).toHaveAttribute('data-state', 'done', {
+    timeout: 60_000,
+  });
+  const file = join(music, APP_NAME, 'Scott Joplin', 'Singles', 'Maple Leaf Rag.mp3');
+  expect((await parseFile(file)).common.title).toBe('Maple Leaf Rag');
+  // Only the preview's thumbnail was asked for (services.md: thumbnails); nothing else.
+  const s = await seen();
+  expect([...new Set(s.requests)]).toEqual(['https://i.ytimg.com/vi/nusicMaple01/hqdefault.jpg']);
+  const line = fakeLog().findLast((l) => l.split(' ')[1] === 'download') ?? '';
+  expect(line).toContain('--no-sponsorblock');
 });

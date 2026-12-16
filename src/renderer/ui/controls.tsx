@@ -1,8 +1,11 @@
 // React Aria Components with token-based styles (phase-0 §0.4). Thin wrappers only: behavior,
 // focus and keyboard handling come from React Aria; looks come from controls.module.css.
+import { CaretDownIcon, CheckIcon } from '@phosphor-icons/react';
 import type { ReactNode } from 'react';
 import {
   Button as AriaButton,
+  CheckboxButton,
+  CheckboxField,
   Dialog as AriaDialog,
   Heading,
   Input,
@@ -19,15 +22,19 @@ import {
   RadioButton,
   RadioField,
   RadioGroup,
+  Select as AriaSelect,
+  SelectValue,
   Slider as AriaSlider,
   SliderThumb,
   SwitchButton,
   SwitchField,
   SliderTrack,
   Text,
+  TextArea,
   TextField as AriaTextField,
   ToggleButton as AriaToggleButton,
   type ButtonProps,
+  type CheckboxFieldProps,
   type Key,
   type ListBoxItemProps,
   type ListBoxProps,
@@ -77,6 +84,67 @@ export function Switch({
         {children}
       </SwitchButton>
     </SwitchField>
+  );
+}
+
+/** A checkbox with its label. */
+export function Checkbox({
+  children,
+  ...props
+}: Omit<CheckboxFieldProps, 'className' | 'children'> & {
+  children: ReactNode;
+}): React.JSX.Element {
+  return (
+    <CheckboxField {...props}>
+      <CheckboxButton className={cls('checkbox')}>
+        <span className={cls('checkboxBox')} aria-hidden>
+          <CheckIcon weight="bold" />
+        </span>
+        {children}
+      </CheckboxButton>
+    </CheckboxField>
+  );
+}
+
+/** One option of many, in a list that drops down. */
+export function Select<T extends string>({
+  label,
+  value,
+  options,
+  onChange,
+  ui,
+}: {
+  label: string;
+  value: T;
+  options: readonly { value: T; label: string }[];
+  onChange: (value: T) => void;
+  ui?: string;
+}): React.JSX.Element {
+  return (
+    <AriaSelect
+      value={value}
+      onChange={(k) => {
+        const picked = options.find((o) => o.value === k);
+        if (picked) onChange(picked.value);
+      }}
+      className={cls('field')}
+      data-ui={ui}
+    >
+      <Label className={cls('label')}>{label}</Label>
+      <AriaButton className={cls('input', 'selectButton')}>
+        <SelectValue className={cls('selectValue')} />
+        <CaretDownIcon aria-hidden />
+      </AriaButton>
+      <Popover className={cls('popover')}>
+        <ListBox className={cls('menu')}>
+          {options.map((o) => (
+            <ListBoxItem key={o.value} id={o.value} className={cls('menuItem')}>
+              {o.label}
+            </ListBoxItem>
+          ))}
+        </ListBox>
+      </Popover>
+    </AriaSelect>
   );
 }
 
@@ -206,6 +274,7 @@ export function Dialog({
   onClose,
   title,
   ui,
+  wide = false,
   children,
 }: {
   isOpen: boolean;
@@ -213,6 +282,8 @@ export function Dialog({
   title: string;
   /** data-ui name of the dialog, part of the theming API. */
   ui: string;
+  /** A wider sheet whose body scrolls (the import sheet). */
+  wide?: boolean;
   children: ReactNode;
 }): React.JSX.Element {
   return (
@@ -224,8 +295,8 @@ export function Dialog({
       isDismissable
       className={cls('overlay')}
     >
-      <Modal className={cls('modal')}>
-        <AriaDialog className={cls('dialog')} data-ui={ui}>
+      <Modal className={wide ? cls('modal', 'wide') : cls('modal')}>
+        <AriaDialog className={wide ? cls('dialog', 'scrolls') : cls('dialog')} data-ui={ui}>
           <Heading slot="title" className={cls('dialogTitle')}>
             {title}
           </Heading>
@@ -259,6 +330,29 @@ export function TextField({
     <AriaTextField {...props} className={cls('field')}>
       <Label className={cls('label')}>{label}</Label>
       <Input className={cls('input')} {...(placeholder === undefined ? {} : { placeholder })} />
+    </AriaTextField>
+  );
+}
+
+/** A labelled text field of several lines. */
+export function TextAreaField({
+  label,
+  placeholder,
+  rows = 3,
+  ...props
+}: Omit<TextFieldProps, 'className' | 'children'> & {
+  label: string;
+  placeholder?: string;
+  rows?: number;
+}): React.JSX.Element {
+  return (
+    <AriaTextField {...props} className={cls('field')}>
+      <Label className={cls('label')}>{label}</Label>
+      <TextArea
+        className={cls('input', 'textarea')}
+        rows={rows}
+        {...(placeholder === undefined ? {} : { placeholder })}
+      />
     </AriaTextField>
   );
 }

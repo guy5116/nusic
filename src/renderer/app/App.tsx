@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Redirect, Route, Router, Switch, useLocation } from 'wouter';
 import { useHashLocation } from 'wouter/use-hash-location';
 import { onUiCommand, runCommand } from '../commands';
+import { addLinks, linksIn } from '../stores/imports';
 import { useUi } from '../stores/ui';
 import { ContextMenuHost } from '../ui/ContextMenu';
 import { ScrollContext } from '../ui/scroll';
@@ -36,6 +37,14 @@ import styles from './App.module.css';
 /** The search field in the sidebar. */
 export const SEARCH_INPUT = '[data-ui="search-field"] input';
 
+/** A drag of {{app}}'s own (tracks, playlists, jobs), which is never an import. */
+const ownDrag = (types: readonly string[]): boolean =>
+  types.some((x) => x.startsWith('application/x-nusic'));
+
+/** Links in a drag from outside: a URL list or plain text. */
+const draggedText = (types: readonly string[]): boolean =>
+  !ownDrag(types) && (types.includes('text/uri-list') || types.includes('text/plain'));
+
 const isTextInput = (el: EventTarget | null): boolean =>
   el instanceof HTMLElement &&
   (el.isContentEditable || el instanceof HTMLTextAreaElement || el instanceof HTMLInputElement);
@@ -53,7 +62,9 @@ export function App(): React.JSX.Element {
   useEffect(
     () =>
       onUiCommand('import.openSheet', (args) => {
-        openImport(args.url);
+        // A link from a deep link or the command line waits to be looked up (security.md §4).
+        if (args.url !== undefined) addLinks([args.url], 'outside');
+        openImport();
       }),
     [openImport],
   );
@@ -74,14 +85,43 @@ export function App(): React.JSX.Element {
       }),
     [],
   );
-  // keybindings.md: Ctrl+F, or `/` outside text fields; Ctrl+Z outside text fields. The
-  // remappable keymap arrives in 5.2.
+  // Links or text dropped anywhere on the window open the import sheet, waiting (phase-2 §2.5).
+  // Drops a view handles itself (React Aria's useDrop) are already default-prevented.
+  useEffect(() => {
+    const over = (e: DragEvent): void => {
+      if (e.defaultPrevented || !e.dataTransfer || !draggedText(e.dataTransfer.types)) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = 'copy';
+    };
+    const drop = (e: DragEvent): void => {
+      if (e.defaultPrevented || !e.dataTransfer || !draggedText(e.dataTransfer.types)) return;
+      e.preventDefault();
+      const d = e.dataTransfer;
+      const links = linksIn(`${d.getData('text/uri-list')}\n${d.getData('text/plain')}`);
+      if (links.length === 0) return;
+      addLinks(links, 'dropped');
+      useUi.getState().openImport();
+    };
+    window.addEventListener('dragover', over);
+    window.addEventListener('drop', drop);
+    return () => {
+      window.removeEventListener('dragover', over);
+      window.removeEventListener('drop', drop);
+    };
+  }, []);
+  // keybindings.md: Ctrl+F, or `/` outside text fields; Ctrl+Z outside text fields; Ctrl+I
+  // always. The remappable keymap arrives in 5.2.
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
       const ctrl = (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey;
       const ctrlF = ctrl && e.key === 'f';
       const slash = e.key === '/' && !e.ctrlKey && !e.metaKey && !e.altKey;
       const undo = ctrl && e.key === 'z' && !isTextInput(e.target);
+      if (ctrl && e.key === 'i') {
+        e.preventDefault();
+        runCommand('import.openSheet', {}, 'keybinding');
+        return;
+      }
       if (undo) {
         e.preventDefault();
         runCommand('edit.undo', {}, 'keybinding');

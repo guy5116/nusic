@@ -124,6 +124,44 @@
   opacity: 0.4;
 }
 
+.checkbox {
+  display: inline-flex;
+  gap: calc(var(--space-unit) * 2.5);
+  align-items: center;
+  min-width: 0;
+  color: var(--text-1);
+  cursor: default;
+}
+
+.checkboxBox {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border: 1px solid var(--surface-3);
+  border-radius: var(--radius-1);
+  background: var(--surface-0);
+  color: transparent;
+  font-size: var(--font-size-xs);
+  transition: background var(--dur-fast) var(--ease-out);
+}
+
+.checkbox[data-selected] .checkboxBox {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--accent-contrast);
+}
+
+.checkbox[data-focus-visible] .checkboxBox {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.checkbox[data-disabled] {
+  opacity: 0.4;
+}
+
 /* Slider */
 .slider {
   display: flex;
@@ -315,6 +353,30 @@
   color: var(--text-2);
 }
 
+.textarea {
+  resize: vertical;
+  min-height: 3lh;
+}
+
+.selectButton {
+  display: flex;
+  gap: calc(var(--space-unit) * 2);
+  align-items: center;
+  justify-content: space-between;
+  text-align: start;
+}
+
+.selectButton[data-focus-visible] {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+
+.selectValue {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .input[data-focused] {
   border-color: var(--accent);
   box-shadow: 0 0 0 1px var(--accent);
@@ -347,6 +409,10 @@
   outline: none;
 }
 
+.wide {
+  width: min(760px, 94vw);
+}
+
 .modal[data-entering] {
   animation: rise var(--dur-med) var(--ease-out);
 }
@@ -359,6 +425,11 @@
     0 0 0 1px color-mix(in oklch, var(--text-0) 6%, transparent),
     0 24px 64px color-mix(in oklch, var(--surface-0) 80%, transparent);
   outline: none;
+}
+
+.scrolls {
+  max-height: 88vh;
+  overflow: auto;
 }
 
 .dialogTitle {

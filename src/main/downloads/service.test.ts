@@ -771,7 +771,11 @@ describe.skipIf(!ffmpegDir)('imports', () => {
   it('splits a video by its chapters into numbered album tracks, each its own source', async () => {
     const s = setup();
     await s.lookUp(link('chapters'));
-    expect(s.previews[0]).toMatchObject({ chapters: 3, tags: { title: 'Generated Suite' } });
+    expect(s.previews[0]).toMatchObject({
+      chapters: 3,
+      tags: { title: 'Generated Suite', album: null },
+      chapterTags: { title: 'Opening', album: 'Generated Suite', track: 1, trackTotal: 3 },
+    });
     await s.start(link('chapters'), { splitChapters: true });
     const [job] = await s.settle();
     expect(job).toMatchObject({ status: 'done', title: 'Generated Suite' });

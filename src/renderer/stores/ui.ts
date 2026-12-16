@@ -10,8 +10,9 @@ interface UiState {
   nameDialog: NameRequest | null;
   askName: (r: NameRequest) => void;
   closeName: () => void;
-  importSheet: { open: boolean; url: string | undefined };
-  openImport: (url: string | undefined) => void;
+  /** The import sheet; its links are in stores/imports.ts. */
+  importOpen: boolean;
+  openImport: () => void;
   closeImport: () => void;
   queueOpen: boolean;
   toggleQueue: () => void;
@@ -28,12 +29,12 @@ export const useUi = create<UiState>()((set) => ({
   closeName: () => {
     set({ nameDialog: null });
   },
-  importSheet: { open: false, url: undefined },
-  openImport: (url) => {
-    set({ importSheet: { open: true, url } });
+  importOpen: false,
+  openImport: () => {
+    set({ importOpen: true });
   },
   closeImport: () => {
-    set({ importSheet: { open: false, url: undefined } });
+    set({ importOpen: false });
   },
   queueOpen: false,
   toggleQueue: () => {

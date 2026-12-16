@@ -216,12 +216,47 @@
   "import": {
     "sheet": {
       "title": "Import",
-      "source": "Link",
-      "placeholder": "Paste a link from YouTube, SoundCloud, Bandcamp or the Internet Archive",
-      "none": "Paste a link to import.",
-      "notice": "Nothing is contacted until you choose Download. One song per link for now.",
+      "source": "Links",
+      "placeholder": "Paste links from YouTube, SoundCloud, Bandcamp or the Internet Archive, one or many",
+      "notice": "Look up shows what a link holds before anything downloads. You can also drop links on the window.",
+      "lookUp": "Look up",
       "download": "Download",
+      "picked_one": "{{count, number}} item",
+      "picked_other": "{{count, number}} items",
       "cancel": "Close"
+    },
+    "card": {
+      "waiting": {
+        "typed": "Not looked up yet.",
+        "outside": "This link came from outside {{app}}. Nothing is contacted until you look it up.",
+        "dropped": "Dropped on {{app}}. Nothing is contacted until you look it up."
+      },
+      "looking": "Looking up…",
+      "lookUp": "Look up",
+      "remove": "Remove",
+      "items_one": "{{count, number}} item",
+      "items_other": "{{count, number}} items",
+      "chapters_one": "{{count, number}} chapter",
+      "chapters_other": "{{count, number}} chapters",
+      "inLibrary": "Already in library",
+      "experimental": "Other (experimental)",
+      "skipped_one": "{{count, number}} item is left out: it is on another site, or past the first 5,000.",
+      "skipped_other": "{{count, number}} items are left out: they are on another site, or past the first 5,000."
+    },
+    "entries": {
+      "picked": "{{count, number}} of {{total, number}} picked",
+      "all": "All",
+      "none": "None"
+    },
+    "options": {
+      "naming": "Name files",
+      "namingDefault": "The library’s naming template",
+      "namingHint": "Files are named by the library’s naming template.",
+      "preview": "Saved as {{path}}",
+      "badTemplate": "This template has an unknown field or an unclosed brace.",
+      "playlist": "Add to a playlist",
+      "playlistNone": "None",
+      "playlistNew": "A new playlist for each playlist link"
     },
     "format": {
       "label": "Save as",

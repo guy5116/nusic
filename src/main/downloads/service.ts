@@ -487,6 +487,9 @@ export function createDownloads(deps: DownloadsDeps): Downloads {
         inLibrary: known(bucketOf(es.value.source), e.id),
       });
     }
+    const tags = playlist ? null : trackInfo(r);
+    const chapters = playlist ? [] : (r.chapters ?? []);
+    const [first] = chapters;
     return {
       link,
       url: s.href,
@@ -496,9 +499,11 @@ export function createDownloads(deps: DownloadsDeps): Downloads {
       uploader: r.uploader ?? r.channel ?? null,
       durationS: r.duration ?? null,
       thumb: null,
-      tags: playlist ? null : trackInfo(r),
+      tags,
+      chapterTags:
+        tags && first && chapters.length > 1 ? chapterInfo(tags, first, 1, chapters.length) : null,
       inLibrary: !playlist && known(bucketOf(s.source), r.id),
-      chapters: playlist ? 0 : (r.chapters?.length ?? 0),
+      chapters: chapters.length,
       entries,
       count: playlist ? (r.playlist_count ?? entries.length + skipped) : null,
       skipped,

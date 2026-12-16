@@ -57,6 +57,8 @@ export const PreviewSchema = z.object({
     .nullable(),
   /** One item's tags, for the naming preview; null for a playlist. */
   tags: TrackInfoSchema.nullable(),
+  /** The first chapter's tags as splitting would file it, when there are chapters. */
+  chapterTags: TrackInfoSchema.nullable(),
   /** One item already in the library. */
   inLibrary: z.boolean(),
   /** Chapters one item could be split into. */
