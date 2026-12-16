@@ -15,7 +15,8 @@ Conventions:
 meta(key PK, value)
   -- schema_version, min_app_version, library_uuid, plus `library`-scope settings
 
-library_roots(id, path, mode 'managed'|'watched'|'portable', added_at)
+library_roots(id, path, mode 'managed'|'watched'|'portable', added_at,
+              removed_at)                -- soft removal keeps its tracks' stats (ADR-030)
 
 artists(id, name, name_norm UNIQUE, sort_key, mb_artist_id)
 
@@ -34,6 +35,10 @@ tracks(id, root_id → library_roots, rel_path, size, mtime_ms,
        rating, loved, play_count, skip_count, last_played_at,
        added_at, missing_since, scan_error,
        UNIQUE(root_id, rel_path))
+
+scan_issues(id, root_id → library_roots ON DELETE CASCADE, rel_path, size, mtime_ms,
+            reason, at, UNIQUE(root_id, rel_path))
+            -- files that never became tracks: the "Couldn't import" list (ADR-033)
 
 track_artists(track_id → tracks ON DELETE CASCADE, artist_id → artists,
               role 'primary'|'featured'|'remixer', position,
