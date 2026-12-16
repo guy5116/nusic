@@ -1,6 +1,7 @@
 // The path-component sanitizer (naming.md §2, steps 1–6). Every name Nusic writes into a library
 // comes through here, the same on every OS, so a library stays valid when it moves. Collisions
 // and containment (steps 7–8) need the filesystem and live in src/main/downloads/filing.ts.
+// Shared, so the import sheet's naming preview shows the names filing will use (phase-2 §2.5).
 
 /** C0 and C1 controls, DEL, and the bidirectional marks, embeddings, overrides and isolates. */
 // eslint-disable-next-line no-control-regex -- removing controls is the point
@@ -13,7 +14,8 @@ const RESERVED = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?=\s*(?:\.|$))/iu;
 
 export const COMPONENT_MAX_BYTES = 200;
 const segmenter = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
-const bytes = (s: string): number => Buffer.byteLength(s, 'utf8');
+const utf8 = new TextEncoder();
+const bytes = (s: string): number => utf8.encode(s).byteLength;
 
 /** Collapses whitespace, trims it, and drops trailing dots (Windows ignores them). */
 const tidy = (s: string): string =>

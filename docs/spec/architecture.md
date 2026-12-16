@@ -292,7 +292,7 @@ nusic/
 │  │  ├─ net/                 # the only HTTP client: allowlist, timeouts, activity log
 │  │  ├─ services/            # musicbrainz, coverart, lrclib, scrobblers, discord
 │  │  ├─ remote/              # LAN remote server (Phase 5)
-│  │  └─ util/                # paths, sanitize, logger, result types
+│  │  └─ util/                # paths, logger, result types
 │  ├─ utility/                # scanner.ts, analyzer.ts, tagger.ts
 │  ├─ preload/                # ui.ts, engine.ts, tasks.ts (separate, minimal)
 │  ├─ engine/                 # audio engine, no React
@@ -300,7 +300,7 @@ nusic/
 │  ├─ renderer/               # React UI: app/ views/ components/ stores/ theme/ i18n/
 │  ├─ viz/                    # sandboxed visualizer page (Phase 7)
 │  ├─ remote-web/             # LAN remote page (Phase 5)
-│  └─ shared/                 # constants, ipc contract, commands, settings, schemas, types
+│  └─ shared/                 # constants, ipc contract, commands, settings, schemas, types, path sanitizer
 ├─ resources/                 # fonts/ icons/ themes/ licenses/
 ├─ scripts/                   # gen-fixtures, gen-library, shot, golden, fuses-check
 └─ tests/                     # e2e/ fixtures/ (generated audio, hostile inputs, matching golden set)

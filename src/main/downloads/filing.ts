@@ -21,7 +21,7 @@ import { join, relative, sep } from 'node:path';
 import { err, ok, type Result } from '../../shared/result';
 import { logger } from '../util/logger';
 import { isInside } from '../util/paths';
-import { fileStem, sanitizeComponent } from '../util/sanitize';
+import { fileStem, sanitizeComponent } from '../../shared/sanitize';
 
 const log = logger('downloads');
 const fold = (name: string): string => name.normalize('NFC').toLowerCase();

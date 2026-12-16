@@ -1,12 +1,12 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { hostileTitles } from '../../../tests/fixtures/hostile';
+import { hostileTitles } from '../../tests/fixtures/hostile';
 import { COMPONENT_MAX_BYTES, fileStem, sanitizeComponent, tagText } from './sanitize';
 
 // eslint-disable-next-line no-control-regex -- controls are what it finds
 const FORBIDDEN = /[/\\:*?"<>|\u0000-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2066-\u2069]/u;
 const RESERVED = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])\s*(\..*)?$/iu;
-const bytes = (s: string): number => Buffer.byteLength(s, 'utf8');
+const bytes = (s: string): number => new TextEncoder().encode(s).byteLength;
 
 const check = (out: string): void => {
   expect(out).not.toMatch(FORBIDDEN);

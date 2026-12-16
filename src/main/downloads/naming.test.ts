@@ -1,6 +1,6 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { sanitizeComponent } from '../util/sanitize';
+import { sanitizeComponent } from '../../shared/sanitize';
 import {
   DEFAULT_ALBUM_TEMPLATE,
   DEFAULT_SINGLES_TEMPLATE,

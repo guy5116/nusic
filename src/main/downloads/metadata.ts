@@ -2,9 +2,9 @@
 // first: YouTube Music songs, Bandcamp and others give `track`, `artists`, `album` and numbers.
 // Otherwise the title is parsed: "Artist - Title", bracketed noise such as "(Official Video)"
 // dropped, featured artists pulled from brackets, and a "<name> - Topic" channel taken as the
-// artist. Every value is tag text: NFC, no controls, bounded (src/main/util/sanitize.ts).
+// artist. Every value is tag text: NFC, no controls, bounded (src/shared/sanitize.ts).
 import { splitArtists } from '../library/text';
-import { tagText } from '../util/sanitize';
+import { tagText } from '../../shared/sanitize';
 import type { Done } from './ytdlp';
 
 export interface TrackInfo {
