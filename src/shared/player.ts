@@ -4,10 +4,14 @@ import { z } from 'zod';
 const trackId = z.number().int().positive();
 
 /** Where playback came from; `name` is user data (an album title, a search query) or a view name. */
-export const ContextSourceSchema = z.object({
-  kind: z.enum(['view', 'album', 'artist', 'playlist', 'search', 'tracks']),
-  name: z.string().max(300),
-});
+/** A library view as a context is named by its id, which the UI localizes. */
+export const ContextSourceSchema = z.union([
+  z.object({ kind: z.literal('view'), name: z.enum(['songs', 'albums', 'artists', 'recent']) }),
+  z.object({
+    kind: z.enum(['album', 'artist', 'playlist', 'search', 'tracks']),
+    name: z.string().max(300),
+  }),
+]);
 export type ContextSource = z.output<typeof ContextSourceSchema>;
 
 export const RepeatSchema = z.enum(['off', 'all', 'one']);

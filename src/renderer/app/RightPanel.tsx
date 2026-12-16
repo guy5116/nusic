@@ -41,7 +41,8 @@ function UpNext(): React.JSX.Element {
   const { current, source, manual, manualTotal, upcoming, upcomingTotal } = usePlayer(
     (s) => s.queue,
   );
-  const context = source ? t(`queue.context.${source.kind}`, { name: source.name }) : '';
+  const name = source?.kind === 'view' ? t(`nav.${source.name}`) : source?.name;
+  const context = source ? t(`queue.context.${source.kind}`, { name }) : '';
   const empty = manualTotal + upcomingTotal === 0;
   return (
     <>
@@ -58,10 +59,12 @@ function UpNext(): React.JSX.Element {
         >
           {t('queue.clear')}
         </Button>
-        {/* queue.saveAsPlaylist is registered; its handler arrives with playlists (1.6). */}
-        <Button variant="icon" aria-label={t('queue.saveAsPlaylist')} isDisabled>
-          <PlaylistIcon />
-        </Button>
+        {/* queue.saveAsPlaylist is registered; its handler arrives with playlists (ADR-043). */}
+        <span title={t('queue.saveAsPlaylistLater')}>
+          <Button variant="icon" aria-label={t('queue.saveAsPlaylistLater')} isDisabled>
+            <PlaylistIcon />
+          </Button>
+        </span>
       </header>
       {source && (
         <p className={styles.context} data-ui="queue-context">

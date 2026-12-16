@@ -247,6 +247,19 @@ test('Up Next lists the queue with its context, and removes and reorders entries
     await expect(panel).toContainText('Nothing queued');
     const snap = await ui.evaluate(() => window.nusic.player.snapshot({}));
     expect(snap).toMatchObject({ ok: true, value: { current: a, upcomingTotal: 0 } });
+
+    // A library view is named in the UI language; the disabled save button says why.
+    await run(ui, 'queue.playContext', {
+      source: { kind: 'view', name: 'recent' },
+      trackIds: [a, b],
+      index: 0,
+    });
+    await expect(panel.locator('[data-ui="queue-context"]')).toHaveText(
+      'Playing from Recently added',
+    );
+    await expect(
+      panel.getByRole('button', { name: 'Save as playlist (arrives with playlists)' }),
+    ).toBeDisabled();
   } finally {
     await app.close();
   }

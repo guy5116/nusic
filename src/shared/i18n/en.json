@@ -235,7 +235,7 @@
     "remove": "Remove {{title}} from the queue",
     "reorder": "Move {{title}}",
     "clear": "Clear",
-    "saveAsPlaylist": "Save as playlist",
+    "saveAsPlaylistLater": "Save as playlist (arrives with playlists)",
     "context": {
       "view": "{{name}}",
       "album": "{{name}}",
