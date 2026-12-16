@@ -252,6 +252,15 @@ export function staticEntries(
           dispatch('downloads.retry', { id: job.id });
         },
       });
+    if (job.status === 'failed')
+      out.push({
+        key: `dl-report:${job.id}`,
+        kind: 'download',
+        title: `${t('cmd.downloads.copyReport')}: ${name}`,
+        run: () => {
+          dispatch('downloads.copyReport', { id: job.id });
+        },
+      });
   }
   for (const root of roots)
     out.push({

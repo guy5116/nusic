@@ -53,6 +53,7 @@ export const REACHED_BY: Readonly<Record<string, string>> = {
   'downloads.start': 'import.openSheet',
   'downloads.cancel': 'palette: downloads',
   'downloads.retry': 'palette: downloads',
+  'downloads.copyReport': 'palette: a failed download',
   'downloads.move': 'palette: a queued download (Move to top)',
   'nav.go': 'palette: views, albums, artists, playlists, settings',
   'library.removeFolder': 'palette: a library folder',
