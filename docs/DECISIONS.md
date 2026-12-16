@@ -86,3 +86,33 @@ How YouTube Music candidates are fetched, which fields are available without a p
 ## ADR-018 — Media protocol and seek accuracy · _to be decided by spike S3_
 
 Confirms manual Range handling and CORS for `nusic-media://` under Web Audio, and records the achievable seek accuracy per format (used by Phase 1's exit criteria).
+
+## ADR-019 — Dev-only style nonce for Vite's injected styles
+
+**Context.** In dev, Vite injects CSS as `<style>` elements, which the strict `style-src 'self'` blocks. security.md §2 allows dev builds to add only the Vite origin and its websocket.
+**Decision.** Dev CSP also carries one fixed nonce (`electron.vite.config.ts` `DEV_STYLE_NONCE`) on `style-src`, set through Vite's `html.cspNonce`. Production builds extract CSS to files and never carry it; the packaged-CSP test asserts that.
+**Consequences.** A dev-only relaxation of a dev-only policy. Flagged in STATUS.md for the maintainer.
+
+## ADR-020 — No `@vitejs/plugin-react`; TypeScript pinned to 6.0
+
+**Context.** The React plugin's Fast Refresh needs an inline preamble script, which `script-src 'self'` forbids. typescript-eslint supports TypeScript `<6.1`, while TypeScript 7 is current.
+**Decision.** Vite compiles TSX natively (Oxc, automatic runtime); dev changes reload the page instead of hot-swapping components. TypeScript stays on 6.0.x until typescript-eslint supports 7.
+**Consequences.** One fewer dependency and no CSP exception; slightly slower UI iteration in dev.
+
+## ADR-021 — Unit tests run on Electron's Node
+
+**Context.** better-sqlite3 is compiled for Electron's ABI; the system Node cannot load it, and keeping two builds is fragile.
+**Decision.** `npm test` runs Vitest through `scripts/electron-node.mjs` (`ELECTRON_RUN_AS_NODE=1`). The npm `electron` binary is unfused; only packaged builds turn `RunAsNode` off.
+**Consequences.** Tests exercise the exact runtime the app ships with.
+
+## ADR-022 — npm lifecycle scripts are off everywhere
+
+**Context.** security.md threat 7 asks CI to install with `--ignore-scripts`.
+**Decision.** `.npmrc` sets `ignore-scripts=true` for local installs too. `npm run setup` performs the two installs scripts would have done (Electron's binary, the native rebuild).
+**Consequences.** After `npm install`, run `npm run setup` once.
+
+## ADR-023 — electron-builder config is `electron-builder.config.mjs`
+
+**Context.** architecture.md §12 names `electron-builder.yml`, but artifact names, fuses and product names depend on the flavor and on `src/shared/constants.ts`, which YAML cannot import.
+**Decision.** A JS config imports the constants through Node's type stripping and flips fuses in an inline `afterPack` using `@electron/fuses`. Flavor comes from `NUSIC_FLAVOR`.
+**Consequences.** Names stay in one place. Node ≥ 22.18 is needed to package.

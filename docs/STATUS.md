@@ -1,10 +1,10 @@
 # STATUS
 
-_Last updated: (not started)_
+_Last updated: 2026-12-15_
 
 ## Current position
 
-Phase 0 — Foundation, security baseline and spikes · next milestone: **0.1 Scaffold and tooling**
+Phase 0 — Foundation, security baseline and spikes · milestone **0.1 code-complete**, next **0.2 Shell**
 
 ## Decisions for the maintainer
 
@@ -12,7 +12,7 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
 
 | # | Decision | Default assumed | Blocking |
 |---|---|---|---|
-| 1 | `APP_ID` owner (`io.github.<owner>.nusic`) and repository URL (used in the User-Agent) | Placeholder | **0.5 packaging** |
+| 1 | `APP_ID` owner (`io.github.<owner>.nusic`) and repository URL (used in the User-Agent) | `guy5116`, taken from the git remote (`src/shared/constants.ts`). Please confirm | **0.5 packaging** |
 | 2 | Scope: personal and non-commercial, possibly open-sourced later | Yes | — |
 | 3 | Repository license | None yet; add before publishing | Before any public release |
 | 4 | Default download format | MP3 V0 (Original available) | — |
@@ -24,11 +24,11 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
 
 ## Done this session
 
-- …
+- **0.1 Scaffold:** electron-vite (Vite 8) with strict TS 6.0, separate bundles for main, three sandboxed CJS preloads, and the UI / engine / tasks pages. ESLint (strict-type-checked, react-hooks, security bans), Stylelint (token-only colors), Prettier, Vitest (on Electron's Node, ADR-021), Playwright `_electron`. Every command in CLAUDE.md exists (`golden:*` are stubs until 3.2). `gen:fixtures` (ffmpeg audio set, gapless pair, seek clicks, hostile files) and `gen:library` (2,000 tracks in < 1 s) work. CI workflow for Ubuntu and Windows. Local `npm run package` builds AppImage, pacman and deb; `fuses:check` passes on the release flavor.
 
 ## In progress (exact next step)
 
-- …
+- 0.2 Shell: protocols, per-window CSP, typed IPC, command and setting registries, single-instance argv, `--smoke-test`.
 
 ## Next up
 
@@ -42,7 +42,8 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
 
 ## Blockers and questions
 
-- …
+- ADR-019: dev builds add a fixed style nonce to the CSP so Vite can inject styles. Please confirm this dev-only exception is acceptable.
+- The spec repo layout lived in `nusic-spec/`; it now sits at the repository root as architecture.md §12 describes.
 
 ## Known issues
 

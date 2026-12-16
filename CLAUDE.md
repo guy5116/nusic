@@ -55,6 +55,7 @@ This file holds only what applies to every session. Read the rest on demand. Do 
 
 | Command | Does |
 |---|---|
+| `npm run setup` | after `npm install`: Electron binary + native rebuild (lifecycle scripts are off, ADR-022) |
 | `npm run dev` | electron-vite dev build with HMR |
 | `npm run check` | typecheck + ESLint + Stylelint + unit tests |
 | `npm run test` / `npm run test:e2e` | Vitest / Playwright against the e2e build flavor |
