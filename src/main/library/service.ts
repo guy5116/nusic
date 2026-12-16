@@ -58,20 +58,22 @@ export function createLibrary(deps: LibraryDeps): Library {
   const repo = new LibraryRepo(sqlite);
   const roots = new Roots(sqlite);
 
-  let changedTimer: NodeJS.Timeout | undefined;
-  const changed = (): void => {
-    changedTimer ??= setTimeout(() => {
-      changedTimer = undefined;
-      deps.onChanged({ kinds: ['tracks', 'albums', 'artists'] });
-    }, 300);
+  // At most one event per 300 ms; a scan or a run of thumbnails changes rows in bursts.
+  const debounced = (kinds: EventPayload<'library.changed'>['kinds']): (() => void) => {
+    let timer: NodeJS.Timeout | undefined;
+    return () => {
+      timer ??= setTimeout(() => {
+        timer = undefined;
+        deps.onChanged({ kinds });
+      }, 300);
+    };
   };
+  const changed = debounced(['tracks', 'albums', 'artists']);
   const covers = new Covers({
     sqlite,
     dir: deps.coversDir,
     decode: deps.decodeCover,
-    onChanged: () => {
-      deps.onChanged({ kinds: ['albums'] });
-    },
+    onChanged: debounced(['albums']),
   });
   const scanner = new Scanner({
     sqlite,
