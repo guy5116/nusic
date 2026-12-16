@@ -94,7 +94,17 @@ test('library folders: 2,000-track scan budget, no-op rescan, watcher, media by 
     expect(first).toMatchObject({ tracks: 2000, missing: 0, issues: 2, available: true });
     expect((first.lastScan?.total ?? 0) / ((first.lastScan?.ms ?? 1) / 1000)).toBeGreaterThan(300);
 
-    // An unchanged rescan writes no rows.
+    // An unchanged rescan writes no rows. Thumbnails from the first scan finish first: their
+    // writes share the connection, and so the rescan's count, when they land during it.
+    await expect
+      .poll(
+        async () => {
+          const d = await ui.evaluate(() => window.nusic.diagnostics.get({}));
+          return d.ok ? d.value.library.covers.pending : -1;
+        },
+        { timeout: 30_000 },
+      )
+      .toBe(0);
     await command(ui, 'library.rescan', { rootId: first.id });
     const again = await scanned(ui, 0, first.lastScan?.at);
     expect(again.lastScan).toMatchObject({
