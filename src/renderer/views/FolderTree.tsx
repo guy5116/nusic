@@ -6,6 +6,8 @@ import { defaultRangeExtractor, useVirtualizer } from '@tanstack/react-virtual';
 import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { t } from '../../shared/i18n';
 import { ok } from '../../shared/result';
+import { keymapClaims } from '../keymap';
+import { useListActions } from '../lists';
 import { useLibraryData } from '../stores/library';
 import { openContextMenu, pointIn } from '../ui/ContextMenu';
 import { collectionMenu, context } from './actions';
@@ -73,9 +75,16 @@ export function FolderTree(): React.JSX.Element {
       collectionMenu({ kind: 'folder', rootId: n.rootId, dir: n.dir }, context('folder', n.name)),
     );
   };
+  // Vim's j/k, gg and G (ADR-324).
+  useListActions(pane, {
+    move: (to) => {
+      choose(flat[{ next: index + 1, previous: index - 1, first: 0, last: flat.length - 1 }[to]]);
+    },
+    hasSelection: () => false,
+  });
   const onKeyDown = (e: React.KeyboardEvent): void => {
     const n = flat[index];
-    if (!n) return;
+    if (!n || keymapClaims(e.nativeEvent)) return;
     const keys: Record<string, () => void> = {
       ArrowDown: () => {
         choose(flat[index + 1]);

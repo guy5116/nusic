@@ -39,15 +39,9 @@ import { usePlayer } from '../stores/player';
 import { setSetting, useSetting } from '../stores/settings';
 import { openContextMenu, pointIn, type MenuEntry } from '../ui/ContextMenu';
 import { useScrollElement, useScrollMargin } from '../ui/scroll';
-import {
-  addToQueue,
-  parseTrackIds,
-  playList,
-  playNext,
-  setTrackDrag,
-  trackMenu,
-  TRACK_IDS_TYPE,
-} from './actions';
+import { keymapClaims } from '../keymap';
+import { useListActions } from '../lists';
+import { parseTrackIds, playList, setTrackDrag, trackMenu, TRACK_IDS_TYPE } from './actions';
 import {
   actionTarget,
   noSelection,
@@ -327,6 +321,28 @@ export function TrackTable({
     keyboard.current = true;
     setFocusKey(next);
   };
+  // The keymap's list commands: Vim, Q, Shift+Q, Delete and Alt+↑/↓ (ADR-324).
+  useListActions(grid, {
+    move: (to) => {
+      if (count === 0) return;
+      const i = { next: focus + 1, previous: focus - 1, first: 0, last: count - 1 }[to];
+      const at = Math.max(0, Math.min(count - 1, i));
+      changeSelection(select(sel, rowKeys, at, 'replace'));
+      focusRow(at);
+    },
+    hasSelection: () => sel.keys.size > 0,
+    tracks: () => tracksOf(selectedIds(sel, rowKeys)),
+    ...(edit
+      ? {
+          remove: () => {
+            remove(selectedIds(sel, rowKeys));
+          },
+          shift: (by: -1 | 1) => {
+            shift(actionTarget(sel, rowKeys, focus), by);
+          },
+        }
+      : {}),
+  });
   const openMenu = (index: number, at: { x: number; y: number }): void => {
     const key = rowKeys[index];
     if (key === undefined) return;
@@ -401,16 +417,12 @@ export function TrackTable({
       } else if (!mod) changeSelection(select(sel, rowKeys, i, 'replace'));
       focusRow(i);
     };
-    // A playlist: Alt+↑/↓ moves the rows (the keyboard route for dragging), Delete removes them.
-    if (edit && e.altKey && !mod && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
-      shift(actionTarget(sel, rowKeys, f), e.key === 'ArrowUp' ? -1 : 1);
-      e.preventDefault();
-      e.stopPropagation();
-      return;
-    }
-    // Printable keys type ahead. Space, `/` and Q keep their bindings unless typing is under way.
+    // Printable keys type ahead, unless the keymap binds them here (Q on a selection, Vim, Space,
+    // `/`; ADR-322); once typing is under way they all type. A key the keymap takes bubbles to it.
     const typing = performance.now() - typed.current.at < TYPE_AHEAD_MS;
-    if (e.key.length === 1 && !mod && !e.altKey && (typing || !' /qQ'.includes(e.key))) {
+    const printable = e.key.length === 1 && !mod && !e.altKey;
+    if (!(printable && typing) && keymapClaims(e.nativeEvent)) return;
+    if (printable && (typing || e.key !== ' ')) {
       typeAhead(e.key);
       e.preventDefault();
       e.stopPropagation();
@@ -449,21 +461,10 @@ export function TrackTable({
         if (!mod) return;
         changeSelection(selectAll(sel, rowKeys));
         break;
-      case 'Delete':
-        if (!edit || sel.keys.size === 0) return;
-        remove(selectedIds(sel, rowKeys));
-        break;
       case 'Escape':
         if (sel.keys.size === 0) return;
         changeSelection(noSelection);
         setAnnouncement(t('table.selected', { count: 0 }));
-        break;
-      // keybindings.md: Q adds the selection to the queue, Shift+Q plays it next.
-      case 'q':
-      case 'Q':
-        if (mod || e.altKey || sel.keys.size === 0) return;
-        if (e.shiftKey) playNext(tracksOf(selectedIds(sel, rowKeys)), 'keybinding');
-        else addToQueue(tracksOf(selectedIds(sel, rowKeys)), 'keybinding');
         break;
       case 'ContextMenu':
       case 'F10': {

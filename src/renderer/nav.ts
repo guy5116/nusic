@@ -1,0 +1,24 @@
+// The views `nav.go` reaches by name: the palette's "Go to" entries and bound keys show them.
+import { t } from '../shared/i18n';
+
+export const VIEWS: readonly [path: string, titleKey: string][] = [
+  ['songs', 'nav.songs'],
+  ['albums', 'nav.albums'],
+  ['artists', 'nav.artists'],
+  ['genres', 'nav.genres'],
+  ['folder-tree', 'nav.folderTree'],
+  ['recent', 'nav.recent'],
+  ['downloads', 'nav.downloads'],
+  ['folders', 'nav.folders'],
+  ['tools', 'nav.tools'],
+  ['diagnostics', 'nav.diagnostics'],
+  ['settings', 'nav.settings'],
+  ['shortcuts', 'nav.shortcuts'],
+  ['about', 'nav.about'],
+];
+
+/** "Go to Settings", or undefined for a view that isn't listed. */
+export function goToTitle(view: unknown): string | undefined {
+  const key = VIEWS.find(([path]) => path === view)?.[1];
+  return key && t('palette.goTo', { view: t(key) });
+}

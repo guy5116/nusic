@@ -59,6 +59,9 @@ export function Sidebar(): React.JSX.Element {
             if (key === 'import') runCommand('import.openSheet', {});
             if (key === 'folders') runCommand('nav.go', { view: 'folders' });
             if (key === 'tools') runCommand('nav.go', { view: 'tools' });
+            if (key === 'settings') runCommand('nav.go', { view: 'settings' });
+            if (key === 'shortcuts') runCommand('nav.go', { view: 'shortcuts' });
+            if (key === 'palette') runCommand('palette.open', {});
             if (key === 'diagnostics') runCommand('nav.go', { view: 'diagnostics' });
             if (key === 'about') runCommand('nav.go', { view: 'about' });
             if (key === 'quit') runCommand('app.quit', {});
@@ -67,6 +70,9 @@ export function Sidebar(): React.JSX.Element {
           <MenuItem id="import">{t('nav.import')}</MenuItem>
           <MenuItem id="folders">{t('nav.folders')}</MenuItem>
           <MenuItem id="tools">{t('nav.tools')}</MenuItem>
+          <MenuItem id="settings">{t('nav.settings')}</MenuItem>
+          <MenuItem id="shortcuts">{t('nav.shortcuts')}</MenuItem>
+          <MenuItem id="palette">{t('cmd.palette.open')}</MenuItem>
           <MenuItem id="diagnostics">{t('nav.diagnostics')}</MenuItem>
           <MenuItem id="about">{t('nav.about')}</MenuItem>
           <Submenu label={t('nav.theme')} selected={theme}>

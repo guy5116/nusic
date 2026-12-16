@@ -1,0 +1,505 @@
+// The command palette (phase-5 §5.2, ADR-325): Ctrl+K, then fuzzy search over commands, views,
+// settings, playlists and the library. Commands come from the registry as it is, so commands
+// added anywhere appear here without changes. The results are a virtualized listbox driven from
+// the input (the combobox pattern), so focus never leaves the field.
+import { useVirtualizer } from '@tanstack/react-virtual';
+import {
+  Fragment,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+} from 'react';
+import { Dialog, Modal, ModalOverlay } from 'react-aria-components';
+import { create } from 'zustand';
+import { commandList } from '../../shared/commands';
+import { canCancel } from '../../shared/downloads';
+import { fuzzy } from '../../shared/fuzzy';
+import { hasKey, t } from '../../shared/i18n';
+import { whenHolds, type Binding, type KeyContext } from '../../shared/keymap';
+import type { SearchResult } from '../../shared/library';
+import { paletteArgs, REACHED_BY } from '../../shared/palette';
+import { settingList } from '../../shared/settings';
+import { onUiCommand } from '../commands';
+import { bindingTitle, keyContext, shortcutOf, useKeymap } from '../keymap';
+import { listAt } from '../lists';
+import { goToTitle, VIEWS } from '../nav';
+import { useDownloads } from '../stores/downloads';
+import { ensureRows, rowOf, useLibrary } from '../stores/library';
+import { usePlaylists } from '../stores/playlists';
+import { useUi } from '../stores/ui';
+import { rowHeight } from '../views/TrackTable';
+import styles from './Palette.module.css';
+
+export type EntryKind =
+  'command' | 'view' | 'setting' | 'playlist' | 'download' | 'album' | 'artist' | 'song';
+
+export interface Entry {
+  key: string;
+  kind: EntryKind;
+  title: string;
+  /** Searched too, at half weight, and shown beside the title. */
+  detail?: string;
+  shortcut?: string;
+  run: () => void;
+}
+
+/** Where the palette was opened from: commands and selections apply there. */
+interface Opener {
+  el: Element | null;
+  ctx: KeyContext;
+}
+
+const usePalette = create<{ opener: Opener | null }>()(() => ({ opener: null }));
+
+/** Song results the library search returns are ranked among the rest at this score (ADR-325). */
+const LIBRARY_SCORE = 60;
+const KIND_ORDER: readonly EntryKind[] = [
+  'command',
+  'setting',
+  'view',
+  'playlist',
+  'download',
+  'album',
+  'artist',
+  'song',
+];
+
+const dispatch = (id: string, args: unknown): void => {
+  void window.nusic.commands.dispatch({ id, args, origin: 'palette' });
+};
+const go = (view: string): void => {
+  dispatch('nav.go', { view });
+};
+const argLabel = (v: unknown): string => {
+  const s = typeof v === 'string' ? v : JSON.stringify(v);
+  return hasKey(`palette.arg.${s}`) ? t(`palette.arg.${s}`) : s;
+};
+
+/** Everything but the library: built once per opening, from the opener's context (ADR-325). */
+export function staticEntries(opener: Opener, keymap: readonly Binding[]): Entry[] {
+  const out: Entry[] = [];
+  for (const def of commandList) {
+    if (def.id === 'palette.open' || !whenHolds(def.when, opener.ctx)) continue;
+    const choices = paletteArgs(def);
+    const title = t(def.titleKey);
+    if (choices) {
+      for (const args of choices) {
+        const values = Object.values(args);
+        const shortcut = shortcutOf(keymap, def.id, args);
+        out.push({
+          key: `cmd:${def.id}:${JSON.stringify(args)}`,
+          kind: 'command',
+          title: values.length > 0 ? `${title}: ${values.map(argLabel).join(', ')}` : title,
+          ...(shortcut ? { shortcut } : {}),
+          run: () => {
+            dispatch(def.id, args);
+          },
+        });
+      }
+    } else if (!(def.id in REACHED_BY)) {
+      // No other way in: the command as it is bound ("Seek (by: 5)").
+      for (const b of keymap.filter((x) => x.command === def.id && x.args)) {
+        out.push({
+          key: `bind:${b.key}:${def.id}`,
+          kind: 'command',
+          title: bindingTitle(b.command, b.args),
+          shortcut: shortcutOf(keymap, def.id, b.args) ?? '',
+          run: () => {
+            dispatch(def.id, b.args);
+          },
+        });
+      }
+    }
+  }
+  for (const [path] of VIEWS) {
+    out.push({
+      key: `view:${path}`,
+      kind: 'view',
+      title: goToTitle(path) ?? path,
+      run: () => {
+        go(path);
+      },
+    });
+  }
+  for (const s of settingList) {
+    if ('hidden' in s && s.hidden) continue;
+    out.push({
+      key: `set:${s.id}`,
+      kind: 'setting',
+      title: t(s.labelKey),
+      detail: t(s.descriptionKey),
+      run: () => {
+        go(`settings/${s.id.replaceAll('.', '/')}`);
+      },
+    });
+  }
+  const playlists = usePlaylists.getState().list;
+  for (const p of playlists) {
+    out.push({
+      key: `pl:${String(p.id)}`,
+      kind: 'playlist',
+      title: p.name,
+      run: () => {
+        go(`playlist/${String(p.id)}`);
+      },
+    });
+  }
+  // The open playlist: what its menu does.
+  const open = /^#\/playlist\/(\d+)$/.exec(window.location.hash)?.[1];
+  const current = playlists.find((p) => String(p.id) === open);
+  if (current) {
+    const id = current.id;
+    const on = (cmd: string, run: () => void): void => {
+      out.push({
+        key: `cur:${cmd}`,
+        kind: 'command',
+        title: `${t(`cmd.${cmd}`)}: ${current.name}`,
+        run,
+      });
+    };
+    on('playlist.rename', () => {
+      useUi.getState().askName({ kind: 'rename', id, name: current.name });
+    });
+    for (const cmd of ['playlist.duplicate', 'playlist.delete', 'playlist.export'])
+      on(cmd, () => {
+        dispatch(cmd, { id });
+      });
+  }
+  // The selection of the list it was opened from.
+  const tracks = opener.ctx.hasSelection ? (listAt(opener.el)?.tracks?.() ?? []) : [];
+  if (tracks.length > 0)
+    for (const p of playlists)
+      out.push({
+        key: `add:${String(p.id)}`,
+        kind: 'command',
+        title: `${t('cmd.playlist.add')}: ${p.name}`,
+        run: () => {
+          dispatch('playlist.add', { id: p.id, trackIds: tracks });
+        },
+      });
+  for (const job of useDownloads.getState().jobs.values()) {
+    const name = job.title ?? job.url;
+    if (canCancel(job.status) && job.status !== 'needs_review')
+      out.push({
+        key: `dl-cancel:${job.id}`,
+        kind: 'download',
+        title: `${t('cmd.downloads.cancel')}: ${name}`,
+        run: () => {
+          dispatch('downloads.cancel', { id: job.id });
+        },
+      });
+    if (job.status === 'failed' || job.status === 'canceled')
+      out.push({
+        key: `dl-retry:${job.id}`,
+        kind: 'download',
+        title: `${t('cmd.downloads.retry')}: ${name}`,
+        run: () => {
+          dispatch('downloads.retry', { id: job.id });
+        },
+      });
+  }
+  return out;
+}
+
+export interface Ranked {
+  entry: Entry;
+  score: number;
+  positions: number[];
+}
+
+/** Entries matching the query, best first; with no query, all of them in kind order. */
+export function rank(entries: readonly Entry[], query: string): Ranked[] {
+  const out: Ranked[] = [];
+  for (const entry of entries) {
+    const m = fuzzy(query, entry.title);
+    if (m) {
+      out.push({ entry, score: m.score, positions: m.positions });
+      continue;
+    }
+    const d = entry.detail === undefined ? null : fuzzy(query, entry.detail);
+    if (d) out.push({ entry, score: d.score / 2, positions: [] });
+  }
+  const kind = (r: Ranked): number => KIND_ORDER.indexOf(r.entry.kind);
+  return out.sort((a, b) => b.score - a.score || kind(a) - kind(b));
+}
+
+/** Library results: albums and artists by name, songs in the search's order (ADR-325). */
+function libraryEntries(r: SearchResult, query: string): Ranked[] {
+  const out: Ranked[] = [];
+  const named = (entry: Entry, i: number): void => {
+    const m = fuzzy(query, entry.title);
+    out.push({
+      entry,
+      score: m ? m.score : LIBRARY_SCORE - 1 - i * 0.001,
+      positions: m?.positions ?? [],
+    });
+  };
+  r.albums.forEach((a, i) => {
+    named(
+      {
+        key: `album:${String(a.id)}`,
+        kind: 'album',
+        title: a.title,
+        detail: a.artist ?? '',
+        run: () => {
+          go(`album/${String(a.id)}`);
+        },
+      },
+      i,
+    );
+  });
+  r.artists.forEach((a, i) => {
+    named(
+      {
+        key: `artist:${String(a.id)}`,
+        kind: 'artist',
+        title: a.name,
+        run: () => {
+          go(`artist/${String(a.id)}`);
+        },
+      },
+      i,
+    );
+  });
+  r.tracks.forEach((id, i) => {
+    out.push({
+      entry: {
+        key: `song:${String(id)}`,
+        kind: 'song',
+        title: '',
+        run: () => {
+          dispatch('queue.playContext', {
+            source: { kind: 'search', name: query },
+            trackIds: r.tracks,
+            index: i,
+          });
+        },
+      },
+      score: LIBRARY_SCORE - i * 0.001,
+      positions: [],
+    });
+  });
+  return out;
+}
+
+export function Palette(): React.JSX.Element {
+  const opener = usePalette((s) => s.opener);
+  useEffect(
+    () =>
+      onUiCommand('palette.open', () => {
+        // Ctrl+K again closes it.
+        if (usePalette.getState().opener) {
+          usePalette.setState({ opener: null });
+          return;
+        }
+        const el = document.activeElement;
+        usePalette.setState({ opener: { el, ctx: keyContext(el) } });
+      }),
+    [],
+  );
+  const close = (): void => {
+    usePalette.setState({ opener: null });
+  };
+  return (
+    <ModalOverlay
+      isOpen={opener !== null}
+      onOpenChange={(open) => {
+        if (!open) close();
+      }}
+      isDismissable
+      className={styles.overlay ?? ''}
+    >
+      <Modal className={styles.modal ?? ''}>
+        <Dialog aria-label={t('palette.title')} className={styles.dialog ?? ''} data-ui="palette">
+          {opener && <PaletteBody opener={opener} close={close} />}
+        </Dialog>
+      </Modal>
+    </ModalOverlay>
+  );
+}
+
+function PaletteBody({ opener, close }: { opener: Opener; close: () => void }): React.JSX.Element {
+  const keymap = useKeymap();
+  const [query, setQuery] = useState('');
+  const [found, setFound] = useState<{ query: string; result: SearchResult } | null>(null);
+  const [active, setActive] = useState(0);
+  const listId = useId();
+  const scroll = useRef<HTMLDivElement>(null);
+  const [rowH] = useState(() => rowHeight('--palette-row-height'));
+  useLibrary((s) => s.rows); // song titles arrive
+
+  const base = useMemo(() => staticEntries(opener, keymap), [opener, keymap]);
+  const q = query.trim();
+  useEffect(() => {
+    if (q === '') return;
+    let live = true;
+    void window.nusic.library.search({ query: q }).then((r) => {
+      if (live && r.ok) setFound({ query: q, result: r.value });
+    });
+    return () => {
+      live = false;
+    };
+  }, [q]);
+  const results = useMemo(() => {
+    const own = rank(base, q);
+    if (q === '' || found?.query !== q) return own;
+    const kind = (r: Ranked): number => KIND_ORDER.indexOf(r.entry.kind);
+    return [...own, ...libraryEntries(found.result, q)].sort(
+      (a, b) => b.score - a.score || kind(a) - kind(b),
+    );
+  }, [base, q, found]);
+  const at = Math.min(active, Math.max(0, results.length - 1));
+
+  const v = useVirtualizer({
+    count: results.length,
+    getScrollElement: () => scroll.current,
+    estimateSize: () => rowH,
+    overscan: 8,
+  });
+  const items = v.getVirtualItems();
+  const songs = items
+    .map((it) => results[it.index]?.entry.key ?? '')
+    .filter((k) => k.startsWith('song:'))
+    .map((k) => Number(k.slice(5)));
+  const songKey = songs.join(',');
+  useEffect(() => {
+    if (songKey !== '') ensureRows(songKey.split(',').map(Number));
+  }, [songKey]);
+  useLayoutEffect(() => {
+    if (results.length > 0) v.scrollToIndex(at, { align: 'auto' });
+  }, [at, results.length, v]);
+
+  const choose = (r: Ranked | undefined): void => {
+    if (!r) return;
+    close();
+    // The command applies where the palette was opened: give focus back first.
+    setTimeout(() => {
+      if (opener.el instanceof HTMLElement && opener.el.isConnected) opener.el.focus();
+      r.entry.run();
+    }, 0);
+  };
+  const onKeyDown = (e: KeyboardEvent): void => {
+    const page = Math.max(1, Math.floor((scroll.current?.clientHeight ?? 0) / rowH) - 1);
+    const to = (i: number): void => {
+      setActive(Math.max(0, Math.min(results.length - 1, i)));
+    };
+    if (e.key === 'ArrowDown') to(at + 1);
+    else if (e.key === 'ArrowUp') to(at - 1);
+    else if (e.key === 'PageDown') to(at + page);
+    else if (e.key === 'PageUp') to(at - page);
+    else if (e.key === 'Enter') choose(results[at]);
+    else return;
+    e.preventDefault();
+  };
+  const optionId = (i: number): string => `${listId}-${String(i)}`;
+
+  return (
+    <>
+      <input
+        className={styles.input}
+        data-ui="palette-input"
+        role="combobox"
+        aria-label={t('palette.title')}
+        aria-expanded="true"
+        aria-controls={listId}
+        aria-autocomplete="list"
+        aria-activedescendant={results.length > 0 ? optionId(at) : undefined}
+        placeholder={t('palette.placeholder')}
+        value={query}
+        autoFocus
+        spellCheck={false}
+        onChange={(e) => {
+          setQuery(e.target.value);
+          setActive(0);
+        }}
+        onKeyDown={onKeyDown}
+      />
+      <div ref={scroll} className={styles.scroll}>
+        <div
+          id={listId}
+          role="listbox"
+          aria-label={t('palette.results')}
+          className={styles.list}
+          style={{ height: v.getTotalSize() }}
+        >
+          {items.map((it) => {
+            const r = results[it.index];
+            if (!r) return null;
+            const { entry } = r;
+            const row = entry.kind === 'song' ? rowOf(Number(entry.key.slice(5))) : undefined;
+            const title = entry.kind === 'song' ? (row?.title ?? '…') : entry.title;
+            const detail =
+              entry.kind === 'song'
+                ? (row?.artist ?? '')
+                : entry.kind === 'setting'
+                  ? ''
+                  : entry.detail;
+            return (
+              <div
+                key={entry.key}
+                id={optionId(it.index)}
+                role="option"
+                aria-selected={it.index === at}
+                aria-setsize={results.length}
+                aria-posinset={it.index + 1}
+                className={styles.option}
+                data-ui="palette-option"
+                data-kind={entry.kind}
+                data-state={it.index === at ? 'active' : 'idle'}
+                style={{ transform: `translateY(${String(it.start)}px)`, height: rowH }}
+                onPointerMove={() => {
+                  if (it.index !== at) setActive(it.index);
+                }}
+                onClick={() => {
+                  choose(r);
+                }}
+              >
+                <span className={styles.title}>
+                  <Highlight text={title} positions={r.positions} />
+                  {detail ? <span className={styles.detail}>{detail}</span> : null}
+                </span>
+                {entry.shortcut ? <kbd className={styles.kbd}>{entry.shortcut}</kbd> : null}
+                <span className={styles.kind}>{t(`palette.kind.${entry.kind}`)}</span>
+              </div>
+            );
+          })}
+        </div>
+        {results.length === 0 && (
+          <p className={styles.empty} role="status">
+            {t('palette.none')}
+          </p>
+        )}
+      </div>
+    </>
+  );
+}
+
+function Highlight({ text, positions }: { text: string; positions: number[] }): React.JSX.Element {
+  if (positions.length === 0) return <>{text}</>;
+  const marked = new Set(positions);
+  const chars = Array.from(text);
+  const parts: { text: string; mark: boolean }[] = [];
+  chars.forEach((ch, i) => {
+    const mark = marked.has(i);
+    const last = parts.at(-1);
+    if (last?.mark === mark) last.text += ch;
+    else parts.push({ text: ch, mark });
+  });
+  return (
+    <>
+      {parts.map((p, i) =>
+        p.mark ? (
+          <mark key={i} className={styles.mark}>
+            {p.text}
+          </mark>
+        ) : (
+          <Fragment key={i}>{p.text}</Fragment>
+        ),
+      )}
+    </>
+  );
+}

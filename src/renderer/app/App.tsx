@@ -1,9 +1,11 @@
 import { useEffect, useState } from 'react';
 import { Redirect, Route, Router, Switch, useLocation } from 'wouter';
 import { useHashLocation } from 'wouter/use-hash-location';
-import { onUiCommand, runCommand } from '../commands';
+import { onUiCommand } from '../commands';
+import { installKeymap } from '../keymap';
 import { useFind } from '../stores/find';
 import { addLinks, linksIn } from '../stores/imports';
+import { showNotice } from '../stores/notices';
 import { useUi } from '../stores/ui';
 import { ContextMenuHost } from '../ui/ContextMenu';
 import { ScrollContext } from '../ui/scroll';
@@ -25,11 +27,14 @@ import { Gallery } from '../views/Gallery';
 import { LibraryFolders } from '../views/LibraryFolders';
 import { PlaylistPage } from '../views/Playlist';
 import { Search } from '../views/Search';
+import { Settings } from '../views/Settings';
+import { Shortcuts } from '../views/Shortcuts';
 import { Tools } from '../views/Tools';
 import { Downloads } from '../views/Downloads';
 import { ImportSheet } from './ImportSheet';
 import { Notices } from './Notices';
 import { NowPlayingBar } from './NowPlayingBar';
+import { Palette } from './Palette';
 import { PlaylistNameDialog } from './PlaylistNameDialog';
 import { RightPanel } from './RightPanel';
 import { Sidebar } from './Sidebar';
@@ -46,10 +51,6 @@ const ownDrag = (types: readonly string[]): boolean =>
 /** Links in a drag from outside: a URL list or plain text. */
 const draggedText = (types: readonly string[]): boolean =>
   !ownDrag(types) && (types.includes('text/uri-list') || types.includes('text/plain'));
-
-const isTextInput = (el: EventTarget | null): boolean =>
-  el instanceof HTMLElement &&
-  (el.isContentEditable || el instanceof HTMLTextAreaElement || el instanceof HTMLInputElement);
 
 export function App(): React.JSX.Element {
   const openImport = useUi((s) => s.openImport);
@@ -121,38 +122,16 @@ export function App(): React.JSX.Element {
       window.removeEventListener('drop', drop);
     };
   }, []);
-  // keybindings.md: Ctrl+F, or `/` outside text fields; Ctrl+Z outside text fields; Ctrl+I and
-  // Ctrl+Shift+F always. The remappable keymap arrives in 5.2.
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent): void => {
-      const ctrl = (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey;
-      const ctrlF = ctrl && e.key === 'f';
-      const slash = e.key === '/' && !e.ctrlKey && !e.metaKey && !e.altKey;
-      const undo = ctrl && e.key === 'z' && !isTextInput(e.target);
-      if ((e.ctrlKey || e.metaKey) && e.shiftKey && !e.altKey && e.key.toLowerCase() === 'f') {
-        e.preventDefault();
-        runCommand('find.open', {}, 'keybinding');
-        return;
-      }
-      if (ctrl && e.key === 'i') {
-        e.preventDefault();
-        runCommand('import.openSheet', {}, 'keybinding');
-        return;
-      }
-      if (undo) {
-        e.preventDefault();
-        runCommand('edit.undo', {}, 'keybinding');
-        return;
-      }
-      if (!ctrlF && !(slash && !isTextInput(e.target))) return;
-      e.preventDefault();
-      runCommand('nav.search', {}, 'keybinding');
-    };
-    window.addEventListener('keydown', onKey);
-    return () => {
-      window.removeEventListener('keydown', onKey);
-    };
-  }, []);
+  // keybindings.md: the remappable keymap (Ctrl+F, `/`, Ctrl+Z and the rest; ADR-322).
+  useEffect(installKeymap, []);
+  // view.toggleLyrics waits for lyrics (4.7, ADR-070); until then it says so (ADR-329).
+  useEffect(
+    () =>
+      onUiCommand('view.toggleLyrics', () => {
+        showNotice({ level: 'info', messageKey: 'notice.lyricsLater' });
+      }),
+    [],
+  );
   return (
     <Router hook={useHashLocation}>
       <div className={styles.app} data-ui="app">
@@ -163,6 +142,7 @@ export function App(): React.JSX.Element {
         <NowPlayingBar />
         <ImportSheet />
         <PlaylistNameDialog />
+        <Palette />
         <Notices />
         <ContextMenuHost />
       </div>
@@ -200,6 +180,13 @@ function Content(): React.JSX.Element {
           <Route path="/downloads" component={Downloads} />
           <Route path="/find" component={FindMusic} />
           <Route path="/about" component={About} />
+          <Route path="/settings">
+            <Settings />
+          </Route>
+          <Route path="/settings/*">
+            {(params) => <Settings focus={params['*'].replaceAll('/', '.')} />}
+          </Route>
+          <Route path="/shortcuts" component={Shortcuts} />
           {__NUSIC_FLAVOR__ !== 'release' && <Route path="/gallery" component={Gallery} />}
           <Route>
             <Redirect to="/songs" replace />

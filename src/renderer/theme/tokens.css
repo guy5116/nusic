@@ -55,6 +55,7 @@
   --queue-row-height: calc(48px * var(--density));
   --tree-row-height: calc(32px * var(--density));
   --sidebar-row-height: calc(32px * var(--density));
+  --palette-row-height: calc(40px * var(--density));
 
   /* Depth: lines, elevation shadows (notices, menus, dialogs), the content sheet's edge, two
      translucent layers (menus float on --surface-float, dialogs sit on --scrim) and the

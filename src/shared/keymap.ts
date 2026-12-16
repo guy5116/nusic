@@ -284,6 +284,7 @@ export const DEFAULT_KEYMAP: readonly Binding[] = [
   { key: 'ctrl+f', command: 'nav.search', when: 'always' },
   { key: '/', command: 'nav.search', when: notTyping },
   { key: 'ctrl+i', command: 'import.openSheet', when: 'always' },
+  { key: 'ctrl+shift+f', command: 'find.open', when: 'always' },
   { key: 'shift+q', command: 'list.playNext', when: onSelection },
   { key: 'q', command: 'list.addToQueue', when: onSelection },
   { key: 'ctrl+shift+q', command: 'view.toggleQueue', when: 'always' },

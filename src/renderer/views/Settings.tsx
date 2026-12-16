@@ -1,0 +1,186 @@
+// Settings, generated from the registry (architecture.md §6). The smallest version the palette
+// needs to jump to a setting (ADR-327); 6.6 adds search, reset, import and export. `focus` is the
+// setting the palette chose: it is scrolled to and its control takes focus.
+import { useEffect, useRef, useState } from 'react';
+import {
+  Button as AriaButton,
+  Group,
+  Input,
+  Label,
+  NumberField,
+  Text,
+} from 'react-aria-components';
+import { Link } from 'wouter';
+import { z } from 'zod';
+import { hasKey, t } from '../../shared/i18n';
+import { settingList, type Setting } from '../../shared/settings';
+import { useSettings } from '../stores/settings';
+import { Choice, Switch, TextField } from '../ui/controls';
+import styles from './Settings.module.css';
+
+const save = (id: string, value: unknown): void => {
+  void window.nusic.settings.set({ id, value });
+};
+const valueLabel = (v: unknown): string => {
+  const s = String(v);
+  return hasKey(`settings.value.${s}`) ? t(`settings.value.${s}`) : s;
+};
+
+/** Literal choices of an enum or a union of literals; null for anything else. */
+function choicesOf(schema: z.ZodType): readonly (string | number)[] | null {
+  if (schema instanceof z.ZodEnum) return schema.options;
+  if (schema instanceof z.ZodUnion && schema.options.every((o) => o instanceof z.ZodLiteral))
+    return schema.options
+      .map((o) => o.value)
+      .filter((v) => typeof v === 'string' || typeof v === 'number');
+  return null;
+}
+
+function Control({ def }: { def: Setting }): React.JSX.Element {
+  const value = useSettings((s) => (s as Record<string, unknown>)[def.id]);
+  const label = t(def.labelKey);
+  const desc = t(def.descriptionKey);
+  const schema: z.ZodType = def.schema;
+  if (schema instanceof z.ZodBoolean)
+    return (
+      <>
+        <Switch
+          isSelected={value === true}
+          onChange={(on) => {
+            save(def.id, on);
+          }}
+        >
+          {label}
+        </Switch>
+        <p className={styles.desc}>{desc}</p>
+      </>
+    );
+  const choices = choicesOf(schema);
+  if (choices)
+    return (
+      <Choice
+        label={label}
+        description={desc}
+        value={String(value)}
+        options={choices.map((c) => ({ value: String(c), label: valueLabel(c) }))}
+        onChange={(v) => {
+          save(
+            def.id,
+            choices.find((c) => String(c) === v),
+          );
+        }}
+      />
+    );
+  if (schema instanceof z.ZodNumber) {
+    const min = schema.minValue ?? undefined;
+    const max = schema.maxValue ?? undefined;
+    const step = schema.format?.includes('int') ? 1 : (max ?? 1) - (min ?? 0) <= 1 ? 0.05 : 0.5;
+    return (
+      <NumberField
+        className={styles.number ?? ''}
+        value={typeof value === 'number' ? value : 0}
+        {...(min === undefined ? {} : { minValue: min })}
+        {...(max === undefined ? {} : { maxValue: max })}
+        step={step}
+        onChange={(v) => {
+          if (Number.isFinite(v)) save(def.id, v);
+        }}
+      >
+        <Label className={styles.label ?? ''}>{label}</Label>
+        <Group className={styles.group ?? ''}>
+          <AriaButton slot="decrement" className={styles.step ?? ''}>
+            −
+          </AriaButton>
+          <Input className={styles.input ?? ''} />
+          <AriaButton slot="increment" className={styles.step ?? ''}>
+            +
+          </AriaButton>
+        </Group>
+        <Text slot="description" className={styles.desc ?? ''}>
+          {desc}
+        </Text>
+      </NumberField>
+    );
+  }
+  // Keyed by the saved value, so a change from elsewhere replaces the draft.
+  if (schema instanceof z.ZodString)
+    return <TextSetting key={String(value)} def={def} value={String(value)} />;
+  // Lists and records have their own editors.
+  return (
+    <>
+      <p className={styles.label}>{label}</p>
+      <p className={styles.desc}>
+        {desc}{' '}
+        {def.id === 'keys.bindings' ? (
+          <Link href="/shortcuts" className={styles.link}>
+            {t('settings.openShortcuts')}
+          </Link>
+        ) : (
+          t('settings.ownView')
+        )}
+      </p>
+    </>
+  );
+}
+
+/** A text setting: saved on Enter or when the field loses focus, if the registry accepts it. */
+function TextSetting({ def, value }: { def: Setting; value: string }): React.JSX.Element {
+  const [draft, setDraft] = useState(value);
+  const valid = def.schema.safeParse(draft).success;
+  const commit = (): void => {
+    if (valid && draft !== value) save(def.id, draft);
+  };
+  return (
+    <>
+      <TextField
+        label={t(def.labelKey)}
+        value={draft}
+        onChange={setDraft}
+        onBlur={commit}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') commit();
+        }}
+        isInvalid={!valid}
+      />
+      <p className={styles.desc}>{valid ? t(def.descriptionKey) : t('error.setting.invalid')}</p>
+    </>
+  );
+}
+
+export function Settings({ focus }: { focus?: string }): React.JSX.Element {
+  const shown = settingList.filter((s) => !('hidden' in s && s.hidden));
+  const categories = [...new Set(shown.map((s) => s.category))];
+  const view = useRef<HTMLDivElement>(null);
+  // The setting the palette chose: scrolled into view, its control focused.
+  useEffect(() => {
+    if (!focus) return;
+    const row = view.current?.querySelector<HTMLElement>(`[data-setting="${CSS.escape(focus)}"]`);
+    row?.scrollIntoView({ block: 'center' });
+    row?.querySelector<HTMLElement>('input, button, textarea, [tabindex="0"]')?.focus();
+  }, [focus]);
+  return (
+    <div ref={view} className={styles.view} data-ui="settings-view">
+      <h1 className={styles.heading}>{t('settings.title')}</h1>
+      {categories.map((c) => (
+        <section key={c} className={styles.section} aria-labelledby={`settings-${c}`}>
+          <h2 id={`settings-${c}`} className={styles.sectionTitle}>
+            {hasKey(`settings.category.${c}`) ? t(`settings.category.${c}`) : c}
+          </h2>
+          {shown
+            .filter((s) => s.category === c)
+            .map((s) => (
+              <div
+                key={s.id}
+                className={styles.row}
+                data-ui="setting"
+                data-setting={s.id}
+                data-state={s.id === focus ? 'target' : 'idle'}
+              >
+                <Control def={s} />
+              </div>
+            ))}
+        </section>
+      ))}
+    </div>
+  );
+}

@@ -15,6 +15,8 @@ import { isTextDropItem, useDrop } from 'react-aria-components';
 import { t } from '../../shared/i18n';
 import { UP_NEXT_LIMIT, type QueueSnapshot } from '../../shared/player';
 import { runCommand } from '../commands';
+import { keymapClaims } from '../keymap';
+import { useListActions } from '../lists';
 import { usePlayer, useTrack } from '../stores/player';
 import { useUi } from '../stores/ui';
 import { Button } from '../ui/controls';
@@ -323,7 +325,7 @@ function QueueList({
     if (key === undefined) return [];
     return selected.has(key) ? [...selected].slice(0, 1000) : [key];
   };
-  /** keybindings.md: Delete removes the selection. */
+  /** keybindings.md: Delete (or Vim's dd) removes the selection. */
   const remove = (): void => {
     if (selected.size === 0) return;
     runCommand('queue.remove', { keys: [...selected].slice(0, 1000) }, 'keybinding');
@@ -394,33 +396,45 @@ function QueueList({
       setAnchorAt({ key, index: i });
     }
   };
+  const moveTo = (to: number, extend: boolean, keep: boolean): void => {
+    const i = Math.max(0, Math.min(total - 1, to));
+    v.scrollToIndex(i, { align: 'auto' });
+    // A row not fetched yet takes focus now; selecting it needs its key, so it waits a key press.
+    const key = at(i)?.key ?? null;
+    if (extend) {
+      if (anchorAt === null) setAnchorAt(focusAt);
+      setSelected(keysBetween(anchor, i));
+    } else if (!keep) {
+      setSelected(new Set(key === null ? [] : [key]));
+      setAnchorAt({ key, index: i });
+    }
+    keyboard.current = true;
+    setFocusAt({ key, index: i });
+  };
+  // The keymap's list commands: Vim, Delete and Alt+↑/↓ (ADR-324).
+  useListActions(grid, {
+    move: (to) => {
+      if (total === 0) return;
+      moveTo({ next: focus + 1, previous: focus - 1, first: 0, last: total - 1 }[to], false, false);
+    },
+    hasSelection: () => selected.size > 0,
+    remove,
+    shift: (by) => {
+      shift(focus, by);
+    },
+  });
   const onKeyDown = (e: KeyboardEvent): void => {
-    if (e.target instanceof HTMLButtonElement) return;
+    if (e.target instanceof HTMLButtonElement || keymapClaims(e.nativeEvent)) return;
     const page = Math.max(1, Math.floor((scroll?.clientHeight ?? 0) / rowH) - 2);
     const move = (to: number): void => {
-      const i = Math.max(0, Math.min(total - 1, to));
-      v.scrollToIndex(i, { align: 'auto' });
-      // A row not fetched yet takes focus now; selecting it needs its key, so it waits a key press.
-      const key = at(i)?.key ?? null;
-      if (e.shiftKey) {
-        if (anchorAt === null) setAnchorAt(focusAt);
-        setSelected(keysBetween(anchor, i));
-      } else if (!(e.ctrlKey || e.metaKey)) {
-        setSelected(new Set(key === null ? [] : [key]));
-        setAnchorAt({ key, index: i });
-      }
-      keyboard.current = true;
-      setFocusAt({ key, index: i });
+      moveTo(to, e.shiftKey, e.ctrlKey || e.metaKey);
     };
-    if (e.altKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
-      shift(focus, e.key === 'ArrowUp' ? -1 : 1);
-    } else if (e.key === 'ArrowDown') move(focus + 1);
+    if (e.key === 'ArrowDown') move(focus + 1);
     else if (e.key === 'ArrowUp') move(focus - 1);
     else if (e.key === 'PageDown') move(focus + page);
     else if (e.key === 'PageUp') move(focus - page);
     else if (e.key === 'Home') move(0);
     else if (e.key === 'End') move(total - 1);
-    else if (e.key === 'Delete') remove();
     else if (e.key === 'Escape' && selected.size > 0) setSelected(new Set());
     else if (e.key === ' ' && (e.ctrlKey || e.metaKey)) {
       const key = at(focus)?.key;

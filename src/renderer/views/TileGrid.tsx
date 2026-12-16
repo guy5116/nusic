@@ -10,6 +10,8 @@ import {
   type KeyboardEvent,
 } from 'react';
 import { useLocation } from 'wouter';
+import { keymapClaims } from '../keymap';
+import { useListActions } from '../lists';
 import { Art } from '../ui/Art';
 import { openContextMenu, pointIn, type MenuEntry } from '../ui/ContextMenu';
 import { useScrollElement, useScrollMargin } from '../ui/scroll';
@@ -106,7 +108,15 @@ export function TileGrid({
     setFocus(i);
     openContextMenu(at, tile.title, menu(tile));
   };
+  // Vim's j/k, gg and G (ADR-324): a row down or up, the first or the last tile.
+  useListActions(grid, {
+    move: (to) => {
+      move({ next: f + cols, previous: f - cols, first: 0, last: tiles.length - 1 }[to]);
+    },
+    hasSelection: () => false,
+  });
   const onKeyDown = (e: KeyboardEvent): void => {
+    if (keymapClaims(e.nativeEvent)) return;
     const keys: Record<string, () => void> = {
       ArrowRight: () => {
         move(f + 1);

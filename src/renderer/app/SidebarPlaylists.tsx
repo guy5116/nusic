@@ -9,6 +9,8 @@ import { useLocation } from 'wouter';
 import { t } from '../../shared/i18n';
 import type { PlaylistRow } from '../../shared/library';
 import { runCommand } from '../commands';
+import { keymapClaims } from '../keymap';
+import { useListActions } from '../lists';
 import { usePlaylists } from '../stores/playlists';
 import { useUi } from '../stores/ui';
 import { Button } from '../ui/controls';
@@ -77,18 +79,33 @@ export function SidebarPlaylists({ current }: { current: number | null }): React
     setFocusId(p.id);
     openContextMenu(at, p.name, playlistMenu(p));
   };
+  // The keymap's list commands: Vim, F2, Delete and Alt+↑/↓ act on the focused playlist (ADR-324).
+  useListActions(pane, {
+    move: (to) => {
+      focusAt({ next: focus + 1, previous: focus - 1, first: 0, last: list.length - 1 }[to]);
+    },
+    hasSelection: () => list[focus] !== undefined,
+    remove: () => {
+      const p = list[focus];
+      if (p) runCommand('playlist.delete', { id: p.id });
+    },
+    shift: (by) => {
+      move(focus, by);
+    },
+    rename: () => {
+      const p = list[focus];
+      if (p) askName({ kind: 'rename', id: p.id, name: p.name });
+    },
+  });
   const onKeyDown = (e: KeyboardEvent): void => {
     const p = list[focus];
-    if (!p) return;
-    const alt = e.altKey && !e.ctrlKey && !e.metaKey;
+    if (!p || keymapClaims(e.nativeEvent)) return;
     const keys: Record<string, () => void> = {
       ArrowDown: () => {
-        if (alt) move(focus, 1);
-        else focusAt(focus + 1);
+        focusAt(focus + 1);
       },
       ArrowUp: () => {
-        if (alt) move(focus, -1);
-        else focusAt(focus - 1);
+        focusAt(focus - 1);
       },
       Home: () => {
         focusAt(0);
@@ -98,12 +115,6 @@ export function SidebarPlaylists({ current }: { current: number | null }): React
       },
       Enter: () => {
         open(p);
-      },
-      F2: () => {
-        askName({ kind: 'rename', id: p.id, name: p.name });
-      },
-      Delete: () => {
-        runCommand('playlist.delete', { id: p.id });
       },
       ContextMenu: () => {
         const el = pane.current?.querySelector(`[data-index="${String(focus)}"]`);
