@@ -1,4 +1,5 @@
 // npm run shot -- <view> [--theme <name>] [--size 1440x900] [--library <dir> | --no-library]
+//   [--play <trackId>]
 // Launches the app with the generated library (testing.md §7), opens a view and writes PNGs to
 // .artifacts/shots/. The library defaults to tests/fixtures/generated/library-2000 when present.
 import { existsSync, mkdirSync } from 'node:fs';
@@ -15,6 +16,8 @@ const { values, positionals } = parseArgs({
     'user-data': { type: 'string' },
     library: { type: 'string' },
     'no-library': { type: 'boolean', default: false },
+    /** Plays this library track first, so the now-playing bar has something to show. */
+    play: { type: 'string' },
   },
 });
 const view = positionals[0] ?? 'shell';
@@ -56,6 +59,17 @@ try {
   const page = await uiWindow(app);
   await page.setViewportSize({ width, height });
   if (library) await addLibrary(app, page, library);
+  if (values.play) {
+    await page.evaluate(
+      (trackId) =>
+        window.nusic.commands.dispatch({
+          id: 'playback.playTrack',
+          args: { trackId },
+          origin: 'menu',
+        }),
+      Number(values.play),
+    );
+  }
   await page.evaluate((v) => {
     window.location.hash = v === 'shell' ? '#/' : `#/${v}`;
   }, view);
