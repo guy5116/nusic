@@ -103,7 +103,7 @@ setInterval(() => {
 window.nusic.on('player.load', (p) => {
   seq = p.seq;
   if (p.trackId === null) deck.unload();
-  else deck.load(p.trackId, { startAt: p.position });
+  else deck.load(p.trackId, { startAt: p.position, durationMs: p.durationMs });
   if (p.play) void play();
   else deck.pause();
   post();
@@ -172,9 +172,13 @@ window.addEventListener('message', (e: MessageEvent<unknown>) => {
 
 window.nusicEngineDebug = {
   level: () => peakLevel(graph.analysers.left),
+  tap: () => deck.output,
   state: () => ({
     paused: el.paused,
+    seeking: el.seeking,
     currentTime: el.currentTime,
+    duration: deck.duration,
+    elementDuration: el.duration,
     src: el.src,
     trackId: deck.trackId,
     volume,

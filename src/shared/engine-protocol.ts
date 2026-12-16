@@ -13,9 +13,15 @@ export const DeckMessageSchema = z.object({ type: z.literal('state'), state: Dec
 export interface EngineDebug {
   /** Peak level after the limiter, 0..1. */
   level(): number;
+  /** The deck's output, for measuring what it plays (seek accuracy, ADR-018). */
+  tap(): AudioNode;
   state(): {
     paused: boolean;
+    seeking: boolean;
     currentTime: number;
+    /** The deck's duration (the library's when known) and the element's own estimate. */
+    duration: number;
+    elementDuration: number;
     src: string;
     trackId: number | null;
     volume: number;

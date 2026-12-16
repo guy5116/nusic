@@ -110,6 +110,8 @@ export const events = {
       trackId: z.number().int().positive().nullable(),
       position: z.number().nonnegative(),
       play: z.boolean(),
+      /** The library's duration, which wins over the element's estimate (ADR-018). */
+      durationMs: z.number().int().positive().nullable(),
     }),
     windows: ['engine'],
   },

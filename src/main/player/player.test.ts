@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest';
+import type { EventPayload } from '../../shared/ipc/contract';
 import type { DeckState } from '../../shared/player';
 import { Player, type PlayerDeps } from './player';
 import type { QueueState } from './queue';
 
 function setup(ready = true) {
   let now = 1_000;
-  const loads: { seq: number; trackId: number | null; position: number; play: boolean }[] = [];
+  const loads: EventPayload<'player.load'>[] = [];
   const notices: string[] = [];
   let saved: QueueState | null = null;
   const deps: PlayerDeps = {
@@ -19,12 +20,14 @@ function setup(ready = true) {
     notify: (n) => notices.push(n.messageKey),
     clearManualOnActivate: () => false,
     volumeCap: () => 1,
+    durationMs: (id) => (id === 1 ? 180_024 : null),
     now: () => now,
     rng: () => 0.5,
   };
   const player = new Player(deps);
   if (ready) player.engineReady();
-  const last = () => loads.at(-1) ?? { seq: -1, trackId: null, position: 0, play: false };
+  const last = () =>
+    loads.at(-1) ?? { seq: -1, trackId: null, position: 0, play: false, durationMs: null };
   const state = (over: Partial<DeckState> = {}): DeckState => ({
     trackId: last().trackId,
     playing: true,
@@ -134,14 +137,17 @@ describe('Player', () => {
     t.player.activate(album, [1, 2], 0); // e.g. a cold-start command before the engine loaded
     expect(t.loads).toEqual([]);
     t.player.engineReady();
-    expect(t.loads).toEqual([expect.objectContaining({ trackId: 1, position: 0, play: true })]);
+    // The library's duration goes along (ADR-018); unknown tracks send null.
+    expect(t.loads).toEqual([
+      expect.objectContaining({ trackId: 1, position: 0, play: true, durationMs: 180_024 }),
+    ]);
 
     // During crash recovery a click on next is not lost either.
     t.player.engineGone(true);
     t.player.next();
     expect(t.loads).toHaveLength(1);
     t.player.engineReady();
-    expect(t.last()).toMatchObject({ trackId: 2, position: 0, play: true });
+    expect(t.last()).toMatchObject({ trackId: 2, position: 0, play: true, durationMs: null });
   });
 
   it('end of context stops on the last track at 0', () => {

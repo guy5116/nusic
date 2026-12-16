@@ -223,6 +223,7 @@ async function start(): Promise<void> {
     notify,
     clearManualOnActivate: () => settings.get('playback.clearQueueOnPlay'),
     volumeCap: () => settings.get('device.volumeCap'),
+    durationMs: (id) => trackSummaries(sqlite, [id])[0]?.durationMs ?? null,
     now: Date.now,
     rng: Math.random,
   });

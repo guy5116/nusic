@@ -8,6 +8,8 @@ export class MediaElementDeck {
   readonly output: AudioNode;
   readonly element = new Audio();
   private current: number | null = null;
+  /** The library's duration; the element's is a bitrate guess for MP3 without a Xing header. */
+  private known: number | null = null;
 
   constructor(ctx: AudioContext) {
     // Without this (and CORS on nusic-media) Web Audio hears silence.
@@ -28,16 +30,18 @@ export class MediaElementDeck {
     return this.element.currentTime;
   }
 
-  /** Seconds; 0 until known. */
+  /** Seconds: the library's when known (ADR-018), else the element's; 0 until known. */
   get duration(): number {
+    if (this.known !== null) return this.known;
     const d = this.element.duration;
     return Number.isFinite(d) ? d : 0;
   }
 
   /** Loads a track (or seeks, if it is already loaded) without changing play state. */
-  load(trackId: number, opts: { startAt?: number } = {}): void {
+  load(trackId: number, opts: { startAt?: number; durationMs?: number | null } = {}): void {
     const src = `${SCHEME_MEDIA}://track/${String(trackId)}`;
     this.current = trackId;
+    this.known = opts.durationMs ? opts.durationMs / 1000 : null;
     if (this.element.src !== src) this.element.src = src;
     // Before metadata arrives this sets the default playback start position.
     this.element.currentTime = opts.startAt ?? 0;
@@ -45,6 +49,7 @@ export class MediaElementDeck {
 
   unload(): void {
     this.current = null;
+    this.known = null;
     this.element.pause();
     this.element.removeAttribute('src');
     this.element.load();
