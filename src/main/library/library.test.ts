@@ -1,0 +1,366 @@
+// Integration: scanner core → orchestrator → repository on a real SQLite database
+// (testing.md §2). The utility process is replaced by an in-process fake with the same
+// message flow, including crashes.
+import { EventEmitter } from 'node:events';
+import {
+  copyFileSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  renameSync,
+  utimesSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import type Database from 'better-sqlite3';
+import { beforeEach, describe, expect, it } from 'vitest';
+import { id3v24, type Id3Tags } from '../../../scripts/lib/id3';
+import type { ScanJob } from '../../shared/scanner-protocol';
+import { runJob } from '../../utility/scan-core';
+import { openDatabase } from '../db/database';
+import { LibraryRepo } from './repo';
+import { Roots } from './roots';
+import { Scanner, type ScannerChild } from './scan';
+
+const audio = join(import.meta.dirname, '../../../tests/fixtures/generated/audio');
+const hostile = join(import.meta.dirname, '../../../tests/fixtures/generated/hostile');
+
+/** The MPEG frames of a generated fixture, without its tags. */
+function mpegBody(): Buffer {
+  const b = readFileSync(join(audio, 'sine-cbr.mp3'));
+  const tagged = b.subarray(0, 3).toString('latin1') === 'ID3';
+  const start = tagged
+    ? 10 + (((b[6] ?? 0) << 21) | ((b[7] ?? 0) << 14) | ((b[8] ?? 0) << 7) | (b[9] ?? 0))
+    : 0;
+  const end = b.subarray(-128, -125).toString('latin1') === 'TAG' ? b.length - 128 : b.length;
+  return b.subarray(start, end);
+}
+const body = mpegBody();
+const mp3 = (tags: Id3Tags): Buffer => Buffer.concat([id3v24(tags), body]);
+
+function fakeSpawn(crashOn?: string): () => ScannerChild {
+  return () => {
+    const ee = new EventEmitter();
+    let dead = false;
+    const die = (code: number): void => {
+      if (dead) return;
+      dead = true;
+      setImmediate(() => ee.emit('exit', code));
+    };
+    const child: ScannerChild = {
+      postMessage: (job: ScanJob) => {
+        void runJob(structuredClone(job), (m) => {
+          if (dead) return;
+          if (m.t === 'file' && m.rel === crashOn) {
+            setImmediate(() => ee.emit('message', structuredClone(m)));
+            die(1);
+            return;
+          }
+          setImmediate(() => ee.emit('message', structuredClone(m)));
+        });
+      },
+      on: (event: string, listener: (arg: never) => void) =>
+        ee.on(event, listener as (a: unknown) => void),
+      kill: () => {
+        die(0);
+        return true;
+      },
+    };
+    return child;
+  };
+}
+
+interface Env {
+  dir: string;
+  root: string;
+  sqlite: Database.Database;
+  repo: LibraryRepo;
+  roots: Roots;
+  rootId: number;
+  scan(crashOn?: string): ReturnType<Scanner['enqueue']>;
+  track(rel: string): Record<string, unknown> | undefined;
+  changes(): number;
+}
+
+async function setup(): Promise<Env> {
+  const dir = mkdtempSync(join(tmpdir(), 'nusic-lib-'));
+  const root = join(dir, 'Music');
+  mkdirSync(join(root, 'Album A'), { recursive: true });
+  mkdirSync(join(root, 'Comp'), { recursive: true });
+  mkdirSync(join(root, 'Odd'), { recursive: true });
+  writeFileSync(
+    join(root, 'Album A/01.mp3'),
+    mp3({
+      title: 'Café Song',
+      artist: 'Ann feat. Bob & Cy',
+      album: 'First',
+      albumArtist: 'Ann',
+      track: '1/2',
+      disc: '1/1',
+      year: '2001',
+      genre: 'Pop',
+    }),
+  );
+  writeFileSync(
+    join(root, 'Album A/02.mp3'),
+    mp3({ title: 'Second', artist: 'Ann', album: 'First', albumArtist: 'Ann', track: '2/2' }),
+  );
+  writeFileSync(
+    join(root, 'Comp/01.mp3'),
+    mp3({ title: '東京の夜', artist: 'Dee', album: 'Hits', compilation: true }),
+  );
+  writeFileSync(
+    join(root, 'Comp/02.mp3'),
+    mp3({ title: 'Other', artist: 'Eve', album: 'Hits', compilation: true }),
+  );
+  copyFileSync(join(audio, 'sine.flac'), join(root, 'Odd/sine.flac'));
+  writeFileSync(join(root, 'Odd/untagged.mp3'), body);
+  writeFileSync(join(root, 'Odd/old.wma'), 'not really wma');
+  copyFileSync(join(hostile, 'playlist-as-audio.mp3'), join(root, 'Odd/playlist.mp3'));
+  writeFileSync(join(root, 'Odd/cover.jpg'), 'ignored: not audio');
+
+  const opened = openDatabase({
+    file: join(dir, 'library.sqlite'),
+    migrationsDir: join(import.meta.dirname, '../db/migrations'),
+    backupsDir: join(dir, 'backups'),
+    appVersion: '0.0.1',
+  });
+  if (!opened.ok) throw new Error(opened.error.code);
+  const { sqlite } = opened.value;
+  const repo = new LibraryRepo(sqlite);
+  const roots = new Roots(sqlite);
+  const added = await roots.add(root, 'watched', 1);
+  if (!added.ok) throw new Error(added.error.code);
+  let crash: string | undefined;
+  const scanner = new Scanner({
+    sqlite,
+    repo,
+    spawn: () => fakeSpawn(crash)(),
+    rootPath: (id) => roots.get(id)?.path ?? null,
+    onProgress: () => undefined,
+    onChanged: () => undefined,
+    backoffMs: 1,
+  });
+  return {
+    dir,
+    root,
+    sqlite,
+    repo,
+    roots,
+    rootId: added.value.id,
+    scan: (crashOn) => {
+      crash = crashOn;
+      return scanner.enqueue(added.value.id);
+    },
+    track: (rel) =>
+      sqlite.prepare('SELECT * FROM tracks WHERE rel_path = ?').get(rel) as
+        Record<string, unknown> | undefined,
+    changes: () => sqlite.prepare('SELECT total_changes()').pluck().get() as number,
+  };
+}
+
+const issues = (sqlite: Database.Database): Record<string, string> =>
+  Object.fromEntries(
+    (
+      sqlite.prepare('SELECT rel_path, reason FROM scan_issues ORDER BY rel_path').all() as {
+        rel_path: string;
+        reason: string;
+      }[]
+    ).map((r) => [r.rel_path, r.reason]),
+  );
+
+describe('library scan', () => {
+  let env: Env;
+  beforeEach(async () => {
+    env = await setup();
+  });
+
+  it('indexes tags, splits artists, groups albums and fills the search indexes', async () => {
+    const s = await env.scan();
+    expect(s).toMatchObject({ total: 8, added: 6, failed: 2, reachable: true });
+    const { sqlite } = env;
+    const cafe = env.track('Album A/01.mp3');
+    expect(cafe).toMatchObject({
+      title: 'Café Song',
+      sort_key: 'cafe song',
+      track_no: 1,
+      year: 2001,
+    });
+    expect(env.track('Odd/untagged.mp3')).toMatchObject({ title: 'untagged' });
+    const credits = sqlite
+      .prepare(
+        `SELECT a.name, ta.role FROM track_artists ta JOIN artists a ON a.id = ta.artist_id
+         WHERE ta.track_id = ? ORDER BY ta.position`,
+      )
+      .all(cafe?.id);
+    expect(credits).toEqual([
+      { name: 'Ann', role: 'primary' },
+      { name: 'Bob', role: 'featured' },
+      { name: 'Cy', role: 'featured' },
+    ]);
+    const albums = sqlite
+      .prepare(
+        `SELECT al.title, ar.name AS artist, al.is_compilation AS comp FROM albums al
+         LEFT JOIN artists ar ON ar.id = al.album_artist_id ORDER BY al.title`,
+      )
+      .all();
+    expect(albums).toEqual([
+      { title: 'First', artist: 'Ann', comp: 0 },
+      { title: 'Fixtures', artist: 'Nusic Test Tones', comp: 0 },
+      { title: 'Hits', artist: 'Various Artists', comp: 1 },
+    ]);
+    const match = (q: string): unknown[] =>
+      sqlite.prepare('SELECT rowid FROM tracks_fts WHERE tracks_fts MATCH ?').pluck().all(q);
+    expect(match('cafe')).toEqual([cafe?.id]);
+    expect(match('bob')).toEqual([cafe?.id]);
+    const tri = sqlite
+      .prepare('SELECT rowid FROM tracks_tri WHERE tracks_tri MATCH ?')
+      .pluck()
+      .all('"東京の"');
+    expect(tri).toEqual([env.track('Comp/01.mp3')?.id]);
+    const names = sqlite.prepare("SELECT name FROM names_fts WHERE names_fts MATCH 'hits'").pluck();
+    expect(names.all()).toEqual(['Hits']);
+  });
+
+  it('lists files it could not import, with a reason, and skips them when unchanged', async () => {
+    await env.scan();
+    expect(issues(env.sqlite)).toEqual({
+      'Odd/old.wma': 'unsupported',
+      'Odd/playlist.mp3': 'not_audio',
+    });
+    const before = env.changes();
+    expect((await env.scan())?.changes).toBe(0);
+    expect(env.changes()).toBe(before);
+  });
+
+  it('touches no rows when rescanning an unchanged library, within the mtime tolerance', async () => {
+    await env.scan();
+    const file = join(env.root, 'Album A/02.mp3');
+    const t = new Date(Date.now() - 60_000);
+    utimesSync(file, t, t);
+    await env.scan();
+    utimesSync(file, t, new Date(t.getTime() + 1500));
+    const before = env.changes();
+    const s = await env.scan();
+    expect(s).toMatchObject({ added: 0, updated: 0, moved: 0, missing: 0, changes: 0 });
+    expect(env.changes()).toBe(before);
+  });
+
+  it('re-reads a changed file in place, keeping its ID', async () => {
+    await env.scan();
+    const id = env.track('Album A/02.mp3')?.id;
+    writeFileSync(
+      join(env.root, 'Album A/02.mp3'),
+      mp3({ title: 'Second (Remastered)', artist: 'Ann', album: 'First', albumArtist: 'Ann' }),
+    );
+    expect(await env.scan()).toMatchObject({ updated: 1, added: 0 });
+    expect(env.track('Album A/02.mp3')).toMatchObject({ id, title: 'Second (Remastered)' });
+  });
+
+  it('keeps stats and playlist membership when a file moves', async () => {
+    await env.scan();
+    const { sqlite } = env;
+    const before = env.track('Album A/01.mp3');
+    sqlite.prepare('UPDATE tracks SET play_count = 7, loved = 1 WHERE id = ?').run(before?.id);
+    const pl = sqlite
+      .prepare("INSERT INTO playlists (name, kind) VALUES ('Mix', 'manual')")
+      .run().lastInsertRowid;
+    sqlite
+      .prepare('INSERT INTO playlist_items (playlist_id, track_id, position) VALUES (?, ?, 1)')
+      .run(pl, before?.id);
+
+    mkdirSync(join(env.root, 'Moved'));
+    renameSync(join(env.root, 'Album A/01.mp3'), join(env.root, 'Moved/renamed.mp3'));
+    expect(await env.scan()).toMatchObject({ moved: 1, added: 0, missing: 1 });
+    expect(env.track('Album A/01.mp3')).toBeUndefined();
+    expect(env.track('Moved/renamed.mp3')).toMatchObject({
+      id: before?.id,
+      play_count: 7,
+      loved: 1,
+      missing_since: null,
+    });
+    expect(
+      sqlite.prepare('SELECT track_id FROM playlist_items WHERE playlist_id = ?').pluck().get(pl),
+    ).toBe(before?.id);
+  });
+
+  it('marks vanished files missing without losing play counts, and restores them', async () => {
+    await env.scan();
+    const id = env.track('Comp/02.mp3')?.id;
+    env.sqlite.prepare('UPDATE tracks SET play_count = 3 WHERE id = ?').run(id);
+    const aside = join(env.dir, 'aside.mp3');
+    renameSync(join(env.root, 'Comp/02.mp3'), aside);
+    expect(await env.scan()).toMatchObject({ missing: 1 });
+    expect(env.track('Comp/02.mp3')).toMatchObject({ id, play_count: 3 });
+    expect(env.track('Comp/02.mp3')?.missing_since).toEqual(expect.any(Number));
+    renameSync(aside, join(env.root, 'Comp/02.mp3'));
+    await env.scan();
+    expect(env.track('Comp/02.mp3')).toMatchObject({ id, play_count: 3, missing_since: null });
+  });
+
+  it('treats an unreachable root as missing files, never as deleted ones', async () => {
+    await env.scan();
+    env.sqlite.prepare('UPDATE tracks SET play_count = 2').run();
+    renameSync(env.root, `${env.root}-unplugged`);
+    const s = await env.scan();
+    expect(s).toMatchObject({ reachable: false, missing: 6 });
+    const rows = env.sqlite
+      .prepare('SELECT count(*) FROM tracks WHERE missing_since IS NOT NULL AND play_count = 2')
+      .pluck()
+      .get();
+    expect(rows).toBe(6);
+    renameSync(`${env.root}-unplugged`, env.root);
+    await env.scan();
+    expect(
+      env.sqlite.prepare('SELECT count(*) FROM tracks WHERE missing_since IS NULL').pluck().get(),
+    ).toBe(6);
+  });
+
+  it('removing a root keeps play counts; adding it again brings the tracks back', async () => {
+    await env.scan();
+    const { sqlite, roots, repo, rootId } = env;
+    sqlite.prepare('UPDATE tracks SET play_count = 5').run();
+    expect(roots.remove(rootId, 2)).toBe(true);
+    repo.retireRoot(rootId, 2);
+    expect(roots.active()).toEqual([]);
+    expect(roots.resolveTrack(String(env.track('Comp/01.mp3')?.id))).toBeNull();
+    expect(
+      sqlite
+        .prepare('SELECT count(*) FROM tracks WHERE missing_since = 2 AND play_count = 5')
+        .pluck()
+        .get(),
+    ).toBe(6);
+    expect(issues(sqlite)).toEqual({});
+
+    const again = await roots.add(env.root, 'watched', 3);
+    expect(again.ok && again.value.id).toBe(rootId);
+    await env.scan();
+    expect(
+      sqlite
+        .prepare('SELECT count(*) FROM tracks WHERE missing_since IS NULL AND play_count = 5')
+        .pluck()
+        .get(),
+    ).toBe(6);
+  });
+
+  it('skips a file that crashes the scanner twice and lists it', async () => {
+    const s = await env.scan('Comp/01.mp3');
+    expect(s).toMatchObject({ added: 5 });
+    expect(issues(env.sqlite)['Comp/01.mp3']).toBe('crashed');
+    expect(env.track('Comp/01.mp3')).toBeUndefined();
+    // Once listed, an unchanged file is not tried again.
+    expect((await env.scan('Comp/01.mp3'))?.changes).toBe(0);
+  });
+
+  it('serves tracks by ID from active roots only', async () => {
+    await env.scan();
+    const t = env.track('Album A/02.mp3');
+    expect(env.roots.resolveTrack(String(t?.id))).toEqual({
+      path: join(env.root, 'Album A', '02.mp3'),
+      root: env.root,
+    });
+    expect(env.roots.resolveTrack('999999')).toBeNull();
+    expect(env.roots.resolveTrack('1 OR 1')).toBeNull();
+  });
+});

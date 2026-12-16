@@ -8,12 +8,14 @@ import {
   protocol,
   safeStorage,
   session,
+  utilityProcess,
   type BrowserWindow,
   type Session,
 } from 'electron';
 import {
   APP_ID,
   APP_NAME,
+  DEFAULT_MANAGED_DIR_NAME,
   READY_SENTINEL,
   SCHEME_APP,
   SCHEME_DEEPLINK,
@@ -43,6 +45,7 @@ import {
 import { fixtureResolver } from './dev-fixtures';
 import { APP_VERSION, FLAVOR } from './flavor';
 import { emit, registerIpc } from './ipc/router';
+import { createLibrary, type Library } from './library/service';
 import { createAppProtocolHandler } from './security/app-protocol';
 import { cspFor, kindForPath } from './security/csp';
 import { installNavigationGuards, installPermissionHandlers } from './security/guards';
@@ -94,6 +97,7 @@ const pending: Record<'ui' | 'engine', { id: string; args: unknown }[]> = { ui: 
 let settings: SettingsStore;
 let secrets: SecretStore;
 let database: Opened;
+let library: Library | undefined;
 let quitting = false;
 const notices: EventPayload<'app.notice'>[] = [];
 const DEVICE_KEY = 'default'; // the engine reports real output devices from 4.3
@@ -197,6 +201,31 @@ async function start(): Promise<void> {
   );
   await settings.load();
 
+  library = createLibrary({
+    sqlite,
+    pickFolder: async () => {
+      const ui = getWindow('ui');
+      const opts = { properties: ['openDirectory' as const] };
+      const r = ui ? await dialog.showOpenDialog(ui, opts) : await dialog.showOpenDialog(opts);
+      return r.canceled ? null : (r.filePaths[0] ?? null);
+    },
+    managedDir: () => join(app.getPath('music'), DEFAULT_MANAGED_DIR_NAME),
+    spawnScanner: () =>
+      utilityProcess.fork(join(import.meta.dirname, 'scanner.js'), [], {
+        serviceName: `${APP_NAME} scanner`,
+      }),
+    onScan: (p) => {
+      emit('library.scan', p);
+    },
+    onChanged: (p) => {
+      emit('library.changed', p);
+    },
+  });
+  const lib = library;
+  app.on('will-quit', () => {
+    lib.stop();
+  });
+
   registerIpc({
     'app.info': () =>
       ok({
@@ -247,8 +276,11 @@ async function start(): Promise<void> {
           journalMode: String(sqlite.pragma('journal_mode', { simple: true })),
           backups: listBackups(backupsDir).length,
         },
+        library: lib.diagnostics(),
       });
     },
+    'library.roots': () => ok(lib.roots()),
+    'library.issues': ({ offset, limit }) => ok(lib.issues(offset, limit)),
   });
 
   setDispatchTransport({ forward, showUi });
@@ -288,6 +320,7 @@ async function start(): Promise<void> {
   openUi();
   log.info('windows created');
   await whenReady('ui');
+  library.start();
   await runActions(parseArgv(process.argv));
 }
 
@@ -381,7 +414,8 @@ async function runActions(actions: CliAction[]): Promise<void> {
 function mediaResolver(): MediaResolver {
   const fixtures = process.env.NUSIC_FIXTURE_DIR;
   if (FLAVOR !== 'release' && fixtures) return fixtureResolver(fixtures);
-  return () => null;
+  // Library tracks by database ID; the handler realpaths and checks root containment.
+  return (kind, id) => (kind === 'track' && library ? library.resolveTrack(id) : null);
 }
 
 function installDevCsp(ses: Session, origin: string): void {

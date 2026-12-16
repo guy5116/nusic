@@ -2,6 +2,7 @@
 // validates every request against it. `windows` is each channel's per-window allowlist.
 import { z } from 'zod';
 import type { Result } from '../result';
+import { IssueReasonSchema } from '../scanner-protocol';
 import type { WindowKind } from '../windows';
 
 interface RequestDef {
@@ -28,6 +29,43 @@ export const AppInfoSchema = z.object({
   flavor: z.enum(['dev', 'release', 'e2e']),
 });
 
+const int = z.number().int();
+
+export const ScanProgressSchema = z.object({
+  rootId: int,
+  phase: z.enum(['walking', 'parsing', 'done', 'failed']),
+  done: int,
+  total: int,
+});
+
+/** A library folder as the UI sees it. `path` is for display only (home shown as `~`). */
+export const RootInfoSchema = z.object({
+  id: int,
+  name: z.string(),
+  path: z.string(),
+  mode: z.enum(['managed', 'watched', 'portable']),
+  tracks: int,
+  missing: int,
+  issues: int,
+  available: z.boolean(),
+  watch: z.enum(['native', 'periodic', 'off']),
+  watchReason: z.enum(['network', 'limit']).nullable(),
+  scan: ScanProgressSchema.nullable(),
+  lastScan: z
+    .object({
+      at: int,
+      ms: int,
+      total: int,
+      added: int,
+      updated: int,
+      moved: int,
+      missing: int,
+      failed: int,
+      changes: int,
+    })
+    .nullable(),
+});
+
 export const DiagnosticsSchema = z.object({
   versions: AppInfoSchema,
   secrets: z.object({ backend: z.string(), weak: z.boolean() }),
@@ -40,6 +78,12 @@ export const DiagnosticsSchema = z.object({
     sizeBytes: z.number().int(),
     journalMode: z.string(),
     backups: z.number().int(),
+  }),
+  library: z.object({
+    roots: int,
+    watched: int,
+    /** Roots rescanned on a timer instead of watched, and why (phase-1 §1.1). */
+    periodic: z.array(z.object({ name: z.string(), reason: z.enum(['network', 'limit']) })),
   }),
 });
 
@@ -78,6 +122,20 @@ export const requests = {
   'settings.reset': { input: z.object({ id }), output: empty, windows: ['ui'] },
   'diagnostics.get': { input: empty, output: DiagnosticsSchema, windows: ['ui'] },
   'about.licenses': { input: empty, output: NoticesSchema, windows: ['ui'] },
+  'library.roots': {
+    input: empty,
+    output: z.object({ roots: z.array(RootInfoSchema), tracks: int, hasManaged: z.boolean() }),
+    windows: ['ui'],
+  },
+  /** The "Couldn't import" list across active roots. */
+  'library.issues': {
+    input: z.object({ offset: int.min(0), limit: int.min(1).max(500) }),
+    output: z.object({
+      total: int,
+      rows: z.array(z.object({ rootId: int, path: z.string(), reason: IssueReasonSchema })),
+    }),
+    windows: ['ui'],
+  },
 } as const satisfies Record<string, RequestDef>;
 
 export const events = {
@@ -91,6 +149,11 @@ export const events = {
     windows: ['ui', 'mini', 'engine'],
   },
   'app.notice': { payload: NoticeSchema, windows: ['ui'] },
+  'library.scan': { payload: ScanProgressSchema, windows: ['ui'] },
+  'library.changed': {
+    payload: z.object({ kinds: z.array(z.enum(['tracks', 'albums', 'artists', 'playlists'])) }),
+    windows: ['ui'],
+  },
 } as const satisfies Record<string, EventDef>;
 
 export type Requests = typeof requests;

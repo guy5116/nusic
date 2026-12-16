@@ -1,0 +1,153 @@
+// Messages between main and the scanner utility process (architecture.md §1, phase-1 §1.1).
+// Main validates everything the scanner sends; one bad record never sinks its batch.
+import { z } from 'zod';
+
+export const SCAN_BATCH_SIZE = 500;
+/** Some filesystems round timestamps; a rescan treats closer mtimes as unchanged. */
+export const MTIME_TOLERANCE_MS = 2000;
+/** Longest tag string kept; the scanner truncates, main rejects anything longer. */
+export const MAX_TAG_LENGTH = 1000;
+
+/** What Chromium decodes (phase-1 §1.4). */
+export const SUPPORTED_EXT: ReadonlySet<string> = new Set([
+  '.mp3',
+  '.m4a',
+  '.aac',
+  '.opus',
+  '.ogg',
+  '.oga',
+  '.flac',
+  '.wav',
+]);
+/** Audio Nusic cannot play yet (fallback in 4.4): listed as "Couldn't import", never silently. */
+export const UNSUPPORTED_EXT: ReadonlySet<string> = new Set([
+  '.wma',
+  '.aif',
+  '.aiff',
+  '.aifc',
+  '.ape',
+  '.wv',
+  '.mpc',
+  '.dsf',
+  '.dff',
+  '.tta',
+  '.ac3',
+  '.amr',
+  '.mka',
+  '.webm',
+  '.weba',
+  '.spx',
+  '.mid',
+  '.midi',
+]);
+
+/** Lowercased extension of the last path segment (either separator), or ''. */
+export function extensionOf(path: string): string {
+  const name = path.slice(Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\')) + 1);
+  const dot = name.lastIndexOf('.');
+  return dot > 0 ? name.slice(dot).toLowerCase() : '';
+}
+
+export const isAudioName = (path: string): boolean => {
+  const ext = extensionOf(path);
+  return SUPPORTED_EXT.has(ext) || UNSUPPORTED_EXT.has(ext);
+};
+
+const text = z.string().max(MAX_TAG_LENGTH).nullable();
+const id = z.string().max(100).nullable();
+const count = z.number().int().nonnegative().nullable();
+const num = z.number().nullable(); // zod 4 numbers are finite
+const list = z.array(z.string().max(MAX_TAG_LENGTH)).max(50);
+/** A path relative to its root with `/` separators; never climbs out (main re-checks on use). */
+export const RelPathSchema = z
+  .string()
+  .min(1)
+  .max(4096)
+  .refine((p) => p.split('/').every((s) => s !== '' && s !== '.' && s !== '..'));
+
+export const TagsSchema = z.object({
+  durationMs: count,
+  container: text,
+  codec: text,
+  bitrate: count,
+  sampleRate: count,
+  channels: count,
+  title: text,
+  titleSort: text,
+  artist: text,
+  artists: list,
+  artistSort: text,
+  albumArtist: text,
+  album: text,
+  trackNo: count,
+  trackTotal: count,
+  discNo: count,
+  discTotal: count,
+  year: count,
+  genres: list,
+  compilation: z.boolean(),
+  isrc: id,
+  mbRecordingId: id,
+  mbReleaseId: id,
+  mbReleaseGroupId: id,
+  rgTrackGain: num,
+  rgTrackPeak: num,
+  rgAlbumGain: num,
+  rgAlbumPeak: num,
+  remixers: list,
+  hasLyrics: z.boolean(),
+  hasSyncedLyrics: z.boolean(),
+});
+export type Tags = z.output<typeof TagsSchema>;
+
+export const issueReasons = [
+  'unsupported',
+  'not_audio',
+  'unreadable',
+  'corrupt',
+  'timeout',
+  'crashed',
+] as const;
+export const IssueReasonSchema = z.enum(issueReasons);
+export type IssueReason = z.output<typeof IssueReasonSchema>;
+
+/** One scanned file: tags, or the reason it could not be imported. */
+export const ScanRecordSchema = z.object({
+  rel: RelPathSchema,
+  size: z.number().int().nonnegative(),
+  mtimeMs: z.number().int(),
+  tags: TagsSchema.nullable(),
+  error: IssueReasonSchema.nullable(),
+});
+export type ScanRecord = z.output<typeof ScanRecordSchema>;
+
+export const ScannerMessageSchema = z.discriminatedUnion('t', [
+  /** The walk finished. `vanished` are known files no longer there (all of them if unreachable). */
+  z.object({
+    t: z.literal('walked'),
+    reachable: z.boolean(),
+    vanished: z.array(RelPathSchema),
+    total: z.number().int().nonnegative(),
+    toParse: z.number().int().nonnegative(),
+  }),
+  /** About to parse this file (crash attribution, architecture.md §10). */
+  z.object({
+    t: z.literal('file'),
+    rel: RelPathSchema,
+    size: z.number().int().nonnegative(),
+    mtimeMs: z.number().int(),
+  }),
+  /** Records are validated one by one in main. */
+  z.object({ t: z.literal('batch'), records: z.array(z.unknown()).max(SCAN_BATCH_SIZE) }),
+  z.object({ t: z.literal('done') }),
+]);
+export type ScannerMessage = z.output<typeof ScannerMessageSchema>;
+
+/** Main → scanner. `known` is every file main already has for the root: [rel, size, mtimeMs]. */
+export interface ScanJob {
+  t: 'scan';
+  root: string;
+  known: [rel: string, size: number, mtimeMs: number][];
+  /** Files in flight during an earlier crash: parsed one at a time, first. */
+  isolate: string[];
+}

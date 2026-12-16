@@ -1,0 +1,203 @@
+// The library in main: roots, scanner, watcher, their commands and IPC (phase-1 §1.1).
+// Electron specifics (folder picker, utility process) are injected by src/main/index.ts.
+import { mkdir } from 'node:fs/promises';
+import { homedir } from 'node:os';
+import { basename, sep } from 'node:path';
+import type Database from 'better-sqlite3';
+import type { EventPayload, RequestOutput } from '../../shared/ipc/contract';
+import { ok, type Result } from '../../shared/result';
+import type { IssueReason } from '../../shared/scanner-protocol';
+import { onMainCommand } from '../commands/dispatcher';
+import type { MediaTarget } from '../security/media-protocol';
+import { LibraryRepo } from './repo';
+import { Roots } from './roots';
+import { Scanner, type ScannerChild, type ScanSummary } from './scan';
+import { RootWatcher } from './watch';
+
+export interface LibraryDeps {
+  sqlite: Database.Database;
+  /** Native folder picker; null when cancelled. */
+  pickFolder: () => Promise<string | null>;
+  /** Default managed folder (~/Music/Nusic), created only when the user asks for it. */
+  managedDir: () => string;
+  spawnScanner: () => ScannerChild;
+  onScan: (p: EventPayload<'library.scan'>) => void;
+  onChanged: (p: EventPayload<'library.changed'>) => void;
+  now?: () => number;
+}
+
+export interface Library {
+  start(): void;
+  stop(): void;
+  scanner: Scanner;
+  resolveTrack(id: string): MediaTarget | null;
+  roots(): RequestOutput<'library.roots'>;
+  issues(offset: number, limit: number): RequestOutput<'library.issues'>;
+  diagnostics(): RequestOutput<'diagnostics.get'>['library'];
+}
+
+const home = homedir();
+/** Paths are shown, never handed back: renderers cannot open them (ADR-032). */
+export function displayPath(p: string): string {
+  return home.length > 1 && (p === home || p.startsWith(home + sep))
+    ? `~${p.slice(home.length)}`
+    : p;
+}
+
+export function createLibrary(deps: LibraryDeps): Library {
+  const now = deps.now ?? Date.now;
+  const { sqlite } = deps;
+  const repo = new LibraryRepo(sqlite);
+  const roots = new Roots(sqlite);
+
+  let changedTimer: NodeJS.Timeout | undefined;
+  const changed = (): void => {
+    changedTimer ??= setTimeout(() => {
+      changedTimer = undefined;
+      deps.onChanged({ kinds: ['tracks', 'albums', 'artists'] });
+    }, 300);
+  };
+  const scanner = new Scanner({
+    sqlite,
+    repo,
+    spawn: deps.spawnScanner,
+    rootPath: (id) => roots.get(id)?.path ?? null,
+    onProgress: deps.onScan,
+    onChanged: changed,
+    now,
+  });
+  const watcher = new RootWatcher((id) => void scanner.enqueue(id));
+  const syncWatch = (): void => {
+    void watcher.sync(roots.active());
+  };
+
+  onMainCommand('library.addFolder', async ({ mode }): Promise<Result<object>> => {
+    let path: string | null;
+    if (mode === 'managed') {
+      path = deps.managedDir();
+      await mkdir(path, { recursive: true });
+    } else path = await deps.pickFolder();
+    if (path === null) return ok({});
+    const added = await roots.add(path, mode, now());
+    if (!added.ok) return added;
+    syncWatch();
+    void scanner.enqueue(added.value.id);
+    return ok({});
+  });
+  onMainCommand('library.removeFolder', ({ rootId }) => {
+    if (roots.remove(rootId, now())) {
+      repo.retireRoot(rootId, now());
+      scanner.summaries.delete(rootId);
+      syncWatch();
+      changed();
+    }
+  });
+  onMainCommand('library.rescan', ({ rootId }) => {
+    for (const r of roots.active())
+      if (rootId === undefined || r.id === rootId) void scanner.enqueue(r.id);
+  });
+
+  const lastScan = (
+    s: ScanSummary | undefined,
+  ): RequestOutput<'library.roots'>['roots'][number]['lastScan'] =>
+    s
+      ? {
+          at: s.at,
+          ms: s.ms,
+          total: s.total,
+          added: s.added,
+          updated: s.updated,
+          moved: s.moved,
+          missing: s.missing,
+          failed: s.failed,
+          changes: s.changes,
+        }
+      : null;
+
+  return {
+    scanner,
+    start() {
+      syncWatch();
+      // Reconcile whatever changed while Nusic was closed (and after a database restore).
+      for (const r of roots.active()) void scanner.enqueue(r.id);
+    },
+    stop() {
+      watcher.close();
+    },
+    resolveTrack: (id) => roots.resolveTrack(id),
+    roots() {
+      const counts = new Map(
+        (
+          sqlite
+            .prepare(
+              `SELECT root_id AS id, count(*) AS tracks, count(missing_since) AS missing,
+               count(scan_error) AS errors FROM tracks GROUP BY root_id`,
+            )
+            .all() as { id: number; tracks: number; missing: number; errors: number }[]
+        ).map((c) => [c.id, c]),
+      );
+      const issues = new Map(
+        (
+          sqlite
+            .prepare('SELECT root_id AS id, count(*) AS n FROM scan_issues GROUP BY root_id')
+            .all() as { id: number; n: number }[]
+        ).map((c) => [c.id, c.n]),
+      );
+      const list = roots.active().map((r) => {
+        const c = counts.get(r.id);
+        const w = watcher.status(r.id);
+        const summary = scanner.summaries.get(r.id);
+        return {
+          id: r.id,
+          name: basename(r.path) || r.path,
+          path: displayPath(r.path),
+          mode: r.mode,
+          tracks: (c?.tracks ?? 0) - (c?.missing ?? 0),
+          missing: c?.missing ?? 0,
+          issues: (issues.get(r.id) ?? 0) + (c?.errors ?? 0),
+          available: summary?.reachable ?? true,
+          watch: w.mode,
+          watchReason: w.mode === 'periodic' ? w.reason : null,
+          scan: scanner.status(r.id) ?? null,
+          lastScan: lastScan(summary),
+        };
+      });
+      return {
+        roots: list,
+        tracks: list.reduce((n, r) => n + r.tracks, 0),
+        hasManaged: list.some((r) => r.mode === 'managed'),
+      };
+    },
+    issues(offset, limit) {
+      const from = `FROM (
+        SELECT i.root_id, i.rel_path, i.reason FROM scan_issues i
+          JOIN library_roots r ON r.id = i.root_id AND r.removed_at IS NULL
+        UNION ALL
+        SELECT t.root_id, t.rel_path, t.scan_error FROM tracks t
+          JOIN library_roots r ON r.id = t.root_id AND r.removed_at IS NULL
+          WHERE t.scan_error IS NOT NULL)`;
+      const total = sqlite.prepare(`SELECT count(*) ${from}`).pluck().get() as number;
+      const rows = sqlite
+        .prepare(`SELECT root_id, rel_path, reason ${from} ORDER BY rel_path LIMIT ? OFFSET ?`)
+        .all(limit, offset) as { root_id: number; rel_path: string; reason: IssueReason }[];
+      return {
+        total,
+        rows: rows.map((r) => ({ rootId: r.root_id, path: r.rel_path, reason: r.reason })),
+      };
+    },
+    diagnostics() {
+      const active = roots.active();
+      const periodic = active.flatMap((r) => {
+        const w = watcher.status(r.id);
+        return w.mode === 'periodic'
+          ? [{ name: basename(r.path) || r.path, reason: w.reason }]
+          : [];
+      });
+      return {
+        roots: active.length,
+        watched: active.filter((r) => watcher.status(r.id).mode === 'native').length,
+        periodic,
+      };
+    },
+  };
+}

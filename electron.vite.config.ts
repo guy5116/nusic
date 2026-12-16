@@ -19,6 +19,8 @@ export default defineConfig(({ command }) => ({
       rolldownOptions: {
         input: {
           index: r('src/main/index.ts'),
+          // The scanner utility process (architecture.md §1).
+          scanner: r('src/utility/scanner.ts'),
         },
       },
     },
