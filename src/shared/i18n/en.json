@@ -18,7 +18,11 @@
     },
     "import": {
       "openSheet": "Import…",
-      "lookUp": "Look up a link to import"
+      "lookUp": "Look up a link to import",
+      "chooseFile": "Import a playlist file…",
+      "pasteList": "Import a pasted list",
+      "start": "Import the playlist file",
+      "discard": "Discard the playlist file"
     },
     "nav": {
       "go": "Go to view",
@@ -341,6 +345,56 @@
       "title": "Try this site?",
       "detail": "{{host}} isn’t one of the sites {{app}} knows. yt-dlp may still read it, but this is experimental: the tags may be poor, and the site may not allow downloads.\n\n{{url}}",
       "yes": "Try it"
+    },
+    "liked": "Liked Songs",
+    "pasted": "Pasted list",
+    "files": {
+      "title": "Import playlists",
+      "body": "Bring in playlists from a CSV, Spotify’s account data, M3U or M3U8, XSPF or JSPF, or a list of songs. Each becomes a playlist here, in the same order. Songs are matched against your library only: nothing in the file is opened or downloaded, and songs you don’t have stay in the playlist, greyed out.",
+      "choose": "Choose a file…",
+      "paste": "Or paste a list",
+      "pastePlaceholder": "One song per line, as Artist - Title. A CSV or M3U pasted here works too.",
+      "read": "Read list",
+      "fromSheet": "Import a playlist file…",
+      "filter": "Playlist files",
+      "draft": "Ready to import",
+      "pastedSource": "Pasted list",
+      "format": {
+        "csv": "CSV",
+        "spotify": "Spotify account data",
+        "m3u": "M3U playlist",
+        "xspf": "XSPF playlist",
+        "jspf": "JSPF playlist",
+        "text": "List of songs"
+      },
+      "songs_one": "{{count, number}} song",
+      "songs_other": "{{count, number}} songs",
+      "skipped_one": "{{count, number}} entry left out: not a song, unreadable, or past the first 10,000.",
+      "skipped_other": "{{count, number}} entries left out: not songs, unreadable, or past the first 10,000.",
+      "lists": "Playlists in this file",
+      "name": "Playlist name",
+      "columns": "Columns",
+      "columnsHint": "Pick the column each detail is in. Only the title is required.",
+      "column": {
+        "title": "Title",
+        "artist": "Artist",
+        "album": "Album",
+        "duration": "Length",
+        "isrc": "ISRC"
+      },
+      "none": "None",
+      "unnamed": "Column {{n}}",
+      "sample": "The first rows",
+      "start": "Import",
+      "startMany_one": "Import {{count, number}} playlist",
+      "startMany_other": "Import {{count, number}} playlists",
+      "discard": "Cancel",
+      "history": "Imported playlists",
+      "noHistory": "Playlists you import show up here.",
+      "matching": "Matching {{done, number}} of {{total, number}}…",
+      "summary": "{{owned, number}} in your library, {{missing, number}} not",
+      "canceled": "Stopped: the playlist was deleted.",
+      "open": "Open playlist"
     }
   },
   "error": {
@@ -484,6 +538,17 @@
     "find": {
       "empty": "Type a song, artist or album to search for.",
       "unknown": "That result is from an earlier session. Search again to preview it."
+    },
+    "importFile": {
+      "malformed": "This file looks damaged, or isn’t the kind of file its name says.",
+      "unsupported": "{{app}} can’t read this kind of file. It reads CSV, Spotify account data (JSON), M3U, M3U8, XSPF, JSPF and plain text lists.",
+      "empty": "There are no songs in this file.",
+      "tooLarge": "This file is too large to import (the limit is 32 MB).",
+      "unreadable": "This file couldn’t be opened.",
+      "failed": "Reading this file failed.",
+      "timeout": "Reading this file took too long, so it was stopped.",
+      "draftGone": "That file was already imported or discarded. Choose it again.",
+      "noTitle": "Choose the column that holds the song titles."
     }
   },
   "notice": {
@@ -829,7 +894,10 @@
       "renameAction": "Rename",
       "saveAction": "Save",
       "cancel": "Cancel"
-    }
+    },
+    "ghost": "Not in your library",
+    "missing_one": "{{count, number}} not in your library",
+    "missing_other": "{{count, number}} not in your library"
   },
   "tools": {
     "title": "Download tools",

@@ -26,6 +26,7 @@ import {
 } from '../shared/constants';
 import { DEV_STYLE_NONCE } from '../shared/dev';
 import { t } from '../shared/i18n';
+import { IMPORT_EXTENSIONS } from '../shared/playlist-import';
 import {
   EVENT_CHANNEL,
   NoticesSchema,
@@ -52,6 +53,8 @@ import { playbackInfo, trackSummaries } from './db/summaries';
 import { fixtureResolver } from './dev-fixtures';
 import { APP_VERSION, FLAVOR } from './flavor';
 import { emit, registerIpc } from './ipc/router';
+import { createParser } from './import/parser';
+import { createImports } from './import/sessions';
 import { createPlaylists } from './library/playlist-service';
 import { Search } from './library/search';
 import { Roots } from './library/roots';
@@ -499,6 +502,41 @@ async function start(): Promise<void> {
     downloads.stop();
   });
 
+  // Playlist files (phase-3 §3.1): read in the parser utility, matched against the library only
+  // (security.md threat 19, ADR-150).
+  const imports = createImports({
+    sqlite,
+    parse: createParser(() =>
+      utilityProcess.fork(join(import.meta.dirname, 'parser.js'), [], {
+        serviceName: `${APP_NAME} parser`,
+      }),
+    ),
+    pickFile: async () => {
+      const ui = getWindow('ui');
+      const opts = {
+        properties: ['openFile' as const],
+        filters: [{ name: t('import.files.filter'), extensions: [...IMPORT_EXTENSIONS] }],
+      };
+      const r = ui ? await dialog.showOpenDialog(ui, opts) : await dialog.showOpenDialog(opts);
+      return r.canceled ? null : (r.filePaths[0] ?? null);
+    },
+    createPlaylist: (name) => playlists.create(name),
+    notify,
+    publishDraft: (draft) => {
+      emit('imports.draft', { draft });
+    },
+    changed: () => {
+      emit('imports.changed', {});
+    },
+    playlistsChanged: () => {
+      emit('library.changed', { kinds: ['playlists'] });
+    },
+    open: (view) => void dispatch('nav.go', { view }, 'menu'),
+  });
+  app.on('will-quit', () => {
+    imports.stop();
+  });
+
   registerIpc({
     'app.info': () =>
       ok({
@@ -595,6 +633,7 @@ async function start(): Promise<void> {
     'player.upNext': ({ section, offset, limit }) => ok(player.upNext(section, offset, limit)),
     'playlists.list': () => ok({ playlists: playlists.list() }),
     'playlists.get': ({ id }) => ok({ playlist: playlists.get(id) }),
+    'imports.list': () => ok({ sessions: imports.list(), draft: imports.draft() }),
     'covers.done': (result) => {
       coverDecoded(result);
       return ok({});
@@ -652,6 +691,7 @@ async function start(): Promise<void> {
   }
   await whenReady('ui');
   library.start();
+  void imports.resume(); // an import the last run didn't finish
   tools
     .start()
     .catch((e: unknown) => {

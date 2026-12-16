@@ -5,6 +5,7 @@ import { ArtIdSchema, ArtResultSchema, CoverHashSchema, CoverResultSchema } from
 import { DownloadJobSchema, LOG_KEPT, QueueStateSchema } from '../downloads';
 import { FindResultsSchema } from '../find';
 import { PreviewSchema } from '../import';
+import { DraftSchema, SESSIONS_LISTED, SessionRowSchema } from '../playlist-import';
 import {
   AlbumDetailSchema,
   AlbumRowSchema,
@@ -293,6 +294,15 @@ export const requests = {
     output: z.object({ lines: z.array(z.string()).max(LOG_KEPT) }),
     windows: ['ui'],
   },
+  /** Playlist-file imports, newest first (phase-3 §3.1), and the draft waiting to be confirmed. */
+  'imports.list': {
+    input: empty,
+    output: z.object({
+      sessions: z.array(SessionRowSchema).max(SESSIONS_LISTED),
+      draft: DraftSchema.nullable(),
+    }),
+    windows: ['ui'],
+  },
 } as const satisfies Record<string, RequestDef>;
 
 export const events = {
@@ -389,6 +399,10 @@ export const events = {
   'import.previewed': { payload: PreviewSchema, windows: ['ui'] },
   /** Find music's candidates for a query; again once their thumbnails are cached. */
   'find.results': { payload: FindResultsSchema, windows: ['ui'] },
+  /** A playlist file was read: its draft, or null once it is imported or discarded. */
+  'imports.draft': { payload: z.object({ draft: DraftSchema.nullable() }), windows: ['ui'] },
+  /** A session started, progressed or finished; the view asks `imports.list` again. */
+  'imports.changed': { payload: empty, windows: ['ui'] },
   /** Main → engine: the preview deck plays this clip, or stops (null). */
   'preview.load': {
     payload: z.object({

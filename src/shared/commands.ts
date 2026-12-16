@@ -4,6 +4,7 @@ import { QUERY_MAX, VIDEO_ID } from './find';
 import { ChosenOptionsSchema, MAX_ENTRIES, URL_MAX } from './import';
 import { ItemTargetSchema, PlaylistNameSchema } from './library';
 import { CONTEXT_MAX, ContextSourceSchema, QueueKeySchema, RepeatSchema } from './player';
+import { CsvMappingSchema, LISTS_MAX, PASTE_MAX } from './playlist-import';
 import { BUILTIN_THEMES, ThemeIdSchema } from './theme/theme';
 import { ToolBinarySchema, ToolInstallSchema } from './tools';
 
@@ -459,6 +460,48 @@ export const commandList = [
     id: 'import.lookUp',
     titleKey: 'cmd.import.lookUp',
     args: z.object({ url: z.string().min(1).max(URL_MAX), dropped: z.boolean().optional() }),
+    target: 'main',
+    when: 'always',
+    needsVisibleUi: false,
+  }),
+  defineCommand({
+    // Playlist files (phase-3 §3.1): main's open dialog, then the parser utility reads the file
+    // into a draft (an `import.draft` event). Nothing is saved until `import.start`.
+    id: 'import.chooseFile',
+    titleKey: 'cmd.import.chooseFile',
+    args: none,
+    target: 'main',
+    when: 'always',
+    needsVisibleUi: false,
+  }),
+  defineCommand({
+    // A pasted list: "Artist - Title" lines, or a CSV, M3U or JSON playlist's text.
+    id: 'import.pasteList',
+    titleKey: 'cmd.import.pasteList',
+    args: z.object({ text: z.string().trim().min(1).max(PASTE_MAX) }),
+    target: 'main',
+    when: 'always',
+    needsVisibleUi: false,
+  }),
+  defineCommand({
+    // The draft becomes sessions and playlists: every playlist in it, or the `lists` chosen; a
+    // CSV through the columns `mapping` names. `name` renames a single playlist.
+    id: 'import.start',
+    titleKey: 'cmd.import.start',
+    args: z.object({
+      token: z.string().regex(/^[0-9a-f]{32}$/u),
+      lists: z.array(z.number().int().nonnegative()).max(LISTS_MAX).optional(),
+      mapping: CsvMappingSchema.optional(),
+      name: PlaylistNameSchema.optional(),
+    }),
+    target: 'main',
+    when: 'always',
+    needsVisibleUi: false,
+  }),
+  defineCommand({
+    id: 'import.discard',
+    titleKey: 'cmd.import.discard',
+    args: none,
     target: 'main',
     when: 'always',
     needsVisibleUi: false,

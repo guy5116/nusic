@@ -3,7 +3,13 @@
 // and the playlist is renumbered 1..n when neighbors get closer than MIN_GAP. Every edit to items
 // first snapshots them and logs an undo entry, in the same transaction (ADR-076).
 import type Database from 'better-sqlite3';
-import type { ItemTarget, PlaylistDetail, PlaylistRow } from '../../shared/library';
+import {
+  GhostSchema,
+  type Ghost,
+  type ItemTarget,
+  type PlaylistDetail,
+  type PlaylistRow,
+} from '../../shared/library';
 import { CREDITS } from './browse';
 import {
   SnapItemsSchema,
@@ -35,6 +41,17 @@ export interface ExportRow {
   title: string | null;
   artist: string | null;
   durationMs: number | null;
+}
+
+/** A ghost row's song from its `ghost_json`; null when there is none or it doesn't parse. */
+function ghostOf(json: string | null): Ghost | null {
+  if (json === null) return null;
+  try {
+    const g = GhostSchema.safeParse(JSON.parse(json));
+    return g.success ? g.data : null;
+  } catch {
+    return null;
+  }
 }
 
 /** Items as snapshots store them: [track, ghost, reason], in order. */
@@ -86,10 +103,11 @@ export class PlaylistRepo {
     const name = this.name(id);
     if (name === null) return null;
     const items = this.st(
-      `SELECT i.id, t.id AS trackId FROM playlist_items i
+      `SELECT i.id, t.id AS trackId, CASE WHEN t.id IS NULL THEN i.ghost_json END AS ghost
+       FROM playlist_items i
          LEFT JOIN tracks t ON t.id = i.track_id AND t.missing_since IS NULL
        WHERE i.playlist_id = ? ORDER BY i.position, i.id`,
-    ).all(id) as { id: number; trackId: number | null }[];
+    ).all(id) as { id: number; trackId: number | null; ghost: string | null }[];
     const durationMs = this.st(
       `SELECT coalesce(sum(t.duration_ms), 0) FROM playlist_items i
        JOIN tracks t ON t.id = i.track_id WHERE i.playlist_id = ? AND t.missing_since IS NULL`,
@@ -116,6 +134,7 @@ export class PlaylistRepo {
       art: art ?? null,
       itemIds: items.map((i) => i.id),
       trackIds: items.map((i) => i.trackId),
+      ghosts: items.map((i) => ghostOf(i.ghost)),
     };
   }
 

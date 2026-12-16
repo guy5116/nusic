@@ -160,6 +160,18 @@ export const PlaylistNameSchema = z
 export const PlaylistRowSchema = z.object({ id, name: z.string(), count: int, updatedAt: int });
 export type PlaylistRow = z.output<typeof PlaylistRowSchema>;
 
+/**
+ * A ghost row's song (data-model.md §Playlists): an imported entry the library doesn't have, or
+ * a song removed since. Stored as `ghost_json`, which may carry more (ADR-151).
+ */
+export const GhostSchema = z.object({
+  title: z.string().max(1000),
+  artists: z.array(z.string().max(1000)).max(50),
+  album: z.string().max(1000).nullable(),
+  durationMs: int.nonnegative().nullable(),
+});
+export type Ghost = z.output<typeof GhostSchema>;
+
 export const PlaylistDetailSchema = PlaylistRowSchema.omit({ updatedAt: true }).extend({
   durationMs: int,
   /** The first item's cover with thumbnails ready, for the header; null for the placeholder. */
@@ -167,6 +179,8 @@ export const PlaylistDetailSchema = PlaylistRowSchema.omit({ updatedAt: true }).
   /** Item IDs in playlist order, and each item's track (null: no longer in the library). */
   itemIds: z.array(id),
   trackIds: z.array(id.nullable()),
+  /** For each item without a track, the song it stands for, when known; else null. */
+  ghosts: z.array(GhostSchema.nullable()),
 });
 export type PlaylistDetail = z.output<typeof PlaylistDetailSchema>;
 
