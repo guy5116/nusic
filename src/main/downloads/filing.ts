@@ -10,7 +10,6 @@ import {
   link,
   lstat,
   mkdir,
-  open,
   readdir,
   realpath,
   rename,
@@ -19,6 +18,7 @@ import {
 } from 'node:fs/promises';
 import { join, relative, sep } from 'node:path';
 import { err, ok, type Result } from '../../shared/result';
+import { fsyncFile, fsyncFolder } from '../util/atomic';
 import { logger } from '../util/logger';
 import { isInside } from '../util/paths';
 import { fileStem, sanitizeComponent } from '../../shared/sanitize';
@@ -34,19 +34,6 @@ export interface Filed {
   /** Relative to the root, `/` separators, as tracks.rel_path stores it. */
   rel: string;
   path: string;
-}
-
-/** Flushes a file or folder to disk. Folders cannot be opened on Windows; that is skipped. */
-async function fsync(path: string): Promise<void> {
-  const fh = await open(path, 'r').catch(() => null);
-  if (!fh) return;
-  try {
-    await fh.sync();
-  } catch {
-    // some filesystems refuse fsync on folders
-  } finally {
-    await fh.close();
-  }
 }
 
 /**
@@ -125,13 +112,13 @@ export async function fileInto(
         // Another drive: copy beside the target under a hidden temp name, flush, then claim.
         copied = join(dir, `.nusic-tmp-${randomUUID()}`);
         await copyFile(src, copied, constants.COPYFILE_EXCL);
-        await fsync(copied);
+        await fsyncFile(copied);
         src = copied;
         n--; // try the same name again
         continue;
       }
       copied = undefined;
-      await fsync(dir);
+      await fsyncFolder(dir);
       if (src !== staged) await unlink(staged).catch(() => undefined);
       if (process.platform === 'win32' && target.length > WINDOWS_PATH_WARN)
         log.warn('a filed path is longer than 240 characters; some Windows programs may fail');

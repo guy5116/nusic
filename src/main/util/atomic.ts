@@ -25,3 +25,27 @@ export async function writeFileAtomic(
     throw e;
   }
 }
+
+/** Flushes a file to disk. `r+`: on Windows, FlushFileBuffers needs a handle that can write. */
+export async function fsyncFile(path: string): Promise<void> {
+  const fh = await open(path, 'r+');
+  try {
+    await fh.sync();
+  } finally {
+    await fh.close();
+  }
+}
+
+/** Flushes a folder's entries after a rename (POSIX). Windows can't open a folder: skipped. */
+export async function fsyncFolder(path: string): Promise<void> {
+  if (process.platform === 'win32') return;
+  const fh = await open(path, 'r').catch(() => null);
+  if (!fh) return;
+  try {
+    await fh.sync();
+  } catch {
+    // some filesystems refuse fsync on folders
+  } finally {
+    await fh.close();
+  }
+}

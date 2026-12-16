@@ -10,7 +10,7 @@
 //   5. fsync the copy, rename it over the original, fsync the folder.
 import { randomUUID } from 'node:crypto';
 import { constants } from 'node:fs';
-import { access, copyFile, open, readFile, realpath, rename, stat, unlink } from 'node:fs/promises';
+import { access, copyFile, readFile, realpath, rename, stat, unlink } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import {
   isFileOperationError,
@@ -21,13 +21,18 @@ import {
 } from 'taglib-wasm';
 import type { TagError, TagJob } from '../main/tags/taglib-tag-writer';
 import { taggable, type Tags } from '../main/tags/tag-writer';
+import { fsyncFile, fsyncFolder } from '../main/util/atomic';
 import { isInside } from '../main/util/paths';
 
 const MAX_BUFFER_BYTES = 128 * 2 ** 20;
 
 let taglib: Promise<TagLib> | undefined;
 // WASI only: the Emscripten fallback has no path mode, so it would read every file whole.
-const lib = (): Promise<TagLib> => (taglib ??= TagLib.initialize({ forceWasmType: 'wasi' }));
+const lib = (): Promise<TagLib> =>
+  (taglib ??= TagLib.initialize({ forceWasmType: 'wasi' }).catch((e: unknown) => {
+    taglib = undefined; // the next write tries again
+    throw e;
+  }));
 
 const one = (v: string | number | null | undefined): string[] => (v ? [String(v)] : []);
 
@@ -60,19 +65,6 @@ async function openCopy(t: TagLib, tmp: string): Promise<AudioFile | 'TAGS_TOO_L
     if (!isFileOperationError(e)) throw e;
     if ((await stat(tmp)).size > MAX_BUFFER_BYTES) return 'TAGS_TOO_LARGE';
     return t.open(await readFile(tmp), { partial: false });
-  }
-}
-
-/** Flushes a file or folder. Folders can't be opened on Windows; that is skipped. */
-async function fsync(path: string): Promise<void> {
-  const fh = await open(path, 'r').catch(() => null);
-  if (!fh) return;
-  try {
-    await fh.sync();
-  } catch {
-    // some filesystems refuse fsync on folders
-  } finally {
-    await fh.close();
   }
 }
 
@@ -115,9 +107,9 @@ export async function writeTags(job: TagJob): Promise<TagError | null> {
     } finally {
       f.dispose();
     }
-    await fsync(tmp);
+    await fsyncFile(tmp);
     await replace(tmp, real);
-    await fsync(dir);
+    await fsyncFolder(dir);
     return null;
   } catch (e) {
     if (isInvalidFormatError(e) || isUnsupportedFormatError(e)) return 'TAGS_UNSUPPORTED';
