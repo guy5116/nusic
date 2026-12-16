@@ -1,8 +1,8 @@
 import {
-  MusicNoteIcon,
   PauseIcon,
   PlayIcon,
   QueueIcon,
+  QuotesIcon,
   RepeatIcon,
   RepeatOnceIcon,
   ShuffleIcon,
@@ -11,11 +11,15 @@ import {
   SpeakerHighIcon,
   SpeakerSlashIcon,
 } from '@phosphor-icons/react';
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
+import { ToggleButton as AriaToggleButton } from 'react-aria-components';
+import { Link } from 'wouter';
 import { t } from '../../shared/i18n';
 import { runCommand } from '../commands';
 import { usePlayer, useTrack } from '../stores/player';
+import { setSetting, useSetting } from '../stores/settings';
 import { useUi } from '../stores/ui';
+import { Art } from '../ui/Art';
 import { Button, Slider, ToggleButton } from '../ui/controls';
 import styles from './NowPlayingBar.module.css';
 
@@ -35,6 +39,7 @@ export function NowPlayingBar(): React.JSX.Element {
   const shuffle = usePlayer((s) => s.queue.shuffle);
   const repeat = usePlayer((s) => s.queue.repeat);
   const playing = usePlayer((s) => s.deck.playing);
+  const announcement = usePlayer((s) => s.announcement);
   const idle = current === null;
   return (
     <footer
@@ -97,7 +102,17 @@ export function NowPlayingBar(): React.JSX.Element {
         <Progress />
       </div>
       <div className={styles.side}>
-        <Volume />
+        {/* Lyrics arrive in 4.7 (ADR-070). */}
+        <ToggleButton
+          aria-label={t('player.lyricsLater')}
+          isSelected={false}
+          isDisabled
+          onChange={() => {
+            runCommand('view.toggleLyrics', {});
+          }}
+        >
+          <QuotesIcon />
+        </ToggleButton>
         <ToggleButton
           aria-label={t('player.queue')}
           isSelected={queueOpen}
@@ -107,27 +122,53 @@ export function NowPlayingBar(): React.JSX.Element {
         >
           <QueueIcon />
         </ToggleButton>
+        <Volume />
+      </div>
+      <div className={styles.srOnly} aria-live="polite" data-ui="now-playing-announcer">
+        {announcement}
       </div>
     </footer>
   );
 }
 
+/** Art, then the title (to its album) and each artist (to their page), as 1.3's routes. */
 function TrackInfo({ id }: { id: number | null }): React.JSX.Element {
   const track = useTrack(id);
   return (
     <div className={styles.track}>
       <div className={styles.art} data-ui="now-playing-art">
-        <MusicNoteIcon />
+        <Art hash={track?.art ?? null} size={256} />
       </div>
       {id === null ? (
         <p className={styles.idle}>{t('player.nothing')}</p>
       ) : (
         <div className={styles.meta}>
           <p className={styles.title} data-ui="now-playing-title">
-            {track === undefined ? '' : (track?.title ?? t('player.unknownTrack'))}
+            {track === undefined ? (
+              ''
+            ) : track === null ? (
+              t('player.unknownTrack')
+            ) : track.albumId === null ? (
+              track.title
+            ) : (
+              <Link className={styles.link} href={`/album/${String(track.albumId)}`}>
+                {track.title}
+              </Link>
+            )}
           </p>
           <p className={styles.artist} data-ui="now-playing-artist">
-            {track === undefined ? '' : track?.artist || t('player.unknownArtist')}
+            {track === undefined
+              ? ''
+              : !track?.artists.length
+                ? t('player.unknownArtist')
+                : track.artists.map((a, i) => (
+                    <Fragment key={a.id}>
+                      {i > 0 && t('player.artistSeparator')}
+                      <Link className={styles.link} href={`/artist/${String(a.id)}`}>
+                        {a.name}
+                      </Link>
+                    </Fragment>
+                  ))}
           </p>
         </div>
       )}
@@ -135,14 +176,17 @@ function TrackInfo({ id }: { id: number | null }): React.JSX.Element {
   );
 }
 
-/** Seek bar: follows the engine, except while the user drags it. */
+/** Seek bar: follows the engine, except while the user drags it; shows the time under the pointer. */
 function Progress(): React.JSX.Element {
   const position = usePlayer((s) => s.deck.position);
   const duration = usePlayer((s) => s.deck.duration);
   const approximate = usePlayer((s) => s.deck.approximate);
+  const remaining = useSetting('layout.showRemainingTime');
   const [scrub, setScrub] = useState<number | null>(null);
+  const [hover, setHover] = useState<number | null>(null);
   const shown = Math.min(scrub ?? position, duration);
   const marked = approximate && scrub === null;
+  const mark = (time: string): string => (marked ? t('player.approximateTime', { time }) : time);
   return (
     <div className={styles.progress}>
       <span
@@ -151,24 +195,58 @@ function Progress(): React.JSX.Element {
         data-state={marked ? 'approximate' : 'exact'}
         title={marked ? t('player.approximateHint') : undefined}
       >
-        {marked ? t('player.approximateTime', { time: formatTime(shown) }) : formatTime(shown)}
+        {mark(formatTime(shown))}
       </span>
-      <Slider
-        aria-label={t('player.position')}
-        minValue={0}
-        maxValue={duration || 1}
-        step={1}
-        value={shown}
-        isDisabled={duration === 0}
-        onChange={setScrub}
-        onChangeEnd={(to) => {
-          setScrub(null);
-          runCommand('player.seek', { to });
+      <div
+        className={styles.seek}
+        data-ui="now-playing-seek"
+        onPointerMove={(e) => {
+          const r = e.currentTarget.getBoundingClientRect();
+          setHover(Math.min(Math.max((e.clientX - r.left) / r.width, 0), 1));
         }}
-      />
-      <span className={styles.time} data-ui="now-playing-duration">
-        {formatTime(duration)}
-      </span>
+        onPointerLeave={() => {
+          setHover(null);
+        }}
+      >
+        <Slider
+          aria-label={t('player.position')}
+          minValue={0}
+          maxValue={duration || 1}
+          step={1}
+          value={shown}
+          isDisabled={duration === 0}
+          onChange={setScrub}
+          onChangeEnd={(to) => {
+            setScrub(null);
+            runCommand('player.seek', { to });
+          }}
+        />
+        {hover !== null && duration > 0 && (
+          <span
+            className={styles.hoverTime}
+            data-ui="now-playing-hover-time"
+            style={{ left: `${String(hover * 100)}%` }}
+            aria-hidden
+          >
+            {formatTime(hover * duration)}
+          </span>
+        )}
+      </div>
+      <AriaToggleButton
+        className={styles.time ?? ''}
+        data-ui="now-playing-duration"
+        data-state={remaining ? 'remaining' : 'total'}
+        aria-label={t('player.remainingTime')}
+        isSelected={remaining}
+        isDisabled={duration === 0}
+        onChange={(on) => {
+          setSetting('layout.showRemainingTime', on);
+        }}
+      >
+        {remaining
+          ? mark(t('player.remaining', { time: formatTime(duration - shown) }))
+          : formatTime(duration)}
+      </AriaToggleButton>
     </div>
   );
 }

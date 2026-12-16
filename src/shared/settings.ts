@@ -48,6 +48,16 @@ export const settingList = [
     descriptionKey: 'set.clearQueueOnPlay.desc',
   }),
   defineSetting({
+    // The now-playing bar shows the time left instead of the length (click the time to switch).
+    id: 'layout.showRemainingTime',
+    schema: z.boolean(),
+    default: false,
+    scope: 'profile',
+    category: 'appearance',
+    labelKey: 'set.showRemainingTime.label',
+    descriptionKey: 'set.showRemainingTime.desc',
+  }),
+  defineSetting({
     id: 'library.namingTemplate',
     schema: z.string().min(1).max(500),
     default: '{albumartist|artist}/{album}/{discprefix}{track:02} - {title}.{ext}',

@@ -3,6 +3,7 @@
 import { useEffect } from 'react';
 import { create } from 'zustand';
 import { DeckMessageSchema } from '../../shared/engine-protocol';
+import { t } from '../../shared/i18n';
 import { PORT_MESSAGE } from '../../shared/ipc/contract';
 import type { DeckState, QueueSnapshot, TrackSummary } from '../../shared/player';
 
@@ -11,6 +12,8 @@ interface PlayerStore {
   queue: QueueSnapshot;
   /** `null` once looked up and unknown. */
   tracks: Partial<Record<number, TrackSummary | null>>;
+  /** The last track change, for the polite live region. */
+  announcement: string;
 }
 
 export const usePlayer = create<PlayerStore>()(() => ({
@@ -34,6 +37,7 @@ export const usePlayer = create<PlayerStore>()(() => ({
     upcomingTotal: 0,
   },
   tracks: {},
+  announcement: '',
 }));
 
 // Deck state over the engine port; a recreated engine brings a new port.
@@ -59,10 +63,24 @@ void window.nusic.player.snapshot({}).then((r) => {
   if (r.ok && !changed) usePlayer.setState({ queue: r.value });
 });
 
-// ponytail: summaries are cached for the session; invalidate on `library.changed` once 1.1 emits it.
+// Summaries are cached for the session and fetched again when the library changes, so a cover
+// whose thumbnails arrive after the track started still shows up.
+// ponytail: refetches every cached summary per change; key it by kind if sessions get huge.
 const requested = new Set<number>();
 const wanted = new Set<number>();
 let scheduled = false;
+
+window.nusic.on('library.changed', () => {
+  for (const id of Object.keys(usePlayer.getState().tracks)) wanted.add(Number(id));
+  schedule();
+});
+
+function want(id: number): void {
+  if (requested.has(id)) return;
+  requested.add(id);
+  wanted.add(id);
+  schedule();
+}
 
 async function fetchWanted(): Promise<void> {
   scheduled = false;
@@ -88,10 +106,27 @@ function schedule(): void {
 export function useTrack(id: number | null): TrackSummary | null | undefined {
   const track = usePlayer((s) => (id === null ? null : s.tracks[id]));
   useEffect(() => {
-    if (id === null || requested.has(id)) return;
-    requested.add(id);
-    wanted.add(id);
-    schedule();
+    if (id !== null) want(id);
   }, [id]);
   return track;
 }
+
+// Track changes are announced in the bar's polite live region (architecture.md §11): once per
+// track the engine starts playing, so a paused session restore stays quiet.
+let announced: number | null = null;
+usePlayer.subscribe((s) => {
+  const { trackId, playing } = s.deck;
+  if (!playing || trackId === null || trackId === announced) return;
+  const track = s.tracks[trackId];
+  if (track === undefined) {
+    want(trackId);
+    return;
+  }
+  announced = trackId;
+  const title = track?.title ?? t('player.unknownTrack');
+  usePlayer.setState({
+    announcement: track?.artist
+      ? t('player.announce', { title, artist: track.artist })
+      : t('player.announceTitle', { title }),
+  });
+});

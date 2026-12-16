@@ -23,7 +23,8 @@
       "go": "Go to view"
     },
     "view": {
-      "toggleQueue": "Show / hide Up Next"
+      "toggleQueue": "Show / hide Up Next",
+      "toggleLyrics": "Show / hide lyrics"
     },
     "player": {
       "seek": "Seek",
@@ -69,6 +70,10 @@
     "clearQueueOnPlay": {
       "label": "Clear queue when playing a list",
       "desc": "Playing a track from a list also clears the songs you queued yourself."
+    },
+    "showRemainingTime": {
+      "label": "Show remaining time",
+      "desc": "The now-playing bar shows the time left in the track instead of its length."
     }
   },
   "titlebar": {
@@ -220,7 +225,13 @@
     "repeatOne": "Repeat one",
     "mute": "Mute",
     "unknownTrack": "Unknown track",
-    "unknownArtist": "Unknown artist"
+    "unknownArtist": "Unknown artist",
+    "artistSeparator": ", ",
+    "remainingTime": "Remaining time",
+    "remaining": "−{{time}}",
+    "lyricsLater": "Lyrics (arrive with lyrics support)",
+    "announce": "Now playing: {{title}} by {{artist}}",
+    "announceTitle": "Now playing: {{title}}"
   },
   "gallery": {
     "title": "Controls",

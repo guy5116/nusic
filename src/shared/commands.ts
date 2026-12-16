@@ -314,6 +314,16 @@ export const commandList = [
     when: 'always',
     needsVisibleUi: true,
   }),
+  defineCommand({
+    // Registered now; the panel and its UI handler arrive with lyrics in 4.7 (ADR-070), so the
+    // now-playing bar's toggle stays disabled until then.
+    id: 'view.toggleLyrics',
+    titleKey: 'cmd.view.toggleLyrics',
+    args: none,
+    target: 'ui',
+    when: 'always',
+    needsVisibleUi: true,
+  }),
 ] as const;
 
 export type Command = (typeof commandList)[number];
