@@ -116,3 +116,15 @@ Confirms manual Range handling and CORS for `nusic-media://` under Web Audio, an
 **Context.** architecture.md §12 names `electron-builder.yml`, but artifact names, fuses and product names depend on the flavor and on `src/shared/constants.ts`, which YAML cannot import.
 **Decision.** A JS config imports the constants through Node's type stripping and flips fuses in an inline `afterPack` using `@electron/fuses`. Flavor comes from `NUSIC_FLAVOR`.
 **Consequences.** Names stay in one place. Node ≥ 22.18 is needed to package.
+
+## ADR-024 — Keyring selection on bare compositors: a switch, not a relaunch
+
+**Context.** platform-notes.md asks Nusic to relaunch with `--password-store=gnome-libsecret` when the desktop is unrecognized and a Secret Service provider exists *(verify)*. Verified on Hyprland with Electron 45.7: `app.commandLine.appendSwitch('password-store', …)` before `ready` selects `gnome_libsecret`, so no relaunch is needed. Electron 45 also deprecates the synchronous `safeStorage` calls.
+**Decision.** Before `ready`, on Linux, if no `password-store` switch was given, the desktop is not one Chromium recognizes, and `org.freedesktop.secrets.service` is installed in an `XDG_DATA_DIRS` D-Bus services folder (that is, a provider can be activated on the session bus), append the switch (`src/main/secrets.ts`). An explicit switch always wins. `SecretStore` uses the async API and re-encrypts when `shouldReEncrypt` is set.
+**Consequences.** One launch, no flicker. Playwright's Electron loader forces `--password-store=basic`, so E2E runs report `basic_text`; that matches the "explicit switch wins" rule.
+
+## ADR-025 — App version baked in at build time
+
+**Context.** `app.getVersion()` falls back to Electron's own idea of the version when the app runs unpackaged from `out/main`, which made the stored minimum-app version look newer than the running app and refuse the database on the second dev launch.
+**Decision.** electron-vite defines `__NUSIC_VERSION__` from `package.json`; main uses `APP_VERSION` (`src/main/flavor.ts`) everywhere.
+**Consequences.** Dev, e2e and release builds all report the same version.

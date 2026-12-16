@@ -4,7 +4,7 @@ _Last updated: 2026-12-15_
 
 ## Current position
 
-Phase 0 — Foundation, security baseline and spikes · milestones **0.1–0.2 code-complete**, next **0.3 Persistence and logging**
+Phase 0 — Foundation, security baseline and spikes · milestones **0.1–0.3 code-complete**, next **0.4 Design foundation**
 
 ## Decisions for the maintainer
 
@@ -30,19 +30,23 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
 - E2E (unpackaged and packaged e2e flavor, 9 tests): webPreferences, per-window CSP, inline-script and UI→media blocking, navigation/new-window blocking, IPC validation, the engine hearing a generated tone through the Web Audio path, argv deep link, packaged build ignoring the dev origin. `npm run smoke` passes; `fuses:check` passes on both flavors.
 - Looked at `npm run shot -- shell` (dark warm background, serif wordmark, window controls top right). Dev mode loads under its CSP with no console errors.
 
+- **0.3 Persistence:** better-sqlite3 + Drizzle migrations (`src/main/db/migrations`, shipped as `resources/migrations`), the full data-model schema plus FTS5 (contentless-delete word index, trigram index, names index), WAL, `quick_check` at startup with move-aside + restore of the newest good backup, daily `VACUUM INTO` backups (keep 7), `meta` with schema version, minimum app version and library UUID; a newer database is refused with a dialog. Library-scope settings live in `meta`, device-scope in `device_profiles` (device key `default` until 4.3). Secrets in one async-`safeStorage` file with key-rotation re-encryption; on bare compositors the libsecret switch is set before `ready` (ADR-024, verified on this Hyprland machine). Rotating log files (`userData/logs`, 5 MB × 3) behind the redacting logger, with a log-scan test. `#/diagnostics` shows versions, the secrets backend (warns on `basic_text`) and database facts, never paths. Failure handling: engine crash → recreated and re-brokered, second crash in 60 s → notice; UI crash → reload; uncaught exception → redacted log, native dialog, quit; database restore/reset → notice in the UI.
+- E2E now runs with the Chromium sandbox on (12 tests, unpackaged and packaged e2e flavor): settings in all four scopes survive a restart, Diagnostics renders, engine and UI renderer kills recover. Looked at `npm run shot -- diagnostics`.
+
 ## In progress (exact next step)
 
-- 0.3 Persistence: better-sqlite3 + Drizzle migrations, `meta`, `quick_check`, backups; library/device setting scopes on the database; secrets via `safeStorage`; log files with rotation; Diagnostics stub; failure handling.
+- 0.4 Design foundation: start with bundled fonts and the token audit, then the app shell (sidebar, content, now-playing bar, right-panel slot).
 
 ## Next up
 
-- …
+- 0.5 security and packaging (license notices, About stub), 0.6 spikes S1–S7, then the Phase 0 gate with the `phase-reviewer` subagent.
 
 ## Awaiting maintainer (`[manual]` checks)
 
 | Milestone | Check | How to verify |
 |---|---|---|
-| | | |
+| 0.1–0.5 | **gate** Packaged release builds launch on your Linux (Wayland) and Windows machines | `npm run package`, then run the AppImage / NSIS installer |
+| 0.5 | Confirm the `APP_ID` owner (decision #1) | Edit `APP_OWNER` in `src/shared/constants.ts` if `guy5116` is wrong |
 
 ## Blockers and questions
 
@@ -51,7 +55,8 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
 
 ## Known issues
 
-- …
+- Safe mode after three launch crashes (architecture.md §10) waits for 6.4, when there are themes, custom CSS and integrations to turn off. Restoring queue and position after an engine crash waits for the queue (1.4); today the engine is recreated empty.
+- The database restore path does not yet rescan to reconcile (no scanner until 1.1).
 
 ## Measurements
 

@@ -23,7 +23,7 @@ Things that behave differently per OS, plus packaging and CI. Items marked *(ver
 
 **Secrets**
 
-- Electron picks the `safeStorage` backend from the desktop environment and falls back to `basic_text` (weak obfuscation) on desktops it doesn't recognize, which includes bare compositors. At startup, if a Secret Service provider is on the session bus and the desktop is unrecognized, relaunch with `--password-store=gnome-libsecret` *(verify)*. Always show the active backend in Diagnostics.
+- Electron picks the `safeStorage` backend from the desktop environment and falls back to `basic_text` (weak obfuscation) on desktops it doesn't recognize, which includes bare compositors. At startup, if a Secret Service provider is on the session bus and the desktop is unrecognized, set `--password-store=gnome-libsecret` before `ready` (verified on Hyprland with Electron 45.7; no relaunch needed, ADR-024). Always show the active backend in Diagnostics.
 
 **Sandbox and package formats**
 
