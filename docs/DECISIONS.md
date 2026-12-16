@@ -1002,12 +1002,12 @@ Type-ahead: other printable keys add to a buffer that resets after 800 ms (the c
 
 **Context.** services.md gives YouTube a shared 240 requests an hour and every other site its own budget. A token bucket of capacity C refilling at hourly/3600 per second allows C + hourly requests in one hour.
 **Decision.** Each bucket holds C = max(1, ⌊hourly/12⌋) tokens and refills at (hourly − C) per hour, so no 60-minute window can exceed hourly (C + rate × 1 h = hourly). Each yt-dlp run (resolve, download) takes one token. YouTube and YouTube Music share a bucket; every other site has its own, all with `downloads.hourlyLimit` (12–300, default 240). At launch each bucket is replayed from the last hour of `net_log` rows with purpose `yt-dlp`, starting empty an hour ago, so quitting never refills it. Job starts against one site are 5–10 s apart with uniform jitter; then `downloads.concurrency` (1–4, default 2) caps each site, and at most 4 jobs run across all sites. A fast-check property (any gaps, any restart) and a simulated 500-job YouTube queue test the bound.
-**Consequences.** The replay depends on `net_log` holding an hour of yt-dlp rows; its 5,000-row ring buffer does unless other traffic exceeds about 4,000 rows in an hour.
+**Consequences.** The replay depends on `net_log` holding an hour of yt-dlp rows; its 5,000-row ring buffer does unless other traffic exceeds about 4,000 rows in an hour. A song costs two requests, so the default allows about 110 songs an hour per site. §2.3 counts resolves and downloads in the budget, but its own example ("about 50 minutes for 200 tracks") assumes one request a song. Nusic takes the stricter, budget reading; raising the default is the maintainer's call (to flag in STATUS.md).
 
 ## ADR-112 — When a site asks to slow down, and which failures retry by themselves
 
 **Context.** §2.3 asks for exponential backoff with jitter on a bot check or HTTP 429; ytdlp-runner.md §3 retries after a timeout "if attempts remain" without saying how many.
-**Decision.** `YT_BOT_CHECK` and `RATE_LIMITED` pause the site's bucket for step/2 plus a random part of step/2, where step is 5 min × 2^strikes, capped at 2 h. A successful download resets the strikes. The job goes back to its place in the queue with its attempts unchanged, and its error stays as its last message. `TIMEOUT` and `OFFLINE` are retried up to 3 attempts in all, waiting 30 s × 2^attempt with the same jitter, without holding up the jobs behind them. Every other failure, and anything after filing, ends the job as failed; the user retries.
+**Decision.** `YT_BOT_CHECK` and `RATE_LIMITED` pause the site's bucket for step/2 plus a random part of step/2, where step is 5 min × 2^strikes, capped at 2 h. A successful download resets the strikes. The job goes back to its place in the queue with its attempts unchanged, and its error stays as its last message; the site's other jobs still resolving or downloading go back to their places too, rather than hold a slot waiting for a token. `TIMEOUT` and `OFFLINE` are retried up to 3 attempts in all, waiting 30 s × 2^attempt with the same jitter, without holding up the jobs behind them. Every other failure, and anything after filing, ends the job as failed; the user retries.
 **Consequences.** A bot check that never clears keeps those jobs queued and tried every 2 h or so; the Downloads view says when. Strikes are kept in memory, so a restart forgets them, though the replayed bucket still applies.
 
 ## ADR-113 — The guards before a download, and "Download anyway"
@@ -1017,10 +1017,11 @@ Type-ahead: other printable keys add to a buffer that resets after 800 ms (the c
 1. In `excluded_sources` → `skipped_duplicate` (`EXCLUDED`).
 2. A known `(kind, source_id)` in `track_sources` → `skipped_duplicate` (`DUPLICATE`). YouTube Music IDs count as YouTube.
 3. Over 4 h → `needs_review` (`LONG_ITEM`).
-4. Reported size over 1 GiB → `needs_review` (`LARGE_ITEM`). An unknown size asks nothing, and yt-dlp's `--max-filesize` still stops it.
+4. Reported size over 1 GiB → `needs_review` (`LARGE_ITEM`). An unknown size asks nothing, and yt-dlp's `--max-filesize` still stops it. The size is what resolve reports, which describes yt-dlp's default format rather than the audio format downloaded; on YouTube it is often absent, so the duration estimate below applies.
 5. A lookalike, `downloads.lookalikes` decides: ask → `needs_review`, skip → `skipped_duplicate`, download → go on. A lookalike is a present track with the same normalized title and primary artist and a duration within 3 s.
 
 Retrying a `needs_review` or `skipped_duplicate` job is "Download anyway". It marks the job confirmed, which skips every guard and raises `--max-filesize` to half the free space. "Remember my choice" sets `downloads.lookalikes`. Disk preflight: after `downloads.diskFloorMb` (default 1 GiB) is set aside, the staging and library disks must each hold twice the item. The item's size is its reported size, or its duration × 40 kB/s. If they can't, or anything hits ENOSPC, the job fails `DISK_FULL` and the queue pauses with a notice.
+A link that is already queued or downloading is refused at once (`DOWNLOAD_PENDING`): the guards above only see the library.
 **Consequences.** A skipped item still costs one resolve token. 2.2's E2E pasted the same link twice and expected two files. It now expects `skipped_duplicate`, then "Download anyway" files "… (2).mp3".
 
 ## ADR-114 — Pause, offline mode, quit and recovery
@@ -1032,7 +1033,7 @@ Retrying a `needs_review` or `skipped_duplicate` job is "Download anyway". It ma
 - **Quit** kills running jobs and leaves their rows as they were. The database closes earlier in the same `will-quit`, so after `stop()` the service writes and publishes nothing; an error there would raise the fatal dialog and block the quit. At launch, staging is wiped. A job caught before filing goes back to the queue and starts over in a fresh folder. A job caught filing or indexing ends `failed` (`INTERRUPTED`), because its file may already be in the library and a second download would duplicate it.
 - **Test builds** read `NUSIC_TEST_SPACING_MS` to shorten the start spacing. Release builds ignore it.
 
-**Consequences.** ADR-102 is superseded. An interrupted job's resolve runs again and costs a token.
+**Consequences.** ADR-102 is superseded. An interrupted job's resolve runs again and costs a token. A job caught filing or indexing does not restart, which narrows §2.3's "jobs caught mid-flight restart" (to flag in STATUS.md). Its file may be in the library without a `track_sources` row, so retrying it is not caught as a duplicate.
 
 ## ADR-115 — How the Downloads view estimates time
 
