@@ -1,4 +1,7 @@
 import { defineConfig } from '@playwright/test';
+import { useRunTmp } from './tests/run-tmp';
+
+useRunTmp('nusic-playwright-');
 
 export default defineConfig({
   testDir: 'tests/e2e',

@@ -1,4 +1,7 @@
 import { defineConfig } from 'vitest/config';
+import { useRunTmp } from './tests/run-tmp';
+
+useRunTmp('nusic-vitest-');
 
 export default defineConfig({
   test: {
