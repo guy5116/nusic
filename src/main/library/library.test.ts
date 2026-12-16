@@ -8,6 +8,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  realpathSync,
   readFileSync,
   renameSync,
   utimesSync,
@@ -127,7 +128,7 @@ const idleCovers = (sqlite: Database.Database, dir: string): Covers =>
   });
 
 async function setup(): Promise<Env> {
-  const dir = mkdtempSync(join(tmpdir(), 'nusic-lib-'));
+  const dir = realpathSync.native(mkdtempSync(join(tmpdir(), 'nusic-lib-'))); // long name, as roots store it
   const root = join(dir, 'Music');
   mkdirSync(join(root, 'Album A'), { recursive: true });
   mkdirSync(join(root, 'Comp'), { recursive: true });

@@ -36,6 +36,11 @@ Every exit criterion in a phase file starts with one label.
 - Render DSP paths (EQ, limiter, normalization, crossfade curves, gapless scheduling) through an `OfflineAudioContext` and assert on the samples.
 - For the live engine, an analyser or worklet tap reports levels and timing to the test.
 - "No audible gap" is asserted as: a continuous sine split across two files shows, at the seam, a shift under 5 ms and no residual above 10% of the amplitude. Both are found by least-squares fitting the sine's phase on each side of the seam (method: `spikes/s2/page/analysis.mjs`).
+- Seek accuracy is measured as in spike S3 (`spikes/s3/`):
+  - A tap after the deck (the engine's AudioWorklet tap) records samples with their audio-clock frame and the element's `currentTime`.
+  - Each burst onset is identified by its frequency and mapped onto element time.
+  - The result is compared with the WAV reference measured the same way, which cancels the pipeline's constant latency.
+  - Each target is measured over at least two bursts. If they disagree by more than 1 ms, the target is retried once, because tap timing glitches under load.
 - Listening quality itself is `[manual]`.
 
 ## 5. Fixtures
@@ -45,6 +50,7 @@ All generated; nothing copyrighted is committed.
 | Fixture | Made by | Contents |
 |---|---|---|
 | Audio set | `npm run gen:fixtures` | Short sine and noise clips in MP3 (CBR, VBR with and without a Xing header), M4A, Opus, Ogg Vorbis, FLAC, WAV, with tags and embedded art; data Nusic never writes, for preservation tests (TXXX, PRIV, an experimental ID3 frame, an iTunes freeform atom, a FLAC APPLICATION block, a custom Vorbis comment); an M4A with `moov` before `mdat`; an ID3v2.3 MP3; a sine split across two files for gapless tests |
+| Seek set | `npm run gen:fixtures` | 180 s at 48 kHz. At every whole second k a 60 ms tone burst of 400 + 40·(k mod 90) Hz starts with a sharp onset, so each second is identifiable. Under it, a noise bed above 8 kHz is silent for the first 12 s, then changes level every 15 s so VBR bitrates vary. Encoded as WAV (reference), CBR MP3, VBR MP3 with and without a Xing header, M4A, Opus, Ogg Vorbis and FLAC (generator: `spikes/s3/gen.ts`). It replaces the 10 s identical clicks, which alias errors of 0.5 s or more and hide TOC error |
 | Library | `npm run gen:library -- --tracks N` | N tiny tagged files with realistic variety: multi-disc albums, compilations, featured artists, non-Latin titles (CJK, Cyrillic, Arabic), missing tags, duplicate titles. CI uses 2,000; local perf runs use 20,000 and 50,000 |
 | Hostile inputs | `npm run gen:fixtures` | Titles and tags with path traversal, reserved names, HTML, 300+ characters, RTL overrides; oversized and corrupt cover images; a playlist file disguised as audio; a zip-slip theme pack; a theme that tries to hide a security prompt; injection URLs; malicious deep links; M3U files pointing outside the library |
 | Fake tools | `tests/fixtures/fake-tools/` | Scripts that replay captured yt-dlp and ffmpeg output for each success and error path |

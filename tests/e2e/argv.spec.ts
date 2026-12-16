@@ -1,5 +1,9 @@
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
-import { engineWindow, launch, uiWindow } from './launch';
+import { appCommand, engineWindow, launch, uiWindow } from './launch';
 
 const deepLink = 'nusic://import?url=https%3A%2F%2Fmusic.youtube.com%2Fwatch%3Fv%3Dabc';
 const injected = ['--next', '--add', 'https://evil.example'];
@@ -25,8 +29,16 @@ test('a nusic:// URL after -- with extra flags dispatches only import.openSheet'
 test('a nusic:// URL followed by flags never runs those flags', async () => {
   const args = ['--toggle', deepLink, ...injected];
   if (process.platform === 'win32') {
-    // Electron refuses to start when a switch follows a URL argument (CVE-2018-1000006).
-    await expect(launch({ args })).rejects.toThrow();
+    // Electron refuses to start when a switch follows a URL argument (CVE-2018-1000006): the
+    // process exits before Nusic's code runs, so it never even opens its log.
+    const userData = mkdtempSync(join(tmpdir(), 'nusic-e2e-'));
+    const cmd = appCommand(args);
+    const run = spawnSync(cmd.exe, cmd.args, {
+      env: { ...process.env, NUSIC_USER_DATA: userData },
+      timeout: 30_000,
+    });
+    expect(run.error).toBeUndefined();
+    expect(existsSync(join(userData, 'logs'))).toBe(false);
     return;
   }
   await expectOnlyImportSheet(args);

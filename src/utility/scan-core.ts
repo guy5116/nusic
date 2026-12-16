@@ -245,6 +245,9 @@ export async function readFile(e: WalkEntry): Promise<ScanRecord> {
   try {
     const meta = await parseFile(e.abs, {
       skipCovers: true,
+      // Count frames for MP3 without a Xing header and read Ogg/Opus's last page: the element's
+      // own estimate can be minutes off, and the library duration wins (ADR-018).
+      duration: true,
       id3v23Separator: '', // keep "AC/DC" whole; Nusic splits artists itself
       signal: AbortSignal.timeout(PARSE_TIMEOUT_MS),
     });

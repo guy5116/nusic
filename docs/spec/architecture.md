@@ -63,8 +63,12 @@ Register schemes before `app.ready`.
 `nusic-media` handler:
 
 1. Resolve the ID to a database row, then to an absolute path. `realpath` it and assert it is inside a registered root (or `userData/covers` for `art`, ADR-056; the app cache for `thumb`, `preview`). Unknown IDs and escapes return 404.
-2. Implement HTTP Range by hand: parse `Range`, open `fs.createReadStream(path, { start, end })`, return 206 with `Content-Range`, `Accept-Ranges: bytes`, `Content-Length` and the right `Content-Type`. Do not rely on `net.fetch('file://…')` to honor Range (spike S3 confirms).
-3. CORS: if the request `Origin` is in `allowedOrigins()`, echo it in `Access-Control-Allow-Origin` and send `Vary: Origin`. The engine sets `crossOrigin = 'anonymous'` on media elements; without both halves a `MediaElementAudioSourceNode` outputs silence.
+2. Implement HTTP Range by hand. Parse a single `bytes=` range and open `fs.createReadStream(path, { start, end })`. Return 206 with `Content-Range`, `Accept-Ranges: bytes`, `Content-Length` and the right `Content-Type`. An unsatisfiable range gets 416 with `Content-Range: bytes */<size>`. A multi-range request gets 200 with the full body. HEAD gets the same headers and no body.
+
+   Chromium's media loader only sends open-ended `bytes=N-` requests: one at load, one for the file's tail, and one per seek outside its buffer. It aborts the previous request each time, so a cancelled response body must close its file stream.
+
+   Never serve media through `net.fetch('file://…')`. With a `Range` header it answers 200 without `Content-Range` and returns only the slice (ADR-018).
+3. CORS: if the request `Origin` is in `allowedOrigins()`, echo it in `Access-Control-Allow-Origin`, send `Vary: Origin`, and expose `Content-Range`, `Content-Length` and `Accept-Ranges`. The engine sets `crossOrigin = 'anonymous'` on media elements. Without both halves, a `MediaElementAudioSourceNode` outputs zeros and Chromium logs "MediaElementAudioSource outputs zeroes due to CORS access restrictions" (ADR-018).
 
 Remote images (import previews, match candidates) are fetched by main's net client from allowlisted image hosts, capped at 5 MB, checked for image magic bytes, cached under `userData/cache/thumbs` (LRU, 200 MB), and served as `nusic-media://thumb/<sha256>`. Renderers never load remote URLs.
 
@@ -172,12 +176,25 @@ interface Deck {
 - **MediaElementDeck:** `<audio>` → `MediaElementAudioSourceNode`. Streams, starts fast, supports pitch-preserving speed. Its timing is not on the audio clock.
 - **BufferDeck:** `fetch` + `decodeAudioData` → `AudioBufferSourceNode`. Sample-accurate start. `decodeAudioData` resamples to the context rate and already trims encoder delay and padding from MP3 (Xing/LAME), MP4 (edit list), Opus and Vorbis (ADR-008). Costs memory at the context rate: seconds × rate × channels × 4 bytes (23.0 MB per stereo minute at 48 kHz; a 5-minute track is 115 MB).
 
+**Seek accuracy and duration (ADR-018).** On the MediaElementDeck, `currentTime` reports the requested time after a seek. The audio may be elsewhere, by an amount that stays until the next seek:
+
+| Class | Formats | Error after a seek |
+|---|---|---|
+| Exact | WAV, FLAC, M4A/AAC, Opus | ≤ 0.2 ms (rarely a 2.7 ms slip under load) |
+| Frame | CBR MP3 | ≤ encoder delay + 1 frame (≤ 26 ms) |
+| Approximate | VBR MP3 with a Xing/LAME header; Ogg Vorbis | MP3: the Xing TOC's quantization on a jump into unread audio, up to about 1% of the duration. Vorbis: up to 0.5 s, dependent on seek history |
+| Unbounded | MP3 without a Xing/VBRI header | The element's `duration` is a bitrate guess (5.6× too long measured), and seeks are off by tens of seconds |
+
+- The deck's `duration` is the library's `duration_ms` whenever it is known, never the element's estimate. The progress bar and MediaSession `setPositionState` use it.
+- A BufferDeck is sample-exact. Once a track is on one, its position comes from the buffer.
+- The element → buffer handoff (below) can trust `el.currentTime` to ±20 ms only for Exact tracks, or before any seek. After a seek on a Frame or Approximate track, the search window is widened by the class bound. After a seek on an Unbounded track, the handoff is skipped for that track and its boundary uses the crossfade fallback. Capture does not start right at a seek: the first MP3 frame after one decodes to silence.
+
 Rules that follow from this:
 
 - A gapless boundary needs **both** tracks on BufferDecks, scheduled on the audio clock (`next.start(prevStart + prevDuration)`).
 - **Getting the first track of a run onto a BufferDeck (ADR-008).** Playback always starts on the MediaElementDeck. If the track starts a gapless run and current + next fit the cap, the engine decodes the current track, then the next, in the background. When the current buffer is ready, it hands off from element to buffer mid-track:
   - Capture 2048 frames of the element deck's output through an AudioWorklet tap that reports `currentFrame`.
-  - Locate them in the decoded buffer by normalized cross-correlation (±20 ms around the `el.currentTime` estimate; accept a peak ≥ 0.9, otherwise retry on a later window).
+  - Locate them in the decoded buffer by normalized cross-correlation (±20 ms around the `el.currentTime` estimate, widened after a seek per the seek classes above; accept a peak ≥ 0.9, otherwise retry on a later window).
   - Start the BufferDeck at a scheduled time T at the matched offset, and ramp element out and buffer in over 10 ms at T.
 
   The element clock alone is 1–3 ms off, which is not good enough. If no handoff succeeds by 2 s before the end, the boundary uses the crossfade fallback.

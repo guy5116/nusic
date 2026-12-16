@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -7,7 +7,7 @@ import { Roots } from './roots';
 import { onNetworkMount } from './watch';
 
 function setup(): { dir: string; roots: Roots } {
-  const dir = mkdtempSync(join(tmpdir(), 'nusic-roots-'));
+  const dir = realpathSync.native(mkdtempSync(join(tmpdir(), 'nusic-roots-'))); // long name, as roots store it
   for (const d of ['music/rock', 'other', 'linked-target'])
     mkdirSync(join(dir, d), { recursive: true });
   writeFileSync(join(dir, 'file.txt'), 'x');
