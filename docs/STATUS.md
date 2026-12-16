@@ -13,7 +13,8 @@ _Last updated: 2026-12-16_
 - **Phase 2:**
   - Foundations: the net client, import-URL screening and the tool-integrity core (ADR-080–087), pulled forward under rule 2.
   - 2.1 (tool manager) is done (ADR-090–099), and on main.
-  - 2.2 (one URL to a playable file) is built (ADR-100–109). Next: 2.3, the job system and rate budget.
+  - 2.2 (one URL to a playable file) is done (ADR-100–109), and on main.
+  - 2.3 (job system and rate budget) is built (ADR-110–116). Next: 2.4, post-processing.
 
 ## Decisions for the maintainer
 
@@ -185,6 +186,30 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
     - yt-dlp runs missing from Network Activity;
     - no evidence for the YouTube path (ADR-108).
   - **Not verified:** anything on Windows. The import sheet screenshot was read.
+- **2.3 Job system and rate budget** (ADR-110–116; supersedes ADR-102 and the offline part of ADR-109).
+  - **Persistent queue:** jobs live in `download_jobs` (migration 0007, with `excluded_sources`) and survive a restart.
+    - Jobs caught filing or indexing end `failed INTERRUPTED`, not restarted; their file may already be in the library (ADR-114).
+  - **Commands:** pause, resume, cancel, retry, retry all failed, and move (drag or "Move to top").
+  - **Concurrency:** 2 jobs per site and 4 overall by default. Starts against one site are 5–10 s apart.
+  - **Rate budget:** a token bucket per site, built so no 60-minute window exceeds the hourly limit (240 by default, YouTube and YouTube Music shared). It is replayed from `net_log` at launch, so quitting never refills it (ADR-111).
+    - A bot check or HTTP 429 backs that site off (ADR-112).
+  - **Guards** (ADR-113), each with "Download anyway":
+    - a song already in the library;
+    - an excluded source;
+    - a lookalike, with "remember my choice";
+    - a long or large item;
+    - a link already queued;
+    - a free-space floor.
+  - **Downloads view:** active, queue and history with a failed filter, per-job log and source, an ETA and a line explaining the pacing (ADR-115). The full import UX is 2.5 (ADR-116).
+  - **Quit fix:** the database closed before downloads stopped. An aborted job then wrote to a closed database, and the fatal-error box blocked quitting. This may explain the one Windows CI hang in 2.2.
+  - **Tests:**
+    - 500 queued YouTube jobs on a simulated clock never exceed 240 in any hour, with a fast-check property over gaps and restarts;
+    - 569 unit tests; E2E 59 passed, 2 skipped;
+    - the phase review passed, with findings fixed or recorded in ADRs.
+  - **Not verified:**
+    - Windows: kill at quit, and the speed display;
+    - real bot-check and 429 output;
+    - the size guard, which uses resolve's default-format size.
 - **Screenshot review (rule 5):** I read these at 1440×900: Albums, Songs, the playlist page with a track playing, album, folders, about, Download tools and Diagnostics.
   - art, placeholders, the virtualized tables, the sidebar playlists and the now-playing bar render correctly;
   - non-Latin titles render;
@@ -192,11 +217,11 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
 
 ## In progress (exact next step)
 
-- Merge `m2.2-one-url` into main once Ubuntu and Windows CI are green.
+- Merge `m2.3-jobs` into main once Ubuntu and Windows CI are green.
 
 ## Next up
 
-- 2.3: the job system and rate budget. It replaces 2.2's in-memory job.
+- 2.4: post-processing (formats, art, loudness, tags). The tag writer is `taglib-wasm` (ADR-009), which needs your approval as a new dependency. Until then, 2.4 keeps ffmpeg tagging behind the `TagWriter` interface.
 - Phase 1's open items are your decisions, not gates (rule 3).
 
 ## Awaiting maintainer (`[manual]` checks)
@@ -238,6 +263,9 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
 - Decision #4 (MP3 V0 default): VBR MP3 seeks are approximate (ADR-018). Opus or M4A seek exactly, if that matters to you.
 - CLAUDE.md's stack table still says React Aria handles "virtualized tables" and doesn't list taglib-wasm. I left CLAUDE.md alone; update it if you approve the two dependencies (ADR-009, ADR-010).
 - ADR-029: the whole yt-dlp tree (148 files) is verified against its manifest before the first spawn in each session. It takes about 285 ms on this machine (ADR-083, ADR-098).
+- 2.3 choices to confirm:
+  - **ADR-111, throughput:** each song costs two requests, resolve and download. The default 240 an hour therefore allows about 110 songs an hour per site. §2.3's own example ("about 50 minutes for 200 tracks") assumes one request a song. Nusic takes the stricter reading; raising the default (the setting allows up to 300) is your call.
+  - **ADR-114:** a job interrupted while filing or indexing fails instead of restarting.
 - 2.2 choices to confirm:
   - **ADR-104:** the legal notice shows at the first download until 7.6's onboarding.
   - **ADR-105:** sites other than the five named are refused until 2.5.
