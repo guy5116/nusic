@@ -472,3 +472,14 @@ Evidence: spikes/s3/README.md.
 **Context.** architecture.md §7 defines `Deck` with an async `load()` and `play(when?)` on the AudioContext clock, for two implementations. 1.4 has one deck, and an `<audio>` element can neither be scheduled on the audio clock nor usefully awaited (load errors arrive as `error` events).
 **Decision.** `src/engine/deck.ts` exports the concrete `MediaElementDeck` with a synchronous `load()`, `play()` without `when`, and an `unload()` the interface lacks; there is no `Deck` interface yet (one implementation). Failures reach main as `error` reports and audio flowing as `started` reports.
 **Consequences.** 4.1 (gapless and crossfade) introduces `BufferDeck`, extracts the `Deck` interface, and reconciles it with §7 (async load, `when`) or amends §7.
+
+## ADR-045 — How the E2E measures seek accuracy (an injected tap)
+
+**Context.** testing.md §4 measures seeks with "the engine's AudioWorklet tap". That tap arrives with the BufferDeck handoff (ADR-008, 4.1). An AudioWorklet module must be a `'self'` file under the engine CSP, so test code injected into the engine cannot provide one, and adding a test-only module to the engine bundle would ship it. CI on Windows also failed once with `seek.opus at 178.8 s`: +1.997 s against a 10 ms bound.
+**Decision.**
+- `tests/e2e/playback.spec.ts` injects a `ScriptProcessorNode` on the deck's output, as spike S3 did. It is deprecated, but it needs no module file. `nusicEngineDebug.tap()` exposes only the deck's output node. The `no-deprecated` lint rule is disabled for that one function.
+- A burst names its second only if its frequency wins over every candidate at least 80 Hz away by a power ratio of 10 or more. Clean bursts measure about 240.
+- A target is measured again, after another file has been loaded, if its bursts disagree by more than 1 ms, if any burst is ambiguous, or if it has fewer than two bursts. Before the end only one burst is left, so one is required there.
+- The failure message gives the seconds played after the seek next to the WAV reference's. Near the end of the file, audio that really starts early plays longer: Vorbis at 178.8 s plays 1.69 s against 1.2 s, matching its +490 ms. A wrong second changes nothing there.
+**Windows.** +1.997 s is exactly two seconds minus one 128-frame render quantum (the 2.7 ms tap slip S3 recorded). That is what a burst assigned to the wrong second plus one slip looks like, since 179 and 177 are only 80 Hz apart in the code. On Linux, a sweep of Opus from 174.6 to 179.1 s, with fresh loads and 178.8 s three times, measured 0 to −2.6 ms every time. The bound is not loosened. If Windows fails there again with the new message, a "played" about 2 s longer than the WAV's means a real Ogg/Opus difference near the end of the file. That then gets its own ADR and a Windows-only bound for that case.
+**Consequences.** When 4.1 adds the engine's worklet tap, the test switches to it and the lint exception goes.

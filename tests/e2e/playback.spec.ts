@@ -339,6 +339,8 @@ const SEEK_BOUND: Record<string, number | null> = {
   'seek-vbr-noxing.mp3': null,
 };
 const FREQS = Array.from({ length: 90 }, (_, m) => burstFreq(m));
+/** Power ratio a burst's frequency needs over its rivals to identify the second. */
+const MIN_MARGIN = 10;
 interface Recorder {
   on: boolean;
   chunks: Float32Array[];
@@ -375,24 +377,28 @@ async function installRecorder(engine: Page): Promise<void> {
  * 120 ms, which may be cut or muted by the MP3 bit reservoir) and returns, per burst onset, the
  * element time at which it reached Web Audio minus the second it belongs to.
  */
-async function seekOffsets(
-  ui: Page,
-  engine: Page,
-  file: string,
-  target: number,
-): Promise<{ offsets: number[]; played: number }> {
+/** Plays `file` from the start; a new src gives the element a fresh media pipeline. */
+async function playFresh(ui: Page, engine: Page, file: string): Promise<void> {
   await run(ui, 'queue.playContext', {
     source: { kind: 'tracks', name: '' },
     trackIds: [id(file)],
     index: 0,
   });
-  // A new src gives the element a fresh media pipeline; wait until it plays, then seek paused.
   await expect
     .poll(async () => {
       const s = await engineState(engine);
       return s.trackId === id(file) && !s.paused && s.currentTime > 0.05;
     })
     .toBe(true);
+}
+
+async function seekOffsets(
+  ui: Page,
+  engine: Page,
+  file: string,
+  target: number,
+): Promise<{ offsets: number[]; ambiguous: number; played: number; margin: number }> {
+  await playFresh(ui, engine, file);
   await run(ui, 'playback.pause', {});
   await run(ui, 'player.seek', { to: target });
   await expect
@@ -450,7 +456,7 @@ async function seekOffsets(
         }
         return s1 * s1 + s2 * s2 - c * s1 * s2;
       };
-      const found: { m: number; at: number }[] = [];
+      const found: { m: number; at: number; margin: number }[] = [];
       let lastAbove = -Infinity;
       for (let i = j0 * B; i < x.length; i++) {
         if (Math.abs(x[i] ?? 0) <= 0.15) continue;
@@ -460,21 +466,25 @@ async function seekOffsets(
         const j = Math.floor(i / B);
         const t = clock(j, 0) + (i % B) / sr + offset;
         if (t - from < 0.12) continue;
-        let m = 0;
-        let best = -1;
-        freqs.forEach((f, n) => {
-          const p = power(i + Math.round(0.005 * sr), Math.round(0.04 * sr), f);
-          if (p > best) [m, best] = [n, p];
-        });
-        found.push({ m, at: t });
+        const powers = freqs.map((f) =>
+          power(i + Math.round(0.005 * sr), Math.round(0.04 * sr), f),
+        );
+        const m = powers.indexOf(Math.max(...powers));
+        // How clearly it wins over every candidate at least two steps (80 Hz) away.
+        const rival = Math.max(...powers.filter((_, n) => Math.abs(n - m) >= 2));
+        found.push({ m, at: t, margin: (powers[m] ?? 0) / rival });
       }
       return { onsets: found, played: (playing.length * B) / sr };
     },
     [FREQS, target] as const,
   );
   // Burst m sounds at seconds m, m + 90, …: take the one nearest to where the element says it is.
-  const offsets = onsets.map((o) => o.at - (o.m + 90 * Math.round((o.at - o.m) / 90)));
-  return { offsets, played };
+  // A burst whose frequency does not clearly win (a tap glitch inside it) names no second.
+  const offsets = onsets
+    .filter((o) => o.margin >= MIN_MARGIN)
+    .map((o) => o.at - (o.m + 90 * Math.round((o.at - o.m) / 90)));
+  const margin = Math.min(...onsets.map((o) => o.margin));
+  return { offsets, ambiguous: onsets.length - offsets.length, played, margin };
 }
 
 const median = (xs: number[]): number => {
@@ -502,17 +512,28 @@ test('seeking lands within each format class’s bound (ADR-018)', async () => {
 
     // Target by target, so every measurement loads a different file than the one before.
     const D = new Map<string, number[]>(seekFiles.map((f) => [f, []]));
+    /** Seconds of audio played after each seek; near the end this is (end − audible start). */
+    const played = new Map<string, number[]>(seekFiles.map((f) => [f, []]));
+    const margins = new Map<string, number[]>(seekFiles.map((f) => [f, []]));
     for (const target of SEEK_TARGETS) {
-      for (const file of seekFiles) {
+      // At least two bursts (testing.md §4), except before the end, where only one is left.
+      const needed = SEEK_SECONDS - target > 2.2 ? 2 : 1;
+      for (const [n, file] of seekFiles.entries()) {
         let r = await seekOffsets(ui, engine, file, target);
         const spread = Math.max(...r.offsets) - Math.min(...r.offsets);
-        if (spread > 0.001) r = await seekOffsets(ui, engine, file, target); // a tap glitch
+        if (spread > 0.001 || r.ambiguous > 0 || r.offsets.length < needed) {
+          // Probably a tap glitch: once more, again on a freshly loaded element.
+          await playFresh(ui, engine, seekFiles[n === 0 ? 1 : 0] ?? file);
+          r = await seekOffsets(ui, engine, file, target);
+        }
         expect.soft(r.played, `${file} at ${String(target)} s plays`).toBeGreaterThan(0.2);
         if (SEEK_BOUND[file] !== null)
           expect
             .soft(r.offsets.length, `${file} at ${String(target)} s: bursts`)
-            .toBeGreaterThan(0);
+            .toBeGreaterThanOrEqual(needed);
         D.get(file)?.push(median(r.offsets));
+        played.get(file)?.push(r.played);
+        margins.get(file)?.push(r.margin);
       }
     }
     // The pipeline's constant latency, measured on the reference.
@@ -523,11 +544,17 @@ test('seeking lands within each format class’s bound (ADR-018)', async () => {
         type: `${file} error (ms)`,
         description: errors.map((e) => (e * 1000).toFixed(1)).join(', '),
       });
+      test.info().annotations.push({
+        type: `${file} weakest burst margin`,
+        description: Math.min(...(margins.get(file) ?? [])).toFixed(0),
+      });
       const bound = SEEK_BOUND[file];
       if (bound === null || bound === undefined) continue;
       errors.forEach((e, i) => {
+        // Near the end, audio that really starts early plays longer than the reference's.
+        const tail = `played ${String(played.get(file)?.[i])} s, WAV ${String(played.get('seek.wav')?.[i])} s`;
         expect
-          .soft(Math.abs(e), `${file} at ${String(SEEK_TARGETS[i])} s`)
+          .soft(Math.abs(e), `${file} at ${String(SEEK_TARGETS[i])} s (${tail})`)
           .toBeLessThanOrEqual(bound);
       });
     }
