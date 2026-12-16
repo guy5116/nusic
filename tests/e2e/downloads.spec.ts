@@ -209,7 +209,11 @@ test('a pasted link becomes a tagged, filed, playable track', async () => {
   );
 });
 
-/** Each format ends tagged, with the thumbnail cropped square by the tasks window (§2.4). */
+/**
+ * Each format ends tagged by the tagger utility (taglib-wasm, ADR-127), with the thumbnail
+ * cropped square by the tasks window (§2.4). In CI's packaged run this is the check that the
+ * tagger loads its .wasm from inside app.asar.
+ */
 test('post-processing: MP3 and Original files end tagged, with square art, named by template', async () => {
   test.setTimeout(120_000);
   await start();
@@ -236,6 +240,7 @@ test('post-processing: MP3 and Original files end tagged, with square art, named
     'Nusic Test Band',
   ]);
   expect([a.common.trackNumber, a.common.discNumber, a.common.year]).toEqual([3, 1, 2024]);
+  expect(a.common.genres).toEqual(['Test', 'Electronic']); // one value each (ADR-009)
   expect(a.native['ID3v2.4']?.find((t) => t.id === 'TXXX:NUSIC_SOURCE')?.value).toBe(
     'https://archive.org/details/nusic-album',
   );
@@ -251,9 +256,9 @@ test('post-processing: MP3 and Original files end tagged, with square art, named
   await expect(job).toHaveAttribute('data-state', 'done', { timeout: 60_000 });
   const opus = join(music, APP_NAME, 'Nusic Test Band', 'Singles', 'Song of Tests.opus');
   const s = await square(opus);
-  expect([s.common.title, s.common.artist]).toEqual([
+  expect([s.common.title, s.common.artists]).toEqual([
     'Song of Tests',
-    'Nusic Test Band; Guest Singer',
+    ['Nusic Test Band', 'Guest Singer'],
   ]);
   expect(s.native.vorbis?.find((t) => t.id === 'NUSIC_SOURCE')?.value).toBe(
     'https://archive.org/details/nusic-song',

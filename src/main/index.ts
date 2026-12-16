@@ -49,6 +49,7 @@ import { APP_VERSION, FLAVOR } from './flavor';
 import { emit, registerIpc } from './ipc/router';
 import { createPlaylists } from './library/playlist-service';
 import { Search } from './library/search';
+import { Roots } from './library/roots';
 import { createLibrary, displayPath, type Library } from './library/service';
 import { createNetClient } from './net/client';
 import { electronTransport } from './net/electron-transport';
@@ -70,7 +71,7 @@ import { jsonFile } from './player/session';
 import { installFatalHandlers, watchEngine, watchUi } from './recovery';
 import { linuxPasswordStore, SecretStore } from './secrets';
 import { createDownloads } from './downloads/service';
-import { createFfmpegTagWriter } from './tags/ffmpeg-tag-writer';
+import { createTaglibTagWriter } from './tags/taglib-tag-writer';
 import { deviceSettingsBackend, librarySettingsBackend } from './settings/db-backends';
 import { jsonFileBackend, SettingsStore } from './settings/store';
 import { createTools } from './tools/app';
@@ -369,8 +370,16 @@ async function start(): Promise<void> {
     tools.stop();
   });
   let toolsStarted = (): void => undefined;
-  // ffmpeg writes tags until taglib-wasm is approved (ADR-009, ADR-120); swapping is this line.
-  const tagWriter = createFfmpegTagWriter({ tools, userData });
+  // taglib-wasm in the tagger utility (ADR-009, ADR-127); writes stay inside a library root or
+  // a download's staging folder.
+  const roots = new Roots(sqlite);
+  const tagWriter = createTaglibTagWriter({
+    spawn: () =>
+      utilityProcess.fork(join(import.meta.dirname, 'tagger.js'), [], {
+        serviceName: `${APP_NAME} tagger`,
+      }),
+    folders: () => [join(userData, 'staging'), ...roots.active().map((r) => r.path)],
+  });
   const downloads = createDownloads({
     userData,
     toolsReady: new Promise<void>((resolve) => {

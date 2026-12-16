@@ -1,5 +1,5 @@
-// The downloads service with the fake yt-dlp (ADR-100) and the real ffmpeg, through the real
-// command dispatcher and a real database: the checks before a link is queued, the persisted
+// The downloads service with the fake yt-dlp (ADR-100), the real ffmpeg and the tagger run
+// in-process, through the real command dispatcher and a real database: the checks before a link is queued, the persisted
 // queue, each job's pipeline and its guards, and what is left behind.
 import { randomUUID } from 'node:crypto';
 import {
@@ -16,6 +16,7 @@ import Database from 'better-sqlite3';
 import { parseFile } from 'music-metadata';
 import { describe, expect, it, vi } from 'vitest';
 import { fakeTree, testFfmpegDir } from '../../../tests/fixtures/fake-tools/install';
+import { inProcessTagger } from '../../../tests/fixtures/tagger';
 import type { DownloadJob, JobStatus, QueueState } from '../../shared/downloads';
 import type { ChosenOptions, Preview } from '../../shared/import';
 import { err, ok } from '../../shared/result';
@@ -25,7 +26,7 @@ import { openDatabase } from '../db/database';
 import { createNetClient, type NetLogRow, type Transport } from '../net/client';
 import type { ToolBinary } from '../tools/discover';
 import { defaultSettings } from '../../shared/settings';
-import { createFfmpegTagWriter } from '../tags/ffmpeg-tag-writer';
+import { createTaglibTagWriter } from '../tags/taglib-tag-writer';
 import { createDownloads, type Downloads } from './service';
 
 const ffmpegDir = testFfmpegDir();
@@ -124,7 +125,10 @@ function setup(
     userData,
     toolsReady: Promise.resolve(),
     sqlite,
-    tagWriter: createFfmpegTagWriter({ tools: { resolve }, userData }),
+    tagWriter: createTaglibTagWriter({
+      spawn: inProcessTagger,
+      folders: () => [root, join(userData, 'staging')],
+    }),
     // The tasks window's crop is an Electron page; here the thumbnail comes back as it is.
     squareArt: (bytes) => {
       art.push(bytes.byteLength);
@@ -313,9 +317,9 @@ describe.skipIf(!ffmpegDir)('downloads service', () => {
     // Singles: {artist}/Singles/{title}.{ext}, MP3 by default.
     const mp3 = join(s.root, 'Nusic Test Band', 'Singles', 'Song of Tests.mp3');
     const m = await parseFile(mp3);
-    expect([m.common.title, m.common.artist, m.common.album]).toEqual([
+    expect([m.common.title, m.common.artists, m.common.album]).toEqual([
       'Song of Tests',
-      'Nusic Test Band; Guest Singer',
+      ['Nusic Test Band', 'Guest Singer'],
       undefined,
     ]);
     // The thumbnail went to the tasks window (here it comes back as it was) and into the file.
@@ -346,7 +350,7 @@ describe.skipIf(!ffmpegDir)('downloads service', () => {
       3,
       2024,
     ]);
-    expect(a.common.genres).toEqual(['Test; Electronic']);
+    expect(a.common.genres).toEqual(['Test', 'Electronic']);
     expect(a.common.picture).toHaveLength(1);
     expect(files(s.root)).toHaveLength(1);
   });

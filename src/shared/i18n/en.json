@@ -282,7 +282,8 @@
     "tags": {
       "failed": "Couldn’t write the tags.",
       "unsupported": "Tags can’t be written to this kind of file.",
-      "readonly": "This file can’t be changed."
+      "readonly": "This file can’t be changed.",
+      "tooLarge": "This file is too large to tag in this location."
     },
     "ipc": {
       "forbidden": "That request is not allowed here.",

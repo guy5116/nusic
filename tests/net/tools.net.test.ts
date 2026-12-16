@@ -29,9 +29,10 @@ import { helpFlags, YTDLP_FLAGS } from '../../src/main/tools/ytdlp-flags';
 import { fileInto } from '../../src/main/downloads/filing';
 import { trackInfo } from '../../src/main/downloads/metadata';
 import { downloadUrl, resolveUrl } from '../../src/main/downloads/runner';
-import { createFfmpegTagWriter } from '../../src/main/tags/ffmpeg-tag-writer';
+import { createTaglibTagWriter } from '../../src/main/tags/taglib-tag-writer';
 import { downloadArgs, isLive, isPlaylist, resolveArgs } from '../../src/main/downloads/ytdlp';
 import { parseFile } from 'music-metadata';
+import { inProcessTagger } from '../fixtures/tagger';
 import { transport } from './transport';
 
 const WORKER = fileURLToPath(new URL('../../src/main/tools/tree.ts', import.meta.url));
@@ -190,7 +191,8 @@ describe('download contract (ytdlp-runner.md, against the installed yt-dlp)', ()
 
     // The tasks window's square crop needs Electron; the test embeds a generated cover as it is.
     const audio = join(staging, staged[0] ?? '');
-    const tag = await createFfmpegTagWriter({ tools: manager, userData }).write(
+    const writer = createTaglibTagWriter({ spawn: inProcessTagger, folders: () => [staging] });
+    const tag = await writer.write(
       audio,
       {
         title: meta.title,
@@ -201,7 +203,7 @@ describe('download contract (ytdlp-runner.md, against the installed yt-dlp)', ()
         disc: null,
         year: meta.year,
         genres: meta.genres,
-        cover: { data: COVER, mime: 'image/jpeg', width: 0, height: 0 },
+        cover: { data: COVER, mime: 'image/jpeg' },
         custom: { NUSIC_SOURCE: done.value.webpage_url ?? CC0_TRACK },
       },
       { within: staging, id3v2Version: 4, signal: ctx.signal, timeoutMs: 60_000 },

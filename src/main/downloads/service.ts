@@ -86,7 +86,7 @@ export interface DownloadsDeps {
     get<Id extends SettingId>(id: Id): SettingValue<Id>;
     set(id: SettingId, value: unknown): Promise<Result<unknown>>;
   };
-  /** Writes a download's tags in staging (ADR-120). */
+  /** Writes a download's tags in staging (ADR-127). */
   tagWriter: TagWriter;
   /** The tasks window crops a thumbnail to a square JPEG; main never decodes it (§2.4 step 4). */
   squareArt: (bytes: Uint8Array) => Promise<ArtResult>;
@@ -166,8 +166,8 @@ const CHAPTER_FILE = /\.(\d{3})\.[a-z0-9]+$/i;
 
 /**
  * The audio files and the thumbnail yt-dlp left in staging. Its own printed paths are never used
- * (phase-2 §2.4 step 1); the tag writer checks the audio's first bytes before ffmpeg reads it,
- * and the tasks window the thumbnail's.
+ * (phase-2 §2.4 step 1); the tagger utility checks the audio is audio before writing to it, and
+ * the tasks window checks the thumbnail.
  */
 async function staged(staging: string): Promise<{ audio: string[]; thumb: string | null }> {
   const files = (await readdir(staging, { withFileTypes: true })).filter((e) => e.isFile());
@@ -723,7 +723,7 @@ export function createDownloads(deps: DownloadsDeps): Downloads {
       const bytes = typeof thumb === 'string' ? await readFile(thumb) : thumb;
       if (!imageMime(bytes)) return null;
       const r = await deps.squareArt(bytes);
-      if (r.ok) return { data: r.bytes, mime: 'image/jpeg', width: r.side, height: r.side };
+      if (r.ok) return { data: r.bytes, mime: 'image/jpeg' };
       log.info('a download has no cover:', r.reason);
     } catch (e) {
       log.warn('a download has no cover; the tasks window is unavailable', e);
@@ -1014,7 +1014,6 @@ export function createDownloads(deps: DownloadsDeps): Downloads {
             signal,
             // Like a post-processor (ytdlp-runner.md §3): a large file takes a while to copy.
             timeoutMs: Math.max(timeouts.ppMinMs, 1.5 * media),
-            onLog: keep,
           },
         );
         if (!tag.ok) {
