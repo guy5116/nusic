@@ -51,7 +51,7 @@ const args = [
   ...(opts.sponsorblock ? ['--sponsorblock-remove', 'music_offtopic'] : ['--no-sponsorblock']),
   ...(opts.splitChapters ? ['--split-chapters'] : []),
 
-  '--match-filters', '!is_live & live_status!=is_upcoming',       // belt and braces; resolve already rejects these
+  '--match-filters', '!is_live & live_status!=?is_upcoming',      // belt and braces; `?` lets items with no live status pass (ADR-101)
   '--max-filesize', opts.maxFilesize,
   '--no-overwrites', '--no-mtime',
   '--socket-timeout', '30', '--retries', '5', '--fragment-retries', '5',
@@ -73,7 +73,7 @@ Notes:
 - Remote components stay disabled (yt-dlp's default). Official binaries include the challenge-solver scripts; with a system yt-dlp, Diagnostics checks for the "no supported JavaScript runtime" and "challenge solving failed" warnings.
 - If the user chose a system Node instead of Deno, pass `--no-js-runtimes --js-runtimes node:<path>`.
 - With `--split-chapters`, yt-dlp may keep the unsplit file; the pipeline deletes it. Chapter titles come from the resolve JSON, not from file names.
-- Parse stdout and stderr line by line. Sentinel prefixes (`NUSIC_PROGRESS`, `NUSIC_PP`, `NUSIC_DONE`) are unambiguous; every other line goes to the job log, redacted.
+- Parse stdout and stderr line by line. Sentinel prefixes (`NUSIC_PROGRESS`, `NUSIC_PP`, `NUSIC_DONE`) are unambiguous; every other line goes to the job log, redacted. `NUSIC_PP` lines arrive on stderr, the others on stdout (ADR-101).
 - Do not use the YouTube Music search URL (`…/search?q=…#songs`) for candidates: yt-dlp's flat entries for it carry only `id` and `title` (ADR-012). `music.youtube.com` links are still resolved and downloaded as usual.
 - `youtubetab:skip=webpage` skips the client-config page, so a search costs one request. If searches start failing, drop it before anything else.
 - Don't use `--playlist-end`: it is a deprecated alias that is missing from `--help`. Where a limit is needed, use `-I :N`. `ytsearch10:` already caps results.

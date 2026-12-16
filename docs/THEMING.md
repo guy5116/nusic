@@ -68,6 +68,10 @@ Structural elements carry `data-ui="<name>"` and, where useful, `data-state="<st
 | `now-playing-hover-time` | The time under the pointer, above the seek bar | |
 | `now-playing-announcer` | The visually hidden live region that announces track changes | |
 | `import-sheet` | The import dialog | |
+| `import-url-field` | The link field in the import dialog | |
+| `import-refused` | Why a link was refused before anything ran | |
+| `download-job` | The download in the import dialog | `resolving`, `downloading`, `postprocessing`, `tagging`, `filing`, `indexing`, `done`, `failed`, `canceled` |
+| `download-error` | Why a download failed | |
 | `playlist-name-dialog` | The dialog that names a new, renamed or saved playlist | |
 | `notice-undo` | The Undo button on the newest undoable notice | |
 | `notices` | The notice stack | notices use `info`, `warning`, `error` |

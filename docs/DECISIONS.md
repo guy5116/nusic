@@ -929,3 +929,45 @@ Type-ahead: other printable keys add to a buffer that resets after 800 ms (the c
 **Context.** Rule 9 and phase-2 want the runner's arguments checked against the pinned binary's `--help`, in CI without network.
 **Decision.** `src/main/tools/ytdlp-flags.ts` lists every flag ytdlp-runner.md uses. CI checks the list against `tests/fixtures/ytdlp-help.txt`, recorded from yt-dlp 2026.12.12. `npm run test:net` checks the live binary it just installed, and `NUSIC_RECORD_HELP=1` re-records the fixture. test:net drives the real tool manager and net client through a Node `fetch` transport with a generic User-Agent, since Electron's `net` is not available under Vitest; the host registry and redirect checks still apply.
 **Consequences.** The 2.2 runner must build its arguments from `YTDLP_FLAGS` so the contract covers them. Re-record the fixture when the pinned version moves.
+
+## ADR-100 — How CI tests yt-dlp: a fake that replays captured output
+
+**Context.** CI must never contact YouTube or any other site, and testing.md §5 prescribes fake tools in `tests/fixtures/fake-tools/` that replay captured output. CI runs on Linux and Windows, and Windows is first-class.
+**Decision.** One replayer, `yt-dlp.mjs` (Node built-ins only), picks a scenario from `nusic-<name>` in the URL and replays `out`, `err`, `audio`, `sleep` and `exit` lines; `sleep` runs in a child process so a cancel must kill a real tree. Its launchers run it on the Node.js whose path `install.ts` writes to `yt-dlp.node`, since the tool env drops the user's PATH: a 3-line sh script on POSIX, and on Windows `launcher.cs`, compiled once per test process by the `csc.exe` of the .NET Framework 4 that ships with Windows 10 and 11 (Node will not spawn a `.cmd` without a shell, so a real `.exe` is needed). The scenarios come from yt-dlp 2026.12.12 resolving and downloading one CC0 recording, "Prelude Op. 28 no. 14" from the Internet Archive item `musopen-chopin` (Musopen, CC0 1.0), plus a captured 404; `stall`, `slow-pp`, `live` and `playlist` are edited from those captures. E2E installs the fake as a real managed yt-dlp (pin, manifest, tree verification); ffmpeg is real: the system one on Linux, and on Windows Chocolatey's build copied in as a managed install, since it sits outside Program Files. `npm run test:net` runs the same runner code against the installed yt-dlp on that recording (resolve, download, tag, file, a 404) and `NUSIC_RECORD_YTDLP=1` re-records `ok.resolve` and `ok.download` from parsed fields only (the raw `-J` output carries session cookies). The audio stays in a temp folder. ESLint now lets `tests/**/*.mjs` spawn, as `tests/**/*.ts` already could.
+**Consequences.** The Windows launcher was checked under Wine (argument quoting, exit code, environment), not on Windows itself; the first Windows CI run is its real test. Re-record when the pinned yt-dlp moves.
+
+## ADR-101 — Runner arguments: where 2.2 departs from ytdlp-runner.md §1
+
+**Context.** Running the spec's download arguments against yt-dlp 2026.12.12 showed one bug, and the slice needs less than the full list.
+**Decision.** (1) The match filter is `!is_live & live_status!=?is_upcoming`: without `?`, an item with no `live_status` (the Internet Archive, most non-YouTube sites) is skipped and yt-dlp still exits 0. ytdlp-runner.md is corrected. (2) Resolve adds `--no-playlist`, so a watch link that also names a playlist resolves to its video. (3) No `--write-thumbnail` until 2.4 uses thumbnails. (4) Without Deno, `--no-js-runtimes`, so yt-dlp never picks up an unvetted `deno` from PATH; Deno is required only for YouTube and YouTube Music links. (5) MP3 V0 always (no options until 2.5), `--max-filesize 1G`, `--socket-timeout 30` on every call. (6) `NUSIC_PP` lines arrive on stderr and the others on stdout; both are parsed. Paths yt-dlp prints are ignored: the pipeline enumerates staging.
+**Consequences.** Everything else matches §1, and every flag is in `YTDLP_FLAGS` (ADR-099).
+
+## ADR-102 — The 2.2 download job is in memory, one at a time; 2.3 replaces it
+
+**Context.** 2.3's job system and rate budget do not exist yet, and the brief forbids pulling them forward.
+**Decision.** `src/main/downloads/service.ts` runs one job at a time (`DOWNLOAD_BUSY` otherwise), keeps it in memory, and emits `downloads.changed`. Stages: resolving, downloading, postprocessing, tagging, filing, indexing, then done, failed or canceled. Staging is `userData/staging/<job id>/` with `.tmp` inside, removed when the job ends; the whole staging folder is cleared at launch, and a running job is killed at quit. Cancel applies until filing starts. No retries, no persistence, no queue UI.
+**Consequences.** 2.3 replaces the service with persisted jobs, the queue and the rate budget, and keeps the runner, filing and stage names.
+
+## ADR-103 — 2.2 tags with an ffmpeg stream copy; 2.4's TagWriter replaces it
+
+**Context.** §2.2 needs title and artist; the TagWriter is 2.4 (ADR-009).
+**Decision.** After a check that the staged file starts like an MP3, ffmpeg copies the audio stream (`-c copy -map_metadata -1`) and writes title and artist as ID3v2.4 with no ID3v1. The Xing/LAME header and gapless values survive (checked). Title and artist come from structured fields first (`track`, `artists`), then `title`, the channel without " - Topic", and the uploader; no title parsing yet. The file is named `{artist}/Singles/{title}.mp3` (naming.md, singles row) and a `track_sources` row records its source.
+**Consequences.** No album, cover, MusicBrainz or naming template until 2.4. The uploader stands in for the artist on sites without structured fields (the test track files under `aaron@musopen.org`).
+
+## ADR-104 — The legal notice shows at the first download until onboarding exists
+
+**Context.** CLAUDE.md asks for a one-time notice at first run; the notice is part of 7.6's onboarding.
+**Decision.** Until 7.6, the first `downloads.start` shows the notice in a native dialog: downloading may conflict with site terms or copyright law, which sources permit downloads, and that Nusic never circumvents DRM or downloads from streaming services. Declining starts nothing. Accepting sets the hidden setting `downloads.noticeAccepted`, which only main can set (ADR-095).
+**Consequences.** 7.6 moves the notice into onboarding and sets the same setting.
+
+## ADR-105 — What the 2.2 slice accepts, and where it sends the user
+
+**Context.** §2.5 adds "Other (experimental)" sites with a per-URL confirmation, playlists and options; the slice is one item.
+**Decision.** Only YouTube, YouTube Music, SoundCloud, Bandcamp and the Internet Archive are accepted; any other host (streaming services included) is refused before anything runs. Playlists and live items are refused after resolve. Checks run in this order: URL screen, offline, legal notice, tools, managed folder, DNS screen; no process starts before all pass. A missing tool returns `TOOL_MISSING`, shows a notice and opens Download tools, where installing asks for consent (2.1). With no managed folder, Library folders opens.
+**Consequences.** 2.5 adds the Other confirmation, playlists and per-import options.
+
+## ADR-106 — Sanitizer and filing details naming.md leaves open
+
+**Context.** naming.md §2 lists the steps but not their order or some edge cases.
+**Decision.** Control and bidi characters are removed before NFC; a leading dot becomes `_` (the scanner skips dot-folders); a device name is reserved with trailing spaces before its extension (`LPT9 .flac`); truncation is by grapheme to 200 bytes, keeping room for a ` (n)` suffix. Filing reuses an existing folder that differs only in case, checks that every created folder's real path stays inside the root, and claims the final name with a hard link so an existing file is never replaced (a rename after a check where links are unsupported; a copy then link across devices).
+**Consequences.** Names are the same on every OS, and a library moved between them stays valid.
