@@ -146,3 +146,45 @@ Confirms manual Range handling and CORS for `nusic-media://` under Web Audio, an
 **Context.** security.md §9 asks for `npm audit` clean or triaged. `npm audit --omit=dev` reports 0 vulnerabilities. The full audit reports 17 (16 moderate, 1 high), all in build tooling: electron-builder's chain (`tar` ≤ 8.0.1 via `app-builder-lib` and `node-gyp`; `glob`, `minimatch`, `semver`, `@electron/asar`) and drizzle-kit's `@esbuild-kit` loader (old `esbuild` dev-server CORS issue). `npm audit signatures`: 175 verified attestations, no failures.
 **Decision.** Accept for now. None of these packages ship in the app. `tar` only extracts Electron headers and our own build output at package time; the esbuild issue needs its dev server, which drizzle-kit's `generate` never starts. The suggested "fixes" are downgrades (electron-builder 26.0.20, drizzle-kit 0.18.1) or a `tar` major electron-builder does not accept. `npm audit fix` applied the compatible updates.
 **Consequences.** Re-run at every milestone gate; revisit when electron-builder moves to `tar` 8.
+
+## ADR-030 — Removing a library root keeps its tracks (missing)
+
+**Context.** phase-1 §1.1: removing a root or unplugging a drive must not wipe play stats, and missing files stay until the user confirms removal (Doctor, 4.8). `tracks.root_id` is `NOT NULL`, so a root row cannot simply go.
+**Decision.** `library_roots.removed_at` soft-removes a root: it leaves the folder list, the watcher and `nusic-media://` containment, and its tracks get `missing_since`. Adding the same folder again revives the row, and the rescan clears `missing_since` for every file still there. An unreachable root (unplugged drive, deleted folder) is scanned as "every known file vanished", the same path as files deleted one by one.
+**Consequences.** Play counts, ratings and playlist membership survive both. Missing rows accumulate until the user removes them in 4.8.
+
+## ADR-031 — The managed folder is created on request; every root is watched
+
+**Context.** phase-1 §1.1: `managed` defaults to `~/Music/Nusic`, created only when the user picks managed. Choosing another managed location needs Phase 2's destination options.
+**Decision.** `library.addFolder { mode: 'managed' }` creates `<Music>/Nusic` (Electron's `music` path) and adds it; `watched` opens the native folder picker. The "Create the Nusic folder" button shows only while no managed root exists. Both modes are watched for changes: the mode only governs whether Nusic may reorganize files.
+**Consequences.** Picking a different managed folder waits for Phase 2.
+
+## ADR-032 — Renderers get display-only paths and never send one
+
+**Context.** architecture.md §1: renderers never receive a path they can open. The folder list and the "Couldn't import" list must still tell the user which folder or file is meant.
+**Decision.** `library.roots` returns each root's path with the home directory shown as `~`, and `library.issues` returns paths relative to their root, for display only. No channel or command accepts a path from a renderer: folders come from main's native picker, roots are addressed by ID, audio by track ID through `nusic-media://`. Diagnostics shows folder names, never full paths.
+**Consequences.** A compromised renderer learns folder names it could already see on screen and gains no new file access.
+
+## ADR-033 — The "Couldn't import" list: `scan_issues` plus `tracks.scan_error`
+
+**Context.** phase-1 §1.1: unsupported or corrupt files appear with a reason; nothing is dropped silently. The data model only has `tracks.scan_error`, and a file that never parsed has no track to hang it on.
+**Decision.** Files that never became tracks go into a new `scan_issues` table (root, relative path, size, mtime, reason) so unchanged failures are not retried on every rescan. A track whose file later fails to parse keeps its row and stats and gets `scan_error`. The list shows both. Reasons: `unsupported` (audio extensions Chromium cannot decode: wma, aiff, ape, wv, mpc, dsf/dff, tta, ac3, amr, mka, webm/weba, spx, midi), `not_audio` (magic bytes, or no audio stream), `unreadable`, `corrupt` (the parser threw), `timeout` (30 s), `crashed`. Files with other extensions (images, text, playlists) are not music and are not listed; dot-folders (trash, `.nusic`) and AppleDouble `._` files are skipped.
+**Consequences.** Library queries in 1.3 must filter `missing_since IS NULL` (and may want `scan_error IS NULL`). `.webm` audio becomes supported when 4.4 or the download formats need it.
+
+## ADR-034 — Artist credits: co-artists are primary, ID3v2.3 slashes are not separators
+
+**Context.** data-model.md: split `feat.`, `ft.`, `&`, `,`, `;` with an exceptions list; "the first artist is primary". It does not say what role "B" gets in "A & B". music-metadata splits ID3v2.3 text on `/` by default ("AC/DC" → two artists).
+**Decision.** Names before `feat.`/`ft.`/`featuring` are `primary` (position keeps their order, so the first is position 0); names after it are `featured`; the remixer tag adds `remixer` credits. Exceptions (`src/main/library/artist-exceptions.ts`) are matched as whole runs, longest first. The scanner passes `id3v23Separator: ''` so tags reach Nusic's splitter whole; explicit multi-value artist lists (Vorbis, ID3v2.4) are honored. A track with an album tag but no album artist uses its first primary artist (or "Various Artists" for compilations); one without an album tag has no album.
+**Consequences.** An artist's page (1.3) can list tracks they co-headline. Unit tests cover "AC/DC" in a real ID3v2.3 frame.
+
+## ADR-035 — Scanner process model and change detection
+
+**Context.** architecture.md §10: a dying utility process restarts with backoff, and a file in flight during two crashes is marked and skipped. The watcher must not overwhelm main.
+**Decision.** One scanner utility process per root scan; main queues scans one at a time and kills the process after `done`. The scanner walks first (stat only), reports vanished files, then parses changed files eight at a time, announcing each file before parsing it. After a crash or a 60 s silence, main restarts the process (backoff 0.5 s doubling, at most 4 restarts); finished batches are already stored, so the scan resumes. Files in flight are retried one at a time first; a file that crashes the scanner while alone and already suspect is recorded as `crashed`. Watcher events (audio files only) trigger an incremental rescan of the whole root after 2 s of quiet (at most 30 s after the first event). Network mounts (`/proc/self/mounts` filesystem type on Linux, UNC paths on Windows) and roots that hit ENOSPC/EMFILE are rescanned every 15 minutes instead.
+**Consequences.** An unchanged 20,000-track root rescans in about 0.4 s, so whole-root rescans are cheap enough; a per-directory rescan can come later if huge libraries need it. Mapped network drive letters on Windows are not detected (ponytail: needs `GetDriveType`).
+
+## ADR-036 — Move detection: same size and duration, any missing track
+
+**Context.** phase-1 §1.1: a vanished file and a new file with the same size and duration (and `audio_hash` when computed) are the same track.
+**Decision.** For a new path, main looks for a missing track (in any root, removed roots included) with the same size and the same `duration_ms`, preferring the same file name, and moves that row (root, path, tags) instead of inserting. A file with unknown duration never matches. `audio_hash` is not computed yet (4.8), so it does not take part.
+**Consequences.** Renames, moves between folders and moves between roots keep the track ID, stats and playlist membership. If the destination root is scanned before the source root notices the file is gone, the new file is added as a new track and the old one goes missing (the user can merge in 4.8).

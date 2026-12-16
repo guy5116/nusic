@@ -36,6 +36,10 @@ Structural elements carry `data-ui="<name>"` and, where useful, `data-state="<st
 | `content` | The raised content sheet | |
 | `library-view` | A library view (Songs, Albums…) | |
 | `empty-state` | The message shown when a view has nothing in it | |
+| `library-summary` | The track count shown in library views until 1.3's lists | |
+| `library-folders` | The Library folders page (`#/folders`) | |
+| `library-root` | One library folder on that page | `idle`, `scanning`, `unavailable` |
+| `scan-issues` | The "Couldn't import" list | |
 | `right-panel` | The right-panel slot | `queue` |
 | `now-playing` | The now-playing bar | `idle` |
 | `now-playing-art` | Art in the now-playing bar | |
