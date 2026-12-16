@@ -41,6 +41,9 @@ Defaults: single-letter and Space bindings require `!textInput && !modalOpen`. A
 | Settings | Ctrl+, | always |
 | Undo | Ctrl+Z | `!textInput` |
 | Remove from queue | Delete | `listFocus && hasSelection` |
+| Remove from playlist / delete playlist | Delete | a playlist's track list / the sidebar playlists (ADR-075, ADR-079) |
+| Move up / down in a playlist, Up Next or the sidebar playlists | Alt+↑ / Alt+↓ | `listFocus` |
+| Rename playlist | F2 | sidebar playlists |
 | Move / extend / select all / clear in a track list | ↑ ↓ PageUp PageDown Ctrl+Home Ctrl+End (Shift extends) / Ctrl+A / Escape | `listFocus` |
 
 ## 3. Vim mode (optional)

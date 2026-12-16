@@ -82,7 +82,8 @@ Kept in sync by repository code in the same transaction as the base-table write.
 ## Playlists
 
 ```
-playlists(id, name, kind 'manual'|'smart'|'linked', rules_json, link_json, created_at, updated_at)
+playlists(id, name, kind 'manual'|'smart'|'linked', rules_json, link_json, created_at, updated_at,
+          position REAL)          -- sidebar order (ADR-075)
 
 playlist_items(id, playlist_id → playlists ON DELETE CASCADE,
                track_id → tracks ON DELETE SET NULL,
@@ -156,6 +157,7 @@ album_overrides(track_id PK → tracks ON DELETE CASCADE, album_id → albums)
 | `tag_edit` | track IDs + reference to a snapshot of the previous tag values (property map and pictures) saved under `userData/undo/` | Rewrites the old tags atomically |
 | `file_move` | old and new relative paths | Moves files back |
 | `playlist_edit` | snapshot ID | Restores the snapshot |
+| `playlist_delete` | the playlist row and its items (ADR-076) | Reinserts the playlist, with its old ID when free |
 | `library_remove` | full row JSON | Reinserts rows and un-ghosts playlist items |
 | `trash` | original path | Not automatic: shows where the file went in the OS trash |
 

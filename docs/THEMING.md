@@ -20,7 +20,7 @@ Defaults are the "Nightshift" theme in `src/renderer/theme/tokens.css`.
 | `--radius-1` / `-2` / `-3` / `--radius-art` | Controls, menus, panels, album art | `6px` / `10px` / `16px` / `8px` |
 | `--space-unit`, `--density` | Spacing base and density multiplier | `4px`, `1` |
 | `--titlebar-height`, `--sidebar-width`, `--panel-width`, `--bar-height`, `--bar-art-size` | Layout | `40px`, `232px`, `320px`, `84px`, `56px` |
-| `--row-height`, `--queue-row-height`, `--tree-row-height` | Row height of track lists, Up Next and the folder tree (lists are virtualized, so rows have one fixed height, read when the list mounts) | `36px`, `48px`, `32px`, each times `--density` |
+| `--row-height`, `--queue-row-height`, `--tree-row-height`, `--sidebar-row-height` | Row height of track lists, Up Next, the folder tree and the sidebar playlists (lists are virtualized, so rows have one fixed height, read when the list mounts) | `36px`, `48px`, `32px`, `32px`, each times `--density` |
 | `--grain-opacity` | Film grain on the base layer (`0` turns it off) | `0.05` |
 | `--font-ui`, `--font-display`, `--font-mono` | Instrument Sans, Fraunces, JetBrains Mono, each ending in CJK/Arabic fallbacks | |
 | `--dur-fast`, `--dur-med`, `--ease-out` | Motion | `120ms`, `220ms`, `cubic-bezier(0.2, 0.8, 0.2, 1)` |
@@ -35,13 +35,16 @@ Structural elements carry `data-ui="<name>"` and, where useful, `data-state="<st
 | `titlebar` | Custom title bar with window controls | |
 | `sidebar` | Left navigation | |
 | `sidebar-item` | A navigation link | `active`, `idle` |
+| `sidebar-playlists` | The playlists list in the sidebar | |
+| `sidebar-playlist` | A playlist in it; `data-drop` is `before`, `after` (a playlist dragged) or `into` (songs dragged) | `active`, `idle` |
 | `content` | The raised content sheet | |
-| `songs-view`, `recent-view`, `albums-view`, `album-view`, `artists-view`, `artist-view`, `genres-view`, `genre-view`, `folder-tree-view`, `search-view`, `missing-view` | A browse view (`missing-view`: a link to an album or artist that no longer exists) | |
+| `songs-view`, `recent-view`, `albums-view`, `album-view`, `artists-view`, `artist-view`, `genres-view`, `genre-view`, `folder-tree-view`, `search-view`, `playlist-view`, `missing-view` | A browse view (`missing-view`: a link to an album or artist that no longer exists) | |
 | `empty-state` | The message shown when a view has nothing in it | |
 | `search-field` | The library search box in the sidebar | |
 | `track-table` | A track list (a grid) | |
 | `track-column` | A column header | `idle`, `sorted`, `dragging` |
-| `track-row` | A track in a list; `data-current` marks the playing track | `idle`, `selected` |
+| `track-row` | A track in a list; `data-current` marks the playing track; in a playlist, `data-drop` is `before` or `after` while a drag hovers it and `data-missing` marks a song no longer in the library | `idle`, `selected` |
+| `playlist-empty` | An empty playlist's message, also a drop target (`data-drop-target`) | |
 | `album-tile`, `artist-tile`, `genre-tile` | A tile in a grid of albums, artists or genres | |
 | `art` | Album art, wherever it is shown | `ready`, `placeholder` |
 | `folder-tree` | The folder tree on the Folders view | |
@@ -62,6 +65,8 @@ Structural elements carry `data-ui="<name>"` and, where useful, `data-state="<st
 | `now-playing-hover-time` | The time under the pointer, above the seek bar | |
 | `now-playing-announcer` | The visually hidden live region that announces track changes | |
 | `import-sheet` | The import dialog | |
+| `playlist-name-dialog` | The dialog that names a new, renamed or saved playlist | |
+| `notice-undo` | The Undo button on the newest undoable notice | |
 | `notices` | The notice stack | notices use `info`, `warning`, `error` |
 | `diagnostics` | The Diagnostics page | |
 | `gallery` | The controls gallery (`#/gallery`) | |

@@ -692,3 +692,48 @@ Type-ahead: other printable keys add to a buffer that resets after 800 ms (the c
 - **Paused restore.** After a restart the engine sets metadata and `playbackState = paused`, but no element has played, so Chromium registers no MPRIS player. busctl showed none 1, 5 and 10 s after launch; the player appeared, Playing with metadata and art, at the first Play from the app. Media keys and OS controls therefore cannot resume a restored session until Nusic is played once from the window, tray or CLI. Restore stays silent rather than briefly playing the anchor to create a session: "restore paused" is a hearing-safety rule (security.md §8), and a momentary "Playing" would show in SMTC and MPRIS.
 - **Font sizes.** The hover time uses a raw `11px` like the bar's other text. Font-size tokens are a known phase-0 leftover (STATUS.md).
 **Consequences.** The `[local]` MPRIS criterion is unaffected, because it starts from playback. If media keys must resume a restored session, 5.1 (tray) or 5.6 (integrations) can revisit the anchor at restore. The maintainer decides whether to accept the `/tmp` artwork file or redirect `TMPDIR`.
+
+## ADR-075 — Playlists in the sidebar (milestone 1.6)
+
+**Context.** phase-1 §1.6 asks for create, rename, delete, duplicate and reorder in the sidebar but says nothing of sidebar order, how many playlists to expect, or the keys.
+**Decision.**
+- **Order.** A new column `playlists.position` (REAL, migration `0005_playlists`) holds sidebar order. New playlists go last; a duplicate goes right after its original. Reordering renumbers every playlist 1…n in one transaction (`playlist.reorder {id, target: {id, position}}`), which is cheap at sidebar sizes.
+- **List.** A virtualized listbox (`data-ui="sidebar-playlists"`, rows `sidebar-playlist`, token `--sidebar-row-height`) with one tab stop, since a library may hold more than 200 playlists (CLAUDE.md). Click or Enter opens `#/playlist/<id>`; ↑/↓/Home/End move focus; Alt+↑/↓ reorders; F2 renames; Delete deletes (after the native confirmation); Shift+F10 or the Menu key opens the playlist menu. A playlist row drags with its own type (`application/x-nusic-playlist`) to reorder, with a drop line; songs dropped on a row are added to that playlist (`data-drop="into"`).
+- **Names.** 1–200 characters, trimmed, no control characters (`PlaylistNameSchema`). Duplicate names are allowed; unnamed creates get "New playlist", "New playlist 2"…, copies "<name> (copy)".
+- **Keys.** Like ADR-066, the list handles its own keys until the 5.2 keymap, and each key dispatches a registered command. Ctrl+Z (`edit.undo`, `!textInput`) is a window listener.
+**Consequences.** 5.2 moves F2, Delete and Alt+↑/↓ into the keymap. The playlist menu (`playlistMenu`) is shared by the sidebar row and the playlist page.
+
+## ADR-076 — Playlist undo: snapshots per edit, the delete kept whole (milestone 1.6)
+
+**Context.** phase-1 §1.6 says "snapshots on destructive edits so undo works"; data-model.md has `playlist_snapshots` and an `undo_log` entry kind `playlist_edit` but no kind for a deleted playlist, whose snapshots cascade away with it.
+**Decision.**
+- Every edit of a playlist's items (add, remove, move) snapshots its items first and logs a `playlist_edit {snapshotId}` entry, in the same transaction as the edit. An edit that changes nothing is rolled back and leaves neither. Adding is snapshotted too: undo goes one step at a time, and a step that can't be undone would break the chain.
+- Deleting a playlist logs a new kind, `playlist_delete`, whose payload is the whole playlist (row and items as `[track_id, ghost_json, ghost_reason]`). Undo reinserts it with its old ID when that ID is still free, else a new one, at its old sidebar position.
+- Rename, duplicate, sidebar reorder and create are not destructive and are not logged.
+- `edit.undo` takes the newest live entry (30 days / 500 entries; a pruned entry's snapshot is deleted with it). An edit whose playlist was deleted since reports "can't be undone any more". Ctrl+Z steps back one entry at a time.
+- A notice (Added, Removed, Deleted) carries its entry's ID and shows Undo only on the newest such notice; `edit.undo {entry}` runs only while that entry is still the newest, else says newer changes came after it. An undo removes the Undo buttons of older notices.
+- Deleting asks first in a native `dialog.showMessageBox` (security.md §7); the dialog and the notice both say the music files are untouched.
+**Consequences.** data-model.md's Undo table gains `playlist_delete`. `undo_log.blob_ref` stays unused. When tag edits and file moves join the log, `edit.undo` dispatches by kind in one place.
+
+## ADR-077 — Save Up Next as a playlist (milestone 1.6)
+
+**Context.** ADR-043 registered `queue.saveAsPlaylist` with a disabled button. Which tracks it saves and how it is named are unspecified.
+**Decision.** It saves what Up Next shows, in order: the current track, then the manual queue, then the upcoming context (`Player.upNextTracks`). The panel button opens the name dialog prefilled with "Up Next, <medium date>"; the command takes an optional `name` and uses that default when it is absent (CLI and palette). An empty Up Next is an error (`QUEUE_EMPTY`). The result is a notice; the view does not change, so playback is undisturbed.
+**Consequences.** The button is enabled whenever something is loaded or queued.
+
+## ADR-078 — M3U8 export (milestone 1.6)
+
+**Context.** phase-1 §1.6 asks for M3U8 "with paths relative to the playlist file"; naming.md covers library paths, not playlist files.
+**Decision.** `playlist.export` asks for the file in a native save dialog (default `<Music>/<sanitized name>.m3u8`), the only place it writes (security.md §9: a path the user chose). Content: UTF-8 without BOM, LF, `#EXTM3U`, `#PLAYLIST:<name>`, then per song `#EXTINF:<seconds or -1>,<artists - title>` and its path relative to the file with `/` separators; a path on another Windows drive is absolute (with `/`). Control characters in names and tags become spaces, so metadata can't start a line; a path starting with `#` gets `./`; a file name containing a line break, and items whose track is gone, are skipped and counted in the notice. Written atomically, mode 0644 (meant for other players). The suggested file name replaces `/\:*?"<>|`, trims trailing dots and spaces, avoids Windows reserved names and is at most 120 characters.
+**Consequences.** M3U8 import is Phase 3 (3.1 file adapters).
+
+## ADR-079 — The playlist view reuses the track table (milestone 1.6)
+
+**Context.** A playlist can hold a track twice, but 1.3's `TrackTable` keys rows, selection and focus by track ID (ADR-010). The milestone reuses it rather than forking it.
+**Decision.**
+- `TrackTable` takes optional `keys` (row identities: a playlist's item IDs) beside `ids` (the track of each row). Selection, focus and React keys use `keys`; commands get the tracks of the selected rows. Without `keys` nothing changes.
+- An optional `edit` makes the table a playlist's: rows drag within it with a drop line (`data-drop` on `track-row`) and an item-ID type, songs dropped from elsewhere are inserted at the line (or appended), Alt+↑/↓ move the selection past the neighbour, Delete removes, and the row menu adds Move up, Move down and Remove from playlist. Each is a `playlist.*` command. A playlist is not sortable: its order is the user's.
+- An item whose track left the library (track ID null, ADR-076) is row track 0, shown as "Song no longer in your library" (`data-missing`), and is never played, fetched or matched by type-ahead.
+- Playing a playlist as a context (its menu, Browse `{kind: 'playlist'}`) leaves out tracks that are gone or missing, like every other list.
+- Dialogs (create, rename, save Up Next) are UI state (`PlaylistNameDialog`); what they do are commands. "Add to playlist" is a submenu of song and collection menus: "New playlist…", then every playlist.
+**Consequences.** The playlist page and Songs share selection, type-ahead, columns and drag code. Smart and linked playlists (4.5, 3.6) can render through the same table without `edit`.
