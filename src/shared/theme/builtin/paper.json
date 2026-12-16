@@ -1,0 +1,33 @@
+{
+  "format": 1,
+  "name": "Paper",
+  "light": {
+    "tokens": {
+      "--surface-0": "oklch(0.94 0.012 85)",
+      "--surface-1": "oklch(0.985 0.006 85)",
+      "--surface-2": "oklch(0.915 0.014 85)",
+      "--surface-3": "oklch(0.86 0.016 85)",
+      "--text-0": "oklch(0.2 0.015 60)",
+      "--text-1": "oklch(0.36 0.015 60)",
+      "--text-2": "oklch(0.47 0.015 60)",
+      "--accent": "oklch(0.51 0.17 32)",
+      "--accent-contrast": "oklch(0.99 0.005 85)",
+      "--success": "oklch(0.5 0.12 150)",
+      "--warning": "oklch(0.55 0.115 75)",
+      "--danger": "oklch(0.5 0.17 27)",
+      "--selection": "color-mix(in oklch, var(--accent) 12%, transparent)",
+      "--hairline": "color-mix(in oklch, var(--text-0) 10%, transparent)",
+      "--scrim": "color-mix(in oklch, var(--text-0) 28%, transparent)",
+      "--sheet-edge": "0 0 0 1px color-mix(in oklch, var(--text-0) 8%, transparent) inset",
+      "--shadow-1": "0 8px 24px color-mix(in oklch, var(--text-0) 14%, transparent)",
+      "--shadow-2": "0 12px 32px color-mix(in oklch, var(--text-0) 16%, transparent)",
+      "--shadow-3": "0 24px 64px color-mix(in oklch, var(--text-0) 22%, transparent)",
+      "--art-shadow": "0 16px 40px color-mix(in oklch, var(--text-0) 22%, transparent)",
+      "--radius-1": "4px",
+      "--radius-2": "6px",
+      "--radius-3": "10px",
+      "--radius-art": "2px",
+      "--grain-opacity": "0.04"
+    }
+  }
+}

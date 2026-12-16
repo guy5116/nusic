@@ -1,0 +1,6 @@
+{
+  "format": 1,
+  "name": "Follow System",
+  "dark": { "extends": "nightshift" },
+  "light": { "extends": "paper" }
+}

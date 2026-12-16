@@ -1,0 +1,41 @@
+{
+  "format": 1,
+  "name": "Terminal",
+  "dark": {
+    "tokens": {
+      "--surface-0": "oklch(0.12 0 0)",
+      "--surface-1": "oklch(0.145 0 0)",
+      "--surface-2": "oklch(0.22 0 0)",
+      "--surface-3": "oklch(0.3 0 0)",
+      "--text-0": "oklch(0.92 0 0)",
+      "--text-1": "oklch(0.8 0 0)",
+      "--text-2": "oklch(0.68 0 0)",
+      "--accent": "oklch(0.85 0.2 142)",
+      "--accent-contrast": "oklch(0.12 0 0)",
+      "--success": "oklch(0.85 0.2 142)",
+      "--warning": "oklch(0.9 0.17 100)",
+      "--danger": "oklch(0.68 0.2 25)",
+      "--focus-ring": "oklch(0.85 0.13 195)",
+      "--selection": "color-mix(in oklch, var(--accent) 22%, transparent)",
+      "--hairline": "oklch(0.45 0 0)",
+      "--sheet-edge": "inset 0 0 0 1px oklch(0.45 0 0)",
+      "--shadow-1": "0 0 0 1px oklch(0.45 0 0)",
+      "--shadow-2": "0 0 transparent",
+      "--shadow-3": "0 0 transparent",
+      "--art-shadow": "0 0 transparent",
+      "--radius-1": "0",
+      "--radius-2": "0",
+      "--radius-3": "0",
+      "--radius-art": "0",
+      "--font-ui": "var(--font-mono)",
+      "--font-display": "var(--font-mono)",
+      "--font-size-hero": "clamp(28px, 3.5vw, 44px)",
+      "--font-size-display": "clamp(32px, 4.5vw, 56px)",
+      "--tracking": "0",
+      "--grain-opacity": "0",
+      "--dur-fast": "60ms",
+      "--dur-med": "100ms",
+      "--ease-out": "linear"
+    }
+  }
+}

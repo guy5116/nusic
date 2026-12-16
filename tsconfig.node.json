@@ -10,6 +10,7 @@
     "src/utility/**/*",
     "src/shared/**/*",
     "src/tasks/**/*.test.ts",
+    "src/renderer/theme/*.test.ts",
     "scripts/**/*",
     "tests/**/*",
     "*.config.ts",

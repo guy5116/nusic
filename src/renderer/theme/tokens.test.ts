@@ -1,0 +1,159 @@
+// tokens.css (Nightshift) against the theme registry, and the contrast of every built-in theme
+// (phase-6 exit criterion: the checker flags body text below 4.5:1; Oxide passes AAA).
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { hasKey } from '../../shared/i18n';
+import { contrast, inGamut, parseColor, toSrgb } from '../../shared/theme/color';
+import {
+  BUILTIN_THEMES,
+  checkContrast,
+  FOLLOW_SYSTEM,
+  resolveTokens,
+  schemesOf,
+  THEME_TOKENS,
+  type Scheme,
+} from '../../shared/theme/theme';
+
+const css = readFileSync(join(import.meta.dirname, 'tokens.css'), 'utf8');
+
+/** Nightshift: every custom property tokens.css declares on :root. */
+const base: Record<string, string> = Object.fromEntries(
+  [...css.matchAll(/(--[a-z0-9-]+):\s*([^;]+);/g)].map((m) => [
+    m[1] ?? '',
+    (m[2] ?? '').replace(/\s+/g, ' ').trim(),
+  ]),
+);
+const full = (id: string, scheme: Scheme): Record<string, string> => ({
+  ...base,
+  ...resolveTokens(id, scheme),
+});
+
+/** Layout tokens themes may not set (ADR-382): 6.5's layout settings own them. */
+const LAYOUT = [
+  '--density',
+  '--titlebar-height',
+  '--sidebar-width',
+  '--panel-width',
+  '--bar-height',
+  '--bar-art-size',
+  '--row-height',
+  '--queue-row-height',
+  '--tree-row-height',
+  '--sidebar-row-height',
+];
+
+const variants = [...BUILTIN_THEMES.keys()].flatMap((id) =>
+  schemesOf(id).map((scheme) => [id, scheme] as const),
+);
+
+describe('tokens', () => {
+  it('every themeable token has a Nightshift value in tokens.css, and every other is layout', () => {
+    expect(Object.keys(THEME_TOKENS).filter((t) => !(t in base))).toEqual([]);
+    expect(Object.keys(base).filter((t) => !(t in THEME_TOKENS) && !LAYOUT.includes(t))).toEqual(
+      [],
+    );
+  });
+
+  it('every Nightshift color token is an OKLCH value the checker can read', () => {
+    const colors = Object.entries(THEME_TOKENS).filter(([, kind]) => kind === 'color');
+    for (const [name] of colors)
+      expect(
+        parseColor(base[name] ?? '', (n) => base[n]),
+        name,
+      ).not.toBeNull();
+  });
+});
+
+describe('built-in themes', () => {
+  it('are Nightshift, Paper, Terminal, Vapor, Oxide and Follow System, each with a name', () => {
+    expect([...BUILTIN_THEMES.keys()]).toEqual([
+      'nightshift',
+      'paper',
+      'terminal',
+      'vapor',
+      'oxide',
+      'follow-system',
+    ]);
+    for (const id of BUILTIN_THEMES.keys()) expect(hasKey(`theme.${id}`), id).toBe(true);
+  });
+
+  it('Nightshift sets nothing: tokens.css is Nightshift, so it stays pixel-identical', () => {
+    expect(resolveTokens('nightshift', 'dark')).toEqual({});
+  });
+
+  it('Follow System is Paper when light and Nightshift when dark', () => {
+    expect(schemesOf(FOLLOW_SYSTEM)).toEqual(['dark', 'light']);
+    expect(resolveTokens(FOLLOW_SYSTEM, 'light')).toEqual(resolveTokens('paper', 'light'));
+    expect(resolveTokens(FOLLOW_SYSTEM, 'dark')).toEqual({});
+  });
+
+  it('only extend themes that exist', () => {
+    for (const t of BUILTIN_THEMES.values()) {
+      for (const parent of [t.extends, t.dark?.extends, t.light?.extends]) {
+        if (parent !== undefined) expect(BUILTIN_THEMES.has(parent), parent).toBe(true);
+      }
+    }
+  });
+
+  it('keep every color inside sRGB, so the contrast measured is the contrast painted', () => {
+    for (const [id, scheme] of variants) {
+      const t = full(id, scheme);
+      for (const [name, kind] of Object.entries(THEME_TOKENS)) {
+        if (kind !== 'color') continue;
+        const color = parseColor(t[name] ?? '', (n) => t[n]);
+        expect(color && inGamut(color), `${id} ${scheme} ${name}`).toBe(true);
+      }
+    }
+  });
+
+  // Nightshift's muted text on the hover surface predates themes; 6.1 keeps Nightshift's pixels,
+  // so the gap is recorded for the maintainer (ADR-384) instead of fixed here.
+  const KNOWN = ['nightshift --text-2 on --surface-2', 'follow-system --text-2 on --surface-2'];
+
+  it.each(variants)('%s (%s) meets WCAG AA for text and accent', (id, scheme) => {
+    const failures = checkContrast(full(id, scheme))
+      .map((f) => `${id} ${f.fg} on ${f.bg}`)
+      .filter((f) => !KNOWN.includes(f));
+    expect(failures).toEqual([]);
+  });
+
+  it('the Nightshift gap is still the only one, at 4.28:1', () => {
+    const [gap, ...rest] = checkContrast(full('nightshift', 'dark'));
+    expect(rest).toEqual([]);
+    expect(gap).toMatchObject({ fg: '--text-2', bg: '--surface-2', min: 4.5 });
+    expect(gap?.ratio).toBeCloseTo(4.28, 2);
+  });
+
+  it('Oxide passes AAA (7:1) on every pair, and every text token on every surface', () => {
+    const t = full('oxide', 'dark');
+    expect(checkContrast(t, 'AAA')).toEqual([]);
+    const rgb = (name: string) =>
+      toSrgb(parseColor(t[name] ?? '', (n) => t[n]) ?? { l: 0, c: 0, h: 0, alpha: 1 });
+    for (const fg of ['--text-0', '--text-1', '--text-2', '--accent', '--focus-ring', '--danger']) {
+      for (const bg of ['--surface-0', '--surface-1', '--surface-2', '--surface-3']) {
+        expect(contrast(rgb(fg), rgb(bg)), `${fg} on ${bg}`).toBeGreaterThanOrEqual(7);
+      }
+    }
+  });
+});
+
+describe('the contrast checker', () => {
+  it('flags body text below 4.5:1', () => {
+    const dim = { ...base, '--text-1': 'oklch(0.55 0.01 80)' };
+    const failures = checkContrast(dim);
+    expect(failures.map((f) => `${f.fg} ${f.bg}`)).toContain('--text-1 --surface-3');
+    expect(failures.every((f) => f.ratio < f.min)).toBe(true);
+    // Just above the line passes: Nightshift's text-1 is 7.06:1 on its lightest surface.
+    expect(checkContrast(base).some((f) => f.fg === '--text-1')).toBe(false);
+  });
+
+  it('flags text on the accent, selection over a panel, and a missing color', () => {
+    const t = { ...base, '--accent-contrast': 'oklch(0.75 0.1 70)' };
+    expect(checkContrast(t).map((f) => f.fg)).toContain('--accent-contrast');
+    const loud = { ...base, '--selection': 'color-mix(in oklch, var(--text-0) 90%, transparent)' };
+    expect(checkContrast(loud).map((f) => f.bg)).toContain('--selection');
+    const broken = { ...base, '--danger': 'var(--nowhere)' };
+    expect(checkContrast(broken).find((f) => f.fg === '--danger')?.ratio).toBe(0);
+  });
+});
