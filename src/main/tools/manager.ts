@@ -250,10 +250,10 @@ export class ToolManager {
   }
 
   private setHealth(install: InstallName, r: Result<void>): void {
-    this.health.set(
-      install,
-      r.ok ? 'ok' : r.error.code === 'TOOL_TAMPERED' ? 'tampered' : 'failed',
-    );
+    const health = r.ok ? 'ok' : r.error.code === 'TOOL_TAMPERED' ? 'tampered' : 'failed';
+    // Only a change is news: a listener that retries on news must not loop on a broken tool.
+    if (this.health.get(install) === health) return;
+    this.health.set(install, health);
     this.deps.changed();
   }
 

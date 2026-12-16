@@ -296,13 +296,22 @@ describe.skipIf(!POSIX)('tool manager: install, verify, update, rollback', () =>
     await m.install('deno');
     appendFileSync(join(tools(), 'deno', '2.9.9', 'deno'), '# changed');
     resetVerified();
-    const next = harness();
+    let news = 0;
+    const next = harness({
+      changed: () => {
+        news++;
+      },
+    });
     await next.start();
     next.stop();
     await vi.waitFor(async () => {
       expect((await next.status()).tools[2]?.managed?.health).toBe('tampered');
     });
+    const seen = news;
     expect((await next.resolve('deno')).ok).toBe(false);
+    expect((await next.resolve('deno')).ok).toBe(false);
+    // No news without a change: the analysis queue retries on news (ADR-233).
+    expect(news).toBe(seen);
   });
 
   it('a failed Verify outranks an earlier pass in the same session', async () => {
