@@ -594,3 +594,79 @@ Evidence: spikes/s3/README.md.
 **Context.** Covers should be visible in 1.2, but the browse views arrive in 1.3, and the UI did not list any tracks or albums.
 **Decision.** A new UI-only request, `library.recentAlbums`, returns the newest albums. Each carries its cover hash once the thumbnails are ready, otherwise null. The library views show them as a strip above the track count. A shared `Art` component renders `nusic-media://art/<hash>/<size>`, or a token-styled placeholder (`--art-placeholder-bg`, `--art-placeholder-fg`, `data-ui="art"`, `data-state="ready|placeholder"`) when there is no cover, it is not ready, or the image fails to load. Diagnostics reports covers by state, which the E2E tests use.
 **Consequences.** 1.3 replaces the strip with the real views and reuses `Art`. The now-playing bar and MediaSession artwork (1.5) can use the same thumbnails.
+
+## ADR-080 — The net client runs on Electron's `net.request`
+
+**Context.** security.md §4 makes `src/main/net` the only HTTP client in main and asks for every redirect hop to be checked. Electron 45.7.0 offers `net.fetch`, `net.request` (`ClientRequest`) and Node 24.23's global `fetch` (undici). Checked against the pinned binary with a local server: `net.fetch(url, { redirect: 'manual' })` rejects with "Redirect was cancelled", so the client never sees the `Location`; `redirect: 'error'` rejects too. `net.request` with `redirect: 'manual'` emits `redirect` with the status and absolute target, and `abort()` then ends it cleanly. Node's fetch returns the 3xx with `redirect: 'manual'`, but it ignores system proxy settings (PAC, GNOME/KDE, WinINet) and the OS certificate store, and the `NODE_OPTIONS` fuse is off, so `NODE_USE_ENV_PROXY` cannot be set.
+**Decision.** The production transport is `net.request` on Chromium's network stack, in its own in-memory session (`nusic-net`, no `persist:`), with `credentials: 'omit'`, `cache: 'no-store'` and `redirect: 'manual'`. On `redirect` it aborts and returns the 3xx with its target; the client re-checks the target and issues the next hop itself. The transport is an injected function (`Transport`), so unit tests use a scripted one and never touch the network. The lint rule bans `node:http`, `https`, `http2`, `net`, `tls`, `dgram`, `dns`, `undici`, Electron's `net` and any `fetch()` call in main and utility code outside `src/main/net`, including through `require()` and `import()`.
+**Consequences.**
+- System proxies and corporate CAs work without settings. No cookies are sent, and a `Set-Cookie` is not kept (checked: a second request carried no cookie). The session shares nothing with the windows' session.
+- Chromium adds `Accept-Language`, `Accept-Encoding` and `Sec-Fetch-*` headers and decodes compressed bodies, so `bytes_in` and the size caps count decoded bytes. That bounds compression bombs.
+- For sniffable types (no `Content-Type`, or `application/octet-stream`) Chromium holds the response until it has enough bytes to sniff. The per-attempt timeout covers headers and body, so this only matters for streams that trickle.
+- The real transport was exercised once against a local server (redirect, UA, cookies, POST body, abort before headers and mid-body, refused connection) from a scratch harness, not in CI: the net client is not wired into the running app until 2.1 needs it.
+- The 127.0.0.1 OAuth listener (3.4) and the LAN remote (5.5) will need a narrow exemption from the lint ban for `node:http`, with their own ADR.
+
+## ADR-081 — Tool versions switch through a pointer file
+
+**Context.** phase-2 §2.1 asks for `userData/tools/<name>/<version>/` with an atomically switched `current` pointer and the previous version kept for rollback. A symlink needs a privilege or Developer Mode on Windows, and a junction cannot be replaced atomically (renaming over a directory fails).
+**Decision.** Each install (`yt-dlp`, `ffmpeg`, `deno`; ffprobe lives in the ffmpeg install) has `<version>/` with its files, `<version>.pin.json` beside it (not inside, so the tree holds only the tool's files), and `current.json` = `{ current, previous }`, written to a temp file, fsynced and renamed over the old one. Version names match `^[A-Za-z0-9][A-Za-z0-9._+-]{0,63}$` and may not end in `.json` or `.tmp`, so a pointer can never leave the install folder. The pin is zod-checked: relative `/` paths without `.`, `..`, empty segments, backslashes or drive letters, unique paths, 64-hex hashes, and every executable listed in `files`. Activating a version keeps the one it replaced as `previous` and deletes every other version and pin; rollback swaps the two.
+**Consequences.** One rename switches versions on every OS. A torn or edited pointer or pin reads as "not installed" or "damaged", never as a path. Two versions of yt-dlp take about 190 MB. Download, extraction and consent are 2.1's job; this layer only records and switches what is already on disk.
+
+## ADR-082 — Import URL screening details
+
+**Context.** security.md §4 refuses import URLs that resolve to loopback, private (RFC 1918, ULA), link-local, CGNAT or multicast addresses unless local sources are allowed. It does not say what "allowed" covers, how literal addresses in unusual spellings are handled, or what happens to credentials in the URL.
+**Decision.**
+- Parsing is the WHATWG URL parser, which turns decimal, octal and hex IPv4 forms (`2130706433`, `0177.0.0.1`, `0x7f.1`) into dotted quads and IDN into punycode. The screened, normalized `href` is what the tool receives, never the raw string.
+- Refused unless `network.allowLocalSources` is on: 127/8, 10/8, 172.16/12, 192.168/16, 100.64/10, 169.254/16, `::/96` (`::1` and the deprecated IPv4-compatible form), `fc00::/7`, `fe80::/10` and the deprecated `fec0::/10`.
+- Refused always, even with local sources: `0.0.0.0/8` and `::` (unspecified), `224/4` and `ff00::/8` (multicast) and `240/4` (reserved and broadcast). None is a valid HTTP destination. This is stricter than §4, which lets the setting lift multicast too.
+- Every IPv4 range also applies in its IPv4-mapped (`::ffff:a.b.c.d`, via `net.BlockList`), NAT64 (`64:ff9b::/96`) and 6to4 (`2002::/16`) forms.
+- A name is resolved with the system resolver (`getaddrinfo`, as yt-dlp's Python will), and every returned address must pass. A name that does not resolve is refused. Offline mode refuses to resolve.
+- URLs with a user name or password are refused outright. `https://youtube.com@127.0.0.1/` would otherwise read as YouTube.
+- Known extractors match a domain or its true subdomains (`*.bandcamp.com`); lookalikes, trailing-dot hosts and IDN homoglyphs are "Other (experimental)".
+
+**Consequences.** Screening happens at confirmation time and yt-dlp resolves the name again, so DNS rebinding between the two is not prevented. yt-dlp has no option to pin the destination address. Bandcamp custom domains count as "Other".
+
+## ADR-083 — Tool trees are verified on a worker thread
+
+**Context.** ADR-029 requires verifying the whole yt-dlp tree (about 150 files, 96 MB) off the main thread before the first spawn in each session, and asks for the cost to be measured.
+**Decision.** `src/main/tools/tree.ts` holds manifest creation and verification and is also the worker entry, built as `out/main/tool-verify.js`; it imports only `node:` modules, so tests run the same file as a worker through Node's type stripping. It walks the tree with `lstat`, fails on any symlink, special file, unlisted file, missing file or size mismatch before hashing anything, then hashes every file (opened with `O_NOFOLLOW` where the OS has it). `verifyTreeOffThread` starts a `worker_threads` Worker, validates its reply with zod, and fails closed on a crash, an exit without a reply or a 120 s timeout. `ensureVerified` remembers a pass per install and version for the session and never caches a failure. A worker thread, not a utility process: the work reads files and hashes bytes, it parses nothing untrusted, and a worker needs no extra process or IPC channel. Single-binary installs (Deno, an ffmpeg build) are one-entry trees and use the same check; 2.1 should run it at launch for them, as security.md §3 says, and before the first spawn for yt-dlp.
+**Consequences.** Measured on an i7-9700K (no SHA extensions) with NVMe/btrfs, 150 files, 96.8 MB (one 40 MB, two 15 MB, ten 2 MB, 137 × 50 KB): creating the manifest takes 226–236 ms; verifying through the worker, start-up included, takes 286–288 ms warm and 302–312 ms with each file dropped from the page cache first (`dd iflag=nocache`). Hashing runs on one thread at about 420 MB/s, so CPUs with SHA extensions will be faster. Windows is not measured. Reproduce with `NUSIC_PERF=1 TMPDIR=<a disk folder> npm test -- src/main/tools/tree.test.ts --silent=false` (`NUSIC_PERF_COLD=1` for the cache drop).
+
+## ADR-084 — The ownership rule covers every folder above a system binary
+
+**Context.** security.md §3 accepts a binary Nusic did not install only if "the file and its directory" are not writable by the current user. A user who can write any folder higher up can rename the binary's folder and put another in its place, and a binary reached through a symlink is only as safe as its target.
+**Decision.** On POSIX the binary is resolved with `realpath`, and the resolved file and every folder up to `/` must each be: not owned by the current user (an owner can `chmod`), not world-writable (sticky folders such as `/tmp` included), and not writable by `access(W_OK)` (group membership and ACLs). Running as root refuses everything. The resolved path is what gets spawned, so swapping the symlink later changes nothing. On Windows, ACLs are not inspected: Node's `access` only sees the read-only attribute, and parsing `icacls` output is locale-dependent. Instead a binary is accepted only inside `%ProgramFiles%`, `%ProgramFiles(x86)%`, `%ProgramW6432%` or `%SystemRoot%`, and never inside the user's profile.
+**Consequences.** Stricter than the spec's wording. Homebrew and Linuxbrew binaries (owned by the user), and on Windows winget, Scoop and Chocolatey installs, are refused with a reason Diagnostics can show, so those users get the managed tools. An installer that loosened ACLs under Program Files is trusted; checking ACLs through Win32 APIs would need a native module, which is a dependency question for the maintainer.
+
+## ADR-085 — Two additions to the tool environment
+
+**Context.** ytdlp-runner.md §2 builds the tool environment from scratch. On Windows a process started without `SystemRoot` cannot initialize Winsock or the system crypto provider, so Python (yt-dlp) and Deno fail in confusing ways. ADR-029 asks 2.1 to make sure the yt-dlp tree never changes under itself, for example through Python bytecode caches.
+**Decision.** `toolEnv()` adds `SystemRoot` (the system's own value) on Windows and `PYTHONDONTWRITEBYTECODE=1` everywhere. Neither is a secret or a user setting. The minimal system `PATH` is `/usr/local/bin:/usr/bin:/bin`, or `System32` and the Windows folder. ytdlp-runner.md §2 lists both additions.
+**Consequences.** 2.1 must still confirm that a real run of the unpacked build leaves its tree unchanged (ADR-029); the bytecode switch only removes the most likely cause.
+
+## ADR-086 — Discovery rules the spec leaves open
+
+**Context.** phase-2 §2.1 orders discovery as managed, user-configured path, then `PATH`, and asks for the version. It does not say whether a managed binary is run to read its version, whether the ownership rule applies to a configured path, or how `PATH` entries are treated.
+**Decision.**
+- A managed binary's version is the installed version from `current.json`, and discovery does not run it. A managed tool runs only after `ensureVerified` passes (ADR-083).
+- A configured path must be absolute, and like a `PATH` hit it must pass the ownership rule (ADR-084). Neither is hash-pinned, so the safer reading treats both alike. The alternative, pinning a configured binary's hash when the user picks it, is the maintainer's call.
+- Relative and empty `PATH` entries are skipped, since they resolve against the working directory. On Windows only `<name>.exe` is considered: `.bat` and `.cmd` would need a shell.
+- The first acceptable candidate wins; refused ones are returned with a reason for Diagnostics.
+- The version flag is `--version` for yt-dlp and Deno, and `-version` for ffmpeg and ffprobe, which reject `--version` (exit 8, banner on stderr; checked with ffmpeg n9.1). It runs with an argument array, `shell: false`, `windowsHide`, a 10 s timeout with `SIGKILL`, a 256 KB output cap, the scrubbed environment and `userData/toolhome/tmp` as its working directory.
+
+**Consequences.** A user's custom ffmpeg build in their home folder is refused until it is installed somewhere they cannot write. The tool-path settings, consent and Diagnostics arrive with 2.1; discovery takes the configured path as an argument.
+
+## ADR-087 — Net client behavior
+
+**Context.** security.md §4 asks for timeouts, jittered backoff, response-size caps and Network Activity, without numbers.
+**Decision.**
+- Hosts match the registry exactly (no subdomains), per declared purpose, HTTPS on the default port only, with no credentials in the URL. The fragment is dropped.
+- Redirects are followed only for GET and HEAD, at most 5 hops, each re-checked as above. `Authorization`, `Cookie` and `Proxy-Authorization` are dropped when a hop changes origin.
+- Defaults: 30 s per attempt (headers and body), a 5 MB body cap (callers raise it for tool downloads), and 3 retries.
+- A 429 is retried for any method. A 5xx, a timeout or a network error is retried only for methods other than POST.
+- The wait is `step/2 + random·step/2` with `step = min(30 s, 1 s·2ⁿ)`, and never less than `Retry-After`. A `Retry-After` beyond 30 s ends the request with `NET_RATE_LIMITED` and `retryAfterMs`, so the caller's rate budget can pause the source instead of holding a request open.
+- Offline mode is checked before every attempt, so it also stops retries.
+- The User-Agent is `Nusic/<version> (+<REPO_URL>)` from `constants.ts`, and callers cannot override it.
+- `net_log` gets one row per exchange, each retry and each redirect hop included: time, host, purpose, request body bytes, decoded response bytes and status (null when none arrived). Requests refused before sending leave no row, since nothing left the device; they are logged as warnings with host and purpose. The table keeps the newest 5,000 rows.
+
+**Consequences.** Network Activity shows every hop and retry honestly. Per-service politeness (MusicBrainz at 1 request/s, AcoustID at 3/s) belongs to each integration. The GitHub row in services.md lists `objects.githubusercontent.com`; 2.1 must confirm where release downloads redirect today (possibly `release-assets.githubusercontent.com`) and add any new host to services.md and the registry together, which `services.test.ts` enforces.
