@@ -46,6 +46,7 @@ import { trackSummaries } from './db/summaries';
 import { fixtureResolver } from './dev-fixtures';
 import { APP_VERSION, FLAVOR } from './flavor';
 import { emit, registerIpc } from './ipc/router';
+import { Search } from './library/search';
 import { createLibrary, type Library } from './library/service';
 import { createAppProtocolHandler } from './security/app-protocol';
 import { cspFor, kindForPath } from './security/csp';
@@ -270,6 +271,7 @@ async function start(): Promise<void> {
     },
   });
   const lib = library;
+  const reader = new Search(sqlite);
   app.on('will-quit', () => {
     lib.stop();
   });
@@ -335,6 +337,16 @@ async function start(): Promise<void> {
     'library.trackSummaries': (input) => ok({ tracks: trackSummaries(sqlite, input.ids) }),
     'library.roots': () => ok(lib.roots()),
     'library.issues': ({ offset, limit }) => ok(lib.issues(offset, limit)),
+    'library.list': ({ source }) => ok({ ids: reader.list(source) }),
+    'library.rows': ({ ids }) => ok({ rows: reader.rows(ids) }),
+    'library.albums': ({ order }) => ok({ albums: reader.albums(order) }),
+    'library.album': ({ id }) => ok({ album: reader.album(id) }),
+    'library.artists': () => ok({ artists: reader.artists() }),
+    'library.artist': ({ id }) => ok({ artist: reader.artist(id) }),
+    'library.genres': () => ok({ genres: reader.genres() }),
+    'library.folders': () => ok({ roots: reader.folders() }),
+    'library.search': ({ query }) => ok(reader.search(query)),
+    'player.upNext': ({ section, offset, limit }) => ok(player.upNext(section, offset, limit)),
   });
 
   setDispatchTransport({ forward, showUi });

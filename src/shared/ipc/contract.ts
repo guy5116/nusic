@@ -1,7 +1,23 @@
 // The one typed IPC contract (architecture.md §4). Preload APIs are generated from it, and main
 // validates every request against it. `windows` is each channel's per-window allowlist.
 import { z } from 'zod';
-import { DeckReportSchema, QueueSnapshotSchema, TrackSummarySchema } from '../player';
+import {
+  AlbumDetailSchema,
+  AlbumRowSchema,
+  ArtistDetailSchema,
+  ArtistRowSchema,
+  FolderRootSchema,
+  GenreRowSchema,
+  ListSourceSchema,
+  SearchResultSchema,
+  TrackRowSchema,
+} from '../library';
+import {
+  DeckReportSchema,
+  QueueEntrySchema,
+  QueueSnapshotSchema,
+  TrackSummarySchema,
+} from '../player';
 import type { Result } from '../result';
 import { IssueReasonSchema } from '../scanner-protocol';
 import type { WindowKind } from '../windows';
@@ -19,6 +35,7 @@ interface EventDef {
 
 const empty = z.object({});
 const id = z.string().min(1).max(100);
+const dbId = z.number().int().positive();
 
 export const AppInfoSchema = z.object({
   name: z.string(),
@@ -147,6 +164,63 @@ export const requests = {
       total: int,
       rows: z.array(z.object({ rootId: int, path: z.string(), reason: IssueReasonSchema })),
     }),
+    windows: ['ui'],
+  },
+  // Browse views and search (phase-1 §1.3, ADR-060): lists are ordered track IDs; rows are
+  // fetched by ID for what is on screen.
+  'library.list': {
+    input: z.object({ source: ListSourceSchema }),
+    output: z.object({ ids: z.array(dbId) }),
+    windows: ['ui'],
+  },
+  'library.rows': {
+    input: z.object({ ids: z.array(dbId).max(500) }),
+    output: z.object({ rows: z.array(TrackRowSchema) }),
+    windows: ['ui'],
+  },
+  'library.albums': {
+    input: z.object({ order: z.enum(['title', 'added']) }),
+    output: z.object({ albums: z.array(AlbumRowSchema) }),
+    windows: ['ui'],
+  },
+  'library.album': {
+    input: z.object({ id: dbId }),
+    output: z.object({ album: AlbumDetailSchema.nullable() }),
+    windows: ['ui'],
+  },
+  'library.artists': {
+    input: empty,
+    output: z.object({ artists: z.array(ArtistRowSchema) }),
+    windows: ['ui'],
+  },
+  'library.artist': {
+    input: z.object({ id: dbId }),
+    output: z.object({ artist: ArtistDetailSchema.nullable() }),
+    windows: ['ui'],
+  },
+  'library.genres': {
+    input: empty,
+    output: z.object({ genres: z.array(GenreRowSchema) }),
+    windows: ['ui'],
+  },
+  'library.folders': {
+    input: empty,
+    output: z.object({ roots: z.array(FolderRootSchema) }),
+    windows: ['ui'],
+  },
+  'library.search': {
+    input: z.object({ query: z.string().max(500) }),
+    output: SearchResultSchema,
+    windows: ['ui'],
+  },
+  /** A window of Up Next beyond the snapshot's first entries (ADR-063). */
+  'player.upNext': {
+    input: z.object({
+      section: z.enum(['manual', 'upcoming']),
+      offset: int.min(0),
+      limit: int.min(1).max(500),
+    }),
+    output: z.object({ entries: z.array(QueueEntrySchema), total: int }),
     windows: ['ui'],
   },
 } as const satisfies Record<string, RequestDef>;

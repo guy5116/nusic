@@ -72,6 +72,14 @@ export class Player {
     return q.snapshot(this.queue, UP_NEXT_LIMIT);
   }
 
+  upNext(
+    section: 'manual' | 'upcoming',
+    offset: number,
+    limit: number,
+  ): ReturnType<typeof q.upNext> {
+    return q.upNext(this.queue, section, offset, limit);
+  }
+
   /** Seconds into the current track, extrapolated from the last report while playing. */
   position(): number {
     const d = this.deck;
