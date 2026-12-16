@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Redirect, Route, Router, Switch, useLocation } from 'wouter';
 import { useHashLocation } from 'wouter/use-hash-location';
 import { onUiCommand, runCommand } from '../commands';
@@ -102,13 +102,13 @@ export function App(): React.JSX.Element {
 
 /** The content sheet: views scroll here, and it scrolls back to the top on navigation. */
 function Content(): React.JSX.Element {
-  const main = useRef<HTMLElement>(null);
+  const [main, setMain] = useState<HTMLElement | null>(null);
   const [location] = useLocation();
   useEffect(() => {
-    main.current?.scrollTo({ top: 0 });
-  }, [location]);
+    main?.scrollTo({ top: 0 });
+  }, [main, location]);
   return (
-    <main ref={main} className={styles.main} data-ui="content">
+    <main ref={setMain} className={styles.main} data-ui="content">
       <ScrollContext value={main}>
         <Switch>
           <Route path="/songs" component={Songs} />

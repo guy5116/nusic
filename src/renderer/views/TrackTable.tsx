@@ -136,10 +136,6 @@ export function TrackTable({
   const count = ids.length;
   const found = focusId === null ? -1 : ids.indexOf(focusId);
   const focus = found >= 0 ? found : 0; // the row that is the tab stop
-  const focusRef = useRef(0);
-  useEffect(() => {
-    focusRef.current = focus;
-  }, [focus]);
 
   const grid = useRef<HTMLDivElement>(null);
   const body = useRef<HTMLDivElement>(null);
@@ -171,7 +167,7 @@ export function TrackTable({
 
   const v = useVirtualizer({
     count,
-    getScrollElement: () => scroll.current,
+    getScrollElement: () => scroll,
     estimateSize: () => rowH,
     overscan: 12,
     scrollMargin: margin,
@@ -179,7 +175,7 @@ export function TrackTable({
     // The focused row stays mounted while scrolled away, so focus is never lost.
     rangeExtractor: (range) => {
       const r = defaultRangeExtractor(range);
-      const f = focusRef.current;
+      const f = focus;
       return f >= range.count || r.includes(f) ? r : [...r, f].sort((a, b) => a - b);
     },
   });
@@ -207,7 +203,6 @@ export function TrackTable({
     const id = ids[index];
     if (id === undefined) return;
     keyboard.current = true;
-    focusRef.current = index;
     setFocusId(id);
     v.scrollToIndex(index, { align: 'auto' });
   };
@@ -246,7 +241,7 @@ export function TrackTable({
     if (e.target instanceof HTMLElement && e.target.role === 'separator') return;
     const f = focus;
     const mod = e.ctrlKey || e.metaKey;
-    const page = Math.max(1, Math.floor((scroll.current?.clientHeight ?? 0) / rowH) - 2);
+    const page = Math.max(1, Math.floor((scroll?.clientHeight ?? 0) / rowH) - 2);
     const move = (to: number): void => {
       const i = Math.max(0, Math.min(count - 1, to));
       if (e.shiftKey) {

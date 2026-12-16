@@ -71,7 +71,7 @@ export function TileGrid({
   const rows = Math.ceil(tiles.length / cols);
   const v = useVirtualizer({
     count: rows,
-    getScrollElement: () => scroll.current,
+    getScrollElement: () => scroll,
     estimateSize: () => rowH,
     overscan: 2,
     scrollMargin: margin,
