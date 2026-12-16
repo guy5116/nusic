@@ -1,0 +1,114 @@
+name: CI
+
+on:
+  push:
+    branches: [main, 'm*']
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      net:
+        description: Run network tests (test:net)
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ci:
+    name: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      # Supply chain (security.md threat 7): no lifecycle scripts, then the two installs they would have done.
+      - name: Install dependencies
+        run: npm ci --ignore-scripts
+      - name: Download the Electron binary
+        run: node node_modules/electron/install.js
+      - name: Build native modules for Electron
+        run: npx electron-builder install-app-deps
+      - name: Verify registry signatures
+        run: npm audit signatures
+
+      - name: System packages (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg xvfb libarchive-tools
+      - name: System packages (Windows)
+        if: runner.os == 'Windows'
+        run: choco install ffmpeg -y --no-progress
+
+      - name: Generate fixtures
+        run: npm run gen:fixtures
+
+      - name: Check (typecheck, lint, stylelint, unit tests)
+        run: npm run check
+
+      # CI only: let unpackaged Electron use user namespaces so tests run with the sandbox ON.
+      - name: Allow unprivileged user namespaces (Linux)
+        if: runner.os == 'Linux'
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+
+      - name: E2E (unpackaged build)
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = "Linux" ]; then xvfb-run -a npm run test:e2e; else npm run test:e2e; fi
+
+      - name: Package e2e flavor
+        run: npm run package:e2e -- --publish never
+      - name: Package release flavor
+        run: npm run package -- --publish never
+      - name: Fuse matrix
+        run: npm run fuses:check
+
+      - name: E2E (packaged e2e flavor)
+        shell: bash
+        env:
+          NUSIC_E2E_TARGET: packaged
+        run: |
+          if [ "$RUNNER_OS" = "Linux" ]; then xvfb-run -a npx playwright test; else npx playwright test; fi
+
+      - name: Release smoke test
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = "Linux" ]; then xvfb-run -a npm run smoke; else npm run smoke; fi
+
+      - name: Network tests (manual dispatch only)
+        if: github.event_name == 'workflow_dispatch' && inputs.net
+        run: npm run test:net
+
+      - name: Upload release artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: nusic-${{ runner.os }}
+          retention-days: 7
+          if-no-files-found: ignore
+          path: |
+            release/release/*.AppImage
+            release/release/*.pacman
+            release/release/*.deb
+            release/release/*.exe
+
+      - name: Upload test report
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-report-${{ runner.os }}
+          retention-days: 7
+          path: |
+            playwright-report/
+            .artifacts/e2e/
