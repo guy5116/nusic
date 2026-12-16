@@ -30,12 +30,13 @@ export function paletteArgs(def: CommandDef): Record<string, unknown>[] | null {
 }
 
 /**
- * Commands whose args the palette can't offer as such, and the palette entry or view that runs
- * each (ADR-328). A command with no route here, no `paletteArgs` and no key binding with args is
- * an orphan, and `src/main/commands/registry.test.ts` fails on it.
+ * Commands whose args the palette can't offer as such, and what runs each (ADR-328): a per-item
+ * palette entry (`palette: …`, built in Palette.tsx with the command's ID), or commands that run
+ * it. A command with no route here, no `paletteArgs` and no key binding with args is an orphan,
+ * and `src/main/commands/registry.test.ts` fails on it.
  */
 export const REACHED_BY: Readonly<Record<string, string>> = {
-  'playback.playTrack': 'the Downloads view (Play)',
+  'playback.playTrack': 'palette: a finished download',
   'queue.playContext': 'palette: songs found; Enter on a row',
   'queue.playNext': 'list.playNext',
   'queue.add': 'list.addToQueue',
@@ -52,7 +53,7 @@ export const REACHED_BY: Readonly<Record<string, string>> = {
   'downloads.start': 'import.openSheet',
   'downloads.cancel': 'palette: downloads',
   'downloads.retry': 'palette: downloads',
-  'downloads.move': 'the Downloads view (drag, Move to top)',
+  'downloads.move': 'palette: a queued download (Move to top)',
   'nav.go': 'palette: views, albums, artists, playlists, settings',
-  'library.removeFolder': 'the Library folders view',
+  'library.removeFolder': 'palette: a library folder',
 };

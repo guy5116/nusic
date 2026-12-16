@@ -19,7 +19,13 @@ import { commandList } from '../../shared/commands';
 import { canCancel } from '../../shared/downloads';
 import { contains, fuzzy } from '../../shared/fuzzy';
 import { hasKey, t } from '../../shared/i18n';
-import { whenHolds, type Binding, type KeyContext } from '../../shared/keymap';
+import {
+  actionId,
+  DEFAULT_KEYMAP,
+  whenHolds,
+  type Binding,
+  type KeyContext,
+} from '../../shared/keymap';
 import type { SearchResult } from '../../shared/library';
 import { paletteArgs, REACHED_BY } from '../../shared/palette';
 import { settingList } from '../../shared/settings';
@@ -31,6 +37,7 @@ import { useDownloads } from '../stores/downloads';
 import { ensureRows, rowOf, useLibrary } from '../stores/library';
 import { usePlaylists } from '../stores/playlists';
 import { useUi } from '../stores/ui';
+import { listItems } from '../views/downloadList';
 import { rowHeight } from '../views/TrackTable';
 import styles from './Palette.module.css';
 
@@ -81,8 +88,18 @@ const argLabel = (v: unknown): string => {
   return hasKey(`palette.arg.${s}`) ? t(`palette.arg.${s}`) : s;
 };
 
+/** A library folder, as the palette names it. */
+export interface RootName {
+  id: number;
+  name: string;
+}
+
 /** Everything but the library: built once per opening, from the opener's context (ADR-325). */
-export function staticEntries(opener: Opener, keymap: readonly Binding[]): Entry[] {
+export function staticEntries(
+  opener: Opener,
+  keymap: readonly Binding[],
+  roots: readonly RootName[] = [],
+): Entry[] {
   const out: Entry[] = [];
   for (const def of commandList) {
     if (def.id === 'palette.open' || !whenHolds(def.when, opener.ctx)) continue;
@@ -103,15 +120,22 @@ export function staticEntries(opener: Opener, keymap: readonly Binding[]): Entry
         });
       }
     } else if (!(def.id in REACHED_BY)) {
-      // No other way in: the command as it is bound ("Seek (by: 5)").
-      for (const b of keymap.filter((x) => x.command === def.id && x.args)) {
+      // No other way in: the command with the args its default and user keys give it ("Seek
+      // −5 s"), listed even when the user took the key away.
+      const seen = new Set<string>();
+      for (const b of [...DEFAULT_KEYMAP, ...keymap]) {
+        const id = actionId(b.command, b.args);
+        if (b.command !== def.id || !b.args || seen.has(id)) continue;
+        seen.add(id);
+        const args = b.args;
+        const shortcut = shortcutOf(keymap, def.id, args);
         out.push({
-          key: `bind:${b.key}:${def.id}`,
+          key: `act:${id}`,
           kind: 'command',
-          title: bindingTitle(b.command, b.args),
-          shortcut: shortcutOf(keymap, def.id, b.args) ?? '',
+          title: bindingTitle(def.id, args),
+          ...(shortcut ? { shortcut } : {}),
           run: () => {
-            dispatch(def.id, b.args);
+            dispatch(def.id, args);
           },
         });
       }
@@ -183,8 +207,32 @@ export function staticEntries(opener: Opener, keymap: readonly Binding[]): Entry
           dispatch('playlist.add', { id: p.id, trackIds: tracks });
         },
       });
-  for (const job of useDownloads.getState().jobs.values()) {
+  const jobs = useDownloads.getState().jobs;
+  const firstQueued = listItems(jobs.values(), false).find(
+    (i) => i.kind === 'job' && i.section === 'queued',
+  );
+  const first = firstQueued?.kind === 'job' ? firstQueued.job.id : null;
+  for (const job of jobs.values()) {
     const name = job.title ?? job.url;
+    const trackId = job.trackId;
+    if (job.status === 'done' && trackId !== null)
+      out.push({
+        key: `dl-play:${job.id}`,
+        kind: 'download',
+        title: `${t('cmd.playback.playTrack')}: ${name}`,
+        run: () => {
+          dispatch('playback.playTrack', { trackId });
+        },
+      });
+    if (job.status === 'queued' && first !== null && first !== job.id)
+      out.push({
+        key: `dl-top:${job.id}`,
+        kind: 'download',
+        title: `${t('download.moveTop')}: ${name}`,
+        run: () => {
+          dispatch('downloads.move', { id: job.id, before: first });
+        },
+      });
     if (canCancel(job.status) && job.status !== 'needs_review')
       out.push({
         key: `dl-cancel:${job.id}`,
@@ -204,6 +252,15 @@ export function staticEntries(opener: Opener, keymap: readonly Binding[]): Entry
         },
       });
   }
+  for (const root of roots)
+    out.push({
+      key: `root-remove:${String(root.id)}`,
+      kind: 'command',
+      title: `${t('cmd.library.removeFolder')}: ${root.name}`,
+      run: () => {
+        dispatch('library.removeFolder', { rootId: root.id });
+      },
+    });
   return out;
 }
 
@@ -335,7 +392,17 @@ function PaletteBody({ opener, close }: { opener: Opener; close: () => void }): 
   const [rowH] = useState(() => rowHeight('--palette-row-height'));
   useLibrary((s) => s.rows); // song titles arrive
 
-  const base = useMemo(() => staticEntries(opener, keymap), [opener, keymap]);
+  const [roots, setRoots] = useState<readonly RootName[]>([]);
+  useEffect(() => {
+    let live = true;
+    void window.nusic.library.roots({}).then((r) => {
+      if (live && r.ok) setRoots(r.value.roots.map((x) => ({ id: x.id, name: x.name })));
+    });
+    return () => {
+      live = false;
+    };
+  }, []);
+  const base = useMemo(() => staticEntries(opener, keymap, roots), [opener, keymap, roots]);
   const q = query.trim();
   useEffect(() => {
     if (q === '') return;

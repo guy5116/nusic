@@ -17,6 +17,7 @@ function sources(dir: string): string {
     .join('\n');
 }
 const code = { main: sources('main'), engine: sources('engine'), ui: sources('renderer') };
+const palette = readFileSync(join(src, 'renderer/app/Palette.tsx'), 'utf8');
 const handled = (target: 'main' | 'engine' | 'ui', id: string): boolean => {
   const q = id.replaceAll('.', '\\.');
   const pattern = {
@@ -34,19 +35,26 @@ describe('the command registry', () => {
       if (!hasKey(c.titleKey)) orphans.push(`${c.id}: no title`);
       if (!handled(c.target, c.id)) orphans.push(`${c.id}: no ${c.target} handler`);
       const bound = DEFAULT_KEYMAP.some((b) => b.command === c.id && b.args);
-      if (!paletteArgs(c) && !(c.id in REACHED_BY) && !bound)
+      if (!paletteArgs(c)?.length && !(c.id in REACHED_BY) && !bound)
         orphans.push(`${c.id}: no palette entry (add args the palette can offer, or REACHED_BY)`);
     }
     expect(orphans).toEqual([]);
   });
 
-  it('routes every REACHED_BY entry through a real command or palette entry', () => {
+  it('routes every REACHED_BY entry through a palette entry or palette commands', () => {
     for (const [id, via] of Object.entries(REACHED_BY)) {
       expect(commandById.has(id), id).toBe(true);
-      // A command named as the route must exist and run from the palette itself.
-      for (const part of via.match(/\b[a-z]+\.[A-Za-z.]+\b/g) ?? []) {
+      if (via.startsWith('palette:')) {
+        // A per-item palette entry: Palette.tsx dispatches the command by its ID.
+        expect(palette, `${id}: no palette entry dispatches it`).toContain(`'${id}'`);
+        continue;
+      }
+      // Commands named as the route must exist and run from the palette themselves.
+      const parts = via.match(/\b[a-z]+\.[A-Za-z.]+\b/g) ?? [];
+      expect(parts.length, `${id}: route names no command`).toBeGreaterThan(0);
+      for (const part of parts) {
         const def = commandById.get(part);
-        expect(def && paletteArgs(def), `${id} via ${part}`).toBeTruthy();
+        expect(def && paletteArgs(def)?.length, `${id} via ${part}`).toBeTruthy();
       }
     }
   });
