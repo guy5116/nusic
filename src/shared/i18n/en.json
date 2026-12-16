@@ -91,6 +91,21 @@
       "search": "Find music: search",
       "preview": "Preview a Find music result",
       "stopPreview": "Stop the preview"
+    },
+    "palette": {
+      "open": "Command palette"
+    },
+    "list": {
+      "next": "Next row",
+      "previous": "Previous row",
+      "first": "First row",
+      "last": "Last row",
+      "addToQueue": "Add the selection to the queue",
+      "playNext": "Play the selection next",
+      "remove": "Remove the selection",
+      "moveUp": "Move up",
+      "moveDown": "Move down",
+      "rename": "Rename"
     }
   },
   "set": {
@@ -237,6 +252,14 @@
     "timeOfDay": {
       "label": "Light and dark by time of day",
       "desc": "Themes with light and dark variants, such as Follow System, are light between these times instead of following your system."
+    },
+    "keyBindings": {
+      "label": "Keyboard shortcuts",
+      "desc": "Your changes to the default keys."
+    },
+    "vim": {
+      "label": "Vim keys",
+      "desc": "In a focused list, j and k move down and up, g g and Shift+G go to the first and last row, and d d removes the selection."
     }
   },
   "titlebar": {
@@ -492,7 +515,8 @@
       "needsTool": "Install {{name}} to download music.",
       "toolProblem": "{{name}} can’t be used right now. See Download tools.",
       "diskFull": "Out of disk space. Downloads are paused until you resume them."
-    }
+    },
+    "lyricsLater": "Lyrics arrive with lyrics support."
   },
   "dialog": {
     "fatal": {
@@ -524,7 +548,9 @@
     "tools": "Download tools",
     "downloads": "Downloads",
     "theme": "Theme",
-    "find": "Find music"
+    "find": "Find music",
+    "settings": "Settings",
+    "shortcuts": "Keyboard shortcuts"
   },
   "diagnostics": {
     "title": "Diagnostics",
@@ -1000,5 +1026,104 @@
     "stop": "Stop the preview",
     "previewFailed": "This preview couldn’t be played.",
     "download": "Download…"
+  },
+  "palette": {
+    "title": "Command palette",
+    "placeholder": "Type a command, a song, an album or a setting",
+    "results": "Results",
+    "none": "Nothing matches.",
+    "goTo": "Go to {{view}}",
+    "kind": {
+      "command": "Command",
+      "view": "View",
+      "setting": "Setting",
+      "playlist": "Playlist",
+      "download": "Download",
+      "album": "Album",
+      "artist": "Artist",
+      "song": "Song"
+    },
+    "arg": {
+      "watched": "a folder to watch",
+      "managed": "the {{app}} folder"
+    }
+  },
+  "settings": {
+    "title": "Settings",
+    "category": {
+      "appearance": "Appearance",
+      "playback": "Playback",
+      "library": "Library",
+      "layout": "Layout",
+      "network": "Network",
+      "tools": "Download tools",
+      "downloads": "Downloads",
+      "keyboard": "Keyboard",
+      "output": "Output"
+    },
+    "value": {
+      "custom": "Custom",
+      "native": "System",
+      "none": "None",
+      "stable": "Stable",
+      "nightly": "Nightly",
+      "ask": "Ask",
+      "download": "Download",
+      "skip": "Skip",
+      "mp3": "MP3",
+      "original": "Original",
+      "v0": "V0",
+      "v2": "V2",
+      "320": "320 kbps",
+      "gyan": "gyan.dev"
+    },
+    "openShortcuts": "Open Keyboard shortcuts",
+    "ownView": "Change it where it is shown."
+  },
+  "shortcuts": {
+    "title": "Keyboard shortcuts",
+    "filter": "Find an action",
+    "editJson": "Edit as JSON",
+    "closeJson": "Close JSON",
+    "resetAll": "Reset all",
+    "none": "No key",
+    "change": "Change",
+    "changeFor": "Change the keys for {{action}}",
+    "remove": "Remove",
+    "removeFor": "Remove the keys for {{action}}",
+    "reset": "Reset",
+    "resetFor": "Reset the keys for {{action}}",
+    "conflict": "Also bound to {{others}} where both can apply.",
+    "press": "New keys for {{action}}",
+    "pressHint": "Press a key, or two for a chord",
+    "save": "Save",
+    "saveAnyway": "Save anyway",
+    "cancel": "Cancel",
+    "json": "Your changes to the default keys",
+    "jsonHint": "A list of entries like {\"command\": \"playback.toggle\", \"key\": \"ctrl+p\"}. A command’s entries replace its default keys; \"key\": null leaves it without one. \"args\" and \"when\" are optional.",
+    "saveJson": "Save"
+  },
+  "keys": {
+    "name": {
+      "ctrl": "Ctrl",
+      "alt": "Alt",
+      "shift": "Shift",
+      "space": "Space",
+      "enter": "Enter",
+      "escape": "Esc",
+      "tab": "Tab",
+      "backspace": "Backspace",
+      "delete": "Delete",
+      "insert": "Insert",
+      "home": "Home",
+      "end": "End",
+      "pageup": "Page Up",
+      "pagedown": "Page Down",
+      "up": "↑",
+      "down": "↓",
+      "left": "←",
+      "right": "→",
+      "contextmenu": "Menu"
+    }
   }
 }

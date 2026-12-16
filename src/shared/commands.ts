@@ -396,10 +396,47 @@ const tools = [
   }),
 ] as const;
 
+/**
+ * The focused list's selection and rows (ADR-324): the keymap's list keys (Q, Delete, Alt+↑/↓, F2,
+ * Vim) and the palette's selection entries. The UI runs them on the list that has focus.
+ */
+const list = (
+  [
+    ['list.next', 'listFocus'],
+    ['list.previous', 'listFocus'],
+    ['list.first', 'listFocus'],
+    ['list.last', 'listFocus'],
+    ['list.addToQueue', 'listFocus && hasSelection'],
+    ['list.playNext', 'listFocus && hasSelection'],
+    ['list.remove', 'listFocus && hasSelection'],
+    ['list.moveUp', 'listFocus'],
+    ['list.moveDown', 'listFocus'],
+    ['list.rename', 'listFocus'],
+  ] as const
+).map(([id, when]) =>
+  defineCommand({
+    id,
+    titleKey: `cmd.${id}`,
+    args: none,
+    target: 'ui',
+    when,
+    needsVisibleUi: false,
+  }),
+);
+
 export const commandList = [
   ...player,
   ...playlists,
   ...tools,
+  ...list,
+  defineCommand({
+    id: 'palette.open',
+    titleKey: 'cmd.palette.open',
+    args: none,
+    target: 'ui',
+    when: 'always',
+    needsVisibleUi: true,
+  }),
   defineCommand({
     // Screens the URL, then queues it, or the playlist entries chosen from its preview, with the
     // import's options; any left out are the settings' (phase-2 §2.2, §2.5). Pressing Download

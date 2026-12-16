@@ -1,6 +1,7 @@
 // Settings registry (architecture.md §6). The settings UI is generated from this list.
 import { z } from 'zod';
 import { DOWNLOAD_FORMATS, MAX_CONCURRENCY, MP3_QUALITIES } from './downloads';
+import { UserKeymapSchema } from './keymap';
 import { DEFAULT_COLUMNS, TrackColumnsSchema } from './library';
 import { DEFAULT_ALBUM_TEMPLATE, DEFAULT_SINGLES_TEMPLATE, parseTemplate } from './naming';
 import { DEFAULT_THEME, ThemeIdSchema } from './theme/theme';
@@ -390,6 +391,27 @@ export const settingList = [
     labelKey: 'set.downloadsPaused.label',
     descriptionKey: 'set.downloadsPaused.desc',
     hidden: true,
+  }),
+  defineSetting({
+    // The user's changes to the default keymap (keybindings.md, ADR-320), edited in Keyboard
+    // shortcuts or as JSON.
+    id: 'keys.bindings',
+    schema: UserKeymapSchema,
+    default: [],
+    scope: 'profile',
+    category: 'keyboard',
+    labelKey: 'set.keyBindings.label',
+    descriptionKey: 'set.keyBindings.desc',
+  }),
+  defineSetting({
+    // keybindings.md §3: j/k, gg/G and dd in a focused list.
+    id: 'keys.vim',
+    schema: z.boolean(),
+    default: false,
+    scope: 'profile',
+    category: 'keyboard',
+    labelKey: 'set.vim.label',
+    descriptionKey: 'set.vim.desc',
   }),
   defineSetting({
     id: 'device.volumeCap',
