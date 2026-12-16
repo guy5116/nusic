@@ -122,11 +122,12 @@ button.time[data-hovered] {
   min-width: 0;
 }
 
-/* The time under the pointer, above the seek bar. */
+/* The time under the pointer, just above the seek bar; it may overlap the transport while the
+   pointer is on the bar, never catching clicks. */
 .hoverTime {
   position: absolute;
-  bottom: calc(100% + var(--space-unit));
-  padding: 2px calc(var(--space-unit) * 1.5);
+  bottom: 100%;
+  padding: calc(var(--space-unit) / 2) calc(var(--space-unit) * 1.5);
   border-radius: var(--radius-1);
   background: var(--surface-3);
   color: var(--text-0);
