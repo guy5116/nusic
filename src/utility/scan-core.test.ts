@@ -5,7 +5,9 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  readdirSync,
   symlinkSync,
+  utimesSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -43,6 +45,17 @@ describe('walk', () => {
     const rels = (await walk(root)).map((e) => e.rel);
     // The file is reached three ways (real, linked folder, linked file); its real path wins.
     expect(rels).toEqual(['a/b/song.mp3']);
+  });
+
+  it('deletes temp files an interrupted write left over an hour ago, and only those', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'nusic-walk-'));
+    const old = new Date(Date.now() - 2 * 60 * 60 * 1000);
+    for (const name of ['.nusic-tmp-old-a.mp3', '.nusic-tmp-new-b.mp3', 'song.mp3', '.hidden.mp3'])
+      writeFileSync(join(root, name), 'x');
+    for (const name of ['.nusic-tmp-old-a.mp3', 'song.mp3', '.hidden.mp3'])
+      utimesSync(join(root, name), old, old);
+    await walk(root);
+    expect(readdirSync(root).sort()).toEqual(['.hidden.mp3', '.nusic-tmp-new-b.mp3', 'song.mp3']);
   });
 
   it('keeps a link to a file inside the root that is not reachable otherwise', async () => {

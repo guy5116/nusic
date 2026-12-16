@@ -5,11 +5,20 @@
 // Runs in the scanner utility process; no Electron APIs.
 import { createHash } from 'node:crypto';
 import type { Dirent } from 'node:fs';
-import { open, opendir, readFile as readBytes, realpath, stat } from 'node:fs/promises';
+import {
+  lstat,
+  open,
+  opendir,
+  readFile as readBytes,
+  realpath,
+  stat,
+  unlink,
+} from 'node:fs/promises';
 import { join } from 'node:path';
 import { parseFile, selectCover, type IAudioMetadata } from 'music-metadata';
 import { isInside } from '../main/util/paths';
 import { MAGIC_WINDOW, sniffAudio } from '../shared/audio-magic';
+import { TEMP_FILE_PREFIX } from '../shared/constants';
 import { COVER_MAX_BYTES, coverFileRank, imageMime, isCoverFileName } from '../shared/covers';
 import {
   COVER_BATCH_BYTES,
@@ -31,6 +40,8 @@ import {
 } from '../shared/scanner-protocol';
 
 const PARSE_CONCURRENCY = 8;
+/** A temp file this old was left by an interrupted tag write or filing (phase-1 §1.1). */
+export const STALE_TEMP_MS = 60 * 60 * 1000;
 const PARSE_TIMEOUT_MS = 30_000;
 
 export interface WalkEntry {
@@ -48,6 +59,7 @@ export interface WalkEntry {
  * Dot-directories (trash, `.nusic`, VCS) and AppleDouble `._` files are skipped. A subfolder
  * that can't be opened becomes a `folder` entry; an unopenable root throws. Folder images
  * (`cover.*`, `folder.*`, `front.*`) go into `covers`, keyed by their folder's relative path.
+ * A `.nusic-tmp-*` file older than an hour is deleted: only Nusic makes them (ADR-273).
  */
 export async function walk(
   root: string,
@@ -97,6 +109,12 @@ export async function walk(
         }
         if (isDir) {
           if (!d.name.startsWith('.')) (linked ? linkedDirs : subdirs).push([abs, real, rel]);
+          return;
+        }
+        if (isFile && !linked && d.name.startsWith(TEMP_FILE_PREFIX)) {
+          const st = await lstat(abs).catch(() => null);
+          if (st?.isFile() && Date.now() - st.mtimeMs > STALE_TEMP_MS)
+            await unlink(abs).catch(() => undefined);
           return;
         }
         const cover = covers !== undefined && isCoverFileName(d.name);
