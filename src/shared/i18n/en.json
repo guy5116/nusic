@@ -27,7 +27,8 @@
     "view": {
       "toggleQueue": "Show / hide Up Next",
       "toggleLyrics": "Show / hide lyrics",
-      "toggleRemainingTime": "Show length / time remaining"
+      "toggleRemainingTime": "Show length / time remaining",
+      "setTheme": "Switch theme"
     },
     "player": {
       "seek": "Seek",
@@ -206,6 +207,14 @@
     "addToPlaylist": {
       "label": "Make a playlist for each playlist link",
       "desc": "The tracks of an imported playlist also go into a new playlist named after it."
+    },
+    "theme": {
+      "label": "Theme",
+      "desc": "Colors, type and shapes for the whole app. Follow System switches between Paper and Nightshift with your system."
+    },
+    "timeOfDay": {
+      "label": "Light and dark by time of day",
+      "desc": "Themes with light and dark variants, such as Follow System, are light between these times instead of following your system."
     }
   },
   "titlebar": {
@@ -482,7 +491,8 @@
     "folderTree": "Folders",
     "newPlaylist": "New playlist…",
     "tools": "Download tools",
-    "downloads": "Downloads"
+    "downloads": "Downloads",
+    "theme": "Theme"
   },
   "diagnostics": {
     "title": "Diagnostics",
@@ -918,5 +928,13 @@
       "hoursMinutes": "{{hours}} {{minutes}}"
     },
     "speed": "{{speed}}/s"
+  },
+  "theme": {
+    "nightshift": "Nightshift",
+    "paper": "Paper",
+    "terminal": "Terminal",
+    "vapor": "Vapor",
+    "oxide": "Oxide",
+    "follow-system": "Follow System"
   }
 }

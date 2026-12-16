@@ -16,9 +16,11 @@ import { Button as AriaButton, Input, SearchField } from 'react-aria-components'
 import { Link, useLocation } from 'wouter';
 import { APP_NAME } from '../../shared/constants';
 import { t } from '../../shared/i18n';
+import { BUILTIN_THEMES } from '../../shared/theme/theme';
 import { runCommand } from '../commands';
+import { useSetting } from '../stores/settings';
 import { useUi } from '../stores/ui';
-import { Button, MenuButton, MenuItem } from '../ui/controls';
+import { Button, MenuButton, MenuItem, Submenu } from '../ui/controls';
 import { SidebarPlaylists } from './SidebarPlaylists';
 import styles from './Sidebar.module.css';
 
@@ -43,6 +45,7 @@ export function Sidebar(): React.JSX.Element {
       ? '/songs'
       : ((section === undefined ? undefined : parent[section]) ?? location);
   const playlist = /^\/playlist\/(\d+)$/.exec(location)?.[1];
+  const theme = useSetting('appearance.theme');
   return (
     <aside className={styles.sidebar} data-ui="sidebar">
       <div className={styles.head}>
@@ -64,6 +67,19 @@ export function Sidebar(): React.JSX.Element {
           <MenuItem id="tools">{t('nav.tools')}</MenuItem>
           <MenuItem id="diagnostics">{t('nav.diagnostics')}</MenuItem>
           <MenuItem id="about">{t('nav.about')}</MenuItem>
+          <Submenu label={t('nav.theme')} selected={theme}>
+            {[...BUILTIN_THEMES.keys()].map((id) => (
+              <MenuItem
+                key={id}
+                id={id}
+                onAction={() => {
+                  runCommand('view.setTheme', { id });
+                }}
+              >
+                {t(`theme.${id}`)}
+              </MenuItem>
+            ))}
+          </Submenu>
           <MenuItem id="quit">{t('nav.quit')}</MenuItem>
         </MenuButton>
       </div>

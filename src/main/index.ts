@@ -530,6 +530,7 @@ async function start(): Promise<void> {
   onMainCommand('view.toggleRemainingTime', () =>
     settings.set('layout.showRemainingTime', !settings.get('layout.showRemainingTime')),
   );
+  onMainCommand('view.setTheme', ({ id }) => settings.set('appearance.theme', id));
   onMainCommand('window.minimize', () => getWindow('ui')?.minimize());
   onMainCommand('window.toggleMaximize', () => {
     const ui = getWindow('ui');

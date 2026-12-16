@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { DOWNLOAD_FORMATS, MAX_CONCURRENCY, MP3_QUALITIES } from './downloads';
 import { DEFAULT_COLUMNS, TrackColumnsSchema } from './library';
 import { DEFAULT_ALBUM_TEMPLATE, DEFAULT_SINGLES_TEMPLATE, parseTemplate } from './naming';
+import { DEFAULT_THEME, ThemeIdSchema } from './theme/theme';
 import { ToolBinarySchema } from './tools';
 
 /** Album grid tile sizes in px (the size slider's range). */
@@ -36,6 +37,9 @@ const template = z
   .max(500)
   .refine((s) => parseTemplate(s) !== null);
 
+/** Local time of day, "HH:MM". */
+const clockTime = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
+
 export const settingList = [
   defineSetting({
     id: 'window.titlebar',
@@ -45,6 +49,27 @@ export const settingList = [
     category: 'appearance',
     labelKey: 'set.titlebar.label',
     descriptionKey: 'set.titlebar.desc',
+  }),
+  defineSetting({
+    // phase-6 §6.1: switches live. User themes join the built-in ones in 6.2; an ID that names
+    // no theme shows Nightshift.
+    id: 'appearance.theme',
+    schema: ThemeIdSchema,
+    default: DEFAULT_THEME,
+    scope: 'profile',
+    category: 'appearance',
+    labelKey: 'set.theme.label',
+    descriptionKey: 'set.theme.desc',
+  }),
+  defineSetting({
+    // A theme with light and dark variants (Follow System) follows the clock instead of the OS.
+    id: 'appearance.timeOfDay',
+    schema: z.strictObject({ on: z.boolean(), light: clockTime, dark: clockTime }),
+    default: { on: false, light: '07:00', dark: '19:00' },
+    scope: 'profile',
+    category: 'appearance',
+    labelKey: 'set.timeOfDay.label',
+    descriptionKey: 'set.timeOfDay.desc',
   }),
   defineSetting({
     id: 'playback.crossfadeSeconds',

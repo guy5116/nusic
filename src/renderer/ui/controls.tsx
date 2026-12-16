@@ -29,6 +29,7 @@ import {
   SwitchButton,
   SwitchField,
   SliderTrack,
+  SubmenuTrigger,
   Text,
   TextArea,
   TextField as AriaTextField,
@@ -267,6 +268,34 @@ export function MenuButton({
 
 export function MenuItem(props: Omit<MenuItemProps, 'className'>): React.JSX.Element {
   return <AriaMenuItem {...props} className={cls('menuItem')} />;
+}
+
+/** A menu entry that opens a submenu of MenuItems; `selected` checks one of them. */
+export function Submenu({
+  label,
+  selected,
+  children,
+}: {
+  label: string;
+  selected?: Key;
+  children: ReactNode;
+}): React.JSX.Element {
+  return (
+    <SubmenuTrigger>
+      <AriaMenuItem className={cls('menuItem', 'submenuItem')}>{label}</AriaMenuItem>
+      <Popover className={cls('popover', 'submenu')} offset={-4}>
+        <Menu
+          aria-label={label}
+          className={cls('menu')}
+          {...(selected === undefined
+            ? {}
+            : { selectionMode: 'single' as const, selectedKeys: [selected] })}
+        >
+          {children}
+        </Menu>
+      </Popover>
+    </SubmenuTrigger>
+  );
 }
 
 export function Dialog({

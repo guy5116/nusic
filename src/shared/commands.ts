@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { ChosenOptionsSchema, MAX_ENTRIES, URL_MAX } from './import';
 import { ItemTargetSchema, PlaylistNameSchema } from './library';
 import { CONTEXT_MAX, ContextSourceSchema, QueueKeySchema, RepeatSchema } from './player';
+import { ThemeIdSchema } from './theme/theme';
 import { ToolBinarySchema, ToolInstallSchema } from './tools';
 
 export type CommandTarget = 'main' | 'engine' | 'ui';
@@ -594,6 +595,15 @@ export const commandList = [
     id: 'view.toggleRemainingTime',
     titleKey: 'cmd.view.toggleRemainingTime',
     args: none,
+    target: 'main',
+    when: 'always',
+    needsVisibleUi: false,
+  }),
+  defineCommand({
+    // Sets `appearance.theme`; the UI restyles without reloading (phase-6 §6.1).
+    id: 'view.setTheme',
+    titleKey: 'cmd.view.setTheme',
+    args: z.object({ id: ThemeIdSchema }),
     target: 'main',
     when: 'always',
     needsVisibleUi: false,

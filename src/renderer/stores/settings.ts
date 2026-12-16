@@ -18,9 +18,13 @@ function apply(id: string, value: unknown): void {
 window.nusic.on('settings.changed', ({ id, value }) => {
   apply(id, value);
 });
-void window.nusic.settings.getAll({}).then((r) => {
-  if (r.ok) for (const [id, value] of Object.entries(r.value)) apply(id, value);
-});
+/** Resolves once the saved values are in (or failed to load), so the first paint is themed. */
+export const settingsLoaded: Promise<void> = window.nusic.settings
+  .getAll({})
+  .then((r) => {
+    if (r.ok) for (const [id, value] of Object.entries(r.value)) apply(id, value);
+  })
+  .catch(() => undefined);
 
 export function useSetting<Id extends SettingId>(id: Id): SettingValue<Id> {
   return useSettings((s) => s[id]);

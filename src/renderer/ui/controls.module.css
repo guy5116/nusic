@@ -304,6 +304,14 @@
   color: var(--text-2);
 }
 
+/* The checked item of a single-choice menu (the theme). */
+.menuItem[data-selected]::after {
+  margin-left: auto;
+  padding-left: calc(var(--space-unit) * 4);
+  color: var(--accent);
+  content: '✓';
+}
+
 .menuSeparator {
   height: 1px;
   margin: var(--space-unit) calc(var(--space-unit) * 2);
