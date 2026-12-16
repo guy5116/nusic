@@ -79,6 +79,9 @@ describe('managed tool layout', () => {
     for (const v of ['3.0.0', '9.9.9', '../evil', '..', 'current.json', 'a/b', ''])
       expect(await activate(tools, 'deno', v)).toMatchObject({ ok: false });
     expect(existsSync(join(tools, 'deno', 'current.json'))).toBe(false);
+    // A release whose version names a layout file never becomes a folder path.
+    for (const v of ['current.json', '1.0.pin.json', '..', 'a/b'])
+      expect(() => versionDir(tools, 'deno', v)).toThrow();
   });
 
   it('treats a tampered pointer or pin as not installed', async () => {

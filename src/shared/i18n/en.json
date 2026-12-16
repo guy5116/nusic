@@ -594,8 +594,7 @@
       "size": "Size",
       "version": "Version",
       "location": "Location",
-      "status": "Status",
-      "origin": "From"
+      "status": "Status"
     },
     "origin": {
       "managed": "Installed here",
@@ -606,8 +605,7 @@
       "unchecked": "Not checked yet this session",
       "ok": "Files verified",
       "tampered": "Its files changed since it was installed",
-      "failed": "Its files couldn't be checked",
-      "system": "Found"
+      "failed": "Its files couldn't be checked"
     },
     "missing": "Not installed",
     "busy": {
@@ -625,7 +623,8 @@
       "rollback": "Roll back to {{version}}",
       "choose": "Use a different file…",
       "clear": "Stop using this file",
-      "checkUpdates": "Check for updates"
+      "checkUpdates": "Check for updates",
+      "chooseFor": "{{name}}: Use a different file…"
     },
     "linuxFfmpeg": "Install ffmpeg from your distribution. It comes with ffprobe and stays updated with your system.",
     "distro": {
@@ -657,6 +656,7 @@
     "rejected": "Passed over {{path}}: {{reason}}",
     "choose": {
       "title": "Choose the {{name}} program"
-    }
+    },
+    "versionFrom": "{{version}} · {{origin}}"
   }
 }

@@ -42,7 +42,7 @@ import {
   type Target,
 } from './sources';
 import { createManifest, sha256File } from './tree';
-import { ensureVerified, resetVerified, verifyTreeOffThread } from './verify';
+import { ensureVerified, forgetVerified, resetVerified, verifyTreeOffThread } from './verify';
 import { extractZip } from './zip';
 
 const log = logger('tools');
@@ -118,7 +118,8 @@ export class ToolManager {
   private readonly target: Target;
   private readonly now: () => number;
   private readonly found = new Map<ToolBinary, Discovery>();
-  private readonly health = new Map<InstallName, { health: Health; detail: string | null }>();
+  /** Which files differ is in the log (verify.ts), not here: it is not translated. */
+  private readonly health = new Map<InstallName, Health>();
   private readonly busy = new Map<InstallName, Busy>();
   private updates: Updates = { lastCheck: null, available: {}, held: {} };
   private distro: ToolsStatus['distro'] = null;
@@ -193,13 +194,13 @@ export class ToolManager {
     const tools: ToolsStatus['tools'] = [];
     for (const install of INSTALLS) {
       const active = await readInstall(this.toolsDir, install);
-      const h = this.health.get(install) ?? { health: 'unchecked' as const, detail: null };
+      const health = this.health.get(install) ?? 'unchecked';
       tools.push({
         install,
         installable: managed(install, o),
         size: approxSize(install, o),
         managed: active.ok
-          ? { version: active.value.version, previous: active.value.previous ?? null, ...h }
+          ? { version: active.value.version, previous: active.value.previous ?? null, health }
           : null,
         available: this.updates.available[install] ?? null,
         busy: this.busy.get(install) ?? null,
@@ -251,12 +252,7 @@ export class ToolManager {
   private setHealth(install: InstallName, r: Result<void>): void {
     this.health.set(
       install,
-      r.ok
-        ? { health: 'ok', detail: null }
-        : {
-            health: r.error.code === 'TOOL_TAMPERED' ? 'tampered' : 'failed',
-            detail: r.error.detail ?? null,
-          },
+      r.ok ? 'ok' : r.error.code === 'TOOL_TAMPERED' ? 'tampered' : 'failed',
     );
     this.deps.changed();
   }
@@ -277,14 +273,15 @@ export class ToolManager {
       return err('TOOL_UNSUPPORTED', 'error.tool.unsupported');
     // Before the dialog: there is nothing to agree to while offline.
     if (this.deps.isOffline()) return err('NET_OFFLINE', 'error.net.offline');
-    const first = !(await readInstall(this.toolsDir, install)).ok;
-    if (first && !(await this.deps.confirm(install))) {
-      log.info('tool install declined', install);
-      return ok(undefined);
-    }
+    // Claimed before the first await, so a second dispatch gets TOOL_BUSY.
     this.setBusy(install, { stage: 'resolve', received: 0, total: null });
     const staging = join(this.toolsDir, '.staging', randomUUID());
     try {
+      const first = !(await readInstall(this.toolsDir, install)).ok;
+      if (first && !(await this.deps.confirm(install))) {
+        log.info('tool install declined', install);
+        return ok(undefined);
+      }
       await mkdir(staging, { recursive: true });
       const r = await this.stageAndActivate(install, staging, release);
       if (!r.ok) {
@@ -370,9 +367,19 @@ export class ToolManager {
     if (!unchanged.ok) return unchanged;
 
     const dir = versionDir(this.toolsDir, install, rel.version);
-    await rm(dir, { recursive: true, force: true }); // a reinstall of the same version
     await mkdir(dirname(dir), { recursive: true });
-    await rename(tree, dir);
+    // Reinstalling the active version: set the old tree aside, and put it back if the move fails.
+    const aside = join(staging, 'replaced');
+    const replaced = await rename(dir, aside).then(
+      () => true,
+      () => false,
+    );
+    try {
+      await rename(tree, dir);
+    } catch (e) {
+      if (replaced) await rename(aside, dir);
+      throw e;
+    }
     await writePin(this.toolsDir, install, rel.version, {
       schemaVersion: 1,
       executables: rel.executables,
@@ -381,7 +388,7 @@ export class ToolManager {
     const activated = await activate(this.toolsDir, install, rel.version);
     if (!activated.ok) return activated;
     resetVerified();
-    this.health.set(install, { health: 'ok', detail: null });
+    this.health.set(install, 'ok');
     this.updates.available = without(this.updates.available, install);
     this.updates.held = without(this.updates.held, install);
     await this.saveUpdates();
@@ -418,6 +425,7 @@ export class ToolManager {
       active.value.pin.files,
       this.deps.workerFile,
     );
+    if (!r.ok) forgetVerified(install); // a pass earlier this session must not outlive this
     this.setHealth(install, r);
     return r;
   }
@@ -484,7 +492,7 @@ export class ToolManager {
     if (found.origin === 'managed') {
       const install = INSTALL_OF[binary];
       const r = await ensureVerified(this.toolsDir, install, this.deps.workerFile);
-      if (!r.ok || this.health.get(install)?.health !== 'ok') this.setHealth(install, r);
+      if (!r.ok || this.health.get(install) !== 'ok') this.setHealth(install, r);
       return r.ok ? ok(found.path) : r;
     }
     const owned = await checkSystemBinary(found.path);

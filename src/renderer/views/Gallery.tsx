@@ -9,6 +9,7 @@ import {
   MenuButton,
   MenuItem,
   Slider,
+  Switch,
   ToggleButton,
 } from '../ui/controls';
 import styles from './Gallery.module.css';
@@ -44,6 +45,8 @@ export function Gallery(): React.JSX.Element {
         >
           {t('gallery.openDialog')}
         </Button>
+        <Switch defaultSelected>{t('tools.updates.auto')}</Switch>
+        <Switch isDisabled>{t('tools.updates.nightly')}</Switch>
       </section>
       <section className={styles.sliders} aria-label={t('gallery.sliders')}>
         <Slider aria-label={t('player.volume')} value={volume} onChange={setVolume} />

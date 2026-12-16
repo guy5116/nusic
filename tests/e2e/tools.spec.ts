@@ -103,8 +103,19 @@ test('Diagnostics lists each tool with its location and origin', async () => {
   });
   const section = ui.getByTestId('diagnostics-tools');
   await expect(section.getByRole('heading', { name: 'Download tools' })).toBeVisible();
-  for (const b of ['yt-dlp', 'ffmpeg', 'ffprobe', 'deno']) {
-    await expect(section.getByTestId(`tool-binary-${b}`)).toBeVisible();
+  // Each binary shows what discovery found: its display path, version and origin, or none.
+  const status = await ui.evaluate(() => window.nusic.tools.status({}));
+  if (!status.ok) throw new Error('no tool status');
+  const origin = { managed: 'Installed here', configured: 'A file you chose', path: 'Your system' };
+  for (const b of status.value.tools.flatMap((x) => x.binaries)) {
+    const row = section.getByTestId(`tool-binary-${b.binary}`);
+    if (b.found) {
+      await expect(row).toContainText(b.found.path);
+      await expect(row).toContainText(`${b.found.version} · ${origin[b.found.origin]}`);
+      expect(b.found.path.startsWith('/home/')).toBe(false); // home is shown as ~
+    } else {
+      await expect(row).toContainText('Not installed');
+    }
   }
   await expect(section.getByText('Signatures are not checked.')).toBeVisible();
 });

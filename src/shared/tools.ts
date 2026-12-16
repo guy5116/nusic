@@ -33,7 +33,6 @@ export const ToolsStatusSchema = z.object({
           previous: z.string().nullable(),
           /** `unchecked` until verified this session (ADR-029). */
           health: z.enum(['unchecked', 'ok', 'tampered', 'failed']),
-          detail: z.string().nullable(),
         })
         .nullable(),
       /** A newer version on the chosen channel, found by the last update check. */

@@ -103,7 +103,10 @@ function ToolCard({
                 <>
                   <dt>{t('tools.label.version')}</dt>
                   <dd className={styles.mono}>
-                    {b.found.version} · {t(`tools.origin.${b.found.origin}`)}
+                    {t('tools.versionFrom', {
+                      version: b.found.version,
+                      origin: t(`tools.origin.${b.found.origin}`),
+                    })}
                   </dd>
                 </>
               )}
@@ -112,10 +115,7 @@ function ToolCard({
           {m && (
             <>
               <dt>{t('tools.label.status')}</dt>
-              <dd data-testid={`tool-health-${tool.install}`}>
-                {t(`tools.health.${m.health}`)}
-                {m.detail ? ` (${m.detail})` : ''}
-              </dd>
+              <dd data-testid={`tool-health-${tool.install}`}>{t(`tools.health.${m.health}`)}</dd>
             </>
           )}
         </dl>
@@ -150,7 +150,7 @@ function ToolCard({
                 }}
               >
                 {tool.binaries.length > 1
-                  ? `${TOOL_NAMES[b.binary]}: ${t('tools.action.choose')}`
+                  ? t('tools.action.chooseFor', { name: TOOL_NAMES[b.binary] })
                   : t('tools.action.choose')}
               </Button>
               {b.configured !== null && (

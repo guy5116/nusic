@@ -61,8 +61,9 @@ const PointerSchema = z.object({ current: VersionSchema, previous: VersionSchema
 type Pointer = z.infer<typeof PointerSchema>;
 
 const installDir = (toolsDir: string, install: InstallName): string => join(toolsDir, install);
+/** Throws on a version that could escape the install folder or name a layout file. */
 export const versionDir = (toolsDir: string, install: InstallName, version: string): string =>
-  join(toolsDir, install, version);
+  join(toolsDir, install, VersionSchema.parse(version));
 const pinFile = (toolsDir: string, install: InstallName, version: string): string =>
   join(toolsDir, install, `${version}.pin.json`);
 const pointerFile = (toolsDir: string, install: InstallName): string =>

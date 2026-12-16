@@ -90,6 +90,11 @@ export async function ensureVerified(
   return r;
 }
 
+/** Forgets `install`'s pass, so its next spawn verifies again (after a failed Verify). */
+export function forgetVerified(install: InstallName): void {
+  for (const key of verified) if (key.startsWith(`${install}@`)) verified.delete(key);
+}
+
 /** For tests: forget which installs passed. */
 export function resetVerified(): void {
   verified.clear();

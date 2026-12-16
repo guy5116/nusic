@@ -305,6 +305,26 @@ describe.skipIf(!POSIX)('tool manager: install, verify, update, rollback', () =>
     expect((await next.resolve('deno')).ok).toBe(false);
   });
 
+  it('a failed Verify outranks an earlier pass in the same session', async () => {
+    ytdlpRelease('2026.12.12');
+    const m = harness();
+    await m.install('yt-dlp');
+    expect((await m.resolve('yt-dlp')).ok).toBe(true);
+    appendFileSync(join(tools(), 'yt-dlp', '2026.12.12', '_internal/base_library.zip'), '!');
+    expect((await m.verify('yt-dlp')).ok).toBe(false);
+    const r = await m.resolve('yt-dlp');
+    expect(r.ok ? null : r.error.code).toBe('TOOL_TAMPERED');
+  });
+
+  it('runs one install of a tool at a time', async () => {
+    ytdlpRelease('2026.12.12');
+    const m = harness();
+    const [a, b] = await Promise.all([m.install('yt-dlp'), m.install('yt-dlp')]);
+    expect(a.ok).toBe(true);
+    expect(b.ok ? null : b.error.code).toBe('TOOL_BUSY');
+    expect(consent).toEqual([true]);
+  });
+
   it('updates, keeps the previous version, rolls back and holds the update', async () => {
     ytdlpRelease('2026.12.12');
     const m = harness();
