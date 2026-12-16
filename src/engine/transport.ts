@@ -339,7 +339,7 @@ export class Transport {
         const frame = Math.ceil((this.ctx.currentTime + 0.1) * sr);
         const when = frame / sr;
         const offset = at + (frame - cap.start);
-        const deck = new BufferDeck(this.ctx, this.into, el.trackId ?? 0, buffer);
+        const deck = new BufferDeck(this.ctx, this.into, el.trackId ?? 0, buffer, known(this.item));
         this.watch(deck);
         deck.trackGain.gain.value = el.trackGain.gain.value;
         ramp(deck.fade.gain, 0, 1, when, HANDOFF_RAMP);
@@ -370,7 +370,7 @@ export class Transport {
     const buffer = n && this.buffers.get(n.item.trackId);
     if (this.queued || !n || !buffer || !(cur instanceof BufferDeck) || !cur.playing) return;
     if (this.fading) return;
-    const deck = new BufferDeck(this.ctx, this.into, n.item.trackId, buffer);
+    const deck = new BufferDeck(this.ctx, this.into, n.item.trackId, buffer, known(n.item));
     this.level(deck, n.item);
     this.watch(deck);
     this.queued = deck;
@@ -515,6 +515,10 @@ function opts(
 ): { startAt: number; durationMs: number | null; approximateSeek: boolean } {
   return { startAt, durationMs: item.durationMs, approximateSeek: item.approximateSeek };
 }
+
+/** The library's duration in seconds, which every deck reports (ADR-018). */
+const known = (item: PlayItem | null): number | null =>
+  item?.durationMs ? item.durationMs / 1000 : null;
 
 function bytesOf(b: AudioBuffer): number {
   return b.length * b.numberOfChannels * 4;

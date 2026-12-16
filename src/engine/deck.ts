@@ -175,6 +175,8 @@ export class BufferDeck implements Deck {
     into: AudioNode,
     readonly trackId: number,
     readonly buffer: AudioBuffer,
+    /** The library's duration, reported like the element deck's (ADR-018); null: the buffer's. */
+    private readonly known: number | null = null,
   ) {
     ({ trackGain: this.trackGain, fade: this.fade } = stages(ctx, into));
   }
@@ -184,17 +186,17 @@ export class BufferDeck implements Deck {
   }
 
   get duration(): number {
-    return this.buffer.duration;
+    return this.known ?? this.buffer.duration;
   }
 
   get position(): number {
     if (!this.src) return this.from;
-    return Math.min(this.duration, this.from + Math.max(0, this.ctx.currentTime - this.t0));
+    return Math.min(this.buffer.duration, this.from + Math.max(0, this.ctx.currentTime - this.t0));
   }
 
   /** Context time at which the buffer runs out, while playing. */
   get endsAt(): number {
-    return this.t0 + (this.duration - this.from);
+    return this.t0 + (this.buffer.duration - this.from);
   }
 
   /** Starts at context time `when` (now by default) from `offset` seconds into the track. */
@@ -205,10 +207,10 @@ export class BufferDeck implements Deck {
     src.onended = () => {
       if (this.src !== src) return; // stopped, not finished
       this.src = null;
-      this.from = this.duration;
+      this.from = this.buffer.duration;
       for (const cb of this.ended) cb();
     };
-    this.from = Math.min(Math.max(0, offset), this.duration);
+    this.from = Math.min(Math.max(0, offset), this.buffer.duration);
     this.t0 = when;
     src.start(when, this.from);
     this.src = src;
@@ -223,7 +225,7 @@ export class BufferDeck implements Deck {
 
   /** A seek restarts the source at the new offset (ADR-008). */
   seek(seconds: number): void {
-    const to = Math.min(Math.max(0, seconds), this.duration);
+    const to = Math.min(Math.max(0, seconds), this.buffer.duration);
     if (this.src) void this.play(this.ctx.currentTime, to);
     else this.from = to;
   }
