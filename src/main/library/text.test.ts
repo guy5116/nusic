@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { albumIdentity, normalize, sortKey, splitArtists } from './text';
+import { albumIdentity, normalize, similarity, sortKey, splitArtists } from './text';
 
 describe('normalize and sortKey', () => {
   it('strips diacritics, case and extra whitespace', () => {
@@ -65,5 +65,16 @@ describe('albumIdentity', () => {
   it('normalizes and adds the release group when known', () => {
     expect(albumIdentity('Björk', 'Homogenic')).toBe(albumIdentity('bjork', ' HOMOGENIC '));
     expect(albumIdentity('A', 'B', 'RG')).not.toBe(albumIdentity('A', 'B', null));
+  });
+});
+
+describe('similarity', () => {
+  it('is 1 for the same words in any order or case, and low for different songs', () => {
+    expect(similarity('Maple Leaf Rag', 'maple leaf rag')).toBe(1);
+    expect(similarity('Beatles, The', 'The Beatles')).toBe(1);
+    expect(similarity('Maple Leaf Rag', 'Maple Leaf Rag (Remastered)')).toBeLessThan(0.95);
+    expect(similarity('Maple Leaf Rag', 'The Entertainer')).toBeLessThan(0.7);
+    expect(similarity('', 'x')).toBe(0);
+    expect(similarity('MARTHA', 'MARHTA')).toBeCloseTo(0.961, 3); // the textbook value
   });
 });

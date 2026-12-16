@@ -28,7 +28,33 @@ export interface JobRecord extends DownloadJob {
   /** What it is saved as, fixed when it was queued (ADR-121). */
   format: DownloadFormat;
   mp3Quality: Mp3Quality;
+  /** The rest of the import's options (phase-2 §2.5), also fixed when it was queued. */
+  choices: JobChoices;
 }
+
+export interface JobChoices {
+  /** The managed folder it is filed in; null or a removed one means the first (ADR-133). */
+  rootId: number | null;
+  /** A naming template for this import; null means the library's two (naming.md §1). */
+  template: string | null;
+  splitChapters: boolean;
+  musicbrainz: boolean;
+  sponsorblock: boolean;
+  /** Each finished track is appended to this playlist. */
+  playlistId: number | null;
+  /** The playlist or album link it came from: its tracks share one MusicBrainz release. */
+  group: string | null;
+}
+
+export const NO_CHOICES: JobChoices = {
+  rootId: null,
+  template: null,
+  splitChapters: false,
+  musicbrainz: false,
+  sponsorblock: false,
+  playlistId: null,
+  group: null,
+};
 
 /** Finished jobs kept for the history; older ones go at launch. */
 export const HISTORY_KEPT = 1000;
@@ -66,13 +92,22 @@ interface Row {
   artist: string | null;
 }
 
-// Jobs queued before 2.4 have no format: they were MP3 V0.
+// Jobs queued before 2.4 have no format: they were MP3 V0. Before 2.5, no other choices.
+const id = z.number().int().positive().nullable().catch(null).default(null);
+const flag = z.boolean().catch(false).default(false);
 const OptionsSchema = z.object({
   confirmed: z.boolean().optional(),
   format: z.enum(DOWNLOAD_FORMATS).catch('mp3').default('mp3'),
   mp3Quality: z.enum(MP3_QUALITIES).catch('v0').default('v0'),
+  rootId: id,
+  template: z.string().max(500).nullable().catch(null).default(null),
+  splitChapters: flag,
+  musicbrainz: flag,
+  sponsorblock: flag,
+  playlistId: id,
+  group: z.string().max(4096).nullable().catch(null).default(null),
 });
-const NO_OPTIONS = { format: 'mp3', mp3Quality: 'v0' } as const;
+const NO_OPTIONS = { format: 'mp3', mp3Quality: 'v0', choices: NO_CHOICES } as const;
 const TrackIdsSchema = z.array(z.number().int().positive());
 const LogSchema = z.array(z.string());
 const StatusSchema = z.enum(JOB_STATUSES);
@@ -87,9 +122,11 @@ const json = <T>(schema: z.ZodType<T>, text: string | null, fallback: T): T => {
   }
 };
 
-function options(text: string): Pick<JobRecord, 'confirmed' | 'format' | 'mp3Quality'> {
-  const o = json(OptionsSchema, text, NO_OPTIONS);
-  return { confirmed: o.confirmed === true, format: o.format, mp3Quality: o.mp3Quality };
+function options(text: string): Pick<JobRecord, 'confirmed' | 'format' | 'mp3Quality' | 'choices'> {
+  const parsed = json(OptionsSchema, text, null);
+  if (!parsed) return { confirmed: false, ...NO_OPTIONS };
+  const { confirmed, format, mp3Quality, ...choices } = parsed;
+  return { confirmed: confirmed === true, format, mp3Quality, choices };
 }
 
 function fromRow(r: Row): JobRecord {
@@ -126,7 +163,15 @@ function fromRow(r: Row): JobRecord {
 
 /** The UI's view of a job: nothing internal crosses IPC. */
 export function forUi(j: JobRecord): DownloadJob {
-  const { stage: _s, nextAttemptAt: _n, confirmed: _c, format: _f, mp3Quality: _q, ...ui } = j;
+  const {
+    stage: _s,
+    nextAttemptAt: _n,
+    confirmed: _c,
+    format: _f,
+    mp3Quality: _q,
+    choices: _o,
+    ...ui
+  } = j;
   return ui;
 }
 
@@ -148,6 +193,7 @@ const params = (j: JobRecord) => ({
     ...(j.confirmed ? { confirmed: true } : {}),
     format: j.format,
     mp3Quality: j.mp3Quality,
+    ...j.choices,
   }),
   result_track_ids_json: JSON.stringify(j.trackId === null ? [] : [j.trackId]),
   created_at: j.createdAt,
@@ -212,7 +258,7 @@ export class JobStore {
   /** Queues new jobs at the end, in one transaction. */
   add(
     items: readonly (Pick<JobRecord, 'url' | 'source'> &
-      Partial<Pick<JobRecord, 'format' | 'mp3Quality'>>)[],
+      Partial<Pick<JobRecord, 'format' | 'mp3Quality' | 'choices'>>)[],
   ): JobRecord[] {
     return this.sqlite.transaction(() => {
       let position = this.nextPosition();

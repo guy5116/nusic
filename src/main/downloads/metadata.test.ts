@@ -22,7 +22,9 @@ describe('trackInfo (phase-2 §2.4 step 2)', () => {
       album: 'Record',
       albumArtists: ['A'],
       track: 4,
+      trackTotal: null,
       disc: 2,
+      discTotal: null,
       year: 2019,
       genres: ['Pop', 'Rock'],
     });

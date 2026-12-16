@@ -1,0 +1,344 @@
+{
+  "created": "2026-12-16T19:33:01.473Z",
+  "count": 91,
+  "offset": 0,
+  "recordings": [
+    {
+      "id": "b0e1b284-b787-4a0a-a446-902afc42ccd9",
+      "score": 100,
+      "title": "Maple Leaf Rag",
+      "length": 165760,
+      "artist-credit": [
+        {
+          "name": "Scott Joplin"
+        }
+      ],
+      "releases": [
+        {
+          "id": "9d1e462d-044f-4884-a09d-3a5008fc5c0d",
+          "title": "Scott Joplin's Piano Rags",
+          "status": "Official",
+          "date": "1994",
+          "count": 1,
+          "artist-credit": [
+            {
+              "name": "Scott Joplin"
+            }
+          ],
+          "release-group": {
+            "id": "42bb2c99-f4d4-355e-ad0b-8f15e212e17c",
+            "primary-type": "Album",
+            "secondary-types": ["Compilation"]
+          },
+          "media": [
+            {
+              "position": 1,
+              "format": "CD",
+              "track-count": 16,
+              "track-offset": 8
+            }
+          ]
+        },
+        {
+          "id": "d85b671b-6b54-38f8-9dfe-e7fad0584cbe",
+          "title": "Scott Joplin's Piano Rags",
+          "status": "Official",
+          "date": "1994",
+          "count": 1,
+          "artist-credit": [
+            {
+              "name": "Scott Joplin"
+            }
+          ],
+          "release-group": {
+            "id": "42bb2c99-f4d4-355e-ad0b-8f15e212e17c",
+            "primary-type": "Album",
+            "secondary-types": ["Compilation"]
+          },
+          "media": [
+            {
+              "position": 1,
+              "format": "Cassette",
+              "track-count": 16,
+              "track-offset": 8
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "d05f86ce-f6a4-4b3d-ab0b-2fc81a3cf1f9",
+      "score": 100,
+      "title": "Maple Leaf Rag",
+      "length": 196520,
+      "artist-credit": [
+        {
+          "name": "Scott Joplin"
+        }
+      ],
+      "releases": [
+        {
+          "id": "201e5319-dd14-463d-8ebe-8155ac6ae7b8",
+          "title": "100 Years of Jazz: From Ragtime to Avantgarde",
+          "status": "Official",
+          "date": "1999-11-11",
+          "count": 10,
+          "artist-credit": [
+            {
+              "name": "Various Artists"
+            }
+          ],
+          "release-group": {
+            "id": "7cbed28c-dae0-3854-bff9-0112f14723ee",
+            "primary-type": "Album",
+            "secondary-types": ["Compilation"]
+          },
+          "media": [
+            {
+              "position": 1,
+              "format": "CD",
+              "track-count": 22,
+              "track-offset": 3
+            }
+          ]
+        },
+        {
+          "id": "5a199c87-e39e-4b8a-89d8-db774982bf9d",
+          "title": "Back to Black",
+          "status": "Official",
+          "date": "2001-03-26",
+          "count": 10,
+          "artist-credit": [
+            {
+              "name": "Various Artists"
+            }
+          ],
+          "release-group": {
+            "id": "a4f9003d-9157-30ae-9ddc-77e59a427a3b",
+            "primary-type": "Album",
+            "secondary-types": ["Compilation"]
+          },
+          "media": [
+            {
+              "position": 1,
+              "format": "CD",
+              "track-count": 26,
+              "track-offset": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "49a67405-aae9-42ed-b3a3-f3ebfcead326",
+      "score": 100,
+      "title": "Maple Leaf Rag",
+      "length": 190480,
+      "artist-credit": [
+        {
+          "name": "Scott Joplin"
+        }
+      ],
+      "releases": [
+        {
+          "id": "cbb26675-ec45-4f41-af3b-1c17f6f04b6e",
+          "title": "The Entertainer - The Very Best of Scott Joplin",
+          "status": "Official",
+          "count": 1,
+          "artist-credit": [
+            {
+              "name": "Scott Joplin"
+            }
+          ],
+          "release-group": {
+            "id": "ac2bcd8a-fe2b-4cea-8987-e3c1df7f0e0f",
+            "primary-type": "Album"
+          },
+          "media": [
+            {
+              "position": 1,
+              "format": "Digital Media",
+              "track-count": 67,
+              "track-offset": 2
+            }
+          ]
+        },
+        {
+          "id": "9a6b1542-c8b5-4a14-917d-4856ecb5d39d",
+          "title": "The Best of Scott Joplin",
+          "status": "Official",
+          "date": "2002",
+          "count": 3,
+          "artist-credit": [
+            {
+              "name": "Scott Joplin"
+            }
+          ],
+          "release-group": {
+            "id": "dae755c1-1214-3ba2-b670-2b96c1210709",
+            "primary-type": "Album",
+            "secondary-types": ["Compilation"]
+          },
+          "media": [
+            {
+              "position": 1,
+              "format": "CD",
+              "track-count": 16,
+              "track-offset": 1
+            }
+          ]
+        },
+        {
+          "id": "16fe41c7-d1b4-3330-937f-78d1a3880556",
+          "title": "The Best of Scott Joplin",
+          "status": "Official",
+          "date": "2004-02-10",
+          "count": 2,
+          "artist-credit": [
+            {
+              "name": "Scott Joplin"
+            }
+          ],
+          "release-group": {
+            "id": "dae755c1-1214-3ba2-b670-2b96c1210709",
+            "primary-type": "Album",
+            "secondary-types": ["Compilation"]
+          },
+          "media": [
+            {
+              "position": 1,
+              "format": "CD",
+              "track-count": 16,
+              "track-offset": 1
+            }
+          ]
+        },
+        {
+          "id": "616c6b5c-0750-4f6f-9e79-5ffac0a04ead",
+          "title": "Scott Joplin",
+          "status": "Official",
+          "date": "",
+          "count": 1,
+          "artist-credit": [
+            {
+              "name": "Scott Joplin"
+            }
+          ],
+          "release-group": {
+            "id": "62742406-53da-413a-a235-291e7b0cd323",
+            "primary-type": "Album",
+            "secondary-types": ["Compilation"]
+          },
+          "media": [
+            {
+              "position": 1,
+              "format": "CD",
+              "track-count": 16,
+              "track-offset": 1
+            }
+          ]
+        },
+        {
+          "id": "8bbd294d-1e6b-49b2-b7ab-434ef5c690b1",
+          "title": "The Many Faces of Emerson, Lake & Palmer",
+          "status": "Official",
+          "date": "2015",
+          "count": 3,
+          "artist-credit": [
+            {
+              "name": "Various Artists"
+            }
+          ],
+          "release-group": {
+            "id": "cf590886-3bf1-4a81-8f2a-3fea02e6e57f",
+            "primary-type": "Album",
+            "secondary-types": ["Compilation"]
+          },
+          "media": [
+            {
+              "position": 3,
+              "format": "CD",
+              "track-count": 10,
+              "track-offset": 2
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "b998700f-7128-4e57-92f2-d8fcd535d09e",
+      "score": 100,
+      "title": "Maple Leaf Rag",
+      "length": 198000,
+      "artist-credit": [
+        {
+          "name": "Scott Joplin"
+        }
+      ],
+      "releases": [
+        {
+          "id": "2f8d1add-9ade-47a1-aeb2-8ab111e05aca",
+          "title": "Seen and Heard",
+          "status": "Official",
+          "date": "2004",
+          "count": 1,
+          "artist-credit": [
+            {
+              "name": "Canadian Brass"
+            }
+          ],
+          "release-group": {
+            "id": "96637c0f-debb-4c45-884a-72a8eacb5b31",
+            "primary-type": "Album",
+            "secondary-types": ["Compilation"]
+          },
+          "media": [
+            {
+              "position": 1,
+              "format": "CD",
+              "track-count": 22,
+              "track-offset": 21
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "01d4daa5-6081-4d60-a57f-4a32dd7ea567",
+      "score": 100,
+      "title": "Maple Leaf Rag",
+      "length": 172933,
+      "artist-credit": [
+        {
+          "name": "Scott Joplin"
+        }
+      ],
+      "releases": [
+        {
+          "id": "87a65b25-3007-4934-99f9-7b322aa2ef0a",
+          "title": "The Gold Collection: Original Rags by Scott Joplin, Played by the Composer",
+          "status": "Official",
+          "date": "1998",
+          "count": 1,
+          "artist-credit": [
+            {
+              "name": "Scott Joplin"
+            }
+          ],
+          "release-group": {
+            "id": "caec1827-02fe-3584-b75c-7c2e8fb4b569",
+            "primary-type": "Album",
+            "secondary-types": ["Compilation"]
+          },
+          "media": [
+            {
+              "position": 1,
+              "track-count": 14,
+              "track-offset": 13
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

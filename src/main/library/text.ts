@@ -87,3 +87,48 @@ export function albumIdentity(
   const key = `${normalize(albumArtist)}\u001f${normalize(title)}`;
   return mbReleaseGroupId ? `${key}\u001f${mbReleaseGroupId.toLowerCase()}` : key;
 }
+
+/** Jaro–Winkler similarity of two strings, 0–1. */
+function jaroWinkler(a: string, b: string): number {
+  if (a === b) return 1;
+  if (!a || !b) return 0;
+  const range = Math.max(0, Math.floor(Math.max(a.length, b.length) / 2) - 1);
+  const hitA: boolean[] = [];
+  const hitB: boolean[] = [];
+  let matches = 0;
+  for (let i = 0; i < a.length; i++)
+    for (let j = Math.max(0, i - range); j < Math.min(b.length, i + range + 1); j++)
+      if (!hitB[j] && a[i] === b[j]) {
+        hitA[i] = hitB[j] = true;
+        matches++;
+        break;
+      }
+  if (matches === 0) return 0;
+  let k = 0;
+  let swaps = 0;
+  for (let i = 0; i < a.length; i++) {
+    if (!hitA[i]) continue;
+    while (!hitB[k]) k++;
+    if (a[i] !== b[k]) swaps++;
+    k++;
+  }
+  const m = matches;
+  const jaro = (m / a.length + m / b.length + (m - swaps / 2) / m) / 3;
+  let prefix = 0;
+  while (prefix < 4 && a[prefix] !== undefined && a[prefix] === b[prefix]) prefix++;
+  return jaro + prefix * 0.1 * (1 - jaro);
+}
+
+/**
+ * Token-set similarity (matching.md §4): Jaro–Winkler over the normalized words, sorted, so word
+ * order, case and punctuation don't count and "Beatles, The" reads the same as "The Beatles".
+ */
+export function similarity(a: string, b: string): number {
+  const tokens = (s: string): string =>
+    normalize(s)
+      .split(/[^\p{L}\p{N}]+/u)
+      .filter(Boolean)
+      .sort()
+      .join(' ');
+  return jaroWinkler(tokens(a), tokens(b));
+}

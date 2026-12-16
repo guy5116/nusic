@@ -3,6 +3,7 @@
 // album. The template is split on `/` before any value goes in, so a value can never add a
 // folder; main sanitizes each rendered component (naming.md §2). Shared so 2.5's live preview
 // renders exactly what filing does.
+import { fileStem, sanitizeComponent } from './sanitize';
 
 export const NAMING_FIELDS = [
   'artist',
@@ -135,4 +136,48 @@ export function renderTemplate(t: Template, v: NamingValues): { dirs: string[]; 
     dirs: t.dirs.map((d) => render(d, v, false) ?? ''),
     stem: render(t.stem, v, false) ?? '',
   };
+}
+
+/** A track's tags as filing sees them (phase-2 §2.4), from yt-dlp's fields or MusicBrainz. */
+export interface TrackInfo {
+  title: string;
+  /** Primary first, then featured; never empty strings. */
+  artists: string[];
+  album: string | null;
+  albumArtists: string[];
+  track: number | null;
+  /** Tracks on the disc and discs in the release, when known (a playlist, chapters, MusicBrainz). */
+  trackTotal: number | null;
+  disc: number | null;
+  discTotal: number | null;
+  year: number | null;
+  genres: string[];
+}
+
+/** The template a track is filed by: the album one when it has an album (naming.md §1). */
+export const templateFor = (info: TrackInfo, album: string, singles: string): string =>
+  info.album ? album : singles;
+
+/** Folders and a file stem for `info` under `template` (the default album one if it breaks). */
+export function pathFor(info: TrackInfo, template: string): { dirs: string[]; stem: string } {
+  const t = parseTemplate(template) ?? parseTemplate(DEFAULT_ALBUM_TEMPLATE);
+  if (!t) throw new Error('the default naming template does not parse');
+  return renderTemplate(t, {
+    artist: info.artists[0] ?? null,
+    artists: info.artists.join(', '),
+    albumartist: info.albumArtists.join(', '),
+    album: info.album,
+    title: info.title,
+    track: info.track,
+    disc: info.disc,
+    discTotal: info.discTotal,
+    year: info.year,
+    genre: info.genres[0] ?? null,
+  });
+}
+
+/** The path filing gives `info`, sanitized, before any " (2)" for a name already taken. */
+export function previewPath(info: TrackInfo, template: string, ext: string): string {
+  const { dirs, stem } = pathFor(info, template);
+  return [...dirs.map((d) => sanitizeComponent(d)), `${fileStem(stem, ext)}.${ext}`].join('/');
 }

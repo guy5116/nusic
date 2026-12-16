@@ -4,20 +4,11 @@
 // dropped, featured artists pulled from brackets, and a "<name> - Topic" channel taken as the
 // artist. Every value is tag text: NFC, no controls, bounded (src/shared/sanitize.ts).
 import { splitArtists } from '../library/text';
+import type { TrackInfo } from '../../shared/naming';
 import { tagText } from '../../shared/sanitize';
 import type { Done } from './ytdlp';
 
-export interface TrackInfo {
-  title: string;
-  /** Primary first, then featured; never empty strings. */
-  artists: string[];
-  album: string | null;
-  albumArtists: string[];
-  track: number | null;
-  disc: number | null;
-  year: number | null;
-  genres: string[];
-}
+export type { TrackInfo };
 
 /** Bracket contents that are noise, once "official" and spare spaces are gone. */
 const NOISE = new Set([
@@ -130,7 +121,9 @@ export function trackInfo(d: Pick<Done, 'id'> & Partial<Done>): TrackInfo {
         ? [tagText(d.album_artist, 500)].filter(Boolean)
         : [],
     track: count(d.track_number),
+    trackTotal: null,
     disc: count(d.disc_number),
+    discTotal: null,
     year: yearOf(d),
     genres: list(d.genres).length ? list(d.genres) : d.genre ? [tagText(d.genre, 500)] : [],
   };
