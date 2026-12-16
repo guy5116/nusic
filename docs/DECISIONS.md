@@ -1322,8 +1322,9 @@ A look-up that meets a bot check or HTTP 429 pauses the site's bucket and sends 
   2. With `playback.gapless` set to `always` and no crossfade, every join is `gapless`.
   3. Otherwise a crossfade above 0 gives `crossfade`, else `cut`.
 - The engine joins by itself and reports `advanced` with the new track. Main then moves the queue to the step it announced, without reloading.
+  - Both sides count the advance as a new `seq`. The engine's next reports (an error on the new track) are then current before `player.next` reaches it.
   - Main caches that step per queue state, so a reshuffle at a repeat-all wrap matches what the engine was told.
-  - An `advanced` that doesn't match (a race with a queue edit) makes main load the queue's track instead.
+  - An `advanced` that doesn't match (a race with a queue edit) makes main load the queue's track instead, one `seq` further on, so reports about the wrong track are stale.
 - A fade is clamped to half of each track. `outAt` ends the outgoing track early.
 
 **Consequences.**
@@ -1339,7 +1340,7 @@ A look-up that meets a bot check or HTTP 429 pauses the site's bucket and sends 
 - It serves several requests at once: frame captures (`{ start, data }`) and level onsets. The handoff and a test capture can overlap.
 - The handoff:
   1. Estimates the element's position at the capture's first frame as `el.currentTime − (ctx.currentTime − start / rate)`, and searches ±20 ms around it.
-  2. Starts the BufferDeck one render burst ahead, at frame `ceil((now + 0.1) × rate)`. Its offset is the matched offset plus the frames since the capture.
+  2. Starts the BufferDeck 0.1 s ahead, at frame `ceil((now + 0.1) × rate)`. Its offset is the matched offset plus the frames since the capture.
   3. Ramps both decks over 10 ms, and unloads the element when its ramp ends.
 - There is no capture within 250 ms of a seek, while the element is seeking, or during a fade.
 
@@ -1371,6 +1372,7 @@ A look-up that meets a bot check or HTTP 429 pauses the site's bucket and sends 
   - After a seek on such a track, the handoff is skipped.
   - Before any seek, the element is exact, so the handoff runs.
 - Buffers need the library's duration to be budgeted. A track without one falls back.
+- Buffers are decoded only while playing, so a paused or restored queue holds none. A decode that is pruned (the user skipped) still finishes and allocates before it is dropped, so skipping quickly through a run can briefly exceed the cap. The 20-track test measures held buffers only.
 
 **Consequences.** A cap of 0 MB turns buffers off, and every gapless join becomes the 0.3 s crossfade (tested).
 
@@ -1428,9 +1430,13 @@ A look-up that meets a bot check or HTTP 429 pauses the site's bucket and sends 
 - Any transport command settles the fade first: the outgoing deck stops and the current one goes to full level.
 - Then the command applies to the current deck, and the next track is prepared again.
 - A queued next buffer is unqueued on a pause or a seek, and queued again from the new position when playing.
+- Play while playing does nothing. An OS Play can arrive while playing, and a BufferDeck would otherwise restart where it began.
+- A BufferDeck resumes and seeks on a whole frame 30 ms plus the device's base latency ahead. A start on a frame already rendered would begin late, and the join queued on its end would overlap by that much (the 2 ms click spike S2 measured).
+- A cut releases the outgoing deck after advancing, so its element stops.
 
 **Consequences.**
 - Pausing during a crossfade and then resuming plays only the incoming track.
+- Resuming or seeking a BufferDeck takes up to about 50 ms longer to sound than the element would.
 - Exactly one deck stays current, so the position reported to main and MediaSession is never ambiguous.
 
 ## ADR-228 — How 4.1's E2E measures joins, fades and click → audio
@@ -1458,7 +1464,8 @@ The tests need fixtures and the engine's tap.
 
   Render latency plus IPC, taken as the median of three runs, is compared with 150 ms. `outputLatency` is recorded separately.
 - **Crossfade.** A Hann-windowed single-bin DFT tracks each tone's amplitude across the fade. out² + in², and each curve against cos and sin, must stay within 0.05.
-- **Debug state.** In non-release builds only, it exposes the deck kind, the buffers held, peak bytes, and logs of handoffs and joins.
+- **Debug state.** In non-release builds only, it exposes the deck kind, the buffers held, peak bytes, how many element decks are playing, and logs of handoffs and joins.
+- **Join timers.** A crossfade or fallback starts from a timer on the element's clock and may fire a render burst late. The fade is then that much shorter and never runs past the end, so the tests accept a logged fade a little under the setting: (1.4, 1.5] s and (0.25, 0.3] s.
 
 **Consequences.** Measured on this machine:
 - 0-frame gaps in all six formats at both rates (residual ≤ 0.045, the largest for AAC);
