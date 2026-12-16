@@ -256,6 +256,9 @@ test('MediaSession shows metadata, data: artwork and the library duration, and r
       `data:image/webp;base64,${readFileSync(join(userData, 'covers', `${one.art ?? ''}.256.webp`)).toString('base64')}`,
     ],
   });
+  // OS controls keep working during buffer playback (ADR-007): First Light and Second Wind are an
+  // album run, so the engine hands First Light over to a BufferDeck (4.1, ADR-008).
+  await expect.poll(async () => (await engineState()).deck, { timeout: 20_000 }).toBe('buffer');
   const lastPosition = () =>
     engine.evaluate(() => (window as unknown as WithRecorded).recorded.positions.at(-1));
   // The library's frame-counted duration, not the element's (ADR-018).
@@ -285,6 +288,7 @@ test('MediaSession shows metadata, data: artwork and the library duration, and r
   await expect.poll(async () => (await engineState()).paused).toBe(false);
   await expect.poll(async () => (await engineState()).anchor.paused).toBe(false);
   await expect.poll(async () => (await session()).state).toBe('playing');
+  expect((await engineState()).deck).toBe('buffer');
 
   await act('nexttrack');
   await expect.poll(async () => (await engineState()).trackId).toBe(two.id);
@@ -318,13 +322,11 @@ test('MediaSession shows metadata, data: artwork and the library duration, and r
 // Opt-in, Linux with busctl and a D-Bus session:
 //   NUSIC_LOCAL_MPRIS=1 npx playwright test now-playing -g MPRIS
 // NUSIC_MPRIS_PAUSE_MS sets how long it stays paused (default 10 s). NUSIC_MPRIS_CONTROL=1 also
-// mutes the session anchor and expects the session to be lost instead, which shows the anchor is
-// what holds it.
+// mutes the session anchor and expects MPRIS to reach nothing instead, which shows the anchor is
+// what holds the session.
 //
-// Buffer-only playback arrives with 4.1, so it is emulated. The engine is reloaded with its deck
-// element muted from creation (Chromium leaves muted players out of the session, spike S1), and a
-// −60 dBFS AudioBufferSourceNode plays in the engine's context, stopped and restarted with the
-// transport as a BufferDeck would be. That leaves the anchor as the only element in the session.
+// First Light plays with Second Wind next, an album run, so the engine hands it over to a
+// BufferDeck and pauses its element (4.1): the anchor is then the only element playing.
 test('MPRIS: during buffer-only playback, Pause then Play over D-Bus resumes [local]', async () => {
   test.skip(
     process.platform !== 'linux' || !process.env.NUSIC_LOCAL_MPRIS,
@@ -381,57 +383,38 @@ test('MPRIS: during buffer-only playback, Pause then Play over D-Bus resumes [lo
   };
   const call = (name: string, method: string) =>
     run('busctl', ['--user', 'call', name, MP, PLAYER, method]).catch(() => undefined);
-  const buffer = (on: boolean) =>
-    engine.evaluate((start) => {
-      const w = window as unknown as { emulatedBuffer: AudioBufferSourceNode | undefined };
-      w.emulatedBuffer?.stop();
-      w.emulatedBuffer = undefined;
-      if (!start) return;
-      const ctx = window.nusicEngineDebug.tap().context;
-      const b = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
-      const d = b.getChannelData(0);
-      for (let i = 0; i < d.length; i++)
-        d[i] = 0.001 * Math.sin((i * 2 * Math.PI * 440) / ctx.sampleRate);
-      const src = ctx.createBufferSource();
-      src.buffer = b;
-      src.loop = true;
-      src.connect(ctx.destination);
-      src.start();
-      w.emulatedBuffer = src;
-    }, on);
 
-  // The deck element is the engine's first <audio>, the anchor its second (deck.ts, main.ts).
-  await engine.addInitScript((muteAnchor) => {
-    const Original = window.Audio;
-    let made = 0;
-    window.Audio = function (src?: string) {
-      const a = new Original(src);
-      if (made === 0 || muteAnchor) a.muted = true;
-      made += 1;
-      return a;
-    } as unknown as typeof Audio;
-  }, control);
+  // The anchor is the engine's only <audio> made with a src (media-session.ts).
+  if (control)
+    await engine.addInitScript(() => {
+      const Original = window.Audio;
+      window.Audio = function (src?: string) {
+        const a = new Original(src);
+        if (src !== undefined) a.muted = true;
+        return a;
+      } as unknown as typeof Audio;
+    });
   await engine.reload();
-  await expect
-    .poll(() =>
-      engine.evaluate(() => ({
-        deck: (window.nusicEngineDebug.tap() as MediaElementAudioSourceNode).mediaElement.muted,
-        anchor: window.nusicEngineDebug.state().anchor.muted,
-      })),
-    )
-    .toEqual({ deck: true, anchor: control });
+  await expect.poll(async () => (await engineState()).anchor.muted).toBe(control);
 
   await ui.evaluate(
-    (id) =>
+    (ids) =>
       window.nusic.commands.dispatch({
-        id: 'playback.playTrack',
-        args: { trackId: id },
+        id: 'queue.playContext',
+        args: { source: { kind: 'album', name: 'Night Drive' }, trackIds: ids, index: 0 },
         origin: 'menu',
       }),
-    one.id,
+    [one.id, two.id],
   );
-  await expect.poll(async () => (await engineState()).paused).toBe(false);
-  await buffer(true);
+  await expect
+    .poll(
+      async () => {
+        const st = await engineState();
+        return { deck: st.deck, paused: st.paused };
+      },
+      { timeout: 20_000 },
+    )
+    .toEqual({ deck: 'buffer', paused: false });
   await expect.poll(ownName, { timeout: 10_000 }).toBeDefined();
   const name = (await ownName()) ?? '';
   console.log(`own MPRIS name ${name} (pid ${String(pid)})${control ? ' CONTROL' : ''}`);
@@ -439,27 +422,24 @@ test('MPRIS: during buffer-only playback, Pause then Play over D-Bus resumes [lo
   await expect.poll(() => player(name)).toEqual({ status: 'Playing', ...meta });
 
   await call(name, 'Pause');
-  await expect.poll(async () => (await engineState()).paused).toBe(true);
-  await buffer(false);
-  await new Promise((r) => setTimeout(r, pauseMs));
-  const paused = await player(name);
   if (control) {
-    // Without the anchor the session is lost, and Play reaches nothing (spike S1).
-    expect(paused).not.toEqual({ status: 'Paused', ...meta });
-    await call(name, 'Play');
+    // Without the anchor no player is left in the session once the element hands over, so
+    // MPRIS reaches nothing (spike S1).
     await new Promise((r) => setTimeout(r, 2_000));
-    expect((await engineState()).paused).toBe(true);
+    await player(name);
+    expect((await engineState()).paused).toBe(false);
     return;
   }
-  expect(paused).toEqual({ status: 'Paused', ...meta });
+  await expect.poll(async () => (await engineState()).paused).toBe(true);
+  await new Promise((r) => setTimeout(r, pauseMs));
+  expect(await player(name)).toEqual({ status: 'Paused', ...meta });
 
   await call(name, 'Play');
   await expect.poll(async () => (await engineState()).paused).toBe(false);
-  await buffer(true);
+  expect((await engineState()).deck).toBe('buffer');
   await expect.poll(() => player(name)).toEqual({ status: 'Playing', ...meta });
   await call(name, 'Pause');
   await expect.poll(async () => (await engineState()).paused).toBe(true);
-  await buffer(false);
   const log = readFileSync(join(userData, 'logs', 'main.log'), 'utf8');
   expect(log).toContain('[main] os media action pause playback.pause mpris');
   expect(log).toContain('[main] os media action play playback.play mpris');
