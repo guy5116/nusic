@@ -15,11 +15,12 @@ _Last updated: 2026-12-16_
   - 2.1 (tool manager) is done (ADR-090–099), and on main.
   - 2.2 (one URL to a playable file) is done (ADR-100–109), and on main.
   - 2.3 (job system and rate budget) is done (ADR-110–116), and on main.
-  - 2.4 (post-processing) is on main; its taglib-wasm tagger is built (ADR-120–129). Tags are written by the taglib-wasm tagger utility, and the tag round-trip criterion passes.
+  - 2.4 (post-processing) is done, with its taglib-wasm tagger (ADR-120–129), and on main. Tags are written by the taglib-wasm tagger utility, and the tag round-trip criterion passes.
   - 2.5 (import UX) is done (ADR-130–139), and on main.
   - 2.6 (Find music) is built (ADR-140–144). Next: 2.7, errors.
+- **Phase 4:** 4.2 (analysis and normalization) is built (ADR-230–238), ahead of order.
 - **Phase 6:** 6.1 (theme engine) is built (ADR-380–388), ahead of order (ADR-388).
-- **Parallel tracks:** the maintainer allowed anything that speeds things up. 4.1, 4.2 and 5.2 are being built alongside Phase 2; each merges only on green CI.
+- **Parallel tracks:** the maintainer allowed anything that speeds things up. 4.1 and 5.2 are being built alongside Phase 2; each merges only on green CI.
 
 ## Decisions for the maintainer
 
@@ -227,7 +228,7 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
     - **Scanner:** it no longer splits genres on ";" (ADR-128), and it skips `.nusic-tmp-*` files.
     - **Packaging:** the `.wasm` loads from inside app.asar, with no `asarUnpack` (ADR-129). CI's packaged run checks this with a tag write. The licence bundle ships taglib-wasm's LGPL text.
     - **Left for 4.6:** keeping an existing ID3 version (downloads get `tags.id3v2Version`, and MP3s lose ID3v1), undo snapshots, returning size and mtime, and deleting stale `.nusic-tmp-*` files.
-    - **Not verified:** Windows (asar load, fsync and rename retry) and the buffer-mode fallback for UNC paths, which is only simulated.
+    - **Windows:** CI's packaged E2E on Windows passes, including a download that writes tags with the `.wasm` inside app.asar. Not verified: the fsync and rename retry, and the buffer-mode fallback for UNC paths (only simulated).
   - **Moved to 2.5:** MusicBrainz, Cover Art Archive and chapter splitting (ADR-125).
   - **Verified:** 613 unit tests (10 skipped: 9 pending taglib-wasm, 1 as before); E2E 60 passed, 2 skipped. Phase review: no blockers; findings fixed or in ADRs. The import sheet screenshot was read.
   - **Not verified:**
@@ -254,6 +255,16 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
     - bidi marks in uploader names show as text, as for tags (sanitize.ts);
     - MusicBrainz's release lock is in memory, so a restart partway through a playlist can lose it.
   - **Not verified:** Windows; a real thumbnail in a card; YouTube Music albums against the real site (the `[local]` criterion).
+- **4.2, analysis and normalization** (ADR-230–238). Built ahead of order with the maintainer's leave.
+  - **Analyzer:** one ffmpeg run per track, at the lowest CPU priority, measures loudness (EBU R128 integrated), true peak, silence at the ends and waveform peaks. Main runs the managed ffmpeg and reads only its text output; there is no utility process yet (ADR-230). The magic-byte check runs before ffmpeg starts. Tags can't pose as ffmpeg's lines.
+  - **Queue (ADR-233, ADR-234):** the playing track and Up Next go first, then the newest added. It has its own workers, not the scheduler: half the cores by default. It pauses on battery and picks up after a restart. Downloads join through the library's change event. Progress shows in Diagnostics.
+  - **Normalization (ADR-236, ADR-238):** off, track, album or auto (the default). The target is −14 LUFS, peaks are held to −1 dBTP, and the boost is at most +12 dB. There's no settings page until 6.6.
+  - **Engine (ADR-237):** one `player.analysis` message before each load sets the gain. Skip-silence (4.1) reads the silence offsets from the same message. Under crossfade both decks share the one gain stage.
+  - **Database:** migration 0008 adds `analyzed_mtime`, `analysis_error` and a partial index for the backlog.
+  - **Measured (`[local]`):** 20,000 tracks in 357 s (56 tracks/s, 4 workers, a track playing), while other work ran on the machine. CPU during the run: main 3.4%, engine 0.2%, UI 0.2% of one core; afterwards, main 0.04%. Fixture tracks are a few seconds long; real 4-minute MP3s run at 1.3 tracks/s.
+  - **Outside 4.2:** a library scan now counts only its own writes, because analysis writes broke the no-op-rescan E2E.
+  - **Verified:** 768 unit tests after the rebase; E2E 61 passed before it.
+  - **Not verified:** Windows (idle priority; the symlink test is skipped there); log parsing with CI's Ubuntu ffmpeg 6.x, as only 9.1 was checked locally.
 - **2.6, Find music** (ADR-140–144).
   - **The view:** Find music in the sidebar, Ctrl+Shift+F or `find.open`. It searches only when you press Search or Enter.
   - **Search:** one yt-dlp process runs a query hinted toward YouTube's art tracks plus the plain query. That costs two YouTube tokens and two Network Activity rows (ADR-140).
@@ -289,7 +300,7 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
 
 ## In progress (exact next step)
 
-- Merge the stack `m2.4c-tagger` → `m6.1-themes` → `m2.6-find-music` into main once it's green on Ubuntu and Windows.
+- Merge the stack `m6.1-themes` → `m2.6-find-music` → `m4.2-analysis` into main once it's green on Ubuntu and Windows.
 
 ## Next up
 
@@ -306,6 +317,7 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
 | 0.6 | A physical media-key press on Hyprland controls playback (ADR-007) | Press play/pause and next on the keyboard |
 | 0.6 | On Windows, the permission spike shows labeled outputs, working `setSinkId` and no microphone access (ADR-011) | `node_modules/.bin/electron spikes/s7/main.cjs`, see `spikes/s7/README.md` |
 | 2.1 | The first-run consent and install flow reads clearly | Open Download tools, read each card, install yt-dlp |
+| 4.2 | Normalization by ear: a quiet and a loud track play at about the same level, with no clipping, in track and album mode | Play two tracks of different loudness; switch the normalization setting |
 | 2.6 | `[local]` Are the five live queries' results sensible? (listed under 2.6 above) | Search them in Find music |
 | 6.1 | The look of the built-in themes (Paper, Terminal, Vapor, Oxide, Follow System) | Pick each from the app menu's Theme submenu |
 | 2.4 | Tags written on Windows, in the packaged build: download one song, then check its tags and cover in another player (ADR-127, ADR-129) | Download from Import; open the file in Explorer's properties or another player |
@@ -336,6 +348,11 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
   - Elapsed time always shows; the right-hand time switches between length and time left (ADR-072).
 - Decision #4 (MP3 V0 default): VBR MP3 seeks are approximate (ADR-018). Opus or M4A seek exactly, if that matters to you.
 - ADR-029: the whole yt-dlp tree (148 files) is verified against its manifest before the first spawn in each session. It takes about 285 ms on this machine (ADR-083, ADR-098).
+- 4.2 choices to confirm:
+  - **ADR-230:** no analyzer utility process. Main runs ffmpeg and reads its text; ffmpeg itself does the decoding.
+  - **ADR-233:** analysis has its own worker pool instead of the scheduler.
+  - **ADR-238:** normalization defaults to `auto`.
+  - **ADR-236:** a hand-queued track gets its own album's gain under auto.
 - 2.6 choices to confirm:
   - **ADR-140:** a search costs two requests. Downloading a result costs a search, a look-up and a resolve.
   - **ADR-142:** results are cached in memory until 3.2's `match_cache`.
