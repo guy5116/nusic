@@ -106,15 +106,15 @@ test('the Songs grid exposes grid semantics and moves, extends and sorts from th
   await ui.keyboard.press('End');
   await expect(focusedRow(grid)).toHaveAttribute('aria-rowindex', String(TRACKS + 1));
   await ui.keyboard.press('PageUp');
-  const paged = Number(await rowIndex(focusedRow(grid)));
-  expect(paged).toBeLessThan(TRACKS + 1);
-  expect(paged).toBeGreaterThan(TRACKS - 40);
+  // Key presses land asynchronously: wait for focus to move before reading where it went.
+  await expect.poll(async () => Number(await rowIndex(focusedRow(grid)))).toBeLessThan(TRACKS + 1);
+  expect(Number(await rowIndex(focusedRow(grid)))).toBeGreaterThan(TRACKS - 40);
   await ui.keyboard.press('Control+Home');
   await expect(focusedRow(grid)).toHaveAttribute('aria-rowindex', '2');
   await ui.keyboard.press('PageDown');
-  expect(Number(await rowIndex(focusedRow(grid)))).toBeGreaterThan(4);
+  await expect.poll(async () => Number(await rowIndex(focusedRow(grid)))).toBeGreaterThan(4);
   await ui.keyboard.press('Shift+Home');
-  expect(await selectedRows(grid).count()).toBeGreaterThan(3);
+  await expect.poll(() => selectedRows(grid).count()).toBeGreaterThan(3);
 
   await ui.keyboard.press('Control+a');
   await expect(live).toHaveText(`${String(TRACKS)} songs selected`);
