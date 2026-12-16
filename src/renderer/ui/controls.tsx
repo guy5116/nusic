@@ -16,11 +16,15 @@ import {
   ModalOverlay,
   Popover,
   ProgressBar as AriaProgressBar,
+  RadioButton,
+  RadioField,
+  RadioGroup,
   Slider as AriaSlider,
   SliderThumb,
   SwitchButton,
   SwitchField,
   SliderTrack,
+  Text,
   TextField as AriaTextField,
   ToggleButton as AriaToggleButton,
   type ButtonProps,
@@ -73,6 +77,50 @@ export function Switch({
         {children}
       </SwitchButton>
     </SwitchField>
+  );
+}
+
+/** One of a few options side by side: a radio group drawn as segments. */
+export function Choice<T extends string>({
+  label,
+  value,
+  options,
+  onChange,
+  description,
+  ui,
+}: {
+  label: string;
+  value: T;
+  options: readonly { value: T; label: string }[];
+  onChange: (value: T) => void;
+  description?: string;
+  ui?: string;
+}): React.JSX.Element {
+  return (
+    <RadioGroup
+      value={value}
+      onChange={(v) => {
+        const picked = options.find((o) => o.value === v);
+        if (picked) onChange(picked.value);
+      }}
+      orientation="horizontal"
+      className={cls('choice')}
+      data-ui={ui}
+    >
+      <Label className={cls('label')}>{label}</Label>
+      <div className={cls('segments')}>
+        {options.map((o) => (
+          <RadioField key={o.value} value={o.value}>
+            <RadioButton className={cls('segment')}>{o.label}</RadioButton>
+          </RadioField>
+        ))}
+      </div>
+      {description && (
+        <Text slot="description" className={cls('choiceHint')}>
+          {description}
+        </Text>
+      )}
+    </RadioGroup>
   );
 }
 

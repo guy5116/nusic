@@ -8,6 +8,10 @@
   flex: 1;
 }
 
+.format {
+  margin-top: calc(var(--space-unit) * 5);
+}
+
 .notice {
   margin: calc(var(--space-unit) * 3) 0 calc(var(--space-unit) * 4);
   color: var(--text-2);

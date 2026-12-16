@@ -424,3 +424,47 @@
     transform: translateX(340%);
   }
 }
+
+/* Choice: a radio group drawn as segments */
+.choice {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--space-unit) * 1.5);
+}
+
+.segments {
+  display: inline-flex;
+  align-self: flex-start;
+  padding: 2px;
+  border-radius: var(--radius-1);
+  background: var(--surface-2);
+}
+
+.segment {
+  padding: calc(var(--space-unit) * 1.5) calc(var(--space-unit) * 3);
+  border-radius: var(--radius-1);
+  color: var(--text-1);
+  font-size: var(--font-size-sm);
+  cursor: default;
+  transition: background var(--dur-fast) var(--ease-out);
+}
+
+.segment[data-hovered] {
+  background: var(--surface-3);
+}
+
+.segment[data-selected] {
+  background: var(--accent);
+  color: var(--accent-contrast);
+}
+
+.segment[data-focus-visible] {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.choiceHint {
+  max-width: 60ch;
+  color: var(--text-2);
+  font-size: var(--font-size-sm);
+}

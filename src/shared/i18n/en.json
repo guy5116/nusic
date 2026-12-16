@@ -201,6 +201,14 @@
       "notice": "Nothing is contacted until you choose Download. One song per link for now.",
       "download": "Download",
       "cancel": "Close"
+    },
+    "format": {
+      "label": "Save as",
+      "v0": "MP3 V0",
+      "v2": "MP3 V2",
+      "320": "MP3 320 kbps",
+      "original": "Original",
+      "hint": "MP3 plays everywhere. Converting YouTube’s Opus or AAC to MP3 loses a little quality and takes more space; V2 is smaller, 320 kbps a constant rate. Original keeps the stream as it is."
     }
   },
   "error": {
