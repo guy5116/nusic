@@ -15,6 +15,7 @@ Things that behave differently per OS, plus packaging and CI. Items marked *(ver
 
 - Chromium's MediaSession integration is the MPRIS service (ADR-007, verified with Electron 45.7 on Hyprland). It registers `org.mpris.MediaPlayer2.chromium.instance<pid>` with `Identity` from `app.setName` (`Nusic`), and no `DesktopEntry`. It exposes metadata, art, position and transport. It does not expose Shuffle, LoopStatus or a writable Volume. `playerctl -p chromium` can also match a Chromium browser; the CLI is the precise way to script Nusic.
 - Media keys on Wayland arrive through the compositor or shell calling MPRIS, so they work whenever the MPRIS player is active. The engine's session anchor (architecture.md §7) keeps it active through pauses during buffer playback.
+- The MPRIS player appears at the first Play of a run: a restored, paused session has none, so media keys cannot resume it (ADR-074). Chromium writes the artwork to a private temp file (`/tmp/.org.chromium.Chromium.XXXXXX`, 0600) for `mpris:artUrl` and deletes it at quit.
 - Never pass `--disable-features=MediaSessionService` or `HardwareMediaKeyHandling`: either one removes the MPRIS player (and SMTC on Windows).
 
 **Tray, autostart, notifications**
