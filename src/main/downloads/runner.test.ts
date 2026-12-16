@@ -1,12 +1,12 @@
 // The runner against the fake yt-dlp (ADR-100), which replays captured output, and against the
 // real ffmpeg for tagging.
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { constants, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { fakeTree, testFfmpegDir } from '../../../tests/fixtures/fake-tools/install';
 import { toolEnv } from '../tools/env';
-import { downloadUrl, resolveUrl, TIMEOUTS, type Timeouts } from './runner';
+import { downloadUrl, resolveUrl, runTool, TIMEOUTS, type Timeouts } from './runner';
 import { downloadArgs, resolveArgs } from './ytdlp';
 
 const ffmpegDir = testFfmpegDir();
@@ -198,4 +198,18 @@ describe('downloads runner (fake yt-dlp)', () => {
       for (const pid of pids) expect(alive(pid)).toBe(false);
     });
   });
+});
+
+it('runs background work at the lowest CPU priority', async () => {
+  const lines: string[] = [];
+  const run = runTool(process.execPath, ['-e', "console.log(require('node:os').getPriority())"], {
+    cwd: tmpdir(),
+    env: { ...(process.env as Record<string, string>), ELECTRON_RUN_AS_NODE: '1' },
+    signal: new AbortController().signal,
+    totalMs: 20_000,
+    background: true,
+    onLine: (l) => lines.push(l),
+  });
+  expect((await run.done).code).toBe(0);
+  expect(lines).toEqual([String(constants.priority.PRIORITY_LOW)]);
 });

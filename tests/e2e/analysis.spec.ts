@@ -17,10 +17,14 @@ test('a folder is analyzed in the background and normalization sets the engine g
   const music = mkdtempSync(join(tmpdir(), 'nusic-e2e-music-'));
   await provideFfmpeg(userData);
   const quiet = new Float32Array(RATE * 2);
-  writeFileSync(
-    join(music, 'tone.wav'),
-    wav(new Float32Array([...quiet, ...sine(1000, 30, RATE, 2, AMP), ...quiet]), RATE, 2),
-  );
+  // A at −20 LUFS; B, half as loud, at −26 LUFS.
+  for (const [name, amp] of [
+    ['tone-a.wav', AMP],
+    ['tone-b.wav', AMP / 2],
+  ] as const) {
+    const pcm = new Float32Array([...quiet, ...sine(1000, 30, RATE, 2, amp), ...quiet]);
+    writeFileSync(join(music, name), wav(pcm, RATE, 2));
+  }
   const app = await launch({ userData });
   try {
     const ui = await uiWindow(app);
@@ -50,7 +54,7 @@ test('a folder is analyzed in the background and normalization sets the engine g
     await ui.evaluate(() => {
       location.hash = '#/diagnostics';
     });
-    await expect(ui.getByTestId('diagnostics.analysisDone')).toHaveText('1', { timeout: 30_000 });
+    await expect(ui.getByTestId('diagnostics.analysisDone')).toHaveText('2', { timeout: 30_000 });
     await expect(ui.getByTestId('diagnostics.analysisPending')).toHaveText('0');
     await expect(ui.getByTestId('diagnostics.analysisState')).toHaveText('Done');
 
@@ -58,17 +62,20 @@ test('a folder is analyzed in the background and normalization sets the engine g
       window.nusic.library.list({ source: { kind: 'all', sort: { by: 'title', desc: false } } }),
     );
     if (!list.ok) throw new Error(list.error.code);
-    const [trackId] = list.value.ids;
-    const play = await ui.evaluate(
-      (id) =>
-        window.nusic.commands.dispatch({
-          id: 'playback.playTrack',
-          args: { trackId: id ?? 0 },
-          origin: 'palette',
-        }),
-      trackId,
-    );
-    expect(play.ok).toBe(true);
+    const [a, b] = list.value.ids;
+    const play = async (id = 0): Promise<void> => {
+      const r = await ui.evaluate(
+        (trackId) =>
+          window.nusic.commands.dispatch({
+            id: 'playback.playTrack',
+            args: { trackId },
+            origin: 'palette',
+          }),
+        id,
+      );
+      expect(r.ok).toBe(true);
+    };
+    await play(a);
     const level = (): Promise<number> => engine.evaluate(() => window.nusicEngineDebug.level());
     await expect.poll(level, { timeout: 10_000 }).toBeGreaterThan(AMP * 0.9);
     expect(await level()).toBeLessThan(AMP * 1.1);
@@ -81,6 +88,11 @@ test('a folder is analyzed in the background and normalization sets the engine g
     await set('playback.targetLufs', -26);
     await expect.poll(level, { timeout: 5_000 }).toBeLessThan(AMP * 0.55);
     expect(await level()).toBeGreaterThan(AMP * 0.45);
+    // Loading B sets its own gain, 0 dB: it plays as loud as A does now, not 6 dB under.
+    await play(b);
+    await expect.poll(level, { timeout: 10_000 }).toBeLessThan(AMP * 0.1); // B's leading silence
+    await expect.poll(level, { timeout: 10_000 }).toBeGreaterThan(AMP * 0.45);
+    expect(await level()).toBeLessThan(AMP * 0.55);
   } finally {
     await app.close();
   }
