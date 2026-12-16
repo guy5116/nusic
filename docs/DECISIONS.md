@@ -849,3 +849,76 @@ Type-ahead: other printable keys add to a buffer that resets after 800 ms (the c
 - `net_log` gets one row per exchange, each retry and each redirect hop included: time, host, purpose, request body bytes, decoded response bytes and status (null when none arrived). Requests refused before sending leave no row, since nothing left the device; they are logged as warnings with host and purpose. The table keeps the newest 5,000 rows.
 
 **Consequences.** Network Activity shows every hop and retry honestly. Per-service politeness (MusicBrainz at 1 request/s, AcoustID at 3/s) belongs to each integration. The GitHub row in services.md lists `objects.githubusercontent.com`; 2.1 must confirm where release downloads redirect today (possibly `release-assets.githubusercontent.com`) and add any new host to services.md and the registry together, which `services.test.ts` enforces.
+
+## ADR-090 — GitHub release downloads redirect to release-assets.githubusercontent.com
+
+**Context.** ADR-087 asked 2.1 to confirm where GitHub release downloads redirect. services.md listed `objects.githubusercontent.com`. phase-2 §2.1 also names gyan.dev as the Windows ffmpeg alternative, which had no exact host.
+**Decision.** Checked in December 2026: `github.com/<repo>/releases/download/<tag>/<asset>` answers 302 to `release-assets.githubusercontent.com` for yt-dlp, yt-dlp-nightly-builds, FFmpeg-Builds and Deno; `objects.githubusercontent.com` no longer appears. The registry and services.md list `github.com`, `api.github.com` (latest-release lookups) and `release-assets.githubusercontent.com`, with purposes `tool-download` and `update-check`. gyan.dev is `www.gyan.dev` only, for the same two purposes, and its services.md row replaces the generic "ffmpeg builds" row.
+**Consequences.** If GitHub moves assets again, installs fail with a refused redirect (visible in Network Activity) until the registry and services.md change together; `services.test.ts` keeps them in step.
+
+## ADR-091 — A zip reader on the standard library
+
+**Context.** yt-dlp, Deno and the Windows ffmpeg builds ship as zip archives. Node has no zip reader, rule 8 asks before adding a dependency, and security.md demands safe extraction.
+**Decision.** `src/main/tools/zip.ts` reads the central directory and inflates entries with `node:zlib`. It refuses multi-disk and zip64 archives, trailing data, encryption, methods other than stored and deflate, symlinks and other special entries, names that are not printable ASCII, absolute paths, `..`, backslashes, drive letters, NTFS streams, Windows reserved names, case-insensitive duplicates, a local header that disagrees with the central directory, and a wrong CRC or size. Limits: 2,000 entries, 1 GiB in all, 512 MiB per file. Only entries the source maps to a target are written, each with `wx` so nothing is overwritten. Executable bits come from the Unix mode only.
+**Consequences.** No new dependency. Archives with non-ASCII names or zip64 are refused; none of today's sources use them. A source that starts to needs this reader extended.
+
+## ADR-092 — Tool sources, assets and sizes
+
+**Context.** phase-2 §2.1 names the projects but not assets, checksum formats or how "latest" is found.
+**Decision.**
+- The newest release comes from `api.github.com/repos/<repo>/releases/latest`; for FFmpeg-Builds, the newest of the last ten releases tagged `autobuild-*`, never the rolling `latest`. The tag must match `^[A-Za-z0-9][A-Za-z0-9._+-]{0,63}$`, and the download is the versioned `releases/download/<tag>/<asset>` URL.
+- yt-dlp: the platform's unpacked build (ytdlp-runner.md §7), checked against `SHA2-256SUMS`; stable from `yt-dlp/yt-dlp`, nightly from `yt-dlp/yt-dlp-nightly-builds`. Executable names were read from each archive's central directory.
+- Deno: `deno-<triple>.zip`, checked against its `.sha256sum`.
+- ffmpeg on Windows: yt-dlp's FFmpeg-Builds `win64`/`winarm64` **gpl-shared** build (about 92 MB against 206 MB static), checked against `checksums.sha256`. Only `bin/*.exe` and `bin/*.dll` are kept, minus `ffplay.exe`. The gyan.dev alternative is the essentials release build, its version from `/ffmpeg/builds/release-version`, checked against its `.sha256`, x64 only.
+- The checksum file is fetched first (256 KB cap). The archive's size cap is the source's known maximum. Displayed sizes are constants measured from the December 2026 releases.
+- "Deno is the largest download; say so": the page and the consent dialog name whichever managed tool is largest on this platform. On Linux that is Deno; on Windows it is ffmpeg.
+
+**Consequences.** Sizes drift as releases grow, so they read "about". The Windows sources are untested on Windows.
+
+## ADR-093 — Consent: a native dialog, and the Tools page as 2.1's first-run flow
+
+**Context.** phase-2 §2.1 asks the first run to explain each tool and install only on confirmation. security.md §7 wants consent screens no theme can restyle. Onboarding arrives in 7.6 and the import sheet is a placeholder until 2.5.
+**Decision.** Download tools (`#/tools`, in the app menu) explains each tool's purpose, source, license and size, and names the largest download. Installing asks in a native `dialog.showMessageBox` with the same facts and the checksum-only note. Consent is asked whenever no managed install exists, whatever the command (install, update or reinstall). Updating or reinstalling a tool already agreed to does not ask again, nor does opt-in auto-update. Offline mode refuses before the dialog. `tools.*` commands come from the palette, keybindings, menus and tray only, never from the CLI, deep links or the remote.
+**Consequences.** 2.5 should open Download tools when an import needs a missing tool, and 7.6's onboarding can link to it. The `[manual]` exit criterion reviews this page and the dialog.
+
+## ADR-094 — Install, update and rollback rules
+
+**Context.** The spec asks for install, update, verify and rollback with a daily notify-only check, without details.
+**Decision.**
+- Install: download into `tools/.staging/<uuid>` (wiped at startup), check the SHA-256 before unpacking, unpack, write the manifest, run each executable's version command, verify the tree again afterwards (ADR-029), then move it into `tools/<name>/<version>/`, pin it and switch `current.json`. Any failure leaves the active version untouched.
+- Reinstall installs the newest release; reinstalling the same version replaces its folder.
+- Rollback switches to the previous version and holds back the version rolled away from, so the check does not offer it again. A newer release clears the hold.
+- The update check runs a minute after launch and then hourly, acting at most once per 24 h (the page can force it). It looks only at managed installs, notifies once per new version and, with auto-update on, installs it. A failed auto-update notifies and keeps the current version.
+- Managed Deno and ffmpeg are verified at launch; yt-dlp's tree before each session's first spawn.
+
+**Consequences.** Two versions per tool stay on disk. An install in progress blocks a second one for the same tool (`TOOL_BUSY`).
+
+## ADR-095 — A chosen tool file is a hidden setting, set only through main's file dialog
+
+**Context.** Discovery takes a user-configured path (ADR-086). ADR-032 keeps file paths out of renderers, and the setting registry sends every value to the UI.
+**Decision.** `defineSetting` gains `hidden`. `tools.paths` is hidden: `settings.getAll` and `settings.changed` leave it out, and `settings.set` and `settings.reset` refuse it over IPC. Only `tools.choosePath` sets it, through main's native open dialog, after the file passes the ownership rule and reports a version. `tools.clearPath` removes it. The UI sees display paths from `tools.status` only.
+**Consequences.** A theme or a compromised renderer cannot point Nusic at a binary. A user whose ffmpeg sits in a folder they own (a build in their home folder, Homebrew on Apple Silicon) is refused, as ADR-086 already accepted.
+
+## ADR-096 — ffmpeg on Linux and macOS is the system's
+
+**Context.** phase-2 §2.1 recommends the distro package on Linux and says nothing about macOS, which is best-effort.
+**Decision.** Nusic does not install ffmpeg on Linux or macOS. On Linux the page reads `/etc/os-release` (`ID`, `ID_LIKE`) and shows the matching command: `pacman -S ffmpeg`, `apt install ffmpeg`, `dnf install ffmpeg-free` or `zypper install ffmpeg`, or a generic line.
+**Consequences.** On macOS, Homebrew's ffmpeg under `/opt/homebrew` is user-owned and refused by the ownership rule, so macOS has no usable ffmpeg yet. A managed macOS build or a Homebrew exception is the maintainer's call.
+
+## ADR-097 — Checksums only, no signatures
+
+**Context.** yt-dlp publishes `SHA2-256SUMS.sig`; checking it needs an OpenPGP library, which needs approval (phase-2 §2.1).
+**Decision.** No OpenPGP library. Every download is checked against the SHA-256 its project publishes in the same release, fetched over TLS from the same host. Download tools and Diagnostics both say "Signatures are not checked."
+**Consequences.** This catches corrupt or swapped downloads, not a compromised release. Signature checks for yt-dlp are the maintainer's decision.
+
+## ADR-098 — ADR-029 holds on Linux: running the unpacked yt-dlp leaves its tree intact
+
+**Context.** ADR-029 and ADR-085 asked 2.1 to confirm that a real run of the unpacked build does not change its own tree.
+**Decision.** `npm run test:net` installs yt-dlp 2026.12.12 (148 files) and Deno 2.9.9 into a temp userData, runs `--version` and `--help`, and verifies the tree again: unchanged. Measured on the dev machine (Linux x64): install yt-dlp 2.0 s, Deno 1.6 s; first tree verification 285 ms, again after running 280 ms; `yt-dlp --version` median 340 ms.
+**Consequences.** Windows is unconfirmed (the `[local]` criterion). If its build writes `__pycache__` or similar, the tree check will refuse it there.
+
+## ADR-099 — The yt-dlp flag contract test
+
+**Context.** Rule 9 and phase-2 want the runner's arguments checked against the pinned binary's `--help`, in CI without network.
+**Decision.** `src/main/tools/ytdlp-flags.ts` lists every flag ytdlp-runner.md uses. CI checks the list against `tests/fixtures/ytdlp-help.txt`, recorded from yt-dlp 2026.12.12. `npm run test:net` checks the live binary it just installed, and `NUSIC_RECORD_HELP=1` re-records the fixture. test:net drives the real tool manager and net client through a Node `fetch` transport with a generic User-Agent, since Electron's `net` is not available under Vitest; the host registry and redirect checks still apply.
+**Consequences.** The 2.2 runner must build its arguments from `YTDLP_FLAGS` so the contract covers them. Re-record the fixture when the pinned version moves.

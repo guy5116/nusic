@@ -150,7 +150,7 @@ Heuristic patterns; keep them in one module with tests built from captured outpu
   - Verify the zip against the same release's `SHA2-256SUMS`.
   - Extract it into `userData/tools/yt-dlp/<version>/`. Refuse absolute paths, `..` segments and symlink entries, and keep the executable bit.
   - Write a manifest of every extracted file: relative path, size and SHA-256.
-  - Run the executable at the archive root: `yt-dlp_linux` on Linux. Confirm the other names when implementing.
+  - Run the executable at the archive root: `yt-dlp_linux`, `yt-dlp_linux_aarch64`, `yt-dlp.exe` (Windows x64), `yt-dlp_arm64.exe` (Windows Arm) and `yt-dlp_macos`, read from each archive's central directory in the 2026.12.12 release (ADR-092).
 - Before the first spawn in each app session, verify the whole tree against the manifest, off the main thread: every listed file matches, and no unlisted file exists. On a mismatch, refuse to run and offer a reinstall. Diagnostics' "verify" runs the same check (security.md §3, ADR-029).
 - Not used:
   - The one-file executables (`yt-dlp_linux`, `yt-dlp.exe`, …). They extract about 85 MiB into `TMPDIR` on every start, start about 200 ms slower, and leave the extracted files behind when their process tree is killed.
