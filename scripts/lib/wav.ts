@@ -35,3 +35,14 @@ export function sine(
   }
   return out;
 }
+
+/** Deterministic white noise (a 32-bit LCG), the same on every machine. */
+export function noise(seconds: number, sampleRate = 44100, channels = 2, amp = 0.4): Float32Array {
+  const out = new Float32Array(Math.round(seconds * sampleRate) * channels);
+  let x = 0x2545f491;
+  for (let i = 0; i < out.length; i++) {
+    x = (Math.imul(x, 1664525) + 1013904223) >>> 0;
+    out[i] = amp * (x / 0x80000000 - 1);
+  }
+  return out;
+}

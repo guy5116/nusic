@@ -5,7 +5,7 @@ import { hostileTitles } from '../tests/fixtures/hostile';
 import { ffmpeg, hasEncoder, hasFfmpeg } from './lib/ffmpeg';
 import { id3v24 } from './lib/id3';
 import { writeSeekSet } from './lib/seek-set';
-import { sine, wav } from './lib/wav';
+import { noise, sine, wav } from './lib/wav';
 
 const root = join(import.meta.dirname, '../tests/fixtures/generated');
 const audio = join(root, 'audio');
@@ -17,6 +17,10 @@ mkdirSync(hostile, { recursive: true });
 
 // Pure-TS fixtures: always available, even without ffmpeg.
 writeFileSync(join(audio, 'tone-440.wav'), wav(sine(440, 2), 44100, 2));
+// Crossfades (4.1): a second tone, so each side of the fade is measurable on its own.
+writeFileSync(join(audio, 'tone-660.wav'), wav(sine(660, 4), 44100, 2));
+// The element → buffer handoff (4.1): 8 s of seeded white noise, which only lines up at one offset.
+writeFileSync(join(audio, 'noise-8s.wav'), wav(noise(8), 44100, 2));
 
 const missing: string[] = [];
 if (!hasFfmpeg()) {
@@ -149,6 +153,14 @@ if (!hasFfmpeg()) {
   split(['-c:a', 'pcm_s16le'], 'wav');
   if (hasEncoder('flac')) split(['-c:a', 'flac'], 'flac');
   if (hasEncoder('libmp3lame')) split(['-c:a', 'libmp3lame', '-q:a', '2'], 'mp3');
+  // 4.1's gapless criterion covers these too: AAC with an edit list (ffmpeg's default), Vorbis
+  // and Opus (pre-skip). Only files with gapless metadata are expected to join at 0.
+  if (hasEncoder('aac')) split(['-c:a', 'aac', '-b:a', '128k'], 'm4a');
+  else missing.push('gapless-*.m4a');
+  if (hasEncoder('libvorbis')) split(['-c:a', 'libvorbis', '-q:a', '5'], 'ogg');
+  else missing.push('gapless-*.ogg');
+  if (hasEncoder('libopus')) split(['-c:a', 'libopus', '-b:a', '128k'], 'opus');
+  else missing.push('gapless-*.opus');
 
   // Seek accuracy (ADR-018): the frequency-coded 180 s seek set.
   missing.push(...writeSeekSet(audio));
