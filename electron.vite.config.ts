@@ -28,6 +28,8 @@ export default defineConfig(({ command }) => ({
           scanner: r('src/utility/scanner.ts'),
           // The tagger utility process (ADR-009).
           tagger: r('src/utility/tagger.ts'),
+          // The parser utility: playlist files and pasted lists (ADR-150).
+          parser: r('src/utility/parser.ts'),
           // The worker that verifies managed tool trees (ADR-083).
           'tool-verify': r('src/main/tools/tree.ts'),
         },

@@ -2,6 +2,7 @@
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { hostileTitles } from '../tests/fixtures/hostile';
+import { writePlaylistFixtures } from '../tests/fixtures/playlists';
 import { ffmpeg, hasEncoder, hasFfmpeg } from './lib/ffmpeg';
 import { id3v24 } from './lib/id3';
 import { writeSeekSet } from './lib/seek-set';
@@ -10,8 +11,10 @@ import { noise, sine, wav } from './lib/wav';
 const root = join(import.meta.dirname, '../tests/fixtures/generated');
 const audio = join(root, 'audio');
 const hostile = join(root, 'hostile');
+const playlists = join(root, 'playlists');
 rmSync(audio, { recursive: true, force: true });
 rmSync(hostile, { recursive: true, force: true });
+rmSync(playlists, { recursive: true, force: true });
 mkdirSync(audio, { recursive: true });
 mkdirSync(hostile, { recursive: true });
 
@@ -198,5 +201,8 @@ hostileTitles.forEach((title, i) => {
   );
 });
 
+// Playlist files for the import adapters, one per format (phase-3 §3.1).
+writePlaylistFixtures(playlists);
+
 if (missing.length) console.warn(`gen:fixtures: encoders missing, skipped: ${missing.join(', ')}`);
-console.log(`gen:fixtures: wrote ${audio} and ${hostile}`);
+console.log(`gen:fixtures: wrote ${audio}, ${hostile} and ${playlists}`);
