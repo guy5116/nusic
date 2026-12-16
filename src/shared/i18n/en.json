@@ -95,8 +95,28 @@
       "desc": "Seconds of overlap between tracks. Off between tracks of the same album."
     },
     "namingTemplate": {
-      "label": "File naming",
-      "desc": "How downloaded files are named inside the managed folder."
+      "label": "File naming: album tracks",
+      "desc": "How downloaded songs from an album are named inside the managed folder."
+    },
+    "singlesTemplate": {
+      "label": "File naming: singles",
+      "desc": "How downloaded songs with no album are named inside the managed folder."
+    },
+    "id3v2Version": {
+      "label": "MP3 tag version",
+      "desc": "ID3v2.4 for new MP3 files. Choose 2.3 only for older players that can’t read 2.4."
+    },
+    "writeSource": {
+      "label": "Remember where downloads came from",
+      "desc": "Write the source link into each downloaded file’s tags."
+    },
+    "downloadFormat": {
+      "label": "Download format",
+      "desc": "MP3 plays everywhere. Converting YouTube’s Opus or AAC to MP3 loses a little quality and takes more space; Original keeps the stream as it is."
+    },
+    "mp3Quality": {
+      "label": "MP3 quality",
+      "desc": "V0 is the best variable bitrate. V2 is smaller; 320 kbps is a constant bitrate."
     },
     "volumeCap": {
       "label": "Volume limit",
@@ -185,6 +205,11 @@
   },
   "error": {
     "internal": "Something went wrong.",
+    "tags": {
+      "failed": "Couldn’t write the tags.",
+      "unsupported": "Tags can’t be written to this kind of file.",
+      "readonly": "This file can’t be changed."
+    },
     "ipc": {
       "forbidden": "That request is not allowed here.",
       "invalid": "That request was malformed."

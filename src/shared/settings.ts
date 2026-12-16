@@ -1,7 +1,8 @@
 // Settings registry (architecture.md §6). The settings UI is generated from this list.
 import { z } from 'zod';
-import { MAX_CONCURRENCY } from './downloads';
+import { DOWNLOAD_FORMATS, MAX_CONCURRENCY, MP3_QUALITIES } from './downloads';
 import { DEFAULT_COLUMNS, TrackColumnsSchema } from './library';
+import { DEFAULT_ALBUM_TEMPLATE, DEFAULT_SINGLES_TEMPLATE, parseTemplate } from './naming';
 import { ToolBinarySchema } from './tools';
 
 /** Album grid tile sizes in px (the size slider's range). */
@@ -27,6 +28,13 @@ export function defineSetting<const Id extends string, S extends z.ZodType>(
 ): SettingDef<Id, S> {
   return def;
 }
+
+/** A naming template that parses (naming.md §1); a broken one can never be saved. */
+const template = z
+  .string()
+  .min(1)
+  .max(500)
+  .refine((s) => parseTemplate(s) !== null);
 
 export const settingList = [
   defineSetting({
@@ -67,13 +75,44 @@ export const settingList = [
     descriptionKey: 'set.showRemainingTime.desc',
   }),
   defineSetting({
+    // naming.md §1. A track with an album; the optional segment drops a missing number (ADR-122).
     id: 'library.namingTemplate',
-    schema: z.string().min(1).max(500),
-    default: '{albumartist|artist}/{album}/{discprefix}{track:02} - {title}.{ext}',
+    schema: template,
+    default: DEFAULT_ALBUM_TEMPLATE,
     scope: 'library',
     category: 'library',
     labelKey: 'set.namingTemplate.label',
     descriptionKey: 'set.namingTemplate.desc',
+  }),
+  defineSetting({
+    // naming.md §1: a track with no album.
+    id: 'library.singlesTemplate',
+    schema: template,
+    default: DEFAULT_SINGLES_TEMPLATE,
+    scope: 'library',
+    category: 'library',
+    labelKey: 'set.singlesTemplate.label',
+    descriptionKey: 'set.singlesTemplate.desc',
+  }),
+  defineSetting({
+    // ID3v2 version for files Nusic creates and files with no ID3v2 tag (ADR-009).
+    id: 'tags.id3v2Version',
+    schema: z.union([z.literal(3), z.literal(4)]),
+    default: 4,
+    scope: 'library',
+    category: 'library',
+    labelKey: 'set.id3v2Version.label',
+    descriptionKey: 'set.id3v2Version.desc',
+  }),
+  defineSetting({
+    // The NUSIC_SOURCE tag: the link a download came from (phase-2 §2.4 step 6).
+    id: 'tags.writeSource',
+    schema: z.boolean(),
+    default: true,
+    scope: 'library',
+    category: 'library',
+    labelKey: 'set.writeSource.label',
+    descriptionKey: 'set.writeSource.desc',
   }),
   defineSetting({
     id: 'layout.trackColumns',
@@ -206,6 +245,26 @@ export const settingList = [
     category: 'downloads',
     labelKey: 'set.lookalikes.label',
     descriptionKey: 'set.lookalikes.desc',
+  }),
+  defineSetting({
+    // MP3, or the best stream as it is (phase-2 §2.4). Each job keeps the choice it was queued with.
+    id: 'downloads.format',
+    schema: z.enum(DOWNLOAD_FORMATS),
+    default: 'mp3',
+    scope: 'app',
+    category: 'downloads',
+    labelKey: 'set.downloadFormat.label',
+    descriptionKey: 'set.downloadFormat.desc',
+  }),
+  defineSetting({
+    // LAME VBR V0 or V2, or CBR 320 kbps, when converting to MP3.
+    id: 'downloads.mp3Quality',
+    schema: z.enum(MP3_QUALITIES),
+    default: 'v0',
+    scope: 'app',
+    category: 'downloads',
+    labelKey: 'set.mp3Quality.label',
+    descriptionKey: 'set.mp3Quality.desc',
   }),
   defineSetting({
     // The queue is paused (a command, or a full disk). Only main sets it, through the commands.

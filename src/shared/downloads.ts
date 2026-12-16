@@ -6,6 +6,13 @@ import { AppErrorSchema } from './result';
 
 /** The most downloads at once, per site and across all sites (phase-2 §2.3). */
 export const MAX_CONCURRENCY = 4;
+/** What a download is saved as (phase-2 §2.4): MP3, or the best stream without re-encoding. */
+export const DOWNLOAD_FORMATS = ['mp3', 'original'] as const;
+export type DownloadFormat = (typeof DOWNLOAD_FORMATS)[number];
+/** LAME VBR V0 and V2, or CBR 320 kbps. */
+export const MP3_QUALITIES = ['v0', 'v2', '320'] as const;
+export type Mp3Quality = (typeof MP3_QUALITIES)[number];
+
 /** Log lines kept per job for the history's excerpt. */
 export const LOG_KEPT = 20;
 
