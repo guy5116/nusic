@@ -48,6 +48,41 @@ describe('imageSize', () => {
     expect(imageSize(vp8x)).toEqual({ width: 10000, height: 10000 });
   });
 
+  it('sizes a GIF by its first frame when that overflows a small logical screen', () => {
+    const u16 = (n: number): number[] => [n & 0xff, n >> 8];
+    const gif = new Uint8Array([
+      ...Buffer.from('GIF89a', 'latin1'),
+      ...u16(16),
+      ...u16(16),
+      0x80,
+      0,
+      0, // 16x16 screen with a 2-entry global color table
+      0,
+      0,
+      0,
+      255,
+      255,
+      255,
+      0x21,
+      0xf9,
+      4,
+      0,
+      0,
+      0,
+      0,
+      0, // graphic control extension
+      0x2c,
+      ...u16(5),
+      ...u16(0),
+      ...u16(12000),
+      ...u16(10),
+      0, // frame at x=5, 12000x10
+    ]);
+    expect(imageSize(gif)).toEqual({ width: 12005, height: 16 });
+    // No frame at all: nothing to decode.
+    expect(imageSize(gif.subarray(0, 25))).toBeNull();
+  });
+
   it('never throws and never reports a zero or negative side on random bytes', () => {
     const heads = [[0x89, 0x50, 0x4e, 0x47], [0xff, 0xd8], [0x47, 0x49, 0x46, 0x38], []];
     fc.assert(

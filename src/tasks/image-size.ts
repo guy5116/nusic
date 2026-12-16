@@ -17,7 +17,7 @@ export function imageSize(b: Uint8Array): Size | null {
 
   if (b[0] === 0x89 && ascii(1, 'PNG') && ascii(12, 'IHDR') && has(16, 8))
     return size(view.getUint32(16), view.getUint32(20));
-  if (ascii(0, 'GIF8') && has(6, 4)) return size(view.getUint16(6, true), view.getUint16(8, true));
+  if (ascii(0, 'GIF8') && has(6, 7)) return gifSize(b, view, has, size);
   if (ascii(0, 'RIFF') && ascii(8, 'WEBP')) {
     if (ascii(12, 'VP8 ') && has(26, 4) && b[23] === 0x9d && b[24] === 0x01 && b[25] === 0x2a)
       return size(view.getUint16(26, true) & 0x3fff, view.getUint16(28, true) & 0x3fff);
@@ -32,6 +32,39 @@ export function imageSize(b: Uint8Array): Size | null {
     return null;
   }
   if (b[0] === 0xff && b[1] === 0xd8) return jpegSize(b, view, has, size);
+  return null;
+}
+
+/**
+ * The larger of the logical screen and the first frame: a decoder grows the canvas to fit a
+ * first frame that overflows the screen, so a small screen can hide a huge frame.
+ */
+function gifSize(
+  b: Uint8Array,
+  view: DataView,
+  has: (o: number, n: number) => boolean,
+  size: (w: number, h: number) => Size | null,
+): Size | null {
+  const flags = b[10] ?? 0;
+  let i = 13 + (flags & 0x80 ? 3 << ((flags & 7) + 1) : 0);
+  while (has(i, 1)) {
+    if (b[i] === 0x2c) {
+      if (!has(i, 9)) return null;
+      const width = Math.max(
+        view.getUint16(6, true),
+        view.getUint16(i + 1, true) + view.getUint16(i + 5, true),
+      );
+      const height = Math.max(
+        view.getUint16(8, true),
+        view.getUint16(i + 3, true) + view.getUint16(i + 7, true),
+      );
+      return size(width, height);
+    }
+    if (b[i] !== 0x21) return null; // trailer or junk before any frame
+    i += 2; // introducer and label, then sub-blocks until a zero length
+    while (has(i, 1) && b[i] !== 0) i += (b[i] ?? 0) + 1;
+    i++;
+  }
   return null;
 }
 
