@@ -156,7 +156,11 @@ export function Settings({ focus }: { focus?: string }): React.JSX.Element {
     if (!focus) return;
     const row = view.current?.querySelector<HTMLElement>(`[data-setting="${CSS.escape(focus)}"]`);
     row?.scrollIntoView({ block: 'center' });
-    row?.querySelector<HTMLElement>('input, button, textarea, [tabindex="0"]')?.focus();
+    // A field before its buttons: a number field's steppers come first and take no focus.
+    (
+      row?.querySelector<HTMLElement>('input, textarea') ??
+      row?.querySelector<HTMLElement>('button, [tabindex="0"]')
+    )?.focus();
   }, [focus]);
   return (
     <div ref={view} className={styles.view} data-ui="settings-view">

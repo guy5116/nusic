@@ -17,7 +17,7 @@ import { Dialog, Modal, ModalOverlay } from 'react-aria-components';
 import { create } from 'zustand';
 import { commandList } from '../../shared/commands';
 import { canCancel } from '../../shared/downloads';
-import { fuzzy } from '../../shared/fuzzy';
+import { contains, fuzzy } from '../../shared/fuzzy';
 import { hasKey, t } from '../../shared/i18n';
 import { whenHolds, type Binding, type KeyContext } from '../../shared/keymap';
 import type { SearchResult } from '../../shared/library';
@@ -41,7 +41,7 @@ export interface Entry {
   key: string;
   kind: EntryKind;
   title: string;
-  /** Searched too, at half weight, and shown beside the title. */
+  /** Searched too, word for word, and shown beside the title (not for settings). */
   detail?: string;
   shortcut?: string;
   run: () => void;
@@ -57,6 +57,8 @@ const usePalette = create<{ opener: Opener | null }>()(() => ({ opener: null }))
 
 /** Song results the library search returns are ranked among the rest at this score (ADR-325). */
 const LIBRARY_SCORE = 60;
+/** An entry found by its description, not its title. */
+const DETAIL_SCORE = 30;
 const KIND_ORDER: readonly EntryKind[] = [
   'command',
   'setting',
@@ -220,8 +222,9 @@ export function rank(entries: readonly Entry[], query: string): Ranked[] {
       out.push({ entry, score: m.score, positions: m.positions });
       continue;
     }
-    const d = entry.detail === undefined ? null : fuzzy(query, entry.detail);
-    if (d) out.push({ entry, score: d.score / 2, positions: [] });
+    // A description matches only word for word: letters scattered over a sentence say nothing.
+    if (entry.detail !== undefined && contains(query, entry.detail))
+      out.push({ entry, score: DETAIL_SCORE, positions: [] });
   }
   const kind = (r: Ranked): number => KIND_ORDER.indexOf(r.entry.kind);
   return out.sort((a, b) => b.score - a.score || kind(a) - kind(b));

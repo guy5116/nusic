@@ -62,6 +62,8 @@ const LIST_KEYS = new Set(
     'end',
     'ctrl+home',
     'ctrl+end',
+    'ctrl+shift+home',
+    'ctrl+shift+end',
     'enter',
     'escape',
     'ctrl+a',

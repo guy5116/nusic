@@ -96,3 +96,11 @@ export function fuzzy(query: string, text: string): FuzzyMatch | null {
   }
   return { score, positions: [...positions].sort((a, b) => a - b) };
 }
+
+/** Every word of the query appears as it is in the text, case and accents aside. */
+export function contains(query: string, text: string): boolean {
+  const folded = Array.from(text).map(fold).join('');
+  return fold(query)
+    .split(/\s+/)
+    .every((w) => folded.includes(w));
+}

@@ -1,6 +1,6 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { fuzzy } from './fuzzy';
+import { contains, fuzzy } from './fuzzy';
 
 const best = (query: string, texts: string[]): string[] =>
   texts
@@ -35,6 +35,12 @@ describe('fuzzy', () => {
     ]);
     expect(best('shf', ['Shuffle on / off', 'Show / hide Up Next'])[0]).toBe('Shuffle on / off');
     expect(best('cf', ['Crossfade', 'Clear folder'])).toEqual(['Clear folder', 'Crossfade']);
+  });
+
+  it('finds whole words in descriptions', () => {
+    expect(contains('overlap', 'Seconds of overlap between tracks.')).toBe(true);
+    expect(contains('Ovérlap SECONDS', 'Seconds of overlap between tracks.')).toBe(true);
+    expect(contains('cross', 'Which columns the song lists show')).toBe(false);
   });
 
   it('marks code points, so non-Latin and astral text highlight correctly', () => {
