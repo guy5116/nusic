@@ -24,7 +24,9 @@ const wanted = new Set<number>();
 let scheduled = false;
 let generation = 0;
 
-window.nusic.on('library.changed', () => {
+window.nusic.on('library.changed', ({ kinds }) => {
+  // Playlist edits change no track rows (stores/playlists.ts reloads playlists).
+  if (kinds.every((k) => k === 'playlists')) return;
   generation++;
   cache.clear();
   inflight.clear();
@@ -55,9 +57,10 @@ function schedule(): void {
   queueMicrotask(() => void flush());
 }
 
-/** Fetches rows not cached yet; `rowOf` returns them once they arrive. */
+/** Fetches rows not cached yet; `rowOf` returns them once they arrive. 0 (no track) is skipped. */
 export function ensureRows(ids: readonly number[]): void {
-  for (const id of ids) if (!cache.has(id) && !inflight.has(id) && !unknown.has(id)) wanted.add(id);
+  for (const id of ids)
+    if (id > 0 && !cache.has(id) && !inflight.has(id) && !unknown.has(id)) wanted.add(id);
   if (wanted.size > 0) schedule();
 }
 

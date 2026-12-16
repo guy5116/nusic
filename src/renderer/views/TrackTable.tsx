@@ -2,8 +2,10 @@
 // grid, roving focus, keys and multi-select are written here. Following spike S6's rules: column
 // widths are px (resolved in JS), the row height is one token, rows are memoized and hold no
 // hooks or handlers (clicks, menus and native drags are delegated to the row group), and
-// selection and focus are track IDs. Columns sort, resize, reorder and hide; their state is the
-// `layout.trackColumns` setting. Rows are fetched by ID for what is on screen (ADR-060).
+// selection and focus are row keys: track IDs, or a playlist's item IDs, since a playlist may hold a
+// track twice. Columns sort, resize, reorder and hide; their state is the `layout.trackColumns`
+// setting. Rows are fetched by ID for what is on screen (ADR-060). A playlist's table also
+// reorders by drag and Alt+↑/↓, removes with Delete, and takes tracks dropped on it (ADR-076).
 import { SpeakerHighIcon } from '@phosphor-icons/react';
 import { defaultRangeExtractor, useVirtualizer } from '@tanstack/react-virtual';
 import {
@@ -20,6 +22,7 @@ import {
   type PointerEvent,
   type SyntheticEvent,
 } from 'react';
+import { isTextDropItem, useDrop } from 'react-aria-components';
 import { i18n, t } from '../../shared/i18n';
 import {
   COLUMN_MIN_WIDTH,
@@ -36,7 +39,15 @@ import { usePlayer } from '../stores/player';
 import { setSetting, useSetting } from '../stores/settings';
 import { openContextMenu, pointIn, type MenuEntry } from '../ui/ContextMenu';
 import { useScrollElement, useScrollMargin } from '../ui/scroll';
-import { addToQueue, playList, playNext, setTrackDrag, trackMenu } from './actions';
+import {
+  addToQueue,
+  parseTrackIds,
+  playList,
+  playNext,
+  setTrackDrag,
+  trackMenu,
+  TRACK_IDS_TYPE,
+} from './actions';
 import {
   actionTarget,
   noSelection,
@@ -56,6 +67,8 @@ const TYPE_AHEAD_MS = 800;
 const FIND_BY = ['title', 'artist', 'album'] as const;
 const findBy = (c: ColumnId): c is (typeof FIND_BY)[number] =>
   (FIND_BY as readonly ColumnId[]).includes(c);
+/** Rows of a playlist dragged within it carry their item IDs. */
+const ITEM_KEYS_TYPE = 'application/x-nusic-playlist-items';
 
 /** A list's fixed row height from its token (any length, `calc` included), read on mount. */
 export function rowHeight(token = '--row-height'): number {
@@ -70,6 +83,23 @@ export function rowHeight(token = '--row-height'): number {
 }
 
 const dateFormat = new Intl.DateTimeFormat(i18n.language, { dateStyle: 'medium' });
+
+/** A playlist row whose track is no longer in the library (track ID 0). */
+const ghost: TrackRow = {
+  id: 1,
+  title: t('playlist.unavailable'),
+  artist: '',
+  artistId: null,
+  album: '',
+  albumId: null,
+  year: null,
+  genre: '',
+  trackNo: null,
+  discNo: null,
+  durationMs: null,
+  plays: 0,
+  addedAt: 0,
+};
 
 function cellText(r: TrackRow, c: ColumnId): string {
   switch (c) {
@@ -109,8 +139,27 @@ function rowIndex(e: SyntheticEvent): number | null {
   return el ? Number(el.dataset.index) : null;
 }
 
+/** Where dropped or moved rows go. */
+export interface RowTarget {
+  key: number;
+  position: 'before' | 'after';
+}
+
+/** A playlist's edits, by row key (item ID). */
+export interface TableEdit {
+  move: (keys: number[], target: RowTarget) => void;
+  remove: (keys: number[]) => void;
+  /** Tracks dropped from another list: at the drop line, or at the end. */
+  add: (trackIds: number[], at: RowTarget | null) => void;
+}
+
 export interface TrackTableProps {
+  /** One track per row; 0 for a playlist item whose track is gone. */
   ids: readonly number[];
+  /** Row identities when a track can appear twice (a playlist's item IDs); else `ids`. */
+  keys?: readonly number[];
+  /** Makes the rows a playlist's: reorderable, removable, a drop target. */
+  edit?: TableEdit;
   /** Accessible name of the grid. */
   label: string;
   /** The queue context when a row is played. */
@@ -123,6 +172,8 @@ export interface TrackTableProps {
 
 export function TrackTable({
   ids,
+  keys,
+  edit,
   label,
   source,
   sortable = false,
@@ -143,10 +194,18 @@ export function TrackTable({
   const descId = useId();
 
   const [sel, setSel] = useState<Selection>(noSelection);
-  const [focusId, setFocusId] = useState<number | null>(null);
+  const [focusKey, setFocusKey] = useState<number | null>(null);
   const [announcement, setAnnouncement] = useState('');
+  const [line, setLine] = useState<RowTarget | null>(null);
   const count = ids.length;
-  const found = focusId === null ? -1 : ids.indexOf(focusId);
+  const rowKeys = keys ?? ids;
+  const keyIndex = useMemo(() => (keys ? new Map(keys.map((k, i) => [k, i])) : null), [keys]);
+  const indexOf = (key: number): number =>
+    keyIndex ? (keyIndex.get(key) ?? -1) : ids.indexOf(key);
+  /** The tracks of these rows (rows without a track have none). */
+  const tracksOf = (ks: readonly number[]): number[] =>
+    keyIndex ? ks.map((k) => ids[keyIndex.get(k) ?? -1] ?? 0).filter((id) => id > 0) : [...ks];
+  const found = focusKey === null ? -1 : indexOf(focusKey);
   const focus = found >= 0 ? found : 0; // the row that is the tab stop
 
   const grid = useRef<HTMLDivElement>(null);
@@ -199,7 +258,7 @@ export function TrackTable({
     ensureRows(visibleKey === '' ? [] : visibleKey.split(',').map(Number));
   }, [visibleKey, version]);
 
-  // Keyboard moves focus to the new row once it is mounted.
+  // Keyboard moves focus to the new row once it is mounted (after a move, where it went).
   const keyboard = useRef(false);
   useLayoutEffect(() => {
     if (!keyboard.current) return;
@@ -207,6 +266,7 @@ export function TrackTable({
     grid.current
       ?.querySelector<HTMLElement>(`[data-index="${String(focus)}"]`)
       ?.focus({ preventScroll: true });
+    v.scrollToIndex(focus, { align: 'auto' });
   });
 
   const changeSelection = (next: Selection): void => {
@@ -214,10 +274,10 @@ export function TrackTable({
     if (next.keys.size > 1) setAnnouncement(t('table.selected', { count: next.keys.size }));
   };
   const focusRow = (index: number): void => {
-    const id = ids[index];
-    if (id === undefined) return;
+    const key = rowKeys[index];
+    if (key === undefined) return;
     keyboard.current = true;
-    setFocusId(id);
+    setFocusKey(key);
     v.scrollToIndex(index, { align: 'auto' });
   };
   // Type-ahead (ADR-066): jumps to the first row whose sort column (the title in lists without
@@ -228,42 +288,83 @@ export function TrackTable({
     const text = (now - typed.current.at < TYPE_AHEAD_MS ? typed.current.text : '') + key;
     typed.current = { text, at: now };
     const by = sortable && findBy(settings.sort.by) ? settings.sort.by : 'title';
-    void window.nusic.library.find({ ids: [...ids], by, text }).then((r) => {
+    const known = ids.filter((id) => id > 0);
+    void window.nusic.library.find({ ids: known, by, text }).then((r) => {
       if (!r.ok || r.value.id === null || typed.current.text !== text) return;
       const i = ids.indexOf(r.value.id);
       if (i < 0) return;
-      changeSelection(select(sel, ids, i, 'replace'));
+      changeSelection(select(sel, rowKeys, i, 'replace'));
       focusRow(i);
     });
   };
   const play = (index: number, origin: 'menu' | 'keybinding' = 'menu'): void => {
     playList(source, ids, index, origin);
   };
+  /** Moves rows one place, past the row above or below `index` (Alt+↑/↓, the menu). */
+  const shift = (moving: number[], index: number, by: -1 | 1): void => {
+    const neighbor = rowKeys[index + by];
+    if (!edit || moving.length === 0 || neighbor === undefined || moving.includes(neighbor)) return;
+    edit.move(moving, { key: neighbor, position: by < 0 ? 'before' : 'after' });
+    keyboard.current = true;
+  };
+  const remove = (ks: number[]): void => {
+    if (!edit || ks.length === 0) return;
+    edit.remove(ks);
+    changeSelection(noSelection);
+  };
   const openMenu = (index: number, at: { x: number; y: number }): void => {
-    const id = ids[index];
-    if (id === undefined) return;
-    const next = sel.keys.has(id) ? sel : select(sel, ids, index, 'replace');
+    const key = rowKeys[index];
+    if (key === undefined) return;
+    const next = sel.keys.has(key) ? sel : select(sel, rowKeys, index, 'replace');
     changeSelection(next);
-    setFocusId(id);
-    const target = actionTarget(next, ids, index);
+    setFocusKey(key);
+    const targetKeys = actionTarget(next, rowKeys, index);
+    const target = tracksOf(targetKeys);
     const entries = trackMenu(
       target,
       () => {
-        if (target.length === 1) play(index);
+        if (targetKeys.length === 1) play(index);
         else playList({ kind: 'tracks', name: '' }, target, 0);
       },
-      target.length === 1 ? rowOf(id) : undefined,
+      targetKeys.length === 1 && target[0] !== undefined ? rowOf(target[0]) : undefined,
     );
+    if (edit)
+      entries.push(
+        'separator',
+        {
+          id: 'up',
+          label: t('menu.moveUp'),
+          disabled: index === 0,
+          run: () => {
+            shift(targetKeys, index, -1);
+          },
+        },
+        {
+          id: 'down',
+          label: t('menu.moveDown'),
+          disabled: index >= count - 1,
+          run: () => {
+            shift(targetKeys, index, 1);
+          },
+        },
+        {
+          id: 'remove',
+          label: t('playlist.remove'),
+          run: () => {
+            remove(targetKeys);
+          },
+        },
+      );
     openContextMenu(at, t('table.trackMenu'), entries);
   };
 
   const onClick = (e: MouseEvent): void => {
     const i = rowIndex(e);
-    const id = i === null ? undefined : ids[i];
-    if (i === null || id === undefined) return;
+    const key = i === null ? undefined : rowKeys[i];
+    if (i === null || key === undefined) return;
     const mode = e.shiftKey ? 'extend' : e.ctrlKey || e.metaKey ? 'toggle' : 'replace';
-    changeSelection(select(sel, ids, i, mode));
-    setFocusId(id);
+    changeSelection(select(sel, rowKeys, i, mode));
+    setFocusKey(key);
   };
 
   const onKeyDown = (e: KeyboardEvent): void => {
@@ -276,11 +377,18 @@ export function TrackTable({
       const i = Math.max(0, Math.min(count - 1, to));
       if (e.shiftKey) {
         // A first Shift+move anchors at the row that had focus.
-        const base = sel.anchor === null ? { ...sel, anchor: ids[f] ?? null } : sel;
-        changeSelection(select(base, ids, i, 'extend'));
-      } else if (!mod) changeSelection(select(sel, ids, i, 'replace'));
+        const base = sel.anchor === null ? { ...sel, anchor: rowKeys[f] ?? null } : sel;
+        changeSelection(select(base, rowKeys, i, 'extend'));
+      } else if (!mod) changeSelection(select(sel, rowKeys, i, 'replace'));
       focusRow(i);
     };
+    // A playlist: Alt+↑/↓ moves the rows (the keyboard route for dragging), Delete removes them.
+    if (edit && e.altKey && !mod && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
+      shift(actionTarget(sel, rowKeys, f), f, e.key === 'ArrowUp' ? -1 : 1);
+      e.preventDefault();
+      e.stopPropagation();
+      return;
+    }
     // Printable keys type ahead. Space, `/` and Q keep their bindings unless typing is under way.
     const typing = performance.now() - typed.current.at < TYPE_AHEAD_MS;
     if (e.key.length === 1 && !mod && !e.altKey && (typing || !' /qQ'.includes(e.key))) {
@@ -315,12 +423,16 @@ export function TrackTable({
         break;
       case ' ':
         if (!mod) return; // Space alone is play/pause (keybindings.md)
-        changeSelection(select(sel, ids, f, 'toggle'));
+        changeSelection(select(sel, rowKeys, f, 'toggle'));
         break;
       case 'a':
       case 'A':
         if (!mod) return;
-        changeSelection(selectAll(sel, ids));
+        changeSelection(selectAll(sel, rowKeys));
+        break;
+      case 'Delete':
+        if (!edit || sel.keys.size === 0) return;
+        remove(selectedIds(sel, rowKeys));
         break;
       case 'Escape':
         if (sel.keys.size === 0) return;
@@ -331,8 +443,8 @@ export function TrackTable({
       case 'q':
       case 'Q':
         if (mod || e.altKey || sel.keys.size === 0) return;
-        if (e.shiftKey) playNext(selectedIds(sel, ids), 'keybinding');
-        else addToQueue(selectedIds(sel, ids), 'keybinding');
+        if (e.shiftKey) playNext(tracksOf(selectedIds(sel, rowKeys)), 'keybinding');
+        else addToQueue(tracksOf(selectedIds(sel, rowKeys)), 'keybinding');
         break;
       case 'ContextMenu':
       case 'F10': {
@@ -347,6 +459,49 @@ export function TrackTable({
     e.preventDefault();
     e.stopPropagation();
   };
+
+  /** The row under a drop point (relative to the grid), and which half of it. */
+  const lineAt = (x: number, y: number): RowTarget | null => {
+    const g = grid.current;
+    if (!g) return null;
+    const r = g.getBoundingClientRect();
+    const row = document
+      .elementFromPoint(r.left + x, r.top + y)
+      ?.closest<HTMLElement>('[role="row"][data-index]');
+    const key = row && g.contains(row) ? rowKeys[Number(row.dataset.index)] : undefined;
+    if (!row || key === undefined) return null;
+    const box = row.getBoundingClientRect();
+    return { key, position: r.top + y < box.top + box.height / 2 ? 'before' : 'after' };
+  };
+  // A playlist's rows are one drop target: its own rows move, tracks from elsewhere are added.
+  const { dropProps } = useDrop({
+    ref: grid,
+    isDisabled: !edit,
+    getDropOperation: (types) =>
+      types.has(ITEM_KEYS_TYPE) ? 'move' : types.has(TRACK_IDS_TYPE) ? 'copy' : 'cancel',
+    onDropMove: (e) => {
+      setLine(lineAt(e.x, e.y));
+    },
+    onDropExit: () => {
+      setLine(null);
+    },
+    onDrop: (e) => {
+      const at = lineAt(e.x, e.y);
+      setLine(null);
+      const item = e.items.find(isTextDropItem);
+      if (!item || !edit) return;
+      if (item.types.has(ITEM_KEYS_TYPE)) {
+        void item.getText(ITEM_KEYS_TYPE).then((text) => {
+          const moving = parseTrackIds(text); // item IDs, read the same way
+          if (at && !moving.includes(at.key)) edit.move(moving, at);
+        });
+      } else if (item.types.has(TRACK_IDS_TYPE)) {
+        void item.getText(TRACK_IDS_TYPE).then((text) => {
+          edit.add(parseTrackIds(text), at);
+        });
+      }
+    },
+  });
 
   const sortState =
     sortable && columns.includes(settings.sort.by)
@@ -369,6 +524,7 @@ export function TrackTable({
         data-ui="track-table"
         style={{ '--cols': template } as CSSProperties}
         onKeyDown={onKeyDown}
+        {...(edit ? dropProps : {})}
       >
         <Header
           rowRef={headerRow}
@@ -397,22 +553,30 @@ export function TrackTable({
           }}
           onDragStart={(e) => {
             const i = rowIndex(e);
-            if (i !== null) setTrackDrag(e.dataTransfer, actionTarget(sel, ids, i));
+            if (i === null) return;
+            const dragged = actionTarget(sel, rowKeys, i);
+            setTrackDrag(e.dataTransfer, tracksOf(dragged));
+            if (edit) {
+              e.dataTransfer.setData(ITEM_KEYS_TYPE, JSON.stringify(dragged));
+              e.dataTransfer.effectAllowed = 'copyMove';
+            }
           }}
         >
           {items.map((it) => {
             const id = ids[it.index];
-            if (id === undefined) return null;
+            const key = rowKeys[it.index];
+            if (id === undefined || key === undefined) return null;
             return (
               <Row
-                key={id}
+                key={key}
                 index={it.index}
                 top={it.start - margin}
-                row={rowOf(id)}
+                row={id > 0 ? rowOf(id) : ghost}
                 columns={columns}
-                selected={sel.keys.has(id)}
+                selected={sel.keys.has(key)}
                 focused={focus === it.index}
                 current={current === id}
+                drop={line?.key === key ? line.position : null}
               />
             );
           })}
@@ -439,6 +603,8 @@ interface RowProps {
   selected: boolean;
   focused: boolean;
   current: boolean;
+  /** A drop line above or below the row while rows are dragged over it. */
+  drop: 'before' | 'after' | null;
 }
 
 const Row = memo(function Row({
@@ -449,6 +615,7 @@ const Row = memo(function Row({
   selected,
   focused,
   current,
+  drop,
 }: RowProps): React.JSX.Element {
   return (
     <div
@@ -461,6 +628,8 @@ const Row = memo(function Row({
       data-ui="track-row"
       data-state={selected ? 'selected' : 'idle'}
       data-current={current || undefined}
+      data-drop={drop ?? undefined}
+      data-missing={row === ghost || undefined}
       className={cls('row', 'grid')}
       style={{ transform: `translateY(${String(top)}px)` }}
     >

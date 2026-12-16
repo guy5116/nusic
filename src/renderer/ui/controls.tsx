@@ -5,6 +5,8 @@ import {
   Button as AriaButton,
   Dialog as AriaDialog,
   Heading,
+  Input,
+  Label,
   ListBox,
   ListBoxItem,
   Menu,
@@ -17,6 +19,7 @@ import {
   Slider as AriaSlider,
   SliderThumb,
   SliderTrack,
+  TextField as AriaTextField,
   ToggleButton as AriaToggleButton,
   type ButtonProps,
   type Key,
@@ -24,6 +27,7 @@ import {
   type ListBoxProps,
   type MenuItemProps,
   type SliderProps,
+  type TextFieldProps,
   type ToggleButtonProps,
 } from 'react-aria-components';
 import styles from './controls.module.css';
@@ -172,4 +176,21 @@ export function List<T extends object>(
 
 export function ListItem(props: Omit<ListBoxItemProps, 'className'>): React.JSX.Element {
   return <ListBoxItem {...props} className={cls('listItem')} />;
+}
+
+/** A labelled one-line text field. */
+export function TextField({
+  label,
+  placeholder,
+  ...props
+}: Omit<TextFieldProps, 'className' | 'children'> & {
+  label: string;
+  placeholder?: string;
+}): React.JSX.Element {
+  return (
+    <AriaTextField {...props} className={cls('field')}>
+      <Label className={cls('label')}>{label}</Label>
+      <Input className={cls('input')} {...(placeholder === undefined ? {} : { placeholder })} />
+    </AriaTextField>
+  );
 }

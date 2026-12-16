@@ -221,6 +221,55 @@
   background: var(--surface-3);
 }
 
+/* A menu item that opens a submenu: a chevron at the end. */
+.submenuItem::after {
+  margin-left: auto;
+  padding-left: calc(var(--space-unit) * 4);
+  color: var(--text-2);
+  content: '›';
+}
+
+.submenuItem[data-open] {
+  background: var(--surface-3);
+}
+
+/* Long submenus (every playlist) scroll inside the height React Aria leaves them. */
+.submenu {
+  overflow-y: auto;
+}
+
+/* Text field */
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--space-unit) * 2);
+}
+
+.label {
+  color: var(--text-1);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.input {
+  padding: calc(var(--space-unit) * 2) calc(var(--space-unit) * 3);
+  border: 1px solid var(--surface-3);
+  border-radius: var(--radius-1);
+  background: var(--surface-0);
+  color: var(--text-0);
+  font: inherit;
+  outline: none;
+}
+
+.input::placeholder {
+  color: var(--text-2);
+}
+
+.input[data-focused] {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+
 /* Where a context menu opens: the pointer, or the focused item (ContextMenu.tsx). */
 .menuAnchor {
   position: fixed;

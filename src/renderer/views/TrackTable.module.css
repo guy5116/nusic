@@ -130,6 +130,21 @@
   color: var(--accent);
 }
 
+/* A playlist's drop line while rows or tracks are dragged over it. */
+.row[data-drop='before'] {
+  box-shadow: 0 -2px 0 var(--accent);
+}
+
+.row[data-drop='after'] {
+  box-shadow: 0 2px 0 var(--accent);
+}
+
+/* A playlist item whose track has left the library. */
+.row[data-missing] {
+  color: var(--text-2);
+  font-style: italic;
+}
+
 .cell {
   min-width: 0;
   overflow: hidden;
@@ -137,7 +152,7 @@
   white-space: nowrap;
 }
 
-.row:not([data-current]) .cell[role='rowheader'] {
+.row:not([data-current], [data-missing]) .cell[role='rowheader'] {
   color: var(--text-0);
 }
 
