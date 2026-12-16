@@ -671,6 +671,8 @@ Up Next is its own grid component rather than the track table: its rows are queu
 
 ## ADR-066 — Interim list keys until the keymap (5.2)
 
+**Status.** Superseded by ADR-322 and ADR-324 (milestone 5.2): the keys run through the keymap, and its reading of S, R and M against type-ahead stands.
+
 **Context.** keybindings.md defines Ctrl+F and `/`, Q, Shift+Q and Delete with `when` contexts, but the remappable keymap arrives in 5.2. 1.3 needs the keys now.
 **Decision.** Each list handles its own keys while it has focus: arrows, Page Up/Down, Home/End (Ctrl+Home/End too), Shift to extend, Ctrl+Space to toggle, Ctrl+A, Escape, Enter to play, Shift+F10 or the Menu key for the row menu, Q and Shift+Q on the selection (Songs and other track lists), Delete on the selection (Up Next). A track list is one tab stop: ↑ from the first row reaches the column headers, ←/→ and Home/End move between them, Shift+←/→ resizes, ↓ returns. Ctrl+F and `/` (outside text fields) are one window listener dispatching `nav.search`, which focuses the sidebar search field. Every key that acts dispatches a registered command with origin `keybinding`.
 Type-ahead: other printable keys add to a buffer that resets after 800 ms (the chord timeout) and jump to the first row, in list order, whose sort column starts with it (`library.find`: title, artist or album sort key, so "the" and accents are ignored as in the sort; lists without a text sort column match titles). Space, `/` and Q keep their bindings unless typing is under way; repeating a letter does not cycle through matches.
@@ -727,6 +729,8 @@ Type-ahead: other printable keys add to a buffer that resets after 800 ms (the c
 **Consequences.** The `[local]` MPRIS criterion is unaffected, because it starts from playback. If media keys must resume a restored session, 5.1 (tray) or 5.6 (integrations) can revisit the anchor at restore. The maintainer decides whether to accept the `/tmp` artwork file or redirect `TMPDIR`.
 
 ## ADR-075 — Playlists in the sidebar (milestone 1.6)
+
+**Status.** The **Keys** item is superseded by ADR-322 and ADR-324 (milestone 5.2): F2, Delete and Alt+↑/↓ are keymap bindings running `list.*` commands. The rest stands.
 
 **Context.** phase-1 §1.6 asks for create, rename, delete, duplicate and reorder in the sidebar but says nothing of sidebar order, how many playlists to expect, or the keys.
 **Decision.**
@@ -1378,7 +1382,7 @@ A look-up that meets a bot check or HTTP 429 pauses the site's bucket and sends 
 ## ADR-322 — Who gets a key: controls, text fields, lists, then the keymap
 
 **Context.** ADR-066 left open whether S, R, M and Space or a list's type-ahead win while a list has focus. Focused buttons need Space and Enter; React Aria lists own their navigation keys.
-**Decision.** One window keydown listener in the bubble phase runs the keymap, so anything that handled a key first (`defaultPrevented`) keeps it; synthetic and IME-composing events are ignored. A focused control (button, link, check box, switch, radio, menu item, tab) keeps Space and Enter. A key that types text (Space or one character, with or without Shift) never fires in a text field, whatever the binding's `when`. A focused list keeps its navigation keys (arrows, Page Up/Down, Home/End, their Ctrl and Shift variants, Ctrl+A, Ctrl+Space, Enter, Escape, Shift+F10, Menu) and its type-ahead letters, unless a binding whose `when` requires `listFocus` takes them (Q, Shift+Q, Vim's j/k/G, `g g`, `d d`); every other bound key goes to the keymap. So in a list M, S and R are type-ahead, as ADR-066 read it, and Space plays. A pending chord's second key goes to the keymap. When a chord times out, a binding of the keys so far runs if there is one.
+**Decision.** One window keydown listener in the bubble phase runs the keymap, so anything that handled a key first (`defaultPrevented`) keeps it; synthetic and IME-composing events are ignored. A focused control (button, link, check box, switch, radio, menu item, tab) keeps Space and Enter. A key that types text (Space or one character, with or without Shift) never fires in a text field, whatever the binding's `when`. A focused list keeps its navigation keys (arrows, Page Up/Down, Home/End, their Ctrl and Shift variants, Ctrl+A, Ctrl+Space, Enter, Escape, Shift+F10, Menu) and its type-ahead letters, unless a binding whose `when` requires `listFocus` takes them (Q, Shift+Q, Vim's j/k/G, `g g`, `d d`); every other bound key goes to the keymap. So in a list M, S and R are type-ahead, as ADR-066 read it, and Space plays. A pending chord's second key goes to the keymap. When a chord times out, a binding of the keys so far runs if there is one. Type-ahead ends at its 800 ms pause, and also at any other key (modifiers aside) or a click, so Space right after Enter or Escape plays and pauses instead of typing.
 **Consequences.** A list's navigation keys are not remappable (they are the ARIA grid pattern); Vim mode maps j/k/gg/G onto list commands instead. Ctrl+↑/↓ is volume in lists too, as keybindings.md says; ADR-066's Ctrl+↑/↓ focus move is gone.
 
 ## ADR-323 — Default bindings for the commands that exist
@@ -1391,7 +1395,7 @@ A look-up that meets a bot check or HTTP 429 pauses the site's bucket and sends 
 
 **Context.** The interim keys (ADR-066, ADR-075) were handled inside each list. The keymap needs Q, Delete, Alt+↑/↓, F2 and Vim keys to act on whichever list has focus, through registered commands.
 **Decision.** Each list registers its actions with `useListActions(element, { move, hasSelection, tracks?, remove?, shift?, rename? })`; `listAt(document.activeElement)` finds the nearest. Ten UI commands (`list.next`, `list.previous`, `list.first`, `list.last`, `list.addToQueue`, `list.playNext`, `list.remove`, `list.moveUp`, `list.moveDown`, `list.rename`) act on it and do nothing when no list has focus. `listFocus` and `hasSelection` come from the same registry. Vim's j/k move and select one row, like ↑/↓.
-**Consequences.** A new list gets the keymap's list keys by registering. The `list.*` commands are reached by keys, not the palette, whose own field has focus while it is open (ADR-328).
+**Consequences.** A new list gets the keymap's list keys by registering; registration runs on every render, so a list that mounts after its empty state still registers. The `list.*` commands are bound to keys, and the palette lists them only when it was opened from a focused list (their `when`); they act on that list once the palette has closed and given focus back. They dispatch queue commands with origin `keybinding` whichever way they were run, since UI handlers don't see the origin.
 
 ## ADR-325 — The palette: what it offers and how it ranks
 
@@ -1409,13 +1413,18 @@ A look-up that meets a bot check or HTTP 429 pauses the site's bucket and sends 
 
 **Context.** The palette must jump to a setting ("crossfade"), but the settings UI is milestone 6.6.
 **Decision.** 5.2 adds a minimal Settings page generated from `defineSetting`: categories, a switch for booleans, choice buttons for enums, a number field (step from the schema's range), a text field saved on blur or Enter when valid, and a link from `keys.bindings` to Keyboard shortcuts. `#/settings/<id, dots as slashes>` scrolls to the setting, marks it `data-state="target"` and focuses its field. Ctrl+, opens the page.
-**Consequences.** 6.6 replaces the page (search, reset, import, export, profiles) and keeps the route.
+**Consequences.** 6.6 replaces the page (search, reset, import, export, profiles) and keeps the route. Because this page is the first UI that can change any setting, `network.allowLocalSources` (security.md threat 9) becomes `hidden`, which means main-only, as `downloads.noticeAccepted` is (ADR-104). security.md §7 asks for local-source confirmations that themes can't fake, so a plain switch must not turn it on. A native confirmation that sets it from main comes with the privacy settings (5.7); until then it stays off unless set in the settings file.
 
 ## ADR-328 — Orphan commands, and commands the palette reaches another way
 
 **Context.** phase-5 exit criterion: "Every user-facing action is a registered command with a palette entry; a test walks the registry and fails on orphans." Some commands need arguments the palette cannot invent (track IDs, a seek offset).
-**Decision.** `src/main/commands/registry.test.ts` walks `commandList` and fails on a command with no title key, no handler in its target process (found by scanning `src/main`, `src/engine` and `src/renderer` for `onMainCommand('id'`, `case 'id':` and `onUiCommand('id'`), or no palette route. A palette route is args the palette can offer (none needed, or one entry per choice of required enums: `paletteArgs`), a default key binding with args (seek, volume), or an entry in `REACHED_BY` (`src/shared/palette.ts`) naming the palette entry or command that runs it: songs play through `queue.playContext`, a playlist's entries run `playlist.*`, the `list.*` keys run queue and playlist edits on the selection. A command named as a route must itself run from the palette.
-**Consequences.** A new command with required free-form args fails the test until it has a route. Per-item download moves and removing a library folder stay in their views, and `REACHED_BY` says so.
+**Decision.** `src/main/commands/registry.test.ts` walks `commandList` and fails on a command with no title key, no handler in its target process (found by scanning `src/main`, `src/engine` and `src/renderer` for `onMainCommand('id'`, `case 'id':` and `onUiCommand('id'`), or no palette route. A palette route is one of:
+- args the palette can offer: none needed, or one entry per choice of required enums (`paletteArgs`, which must not be empty);
+- a default key binding with args (seek, volume), which the palette lists even when the user unbinds the key;
+- an entry in `REACHED_BY` (`src/shared/palette.ts`).
+
+A `REACHED_BY` entry is either a per-item palette entry (`palette: …`), or the commands that run it, each of which must itself run from the palette. For a per-item entry, the test checks that `Palette.tsx` dispatches the command by its ID. The per-item entries are: songs found (`queue.playContext`); the open playlist's rename, duplicate, delete and export; "Add to playlist" for a selection; and, for downloads, cancel, retry, play when finished (`playback.playTrack`) and move a queued one to the top (`downloads.move`). The palette also offers removing each library folder from the library (`library.removeFolder`; files stay on disk, as with the Library folders button). The `list.*` keys run queue and playlist edits on the selection.
+**Consequences.** A new command with required free-form args fails the test until it has a route. Removing a per-item palette entry fails the test too. The palette's library folders come from `library.roots`, read each time it opens.
 
 ## ADR-329 — The lyrics key says lyrics are coming
 
