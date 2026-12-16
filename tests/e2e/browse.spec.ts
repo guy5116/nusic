@@ -138,10 +138,13 @@ test('the Songs grid exposes grid semantics and moves, extends and sorts from th
     'aria-sort',
     'descending',
   );
-  const settings = await ui.evaluate(() => window.nusic.settings.getAll({}));
-  expect(settings.ok && settings.value['layout.trackColumns']).toMatchObject({
-    sort: { by: 'title', desc: true },
-  });
+  // The header updates at once; the setting is saved over IPC after it.
+  await expect
+    .poll(async () => {
+      const settings = await ui.evaluate(() => window.nusic.settings.getAll({}));
+      return settings.ok ? settings.value['layout.trackColumns'] : null;
+    })
+    .toMatchObject({ sort: { by: 'title', desc: true } });
   // Type-ahead jumps by the sort column (titles sort without a leading article).
   await grid.locator('[role="row"][tabindex="0"]').focus();
   await ui.keyboard.type('mid');
