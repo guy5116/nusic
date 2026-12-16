@@ -74,6 +74,10 @@
       "checkUpdates": "Check for tool updates",
       "choosePath": "Use a different program file for a tool…",
       "clearPath": "Stop using a chosen tool program"
+    },
+    "downloads": {
+      "start": "Download a link",
+      "cancel": "Cancel the download"
     }
   },
   "set": {
@@ -132,6 +136,10 @@
     "toolPaths": {
       "label": "Tool programs",
       "desc": "Program files you chose for yt-dlp, ffmpeg, ffprobe or Deno."
+    },
+    "noticeAccepted": {
+      "label": "Download notice accepted",
+      "desc": "The notice about site terms and copyright was shown before the first download."
     }
   },
   "titlebar": {
@@ -143,8 +151,10 @@
     "sheet": {
       "title": "Import",
       "source": "Link",
+      "placeholder": "Paste a link from YouTube, SoundCloud, Bandcamp or the Internet Archive",
       "none": "Paste a link to import.",
-      "notice": "Nothing has been contacted yet. Importing arrives in a later version.",
+      "notice": "Nothing is contacted until you choose Download. One song per link for now.",
+      "download": "Download",
       "cancel": "Close"
     }
   },
@@ -212,7 +222,8 @@
       "scheme": "Only http and https links can be imported.",
       "credentials": "Links with a user name or password can't be imported.",
       "local": "That link points to this computer or your local network. Allow local network sources in Settings to import it.",
-      "unresolved": "Couldn't find that site."
+      "unresolved": "Couldn't find that site.",
+      "unsupported": "{{app}} can download from YouTube, YouTube Music, SoundCloud, Bandcamp and the Internet Archive for now."
     },
     "tool": {
       "notInstalled": "That tool isn't installed.",
@@ -229,6 +240,37 @@
       "installFailed": "The install didn't finish. Nothing changed.",
       "busy": "That tool is already being installed.",
       "refused": "That program isn't trusted."
+    },
+    "download": {
+      "busy": "A download is already running. Wait for it, or cancel it.",
+      "notCancelable": "That download can’t be canceled now.",
+      "toolMissing": "A download tool is missing. Install it from Download tools.",
+      "noManagedFolder": "Downloads go into a managed folder. Create the {{app}} folder first.",
+      "securityPath": "A folder in your library points outside it, so nothing was filed.",
+      "filing": "Couldn’t file the download in your library.",
+      "index": "The file was saved, but it couldn’t be added to your library.",
+      "nothing": "Nothing was downloaded.",
+      "playlist": "That link is a playlist. Paste a link to one song.",
+      "timeout": "The download stalled.",
+      "canceled": "The download was canceled.",
+      "toolBroken": "A download tool didn’t start. Check Download tools.",
+      "tagging": "Couldn’t write the title and artist.",
+      "failed": "The download failed.",
+      "ageGate": "This item is age-restricted.",
+      "botCheck": "YouTube is rate-limiting this network. Try again later.",
+      "rateLimited": "Too many requests for now. Try again later.",
+      "jsRuntime": "YouTube’s challenge solver failed. Check Deno in Diagnostics, or update yt-dlp.",
+      "poToken": "YouTube asked for a token this version of yt-dlp can’t provide.",
+      "geoBlocked": "This item is blocked in your region.",
+      "membersOnly": "This item needs a membership.",
+      "live": "Live streams can’t be downloaded.",
+      "tooLarge": "This download is bigger than the size limit.",
+      "http403": "The site refused the download.",
+      "noFormat": "No audio stream is available.",
+      "unavailable": "This item isn’t available.",
+      "ffmpegMissing": "ffmpeg isn’t installed.",
+      "diskFull": "Out of disk space.",
+      "offline": "No connection."
     }
   },
   "notice": {
@@ -267,6 +309,9 @@
       "installed": "Installed {{name}} {{version}}.",
       "available": "{{name}} {{version}} is available. Open Download tools to update it.",
       "updateFailed": "Updating {{name}} didn't work. The current version is still in use."
+    },
+    "download": {
+      "needsTool": "Install {{name}} to download music."
     }
   },
   "dialog": {
@@ -658,5 +703,27 @@
       "title": "Choose the {{name}} program"
     },
     "versionFrom": "{{version}} · {{origin}}"
+  },
+  "download": {
+    "stage": {
+      "resolving": "Looking up the link…",
+      "downloading": "Downloading…",
+      "postprocessing": "Converting to MP3…",
+      "tagging": "Writing the title and artist…",
+      "filing": "Filing it in your library…",
+      "indexing": "Adding it to your library…",
+      "done": "Added to your library",
+      "failed": "Couldn’t download this",
+      "canceled": "Download canceled. Nothing was added."
+    },
+    "progress": "Download progress",
+    "cancel": "Cancel",
+    "play": "Play",
+    "updateTool": "Update yt-dlp",
+    "notice": {
+      "title": "Before you download",
+      "detail": "{{app}} downloads with yt-dlp from the sites you choose. Downloading from sites like YouTube may conflict with their terms or with copyright law, depending on the content and your country. Download only what you have the right to keep.\n\nMany recordings may be downloaded freely: public-domain and Creative Commons music on the Internet Archive, and tracks whose artists offer free downloads on Bandcamp and SoundCloud.\n\n{{app}} never removes copy protection, never downloads from streaming services such as Spotify, Apple Music, Tidal or Deezer, and never shares your files with anyone.",
+      "agree": "I understand"
+    }
   }
 }

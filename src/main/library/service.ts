@@ -12,7 +12,7 @@ import { onMainCommand } from '../commands/dispatcher';
 import type { MediaTarget } from '../security/media-protocol';
 import { Covers } from './covers';
 import { LibraryRepo } from './repo';
-import { Roots } from './roots';
+import { Roots, type Root } from './roots';
 import { Scanner, type ScannerChild, type ScanSummary } from './scan';
 import { RootWatcher } from './watch';
 
@@ -41,6 +41,10 @@ export interface Library {
   roots(): RequestOutput<'library.roots'>;
   issues(offset: number, limit: number): RequestOutput<'library.issues'>;
   diagnostics(): RequestOutput<'diagnostics.get'>['library'];
+  /** Where downloads are filed: the first managed folder, if any (phase-2 §2.2). */
+  managedRoot(): Root | undefined;
+  /** Scans `rootId` for a file just filed there; its track ID, or null if it did not index. */
+  index(rootId: number, rel: string): Promise<number | null>;
 }
 
 const home = homedir();
@@ -150,6 +154,17 @@ export function createLibrary(deps: LibraryDeps): Library {
       watcher.close();
     },
     resolveTrack: (id) => roots.resolveTrack(id),
+    managedRoot: () => roots.active().find((r) => r.mode === 'managed'),
+    async index(rootId, rel) {
+      await scanner.enqueue(rootId); // incremental: only the new file is parsed
+      const row = sqlite
+        .prepare(
+          `SELECT id FROM tracks WHERE root_id = ? AND rel_path = ?
+           AND scan_error IS NULL AND missing_since IS NULL`,
+        )
+        .get(rootId, rel) as { id: number } | undefined;
+      return row?.id ?? null;
+    },
     resolveArt: (id) => covers.resolve(id),
     roots() {
       const counts = new Map(

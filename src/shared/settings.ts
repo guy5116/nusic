@@ -17,7 +17,7 @@ export interface SettingDef<Id extends string = string, S extends z.ZodType = z.
   readonly category: string;
   readonly labelKey: string;
   readonly descriptionKey: string;
-  /** Never sent to or set by a renderer: the value holds file paths (ADR-032, ADR-095). */
+  /** Never sent to or set by a renderer: it holds file paths, or only main may set it (ADR-095, ADR-104). */
   readonly hidden?: boolean;
 }
 
@@ -151,6 +151,18 @@ export const settingList = [
     category: 'tools',
     labelKey: 'set.toolPaths.label',
     descriptionKey: 'set.toolPaths.desc',
+    hidden: true,
+  }),
+  defineSetting({
+    // The one-time legal notice (CLAUDE.md hard rules) was shown and accepted. Set only by main,
+    // after its native dialog, so no renderer can skip the notice (ADR-104).
+    id: 'downloads.noticeAccepted',
+    schema: z.boolean(),
+    default: false,
+    scope: 'app',
+    category: 'downloads',
+    labelKey: 'set.noticeAccepted.label',
+    descriptionKey: 'set.noticeAccepted.desc',
     hidden: true,
   }),
   defineSetting({

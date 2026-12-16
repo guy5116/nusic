@@ -397,6 +397,24 @@ export const commandList = [
   ...playlists,
   ...tools,
   defineCommand({
+    // Screens the URL, then resolves, downloads, tags and files it (phase-2 §2.2). Pressing
+    // Download in the import sheet is the confirmation security.md §4 asks for.
+    id: 'downloads.start',
+    titleKey: 'cmd.downloads.start',
+    args: z.object({ url: z.string().min(1).max(4096) }),
+    target: 'main',
+    when: 'always',
+    needsVisibleUi: false,
+  }),
+  defineCommand({
+    id: 'downloads.cancel',
+    titleKey: 'cmd.downloads.cancel',
+    args: z.object({ id: z.string().min(1).max(100) }),
+    target: 'main',
+    when: 'always',
+    needsVisibleUi: false,
+  }),
+  defineCommand({
     id: 'window.show',
     titleKey: 'cmd.window.show',
     args: none,

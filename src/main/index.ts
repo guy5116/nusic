@@ -64,6 +64,7 @@ import { QueueStateSchema } from './player/queue';
 import { jsonFile } from './player/session';
 import { installFatalHandlers, watchEngine, watchUi } from './recovery';
 import { linuxPasswordStore, SecretStore } from './secrets';
+import { createDownloads } from './downloads/service';
 import { deviceSettingsBackend, librarySettingsBackend } from './settings/db-backends';
 import { jsonFileBackend, SettingsStore } from './settings/store';
 import { createTools } from './tools/app';
@@ -284,23 +285,33 @@ async function start(): Promise<void> {
   });
   const lib = library;
   const reader = new Search(sqlite);
+  // Native, so no theme can restyle or hide it (security.md §7). Cancel is the default.
+  const confirm = async ({
+    message,
+    detail,
+    yes,
+  }: {
+    message: string;
+    detail: string;
+    yes: string;
+  }): Promise<boolean> => {
+    const ui = getWindow('ui');
+    const opts = {
+      type: 'warning' as const,
+      message,
+      detail,
+      buttons: [yes, t('dialog.cancel')],
+      defaultId: 1,
+      cancelId: 1,
+      noLink: true,
+    };
+    const r = ui ? await dialog.showMessageBox(ui, opts) : await dialog.showMessageBox(opts);
+    return r.response === 0;
+  };
   const playlists = createPlaylists({
     sqlite,
     upNext: () => player.upNextTracks(),
-    confirm: async ({ message, detail, yes }) => {
-      const ui = getWindow('ui');
-      const opts = {
-        type: 'warning' as const,
-        message,
-        detail,
-        buttons: [yes, t('dialog.cancel')],
-        defaultId: 1,
-        cancelId: 1,
-        noLink: true,
-      };
-      const r = ui ? await dialog.showMessageBox(ui, opts) : await dialog.showMessageBox(opts);
-      return r.response === 0;
-    },
+    confirm,
     saveFile: async (name) => {
       const ui = getWindow('ui');
       const opts = {
@@ -342,6 +353,22 @@ async function start(): Promise<void> {
   });
   app.on('will-quit', () => {
     tools.stop();
+  });
+  const downloads = createDownloads({
+    userData,
+    sqlite,
+    tools,
+    library: lib,
+    settings,
+    ask: confirm,
+    notify,
+    publish: (job) => {
+      emit('downloads.changed', job);
+    },
+    nav: (view) => void dispatch('nav.go', { view }, 'menu'),
+  });
+  app.on('will-quit', () => {
+    downloads.stop();
   });
 
   registerIpc({

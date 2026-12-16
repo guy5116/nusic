@@ -2,6 +2,7 @@
 // validates every request against it. `windows` is each channel's per-window allowlist.
 import { z } from 'zod';
 import { CoverHashSchema, CoverResultSchema } from '../covers';
+import { DownloadJobSchema } from '../downloads';
 import {
   AlbumDetailSchema,
   AlbumRowSchema,
@@ -316,6 +317,8 @@ export const events = {
   },
   /** Tool status or install progress changed; fetch `tools.status` again. */
   'tools.changed': { payload: empty, windows: ['ui'] },
+  /** The one download of the 2.2 slice changed stage or progress. */
+  'downloads.changed': { payload: DownloadJobSchema, windows: ['ui'] },
 } as const satisfies Record<string, EventDef>;
 
 export type Requests = typeof requests;
