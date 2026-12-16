@@ -213,6 +213,7 @@ test('rows play, queue and open menus through commands', async () => {
     'Play',
     'Play next',
     'Add to queue',
+    'Add to playlist',
     'Go to album',
     'Go to artist',
   ]);
