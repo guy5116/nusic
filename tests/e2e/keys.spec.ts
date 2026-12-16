@@ -288,9 +288,176 @@ test('Vim keys move through a list: j, k, gg and G', async () => {
   await expect(focused).not.toHaveAttribute('aria-rowindex', String(TRACKS + 1));
 });
 
-// phase-5 exit criterion [local]: a keyboard-only walkthrough of every view. Each view opens from
-// the palette; Tab then walks the page without getting stuck and reaches the view's content.
-test('keyboard only: every view opens from the palette and Tab walks it', async () => {
+test('global keys act outside text fields; a focused button keeps Space', async () => {
+  await go('songs');
+  const bar = ui.locator('[data-ui="now-playing"]');
+  const grid = ui.getByRole('grid', { name: 'Songs' });
+  await grid.getByRole('row').nth(1).click();
+  await ui.keyboard.press('Enter'); // plays the row
+  await expect(bar).toHaveAttribute('data-state', 'playing');
+  // In a list, Space still plays and pauses (ADR-322).
+  await ui.keyboard.press('Space');
+  await expect(bar).toHaveAttribute('data-state', 'paused');
+  // Right after a type-ahead letter, another key ends the typing: Space plays again.
+  await ui.keyboard.press('z');
+  await ui.keyboard.press('Escape');
+  await ui.keyboard.press('Space');
+  await expect(bar).toHaveAttribute('data-state', 'playing');
+  await ui.keyboard.press('Space');
+  await expect(bar).toHaveAttribute('data-state', 'paused');
+
+  await focusPage();
+  await ui.keyboard.press('Space');
+  await expect(bar).toHaveAttribute('data-state', 'playing');
+  await ui.keyboard.press('Space');
+  await expect(bar).toHaveAttribute('data-state', 'paused');
+  const mute = ui.getByRole('button', { name: 'Mute', exact: true });
+  const shuffle = ui.getByRole('button', { name: 'Shuffle', exact: true });
+  await ui.keyboard.press('m');
+  await expect(mute).toHaveAttribute('aria-pressed', 'true');
+  await ui.keyboard.press('m');
+  await expect(mute).toHaveAttribute('aria-pressed', 'false');
+  await ui.keyboard.press('s');
+  await expect(shuffle).toHaveAttribute('aria-pressed', 'true');
+  await ui.keyboard.press('s');
+  await expect(shuffle).toHaveAttribute('aria-pressed', 'false');
+  const repeat = async (): Promise<string | null> => {
+    const r = await ui.evaluate(() => window.nusic.player.snapshot({}));
+    return r.ok ? r.value.repeat : null;
+  };
+  await ui.keyboard.press('r');
+  await expect.poll(repeat).toBe('all');
+  await ui.keyboard.press('r');
+  await expect.poll(repeat).toBe('one');
+  await ui.keyboard.press('r');
+  await expect.poll(repeat).toBe('off');
+
+  // A focused button takes Space for itself: mute, not play.
+  await mute.focus();
+  await ui.keyboard.press('Space');
+  await expect(mute).toHaveAttribute('aria-pressed', 'true');
+  await ui.keyboard.press('Space');
+  await expect(mute).toHaveAttribute('aria-pressed', 'false');
+  await expect(bar).toHaveAttribute('data-state', 'paused');
+
+  // In a text field the same keys type.
+  const search = ui.locator('[data-ui="search-field"] input');
+  await search.click();
+  await ui.keyboard.type('ms r');
+  await expect(search).toHaveValue('ms r');
+  await expect(mute).toHaveAttribute('aria-pressed', 'false');
+  await expect(shuffle).toHaveAttribute('aria-pressed', 'false');
+  await expect(bar).toHaveAttribute('data-state', 'paused');
+  await search.fill('');
+});
+
+test('Vim d d removes from Up Next, and / searches from a list', async () => {
+  await go('shortcuts');
+  await vimSwitch().click();
+  await expect
+    .poll(async () => {
+      const r = await ui.evaluate(() => window.nusic.settings.getAll({}));
+      return r.ok ? r.value['keys.vim'] : null;
+    })
+    .toBe(true);
+  const manual = async (): Promise<number> => {
+    const r = await ui.evaluate(() => window.nusic.player.snapshot({}));
+    return r.ok ? r.value.manualTotal : -1;
+  };
+  await go('songs');
+  const grid = ui.getByRole('grid', { name: 'Songs' });
+  // A loaded, paused track, so queued rows wait behind it instead of starting to play.
+  await grid.getByRole('row').nth(3).click();
+  await ui.keyboard.press('Enter');
+  const bar = ui.locator('[data-ui="now-playing"]');
+  await expect(bar).toHaveAttribute('data-state', 'playing');
+  await ui.keyboard.press('Space');
+  await expect(bar).toHaveAttribute('data-state', 'paused');
+  await grid.getByRole('row').nth(1).click();
+  const before = await manual();
+  await ui.keyboard.press('q');
+  await expect.poll(manual).toBe(before + 1);
+  await ui.keyboard.press('j');
+  await ui.keyboard.press('q');
+  await expect.poll(manual).toBe(before + 2);
+
+  await ui.keyboard.press('Control+Shift+q');
+  const item = ui.locator('[data-ui="queue-item"][data-section="manual"]');
+  await expect(item).toHaveCount(before + 2);
+  await item.first().click();
+  await expect(item.first()).toHaveAttribute('data-state', 'selected');
+  await ui.keyboard.press('d');
+  await ui.keyboard.press('d');
+  await expect.poll(manual).toBe(before + 1);
+  await ui.keyboard.press('Control+Shift+q');
+  await expect(queuePanel()).toHaveCount(0);
+
+  // `/` from a focused list, Vim on: the search field.
+  await grid.getByRole('row').nth(1).click();
+  await ui.keyboard.press('/');
+  await expect(ui.locator('[data-ui="search-field"] input')).toBeFocused();
+
+  await go('shortcuts');
+  await vimSwitch().click();
+  await expect
+    .poll(async () => {
+      const r = await ui.evaluate(() => window.nusic.settings.getAll({}));
+      return r.ok ? r.value['keys.vim'] : null;
+    })
+    .toBe(false);
+});
+
+const CONTENT = '[data-ui="content"]';
+
+/** Tab until focus is inside `selector`; fails if focus falls to the page or sticks. */
+async function tabInto(where: string, selector: string, max = 40): Promise<void> {
+  const seen: string[] = [];
+  for (let i = 0; i < max; i++) {
+    await ui.keyboard.press('Tab');
+    const at = await ui.evaluate((sel) => {
+      const el = document.activeElement;
+      if (!el || el === document.body) return null;
+      // Element identity across evaluations: a number per element, kept on the window.
+      const w = window as unknown as { tabIds?: WeakMap<Element, number>; tabNext?: number };
+      w.tabIds ??= new WeakMap();
+      w.tabNext ??= 0;
+      if (!w.tabIds.has(el)) w.tabIds.set(el, w.tabNext++);
+      const label = el.getAttribute('aria-label') ?? el.textContent.slice(0, 30);
+      return { id: `${String(w.tabIds.get(el))} ${el.tagName} ${label}`, in: !!el.closest(sel) };
+    }, selector);
+    expect(at, `${where}: focus fell to the page after ${String(i + 1)} Tabs`).not.toBeNull();
+    if (!at) return;
+    expect(at.id, `${where}: Tab stuck on ${at.id}`).not.toBe(seen.at(-1));
+    seen.push(at.id);
+    if (at.in) return;
+  }
+  throw new Error(`${where}: Tab never reached ${selector} (${seen.join(' → ')})`);
+}
+
+/** Ctrl+K, a query, Enter on the entry it puts first. */
+async function fromPalette(query: string, expected: string): Promise<void> {
+  await ui.keyboard.press('Control+k');
+  await expect(paletteInput()).toBeFocused();
+  await ui.keyboard.type(query);
+  await expect(activeOption()).toContainText(expected);
+  await ui.keyboard.press('Enter');
+  await expect(palette()).toHaveCount(0);
+}
+
+const hash = (): Promise<string> => ui.evaluate(() => window.location.hash);
+
+// phase-5 exit criterion [local]: a keyboard-only walkthrough of every view, recorded as this
+// script. Views open from the palette, pages inside them from their grids with Enter, and Tab
+// walks each without getting stuck or losing focus until it reaches the view's content.
+test('keyboard only: every view, Up Next and the import sheet', async () => {
+  await go('songs');
+  // A song played and paused from the grid, so Up Next has something in it.
+  await tabInto('songs', `${CONTENT} [role="row"]`);
+  await ui.keyboard.press('Enter');
+  const bar = ui.locator('[data-ui="now-playing"]');
+  await expect(bar).toHaveAttribute('data-state', 'playing');
+  await ui.keyboard.press('Space');
+  await expect(bar).toHaveAttribute('data-state', 'paused');
   const views: [hash: string, name: string][] = [
     ['songs', 'Songs'],
     ['albums', 'Albums'],
@@ -306,40 +473,53 @@ test('keyboard only: every view opens from the palette and Tab walks it', async 
     ['shortcuts', 'Keyboard shortcuts'],
     ['about', 'About Nusic'],
   ];
-  for (const [hash, name] of views) {
-    await focusPage();
-    await ui.keyboard.press('Control+k');
-    await expect(paletteInput()).toBeFocused();
-    await ui.keyboard.type(`go to ${name}`);
-    await expect(activeOption()).toContainText(`Go to ${name}`);
-    await ui.keyboard.press('Enter');
-    await expect.poll(() => ui.evaluate(() => window.location.hash)).toBe(`#/${hash}`);
-    await expect(palette()).toHaveCount(0);
-
-    const seen: string[] = [];
-    let inContent = false;
-    for (let i = 0; i < 30 && !inContent; i++) {
-      await ui.keyboard.press('Tab');
-      const at = await ui.evaluate(() => {
-        const el = document.activeElement;
-        if (!el || el === document.body) return null;
-        // Element identity across evaluations: a number per element, kept on the window.
-        const w = window as unknown as { tabIds?: WeakMap<Element, number>; tabNext?: number };
-        w.tabIds ??= new WeakMap();
-        w.tabNext ??= 0;
-        if (!w.tabIds.has(el)) w.tabIds.set(el, w.tabNext++);
-        const label = el.getAttribute('aria-label') ?? el.textContent.slice(0, 30);
-        return {
-          id: `${String(w.tabIds.get(el))} ${el.tagName} ${label}`,
-          content: el.closest('[data-ui="content"]') !== null,
-        };
-      });
-      expect(at, `${hash}: focus fell to the page after ${String(i + 1)} Tabs`).not.toBeNull();
-      if (!at) break;
-      expect(at.id, `${hash}: Tab stuck on ${at.id}`).not.toBe(seen.at(-1));
-      seen.push(at.id);
-      inContent = at.content;
-    }
-    expect(inContent, `${hash}: Tab never reached the view (${seen.join(' → ')})`).toBe(true);
+  for (const [path, name] of views) {
+    await fromPalette(`go to ${name}`, `Go to ${name}`);
+    await expect.poll(hash).toBe(`#/${path}`);
+    await tabInto(path, CONTENT);
   }
+
+  // An album, an artist and a genre: Tab to the grid, Enter opens the focused tile.
+  const pages: [list: string, name: string, page: RegExp][] = [
+    ['albums', 'Albums', /^#\/album\/\d+$/],
+    ['artists', 'Artists', /^#\/artist\/\d+$/],
+    ['genres', 'Genres', /^#\/genre\/.+$/],
+  ];
+  for (const [path, name, page] of pages) {
+    await fromPalette(`go to ${name}`, `Go to ${name}`);
+    await expect.poll(hash).toBe(`#/${path}`);
+    await tabInto(path, `${CONTENT} [role="gridcell"]`);
+    await ui.keyboard.press('Enter');
+    await expect.poll(hash).toMatch(page);
+    await tabInto(await hash(), CONTENT);
+  }
+
+  // A playlist, made from the palette.
+  await fromPalette('new playlist', 'New playlist');
+  await expect.poll(hash).toMatch(/^#\/playlist\/\d+$/);
+  await tabInto('playlist', CONTENT);
+
+  // Search: `/`, then a query.
+  await ui.keyboard.press('/');
+  await expect(ui.locator('[data-ui="search-field"] input')).toBeFocused();
+  await ui.keyboard.type('the');
+  await expect.poll(hash).toBe('#/search');
+  await tabInto('search', CONTENT);
+
+  // Up Next opens and closes from the keyboard, and Tab reaches it.
+  await ui.keyboard.press('Control+Shift+q');
+  await expect(queuePanel()).toBeVisible();
+  await tabInto('Up Next', '[data-ui="right-panel"]');
+  await ui.keyboard.press('Control+Shift+q');
+  await expect(queuePanel()).toHaveCount(0);
+
+  // The import sheet takes focus and Escape closes it.
+  await ui.keyboard.press('Control+i');
+  const sheet = ui.locator('[data-ui="import-sheet"]');
+  await expect(sheet).toBeVisible();
+  await expect
+    .poll(() => ui.evaluate(() => !!document.activeElement?.closest('[data-ui="import-sheet"]')))
+    .toBe(true);
+  await ui.keyboard.press('Escape');
+  await expect(sheet).toHaveCount(0);
 });
