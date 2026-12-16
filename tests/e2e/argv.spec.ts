@@ -3,7 +3,13 @@ import { engineWindow, launch, uiWindow } from './launch';
 
 test('a nusic:// URL in argv with extra flags dispatches only import.openSheet', async () => {
   const app = await launch({
-    args: ['--toggle', 'nusic://import?url=https%3A%2F%2Fmusic.youtube.com%2Fwatch%3Fv%3Dabc', '--next', '--add', 'https://evil.example'],
+    args: [
+      '--toggle',
+      'nusic://import?url=https%3A%2F%2Fmusic.youtube.com%2Fwatch%3Fv%3Dabc',
+      '--next',
+      '--add',
+      'https://evil.example',
+    ],
   });
   try {
     const ui = await uiWindow(app);

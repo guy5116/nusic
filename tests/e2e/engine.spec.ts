@@ -3,7 +3,9 @@ import { expect, test } from '@playwright/test';
 import { engineWindow, fixtureDir, launch, uiWindow } from './launch';
 
 test('the engine plays a generated tone through Web Audio and the analyser sees signal', async () => {
-  const files = readdirSync(fixtureDir).filter((f) => /\.(mp3|m4a|opus|ogg|flac|wav)$/i.test(f)).sort();
+  const files = readdirSync(fixtureDir)
+    .filter((f) => /\.(mp3|m4a|opus|ogg|flac|wav)$/i.test(f))
+    .sort();
   const trackId = files.indexOf('tone-440.wav') + 1;
   expect(trackId).toBeGreaterThan(0);
 
@@ -12,7 +14,12 @@ test('the engine plays a generated tone through Web Audio and the analyser sees 
     const ui = await uiWindow(app);
     const engine = await engineWindow(app);
     const r = await ui.evaluate(
-      (id) => window.nusic.commands.dispatch({ id: 'playback.playTrack', args: { trackId: id }, origin: 'palette' }),
+      (id) =>
+        window.nusic.commands.dispatch({
+          id: 'playback.playTrack',
+          args: { trackId: id },
+          origin: 'palette',
+        }),
       trackId,
     );
     expect(r.ok).toBe(true);

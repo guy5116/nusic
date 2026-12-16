@@ -25,9 +25,19 @@ export async function launch(opts: LaunchOptions = {}): Promise<ElectronApplicat
       process.platform === 'win32'
         ? join(repo, 'release/e2e/win-unpacked/Nusic.exe')
         : join(repo, `release/e2e/linux-unpacked/${APP_SLUG}`);
-    return electron.launch({ executablePath: exe, args: opts.args ?? [], env });
+    return electron.launch({
+      executablePath: exe,
+      args: opts.args ?? [],
+      env,
+      chromiumSandbox: true,
+    });
   }
-  return electron.launch({ args: [join(repo, 'out/main/index.js'), ...(opts.args ?? [])], env });
+  // The Chromium sandbox stays on in tests (platform-notes.md §CI).
+  return electron.launch({
+    args: [join(repo, 'out/main/index.js'), ...(opts.args ?? [])],
+    env,
+    chromiumSandbox: true,
+  });
 }
 
 /** Resolves the window whose URL matches `part` (`/renderer/`, `/engine/`, `/tasks/`). */

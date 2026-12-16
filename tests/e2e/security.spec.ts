@@ -13,7 +13,13 @@ test.afterAll(async () => {
 
 test('every window has the hardened webPreferences', async () => {
   const all = await app.evaluate(({ webContents }) =>
-    webContents.getAllWebContents().map((wc) => ({ url: wc.getURL(), prefs: wc.getLastWebPreferences() })),
+    webContents.getAllWebContents().map((wc) => ({
+      url: wc.getURL(),
+      // Present at runtime, missing from the typings.
+      prefs: (
+        wc as unknown as { getLastWebPreferences(): Record<string, unknown> }
+      ).getLastWebPreferences(),
+    })),
   );
   expect(all.length).toBeGreaterThanOrEqual(2);
   for (const { url, prefs } of all) {
@@ -83,15 +89,21 @@ test('IPC rejects malformed payloads and channels outside the window allowlist',
   const ui = await uiWindow(app);
   const bad = await ui.evaluate(() => window.nusic.settings.set({ id: 42 } as never));
   expect(bad).toMatchObject({ ok: false, error: { code: 'IPC_INVALID' } });
-  const good = await ui.evaluate(() => window.nusic.settings.set({ id: 'playback.crossfadeSeconds', value: 2 }));
+  const good = await ui.evaluate(() =>
+    window.nusic.settings.set({ id: 'playback.crossfadeSeconds', value: 2 }),
+  );
   expect(good.ok).toBe(true);
-  const invalidValue = await ui.evaluate(() => window.nusic.settings.set({ id: 'playback.crossfadeSeconds', value: 99 }));
+  const invalidValue = await ui.evaluate(() =>
+    window.nusic.settings.set({ id: 'playback.crossfadeSeconds', value: 99 }),
+  );
   expect(invalidValue).toMatchObject({ ok: false, error: { code: 'SETTING_INVALID' } });
 
   const engine = await engineWindow(app);
   const keys = await engine.evaluate(() => Object.keys(window.nusic).sort());
   expect(keys).toEqual(['on', 'settings']);
-  const forged = await engine.evaluate(() => (window as unknown as { ipcRenderer?: unknown }).ipcRenderer === undefined);
+  const forged = await engine.evaluate(
+    () => (window as unknown as { ipcRenderer?: unknown }).ipcRenderer === undefined,
+  );
   expect(forged).toBe(true);
 });
 
