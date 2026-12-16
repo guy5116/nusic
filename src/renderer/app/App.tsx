@@ -22,6 +22,7 @@ import { Gallery } from '../views/Gallery';
 import { LibraryFolders } from '../views/LibraryFolders';
 import { PlaylistPage } from '../views/Playlist';
 import { Search } from '../views/Search';
+import { Tools } from '../views/Tools';
 import { ImportSheet } from './ImportSheet';
 import { Notices } from './Notices';
 import { NowPlayingBar } from './NowPlayingBar';
@@ -137,6 +138,7 @@ function Content(): React.JSX.Element {
           <Route path="/search" component={Search} />
           <Route path="/folders" component={LibraryFolders} />
           <Route path="/diagnostics" component={Diagnostics} />
+          <Route path="/tools" component={Tools} />
           <Route path="/about" component={About} />
           {__NUSIC_FLAVOR__ !== 'release' && <Route path="/gallery" component={Gallery} />}
           <Route>

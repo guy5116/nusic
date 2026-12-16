@@ -51,6 +51,7 @@ export function Sidebar(): React.JSX.Element {
           onAction={(key) => {
             if (key === 'import') runCommand('import.openSheet', {});
             if (key === 'folders') runCommand('nav.go', { view: 'folders' });
+            if (key === 'tools') runCommand('nav.go', { view: 'tools' });
             if (key === 'diagnostics') runCommand('nav.go', { view: 'diagnostics' });
             if (key === 'about') runCommand('nav.go', { view: 'about' });
             if (key === 'quit') runCommand('app.quit', {});
@@ -58,6 +59,7 @@ export function Sidebar(): React.JSX.Element {
         >
           <MenuItem id="import">{t('nav.import')}</MenuItem>
           <MenuItem id="folders">{t('nav.folders')}</MenuItem>
+          <MenuItem id="tools">{t('nav.tools')}</MenuItem>
           <MenuItem id="diagnostics">{t('nav.diagnostics')}</MenuItem>
           <MenuItem id="about">{t('nav.about')}</MenuItem>
           <MenuItem id="quit">{t('nav.quit')}</MenuItem>

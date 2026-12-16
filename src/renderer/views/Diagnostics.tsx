@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { t } from '../../shared/i18n';
 import type { RequestOutput } from '../../shared/ipc/contract';
 import styles from './Diagnostics.module.css';
+import { ToolDiagnostics } from './Tools';
 
 type Data = RequestOutput<'diagnostics.get'>;
 
@@ -94,6 +95,10 @@ export function Diagnostics(): React.JSX.Element {
           </dl>
         </section>
       ))}
+      <section className={styles.section} data-testid="diagnostics-tools">
+        <h2 className={styles.heading}>{t('tools.title')}</h2>
+        <ToolDiagnostics />
+      </section>
     </div>
   );
 }

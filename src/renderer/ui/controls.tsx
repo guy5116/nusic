@@ -18,6 +18,8 @@ import {
   ProgressBar as AriaProgressBar,
   Slider as AriaSlider,
   SliderThumb,
+  SwitchButton,
+  SwitchField,
   SliderTrack,
   TextField as AriaTextField,
   ToggleButton as AriaToggleButton,
@@ -27,6 +29,7 @@ import {
   type ListBoxProps,
   type MenuItemProps,
   type SliderProps,
+  type SwitchFieldProps,
   type TextFieldProps,
   type ToggleButtonProps,
 } from 'react-aria-components';
@@ -54,6 +57,23 @@ export function Button({
 
 export function ToggleButton(props: Omit<ToggleButtonProps, 'className'>): React.JSX.Element {
   return <AriaToggleButton {...props} className={cls('button', 'icon')} />;
+}
+
+/** An on/off setting with its label. */
+export function Switch({
+  children,
+  ...props
+}: Omit<SwitchFieldProps, 'className' | 'children'> & { children: ReactNode }): React.JSX.Element {
+  return (
+    <SwitchField {...props}>
+      <SwitchButton className={cls('switch')}>
+        <span className={cls('switchTrack')} aria-hidden>
+          <span className={cls('switchThumb')} />
+        </span>
+        {children}
+      </SwitchButton>
+    </SwitchField>
+  );
 }
 
 export function Slider(

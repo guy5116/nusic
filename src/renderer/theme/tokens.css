@@ -47,6 +47,24 @@
   /* Texture: film grain on the base layer */
   --grain-opacity: 0.05;
 
+  /* Type scale. Text sizes, small to large; hero and display scale with the window. */
+  --font-size-2xs: 11px;
+  --font-size-xs: 12px;
+  --font-size-sm: 13px;
+  --font-size-md: 14px;
+  --font-size-lg: 15px;
+  --font-size-xl: 20px;
+  --font-size-2xl: 22px;
+  --font-size-3xl: 28px;
+  --font-size-4xl: 48px;
+  --font-size-5xl: 64px;
+  --font-size-hero: clamp(32px, 4.5vw, 56px);
+  --font-size-display: clamp(40px, 6vw, 72px);
+
+  /* Icon glyphs sized by font-size */
+  --icon-size-sm: 16px;
+  --icon-size-md: 18px;
+
   /* Type */
   --font-ui:
     'Instrument Sans Variable', 'Instrument Sans', 'Noto Sans CJK JP', 'Noto Sans CJK KR',
