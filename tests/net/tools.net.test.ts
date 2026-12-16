@@ -20,7 +20,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, describe, expect, it } from 'vitest';
 import type { EventPayload } from '../../src/shared/ipc/contract';
-import { createNetClient, type Transport } from '../../src/main/net/client';
+import { createNetClient } from '../../src/main/net/client';
 import { toolEnv } from '../../src/main/tools/env';
 import { readInstall } from '../../src/main/tools/layout';
 import { ToolManager } from '../../src/main/tools/manager';
@@ -32,32 +32,10 @@ import { downloadUrl, resolveUrl } from '../../src/main/downloads/runner';
 import { createFfmpegTagWriter } from '../../src/main/tags/ffmpeg-tag-writer';
 import { downloadArgs, isLive, isPlaylist, resolveArgs } from '../../src/main/downloads/ytdlp';
 import { parseFile } from 'music-metadata';
+import { transport } from './transport';
 
 const WORKER = fileURLToPath(new URL('../../src/main/tools/tree.ts', import.meta.url));
 const FIXTURE = fileURLToPath(new URL('../fixtures/ytdlp-help.txt', import.meta.url));
-
-// Node's fetch stands in for Electron's net.request, which needs a running app. Redirects come
-// back unfollowed, as the client expects. A generic User-Agent: this is a test run, not the app.
-const transport: Transport = async (req) => {
-  const res = await fetch(req.url, {
-    method: req.method,
-    headers: { ...req.headers, 'user-agent': 'generic-client/1.0' },
-    redirect: 'manual',
-    signal: req.signal,
-  });
-  const headers: Record<string, string> = {};
-  res.headers.forEach((v, k) => {
-    headers[k] = v;
-  });
-  const stream = res.body;
-  return {
-    status: res.status,
-    headers,
-    body: (async function* () {
-      if (stream) for await (const chunk of stream) yield chunk;
-    })(),
-  };
-};
 
 const userData = mkdtempSync(join(tmpdir(), 'nusic-net-tools-'));
 const notices: EventPayload<'app.notice'>[] = [];
