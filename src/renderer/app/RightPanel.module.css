@@ -1,8 +1,5 @@
 .panel {
-  display: flex;
-  flex-direction: column;
   grid-area: panel;
-  gap: calc(var(--space-unit) * 4);
   width: var(--panel-width);
   margin-left: calc(var(--space-unit) * 2);
   padding: calc(var(--space-unit) * 6) calc(var(--space-unit) * 4);
@@ -12,8 +9,15 @@
   animation: enter var(--dur-med) var(--ease-out);
 }
 
-.panel > * {
-  flex: none; /* the panel scrolls; its children never shrink */
+.panel[data-drop-target] {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--space-unit) * 4);
 }
 
 .header {
@@ -58,16 +62,18 @@
 }
 
 .list {
-  display: flex;
-  flex-direction: column;
   outline: none;
+}
+
+.body {
+  position: relative;
 }
 
 .row {
   display: flex;
   gap: calc(var(--space-unit) * 2);
   align-items: center;
-  min-height: 48px;
+  min-height: var(--queue-row-height);
   padding: var(--space-unit) calc(var(--space-unit) * 2);
   border-radius: var(--radius-1);
   color: var(--text-1);
@@ -75,38 +81,72 @@
   outline: none;
 }
 
+.body > .row {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: var(--queue-row-height);
+}
+
 .row[data-state='playing'] {
-  /* Line up with the titles of queued rows, which start after the drag handle. */
-  padding-left: calc(var(--space-unit) * 12);
+  /* Line up with the titles of queued rows, which start after the grip. */
+  padding-left: calc(var(--space-unit) * 8);
   color: var(--accent);
 }
 
-.row[data-hovered] {
+.body > .row:hover {
   background: var(--surface-2);
 }
 
-.row[data-selected] {
+.row[aria-selected='true'] {
   background: color-mix(in oklch, var(--accent) 16%, transparent);
 }
 
-.row[data-focus-visible] {
+.body > .row:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: -2px;
 }
 
-.row[data-dragging] {
-  opacity: 0.5;
+.row[data-drop='before'] {
+  box-shadow: 0 -2px 0 var(--accent);
 }
 
-/* Row buttons stay out of the way until the row is hovered or focused. */
-.row button {
+.row[data-drop='after'] {
+  box-shadow: 0 2px 0 var(--accent);
+}
+
+.cell {
+  display: flex;
+  flex: 1;
+  gap: calc(var(--space-unit) * 2);
+  align-items: center;
+  min-width: 0;
+}
+
+.grip {
   flex: none;
+  color: var(--text-2);
+}
+
+.remove {
+  display: grid;
+  place-items: center;
+  padding: var(--space-unit);
+  border: 0;
+  border-radius: var(--radius-1);
+  background: none;
+  color: var(--text-2);
   opacity: 0;
 }
 
-.row[data-hovered] button,
-.row[data-focus-visible] button,
-.row:focus-within button {
+.remove:hover {
+  color: var(--text-0);
+}
+
+/* The remove button stays out of the way until the row is hovered or focused. */
+.row:hover .remove,
+.row:focus-visible .remove {
   opacity: 1;
 }
 
@@ -133,23 +173,6 @@
 }
 
 .rowArtist {
-  color: var(--text-2);
-  font-size: 13px;
-}
-
-.drop {
-  height: 2px;
-  margin: -1px calc(var(--space-unit) * 2);
-  outline: none;
-}
-
-.drop[data-drop-target] {
-  background: var(--accent);
-}
-
-.more {
-  margin: 0;
-  padding: 0 calc(var(--space-unit) * 2);
   color: var(--text-2);
   font-size: 13px;
 }

@@ -235,11 +235,18 @@ test('Up Next lists the queue with its context, and removes and reorders entries
     await ui.keyboard.press('Delete');
     await expect(manual).toHaveCount(0);
 
-    // Keyboard drag and drop: from the "Sea" row, ArrowRight reaches its drag button.
+    // Alt+Up moves the focused entry (the keyboard route for drag and drop), and focus follows it.
     await context.getByRole('row', { name: 'Sea' }).click();
-    for (const key of ['ArrowRight', 'Enter', 'ArrowUp', 'ArrowUp', 'Enter'])
-      await ui.keyboard.press(key);
+    await ui.keyboard.press('Alt+ArrowUp');
     await expect(context.getByRole('row')).toHaveText(['SeaY', 'BeeX']);
+    await expect(context.getByRole('row', { name: 'Sea' })).toBeFocused();
+    await expect(context.getByRole('row').first()).toHaveAttribute('aria-rowindex', '1');
+
+    // Dragging a row onto the lower half of another moves it after that row.
+    await context
+      .getByRole('row', { name: 'Sea' })
+      .dragTo(context.getByRole('row', { name: 'Bee' }), { targetPosition: { x: 40, y: 40 } });
+    await expect(context.getByRole('row')).toHaveText(['BeeX', 'SeaY']);
 
     // The row button removes one entry; Clear empties Up Next.
     await context.getByRole('row', { name: 'Bee' }).hover();
