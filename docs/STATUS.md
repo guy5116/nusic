@@ -18,10 +18,10 @@ _Last updated: 2026-12-16_
   - 2.4 (post-processing) is done, with its taglib-wasm tagger (ADR-120–129), and on main. Tags are written by the taglib-wasm tagger utility, and the tag round-trip criterion passes.
   - 2.5 (import UX) is done (ADR-130–139), and on main.
   - 2.6 (Find music) is built (ADR-140–144). Next: 2.7, errors.
-- **Phase 4:** 4.2 (analysis and normalization) is built (ADR-230–238), ahead of order.
+- **Phase 4:** 4.1 (gapless and crossfade, ADR-220–228) and 4.2 (analysis and normalization, ADR-230–238) are built, ahead of order.
 - **Phase 5:** 5.2 (palette and keybindings) is built (ADR-320–329), ahead of order.
 - **Phase 6:** 6.1 (theme engine) is done, and on main (ADR-380–388), ahead of order (ADR-388).
-- **Parallel tracks:** the maintainer allowed anything that speeds things up. 4.1 is being rebased onto 4.2; 2.7 and 3.1 are being built; each merges only on green CI.
+- **Parallel tracks:** the maintainer allowed anything that speeds things up. 2.7, 3.1 and 4.6 are being built; each merges only on green CI.
 
 ## Decisions for the maintainer
 
@@ -265,11 +265,21 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
   - **Fixed on the way:** type-to-find swallowed a Space pressed within 800 ms of a letter; it now ends at any other key or a click.
   - **Verified:** check passes (792 tests after the rebase), and the full E2E passes (82, 3 skipped), including the `[local]` keyboard walkthrough in `tests/e2e/keys.spec.ts`.
   - **Not verified:** Windows key handling (Meta counted as Ctrl, AltGr).
+- **4.1, engine v2: gapless and crossfade** (ADR-220–228). Built ahead of order with the maintainer's leave.
+  - **Joins (ADR-220):** main decides each one (gapless, crossfade or cut, plus the skip-silence offsets) and sends it with `player.load` and `player.next`. The engine joins on its own and reports `advanced`.
+  - **Transport (ADR-221, ADR-225):** two element decks and up to two `BufferDeck`s. The element-to-buffer handoff is aligned by cross-correlation on a worklet tap. There are buffer-to-buffer joins, equal-power crossfades, a 0.3 s fallback crossfade (ADR-223), a memory cap and skip silence (ADR-224, reading 4.2's offsets). A pause, seek or new track during a fade ends it (ADR-227).
+  - **Settings (ADR-226):** `playback.gapless` (`album` or `always`), `playback.skipSilence` and `playback.bufferCapMb`.
+  - **Measured here:** 0-frame gaps in all six formats at both sample rates, offline and live. The handoff lands on the element's exact frame. Click → audio is 1–23 ms. Crossfade curve error is about 0.002.
+  - **Review fixes:** an OS Play while a buffer played restarted the track over the next one; a cut join left the outgoing element playing; buffer restarts were inexact; it decoded while paused; and there was a race on `seq`. Each has a test that fails without the fix.
+  - **Logged, not fixed (ADR-223):** a canceled decode still allocates its buffer before dropping it.
+  - **Seek test (ADR-045, amended):** a single burst is never accepted, and the last target moves to 177.6 s so that two bursts fit. Recording waits for the element's clock. The bound isn't loosened.
+  - **Verified:** 818 unit tests and the full E2E (92 passed, 3 skipped) after the rebase onto 4.2 and 5.2, including a test that fails if a crossfade applies the wrong track's gain. The `[local]` MPRIS test passes on a real BufferDeck.
+  - **Not verified:** Windows (the seek fix, click → audio under 150 ms on CI, and the worklet tap's idle CPU).
 - **4.2, analysis and normalization** (ADR-230–238). Built ahead of order with the maintainer's leave.
   - **Analyzer:** one ffmpeg run per track, at the lowest CPU priority, measures loudness (EBU R128 integrated), true peak, silence at the ends and waveform peaks. Main runs the managed ffmpeg and reads only its text output; there is no utility process yet (ADR-230). The magic-byte check runs before ffmpeg starts. Tags can't pose as ffmpeg's lines.
   - **Queue (ADR-233, ADR-234):** the playing track and Up Next go first, then the newest added. It has its own workers, not the scheduler: half the cores by default. It pauses on battery and picks up after a restart. Downloads join through the library's change event. Progress shows in Diagnostics.
   - **Normalization (ADR-236, ADR-238):** off, track, album or auto (the default). The target is −14 LUFS, peaks are held to −1 dBTP, and the boost is at most +12 dB. There's no settings page until 6.6.
-  - **Engine (ADR-237):** one `player.analysis` message before each load sets the gain. Skip-silence (4.1) reads the silence offsets from the same message. Under crossfade both decks share the one gain stage.
+  - **Engine (ADR-237, amended in 4.1):** each track's gain travels with it (`PlayItem.gainDb`, in `player.load` and each queued item) and sits on its own deck's gain stage, so a crossfade keeps each track at its own level. The playing track's gain is pinned at load and at each track change, so an analysis that lands mid-track never moves the volume; a normalization setting change ramps it.
   - **Database:** migration 0008 adds `analyzed_mtime`, `analysis_error` and a partial index for the backlog.
   - **Measured (`[local]`):** 20,000 tracks in 357 s (56 tracks/s, 4 workers, a track playing), while other work ran on the machine. CPU during the run: main 3.4%, engine 0.2%, UI 0.2% of one core; afterwards, main 0.04%. Fixture tracks are a few seconds long; real 4-minute MP3s run at 1.3 tracks/s.
   - **Outside 4.2:** a library scan now counts only its own writes, because analysis writes broke the no-op-rescan E2E.
@@ -310,7 +320,7 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
 
 ## In progress (exact next step)
 
-- Merge the stack `m2.6-find-music` → `m4.2-analysis` → `m5.2-palette` into main once it's green on Ubuntu and Windows.
+- Merge the stack `m4.2-analysis` → `m5.2-palette` → `m4.1-gapless` into main once it's green on Ubuntu and Windows.
 
 ## Next up
 
@@ -327,6 +337,7 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
 | 0.6 | A physical media-key press on Hyprland controls playback (ADR-007) | Press play/pause and next on the keyboard |
 | 0.6 | On Windows, the permission spike shows labeled outputs, working `setSinkId` and no microphone access (ADR-011) | `node_modules/.bin/electron spikes/s7/main.cjs`, see `spikes/s7/README.md` |
 | 2.1 | The first-run consent and install flow reads clearly | Open Download tools, read each card, install yt-dlp |
+| 4.1 | By ear: no gap on a real gapless album (a live album or a DJ mix), and crossfades sound even | Play one with `playback.gapless`, then set a crossfade |
 | 4.2 | Normalization by ear: a quiet and a loud track play at about the same level, with no clipping, in track and album mode | Play two tracks of different loudness; switch the normalization setting |
 | 2.6 | `[local]` Are the five live queries' results sensible? (listed under 2.6 above) | Search them in Find music |
 | 6.1 | The look of the built-in themes (Paper, Terminal, Vapor, Oxide, Follow System) | Pick each from the app menu's Theme submenu |
@@ -363,6 +374,9 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
   - **Vim `d d`** can delete a sidebar playlist (after a confirm).
   - **ADR-327:** a generated Settings page until 6.6.
   - **ADR-329:** the lyrics key says lyrics are coming, until 4.7.
+- 4.1 choices to confirm:
+  - **ADR-226:** `playback.gapless` defaults to `album`; outside an album, a crossfade still wins.
+  - **ADR-237:** in auto mode, toggling shuffle changes the next track's gain at once, but the playing track's only at the next track change.
 - 4.2 choices to confirm:
   - **ADR-230:** no analyzer utility process. Main runs ffmpeg and reads its text; ffmpeg itself does the decoding.
   - **ADR-233:** analysis has its own worker pool instead of the scheduler.
