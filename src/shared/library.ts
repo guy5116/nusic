@@ -24,6 +24,33 @@ export type ColumnId = z.output<typeof ColumnIdSchema>;
 export const SortSchema = z.object({ by: ColumnIdSchema, desc: z.boolean() });
 export type Sort = z.output<typeof SortSchema>;
 
+/** Column widths in px; a column without one shares the free space. */
+export const COLUMN_MIN_WIDTH = 48;
+/**
+ * The track tables' columns (the `layout.trackColumns` setting). `order` may miss columns added
+ * later; they go at the end (`visibleColumns`).
+ */
+export const TrackColumnsSchema = z.object({
+  order: z.array(ColumnIdSchema).max(columnIds.length),
+  hidden: z.array(ColumnIdSchema).max(columnIds.length),
+  widths: z.partialRecord(ColumnIdSchema, z.number().int().min(COLUMN_MIN_WIDTH).max(2000)),
+  sort: SortSchema,
+});
+export type TrackColumns = z.output<typeof TrackColumnsSchema>;
+
+export const DEFAULT_COLUMNS: TrackColumns = {
+  order: [...columnIds],
+  hidden: ['genre', 'track', 'plays', 'added'],
+  widths: {},
+  sort: { by: 'artist', desc: false },
+};
+
+/** The visible columns in order: every known column once, the title always shown. */
+export function visibleColumns(c: TrackColumns): ColumnId[] {
+  const order = [...new Set([...c.order, ...columnIds])];
+  return order.filter((id) => id === 'title' || !c.hidden.includes(id));
+}
+
 /** A list of tracks. Only `all` (the Songs view) takes a sort; the others have a natural order. */
 export const ListSourceSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('all'), sort: SortSchema }),

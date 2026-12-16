@@ -1,5 +1,10 @@
 // Settings registry (architecture.md §6). The settings UI is generated from this list.
 import { z } from 'zod';
+import { DEFAULT_COLUMNS, TrackColumnsSchema } from './library';
+
+/** Album grid tile sizes in px (the size slider's range). */
+export const ALBUM_ART_MIN = 120;
+export const ALBUM_ART_MAX = 320;
 
 export type SettingScope = 'app' | 'profile' | 'library' | 'device';
 
@@ -55,6 +60,24 @@ export const settingList = [
     category: 'library',
     labelKey: 'set.namingTemplate.label',
     descriptionKey: 'set.namingTemplate.desc',
+  }),
+  defineSetting({
+    id: 'layout.trackColumns',
+    schema: TrackColumnsSchema,
+    default: DEFAULT_COLUMNS,
+    scope: 'profile',
+    category: 'layout',
+    labelKey: 'set.trackColumns.label',
+    descriptionKey: 'set.trackColumns.desc',
+  }),
+  defineSetting({
+    id: 'layout.albumArtSize',
+    schema: z.number().int().min(ALBUM_ART_MIN).max(ALBUM_ART_MAX),
+    default: 176,
+    scope: 'profile',
+    category: 'layout',
+    labelKey: 'set.albumArtSize.label',
+    descriptionKey: 'set.albumArtSize.desc',
   }),
   defineSetting({
     id: 'device.volumeCap',

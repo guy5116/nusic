@@ -20,7 +20,8 @@
       "openSheet": "Import…"
     },
     "nav": {
-      "go": "Go to view"
+      "go": "Go to view",
+      "search": "Search"
     },
     "view": {
       "toggleQueue": "Show / hide Up Next"
@@ -69,6 +70,14 @@
     "clearQueueOnPlay": {
       "label": "Clear queue when playing a list",
       "desc": "Playing a track from a list also clears the songs you queued yourself."
+    },
+    "trackColumns": {
+      "label": "Song list columns",
+      "desc": "Which columns the song lists show, their order, widths and the Songs sort."
+    },
+    "albumArtSize": {
+      "label": "Album art size",
+      "desc": "How large album and artist tiles are in the grids."
     }
   },
   "titlebar": {
@@ -159,7 +168,9 @@
     "menu": "Nusic menu",
     "quit": "Quit",
     "about": "About Nusic",
-    "folders": "Library folders"
+    "folders": "Library folders",
+    "genres": "Genres",
+    "folderTree": "Folders"
   },
   "diagnostics": {
     "title": "Diagnostics",
@@ -251,10 +262,7 @@
     "manual": "Next in queue",
     "from": "Next from {{context}}",
     "playingFrom": "Playing from {{context}}",
-    "more_one": "And {{count}} more track",
-    "more_other": "And {{count}} more tracks",
     "remove": "Remove {{title}} from the queue",
-    "reorder": "Move {{title}}",
     "clear": "Clear",
     "saveAsPlaylistLater": "Save as playlist (arrives with playlists)",
     "context": {
@@ -263,13 +271,13 @@
       "artist": "{{name}}",
       "playlist": "{{name}}",
       "search": "search results for “{{name}}”",
-      "tracks": "selected tracks"
-    }
+      "tracks": "selected tracks",
+      "genre": "{{name}}",
+      "folder": "{{name}}"
+    },
+    "itemMenu": "Queue item actions"
   },
   "library": {
-    "count_one": "{{count, number}} song in your library.",
-    "count_other": "{{count, number}} songs in your library.",
-    "countHint": "Browsing arrives in a later version.",
     "folders": {
       "title": "Library folders",
       "body": "Nusic indexes the music in these folders and keeps watching them. Your files stay where they are.",
@@ -310,5 +318,68 @@
       "timeout": "Took too long to read",
       "crashed": "Crashed the scanner"
     }
+  },
+  "column": {
+    "title": "Title",
+    "artist": "Artist",
+    "album": "Album",
+    "year": "Year",
+    "genre": "Genre",
+    "track": "Track",
+    "duration": "Time",
+    "plays": "Plays",
+    "added": "Added"
+  },
+  "table": {
+    "selected_one": "{{count, number}} song selected",
+    "selected_other": "{{count, number}} songs selected",
+    "trackMenu": "Song actions",
+    "playing": "Playing",
+    "sortedAsc": "Sorted by {{column}}, ascending",
+    "sortedDesc": "Sorted by {{column}}, descending",
+    "sortAsc": "Sort ascending",
+    "sortDesc": "Sort descending",
+    "moveLeft": "Move column left",
+    "moveRight": "Move column right",
+    "hide": "Hide {{column}}",
+    "show": "Show {{column}}",
+    "reset": "Reset columns",
+    "columnMenu": "{{column}} column",
+    "resize": "Resize {{column}}"
+  },
+  "menu": {
+    "play": "Play",
+    "goToAlbum": "Go to album",
+    "goToArtist": "Go to artist",
+    "moveUp": "Move up",
+    "moveDown": "Move down"
+  },
+  "drag": {
+    "tracks_one": "{{count, number}} song",
+    "tracks_other": "{{count, number}} songs"
+  },
+  "browse": {
+    "songs_one": "{{count, number}} song",
+    "songs_other": "{{count, number}} songs",
+    "albums_one": "{{count, number}} album",
+    "albums_other": "{{count, number}} albums",
+    "artists_one": "{{count, number}} artist",
+    "artists_other": "{{count, number}} artists",
+    "minutes_one": "{{count, number}} min",
+    "minutes_other": "{{count, number}} min",
+    "album": "Album",
+    "artist": "Artist",
+    "topTracks": "Most played",
+    "noGenres": "Songs with a genre tag show up here.",
+    "missing": "This is no longer in your library."
+  },
+  "search": {
+    "title": "Search",
+    "placeholder": "Search your library",
+    "clear": "Clear search",
+    "hint": "Search titles, artists and albums as you type. Narrow it down with filters:",
+    "filters": "Search filters",
+    "none": "Nothing in your library matches “{{query}}”.",
+    "showing": "Showing the first {{shown, number}} of {{total, number}} songs."
   }
 }
