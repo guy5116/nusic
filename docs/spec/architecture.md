@@ -151,9 +151,9 @@ Files are written atomically and carry a schema version with migrations. Secrets
 Graph (built in Phase 1 with pass-through placeholders so later phases only add nodes):
 
 ```
-deck A ─┐
-deck B ─┼─► mix ─► normalization gain ─► EQ chain ─► balance / mono ─► master gain
-preview ┘                                                        │
+deck A ─┐                      preview ┐ (ducks the mix while it plays, ADR-143)
+deck B ─┴─► mix ─► normalization gain ─┴─► EQ chain ─► balance / mono ─► master gain
+                                                                 │
                                    destination ◄─ safety limiter ◄┘
                                         ▲
               analysers (mix freq, left time, right time) tap after the limiter

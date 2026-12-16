@@ -19,6 +19,7 @@ const common = [ '--ignore-config', '--no-plugin-dirs', '--js-runtimes', `deno:$
 
 ```ts
 // query: from matching.md §3 or typed in Find music; NFC, control characters removed, at most 200 characters
+// common, with '--no-js-runtimes' in place of the Deno runtime (search needs none; ADR-140)
 [ ...common, '--extractor-args', 'youtubetab:skip=webpage',
   '--flat-playlist', '-J', '--', `ytsearch10:${query}` ]
 ```

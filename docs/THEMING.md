@@ -88,6 +88,14 @@ Structural elements carry `data-ui="<name>"` and, where useful, `data-state="<st
 | `import-format` | The "Save as" choice in the import dialog: MP3 V0, V2, 320 kbps or Original | |
 | `download-job` | The download in the import dialog | `resolving`, `downloading`, `postprocessing`, `tagging`, `filing`, `indexing`, `done`, `failed`, `canceled` |
 | `download-error` | Why a download failed | |
+| `find-view` | The Find music page (`#/find`) | `idle`, `searching`, `done`, `failed` |
+| `find-field` | Its search field | |
+| `find-error` | Why a search or preview failed | |
+| `find-results` | The list of results | |
+| `find-card` | A result | `song` (an art track), `video` |
+| `find-badge` | A label on a result | `song`, `video`, `variant` (Other version), `in-library` |
+| `find-preview` | A result's preview button | `idle`, `loading`, `playing` |
+| `find-download` | A result's Download button | |
 | `playlist-name-dialog` | The dialog that names a new, renamed or saved playlist | |
 | `notice-undo` | The Undo button on the newest undoable notice | |
 | `notices` | The notice stack | notices use `info`, `warning`, `error` |
