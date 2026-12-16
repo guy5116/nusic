@@ -1,5 +1,5 @@
 // Lifecycle, single-instance lock, argv → commands (architecture.md §1, §5).
-import { statSync } from 'node:fs';
+import { readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   app,
@@ -22,8 +22,13 @@ import {
 } from '../shared/constants';
 import { DEV_STYLE_NONCE } from '../shared/dev';
 import { t } from '../shared/i18n';
-import { EVENT_CHANNEL, PORT_CHANNEL, type EventPayload } from '../shared/ipc/contract';
-import { ok } from '../shared/result';
+import {
+  EVENT_CHANNEL,
+  NoticesSchema,
+  PORT_CHANNEL,
+  type EventPayload,
+} from '../shared/ipc/contract';
+import { err, ok } from '../shared/result';
 import type { WindowKind } from '../shared/windows';
 import { parseArgv, type CliAction } from './cli';
 import { dispatch, onMainCommand, setDispatchTransport } from './commands/dispatcher';
@@ -207,6 +212,17 @@ async function start(): Promise<void> {
     'settings.getAll': () => ok(settings.getAll()),
     'settings.set': (input) => settings.set(input.id, input.value),
     'settings.reset': (input) => settings.reset(input.id),
+    'about.licenses': () => {
+      const file = app.isPackaged
+        ? join(process.resourcesPath, 'licenses/third-party.json')
+        : join(import.meta.dirname, '../../resources/licenses/third-party.json');
+      try {
+        return ok(NoticesSchema.parse(JSON.parse(readFileSync(file, 'utf8'))));
+      } catch (e) {
+        log.error('license notices unreadable', e);
+        return err('LICENSES_MISSING', 'error.about.licensesMissing');
+      }
+    },
     'diagnostics.get': () => {
       const count = (table: string): number =>
         sqlite.prepare(`SELECT count(*) FROM ${table}`).pluck().get() as number;

@@ -11,6 +11,11 @@ body,
   margin: 0;
 }
 
+* {
+  scrollbar-color: var(--surface-3) transparent;
+  scrollbar-width: thin;
+}
+
 body {
   background: var(--surface-0);
   color: var(--text-0);

@@ -84,6 +84,9 @@
     },
     "secrets": {
       "unavailable": "Secure storage is not available on this system."
+    },
+    "about": {
+      "licensesMissing": "The license notices file is missing from this build."
     }
   },
   "notice": {
@@ -115,7 +118,8 @@
     "diagnostics": "Diagnostics",
     "import": "Import…",
     "menu": "Nusic menu",
-    "quit": "Quit"
+    "quit": "Quit",
+    "about": "About Nusic"
   },
   "diagnostics": {
     "title": "Diagnostics",
@@ -174,5 +178,14 @@
       "light": "Daylight",
       "contrast": "High contrast"
     }
+  },
+  "about": {
+    "version": "Version {{version}}",
+    "runtime": "Electron {{electron}}, Chromium {{chrome}}",
+    "source": "Source code",
+    "thirdParty": "Third-party software",
+    "thirdPartyBody": "Nusic is built on these open-source packages. Select one to read its license.",
+    "chromium": "Chromium’s license notices ship next to the Nusic program file, in LICENSES.chromium.html.",
+    "close": "Close"
   }
 }

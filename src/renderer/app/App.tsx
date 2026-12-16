@@ -3,6 +3,7 @@ import { Redirect, Route, Router, Switch } from 'wouter';
 import { useHashLocation } from 'wouter/use-hash-location';
 import { onUiCommand } from '../commands';
 import { useUi } from '../stores/ui';
+import { About } from '../views/About';
 import { Diagnostics } from '../views/Diagnostics';
 import { Gallery } from '../views/Gallery';
 import { Library } from '../views/Library';
@@ -59,6 +60,7 @@ export function App(): React.JSX.Element {
               </Route>
             ))}
             <Route path="/diagnostics" component={Diagnostics} />
+            <Route path="/about" component={About} />
             <Route path="/gallery" component={Gallery} />
             <Route>
               <Redirect to="/songs" replace />

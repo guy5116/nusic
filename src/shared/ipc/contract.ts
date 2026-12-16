@@ -49,6 +49,19 @@ export const NoticeSchema = z.object({
   params: z.record(z.string(), z.string()).optional(),
 });
 
+/** resources/licenses/third-party.json, written by scripts/licenses.ts. */
+export const NoticesSchema = z.object({
+  packages: z.array(
+    z.object({
+      name: z.string(),
+      version: z.string(),
+      license: z.string(),
+      text: z.number().int().nonnegative(),
+    }),
+  ),
+  texts: z.array(z.string()),
+});
+
 export const requests = {
   'app.info': { input: empty, output: AppInfoSchema, windows: ['ui', 'mini'] },
   'commands.dispatch': {
@@ -64,6 +77,7 @@ export const requests = {
   'settings.set': { input: z.object({ id, value: z.unknown() }), output: empty, windows: ['ui'] },
   'settings.reset': { input: z.object({ id }), output: empty, windows: ['ui'] },
   'diagnostics.get': { input: empty, output: DiagnosticsSchema, windows: ['ui'] },
+  'about.licenses': { input: empty, output: NoticesSchema, windows: ['ui'] },
 } as const satisfies Record<string, RequestDef>;
 
 export const events = {

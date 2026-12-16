@@ -34,11 +34,13 @@ export function Sidebar(): React.JSX.Element {
           onAction={(key) => {
             if (key === 'import') runCommand('import.openSheet', {});
             if (key === 'diagnostics') runCommand('nav.go', { view: 'diagnostics' });
+            if (key === 'about') runCommand('nav.go', { view: 'about' });
             if (key === 'quit') runCommand('app.quit', {});
           }}
         >
           <MenuItem id="import">{t('nav.import')}</MenuItem>
           <MenuItem id="diagnostics">{t('nav.diagnostics')}</MenuItem>
+          <MenuItem id="about">{t('nav.about')}</MenuItem>
           <MenuItem id="quit">{t('nav.quit')}</MenuItem>
         </MenuButton>
       </div>
