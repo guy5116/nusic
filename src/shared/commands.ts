@@ -324,6 +324,15 @@ export const commandList = [
     when: 'always',
     needsVisibleUi: true,
   }),
+  defineCommand({
+    // The now-playing bar's right-hand time: the track's length or the time left (ADR-074).
+    id: 'view.toggleRemainingTime',
+    titleKey: 'cmd.view.toggleRemainingTime',
+    args: none,
+    target: 'main',
+    when: 'always',
+    needsVisibleUi: false,
+  }),
 ] as const;
 
 export type Command = (typeof commandList)[number];

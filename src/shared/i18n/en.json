@@ -24,7 +24,8 @@
     },
     "view": {
       "toggleQueue": "Show / hide Up Next",
-      "toggleLyrics": "Show / hide lyrics"
+      "toggleLyrics": "Show / hide lyrics",
+      "toggleRemainingTime": "Show length / time remaining"
     },
     "player": {
       "seek": "Seek",
@@ -227,7 +228,7 @@
     "unknownTrack": "Unknown track",
     "unknownArtist": "Unknown artist",
     "artistSeparator": ", ",
-    "remainingTime": "Remaining time",
+    "remainingTime": "{{time}}, show time remaining",
     "remaining": "−{{time}}",
     "lyricsLater": "Lyrics (arrive with lyrics support)",
     "announce": "Now playing: {{title}} by {{artist}}",

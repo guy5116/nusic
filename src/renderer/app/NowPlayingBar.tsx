@@ -17,7 +17,7 @@ import { Link } from 'wouter';
 import { t } from '../../shared/i18n';
 import { runCommand } from '../commands';
 import { usePlayer, useTrack } from '../stores/player';
-import { setSetting, useSetting } from '../stores/settings';
+import { useSetting } from '../stores/settings';
 import { useUi } from '../stores/ui';
 import { Art } from '../ui/Art';
 import { Button, Slider, ToggleButton } from '../ui/controls';
@@ -30,6 +30,14 @@ export function formatTime(seconds: number): string {
   const ss = String(s % 60).padStart(2, '0');
   return s >= 3600 ? `${String(Math.floor(s / 3600))}:${mm.padStart(2, '0')}:${ss}` : `${mm}:${ss}`;
 }
+
+/** The seek slider's value text, so screen readers hear "72 seconds", not "72". */
+const seconds: Intl.NumberFormatOptions = {
+  style: 'unit',
+  unit: 'second',
+  unitDisplay: 'long',
+  maximumFractionDigits: 0,
+};
 
 const repeatLabel = { off: 'player.repeatOff', all: 'player.repeatAll', one: 'player.repeatOne' };
 
@@ -187,6 +195,9 @@ function Progress(): React.JSX.Element {
   const shown = Math.min(scrub ?? position, duration);
   const marked = approximate && scrub === null;
   const mark = (time: string): string => (marked ? t('player.approximateTime', { time }) : time);
+  const right = remaining
+    ? mark(t('player.remaining', { time: formatTime(duration - shown) }))
+    : formatTime(duration);
   return (
     <div className={styles.progress}>
       <span
@@ -213,6 +224,7 @@ function Progress(): React.JSX.Element {
           minValue={0}
           maxValue={duration || 1}
           step={1}
+          formatOptions={seconds}
           value={shown}
           isDisabled={duration === 0}
           onChange={setScrub}
@@ -236,16 +248,14 @@ function Progress(): React.JSX.Element {
         className={styles.time ?? ''}
         data-ui="now-playing-duration"
         data-state={remaining ? 'remaining' : 'total'}
-        aria-label={t('player.remainingTime')}
+        aria-label={t('player.remainingTime', { time: right })}
         isSelected={remaining}
         isDisabled={duration === 0}
-        onChange={(on) => {
-          setSetting('layout.showRemainingTime', on);
+        onChange={() => {
+          runCommand('view.toggleRemainingTime', {});
         }}
       >
-        {remaining
-          ? mark(t('player.remaining', { time: formatTime(duration - shown) }))
-          : formatTime(duration)}
+        {right}
       </AriaToggleButton>
     </div>
   );

@@ -356,6 +356,9 @@ async function start(): Promise<void> {
   onMainCommand('window.show', async () => {
     await showUi();
   });
+  onMainCommand('view.toggleRemainingTime', () =>
+    settings.set('layout.showRemainingTime', !settings.get('layout.showRemainingTime')),
+  );
   onMainCommand('window.minimize', () => getWindow('ui')?.minimize());
   onMainCommand('window.toggleMaximize', () => {
     const ui = getWindow('ui');
