@@ -15,6 +15,7 @@ import {
   rename,
   stat,
   unlink,
+  utimes,
 } from 'node:fs/promises';
 import { join, relative, sep } from 'node:path';
 import { TEMP_FILE_PREFIX } from '../../shared/constants';
@@ -42,7 +43,10 @@ export interface Filed {
  * the source goes. Where hard links are unsupported (FAT, exFAT, some network shares), a rename
  * after checking the name is free.
  */
-async function claim(src: string, target: string): Promise<'claimed' | 'taken' | 'cross-device'> {
+export async function claim(
+  src: string,
+  target: string,
+): Promise<'claimed' | 'taken' | 'cross-device'> {
   try {
     await link(src, target);
     // The file is in the library now. The staging copy goes with staging if this fails (a
@@ -113,6 +117,7 @@ export async function fileInto(
         // Another drive: copy beside the target under a hidden temp name, flush, then claim.
         copied = join(dir, `${TEMP_FILE_PREFIX}${randomUUID()}`);
         await copyFile(src, copied, constants.COPYFILE_EXCL);
+        await utimes(copied, new Date(), new Date()); // fresh, for the scanner's temp-file age
         await fsyncFile(copied);
         src = copied;
         n--; // try the same name again

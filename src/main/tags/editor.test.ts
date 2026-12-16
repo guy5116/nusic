@@ -10,6 +10,7 @@ import {
   readdirSync,
   readFileSync,
   realpathSync,
+  rmSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -131,7 +132,21 @@ async function setup(o: { answer?: boolean; autoTag?: boolean } = {}) {
   });
   const id = (rel: string): number =>
     sqlite.prepare('SELECT id FROM tracks WHERE rel_path = ?').pluck().get(rel) as number;
-  return { dir, managed, watched, sqlite, editor, notices, asked, enrich, undoDir, id, settings };
+  const scan = (): Promise<unknown> => scanner.enqueue(w.value.id);
+  return {
+    dir,
+    managed,
+    watched,
+    sqlite,
+    editor,
+    notices,
+    asked,
+    enrich,
+    undoDir,
+    id,
+    settings,
+    scan,
+  };
 }
 
 describe('the tag editor', () => {
@@ -224,6 +239,54 @@ describe('the tag editor', () => {
     expect(existsSync(join(env.managed, 'Ann'))).toBe(false); // the folders it made went too
   });
 
+  // Names filing would sanitize: undo must give the user's own names back, not refile them.
+  it.skipIf(process.platform === 'win32')(
+    'puts a renamed file back under exactly its old name and folder',
+    async () => {
+      const env = await setup();
+      const old = 'Live: 1999/What?  .mp3';
+      mkdirSync(join(env.watched, 'Live: 1999'));
+      copyFileSync(join(audio, 'sine-cbr.mp3'), join(env.watched, old));
+      await env.scan();
+      const trackId = env.id(old);
+      await env.editor.apply([{ trackId, set: {}, rename: 'Ann/Singles/What.mp3' }]);
+      expect(existsSync(join(env.watched, 'Live: 1999'))).toBe(false);
+      await dispatch('edit.undo', {}, 'menu');
+      expect(existsSync(join(env.watched, old))).toBe(true);
+      expect(existsSync(join(env.watched, 'Ann'))).toBe(false);
+      expect(env.editor.load([trackId], false)[0]?.rel).toBe(old);
+    },
+  );
+
+  it('keeps an undo it could not finish, and finishes it once the old name is free', async () => {
+    const env = await setup();
+    const trackId = env.id('In/one.flac');
+    await env.editor.apply([{ trackId, set: {}, rename: 'Ann/Singles/Song.flac' }]);
+    // Something else took the old name since: it is never replaced.
+    copyFileSync(join(audio, 'sine.flac'), join(env.managed, 'In/one.flac'));
+    const blocker = md5(join(env.managed, 'In/one.flac'));
+    await dispatch('edit.undo', {}, 'menu');
+    expect(md5(join(env.managed, 'In/one.flac'))).toBe(blocker);
+    expect(existsSync(join(env.managed, 'Ann/Singles/Song.flac'))).toBe(true);
+    const missed = env.notices.at(-1);
+    expect(missed).toMatchObject({ messageKey: 'notice.undo.tagsSome', params: { count: 1 } });
+    expect(missed?.undo).toBeTypeOf('number');
+
+    rmSync(join(env.managed, 'In/one.flac'));
+    await dispatch('edit.undo', { entry: missed?.undo }, 'menu');
+    expect(env.editor.load([trackId], false)[0]?.rel).toBe('In/one.flac');
+    // The blocker's row, indexed meanwhile, stays as a missing track: its file is gone.
+    const ghost = env.sqlite
+      .prepare(
+        "SELECT rel_path AS rel, missing_since AS m FROM tracks WHERE rel_path LIKE '%#gone-%'",
+      )
+      .get() as { rel: string; m: number | null } | undefined;
+    expect(ghost?.rel).toMatch(/^In\/one\.flac#gone-\d+$/);
+    expect(ghost?.m).toBeTypeOf('number');
+    expect(env.notices.at(-1)?.messageKey).toBe('notice.undo.tags');
+    expect(readdirSync(env.undoDir)).toEqual([]);
+  });
+
   it('refuses renames the editor could not have made', async () => {
     const env = await setup();
     const trackId = env.id('In/one.flac');
@@ -253,8 +316,10 @@ describe('the tag editor', () => {
         .map((t) => t.rel)
         .sort(),
     ).toEqual(['In/one.flac', 'In/two.m4a']);
+    const [t0] = env.editor.load([one], false);
+    if (!t0) throw new Error('not indexed');
 
-    expect(await env.editor.lookup([one])).toMatchObject({
+    expect(await env.editor.lookup([{ id: one, values: t0.values }])).toMatchObject({
       ok: false,
       error: { code: 'AUTOTAG_OFF' },
     });
@@ -266,7 +331,11 @@ describe('the tag editor', () => {
       releaseId: 'r',
     });
     const hash = md5(join(env.managed, 'In/one.flac'));
-    const r = await env.editor.lookup([one]);
+    // The editor's values are looked up (say, an artist filled in from the file name).
+    const r = await env.editor.lookup([
+      { id: one, values: { ...t.values, artists: ['From Name'] } },
+    ]);
+    expect(env.enrich.mock.calls[0]?.[0].artists).toEqual(['From Name']);
     expect(r).toEqual(
       ok([
         {

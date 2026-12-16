@@ -2,6 +2,7 @@
 // from file names, file names from tags and auto-tag. Nothing is written until the preview of
 // every change has been shown and Apply pressed; then it is the `tags.apply` command. Files in a
 // folder the user watches get one more, native, confirmation from main (ADR-272).
+import { ArrowRightIcon } from '@phosphor-icons/react';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { t } from '../../shared/i18n';
@@ -84,7 +85,7 @@ function Editor({ ids, close }: { ids: number[]; close: () => void }): React.JSX
         return;
       }
       setLoaded(r.value);
-      setWork(new Map(r.value.tracks.map((tr) => [tr.id, tr.values])));
+      setWork((prev) => new Map(r.value.tracks.map((tr) => [tr.id, prev.get(tr.id) ?? tr.values])));
       setTyped({});
     });
     return () => {
@@ -105,7 +106,7 @@ function Editor({ ids, close }: { ids: number[]; close: () => void }): React.JSX
   );
 
   const update = (fn: (v: TagValues, tr: EditTrack) => TagValues): void => {
-    setWork(new Map(tracks.map((tr) => [tr.id, fn(work.get(tr.id) ?? tr.values, tr)])));
+    setWork((prev) => new Map(tracks.map((tr) => [tr.id, fn(prev.get(tr.id) ?? tr.values, tr)])));
     setTyped({});
   };
   /** The field's text when every track has the same value; null when they differ. */
@@ -171,6 +172,7 @@ function Editor({ ids, close }: { ids: number[]; close: () => void }): React.JSX
       <Tools
         tracks={tracks}
         acoustid={loaded?.acoustid ?? 'no-key'}
+        valuesOf={(tr) => work.get(tr.id) ?? tr.values}
         update={update}
         setStatus={setStatus}
       />
@@ -199,11 +201,13 @@ function Editor({ ids, close }: { ids: number[]; close: () => void }): React.JSX
 function Tools({
   tracks,
   acoustid,
+  valuesOf,
   update,
   setStatus,
 }: {
   tracks: EditTrack[];
   acoustid: AcoustidState;
+  valuesOf: (tr: EditTrack) => TagValues;
   update: (fn: (v: TagValues, tr: EditTrack) => TagValues) => void;
   setStatus: (s: string) => void;
 }): React.JSX.Element {
@@ -235,12 +239,8 @@ function Tools({
           isDisabled={matcher === null}
           onPress={() => {
             if (!matcher) return;
-            let n = 0;
-            update((v, tr) => {
-              const found = matcher(tr.rel);
-              if (found) n++;
-              return withChanges(v, found);
-            });
+            update((v, tr) => withChanges(v, matcher(tr.rel)));
+            const n = tracks.filter((tr) => matcher(tr.rel)).length;
             setStatus(t('tags.fromName.done', { count: n, total: tracks.length }));
           }}
         >
@@ -253,8 +253,11 @@ function Tools({
           onPress={() => {
             setLooking(true);
             setStatus(t('tags.auto.looking'));
-            const ids = tracks.slice(0, LOOKUP_MAX).map((tr) => tr.id);
-            void window.nusic.tags.lookup({ ids }).then((r) => {
+            // What the editor has now, so tags filled in from file names are looked up.
+            const items = tracks
+              .slice(0, LOOKUP_MAX)
+              .map((tr) => ({ id: tr.id, values: valuesOf(tr) }));
+            void window.nusic.tags.lookup({ items }).then((r) => {
               setLooking(false);
               if (!r.ok) {
                 setStatus(t(r.error.messageKey));
@@ -262,7 +265,7 @@ function Tools({
               }
               const found = new Map(r.value.proposals.map((p) => [p.trackId, p.set]));
               update((v, tr) => withChanges(v, found.get(tr.id)));
-              setStatus(t('tags.auto.done', { count: found.size, total: ids.length }));
+              setStatus(t('tags.auto.done', { count: found.size, total: items.length }));
             });
           }}
         >
@@ -353,7 +356,7 @@ function Preview({
                     <span className={styles.from} data-state={r.from ? 'value' : 'empty'}>
                       {r.from || t('tags.empty')}
                     </span>
-                    <span aria-hidden>→</span>
+                    <ArrowRightIcon aria-hidden />
                     <span className={styles.to} data-state={r.to ? 'value' : 'empty'}>
                       {r.to || t('tags.empty')}
                     </span>

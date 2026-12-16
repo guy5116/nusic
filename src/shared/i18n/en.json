@@ -599,8 +599,8 @@
       "invalid": "That change can’t be undone.",
       "tags_one": "Put back the tags and name of {{count, number}} file.",
       "tags_other": "Put back the tags and names of {{count, number}} files.",
-      "tagsSome_one": "{{count, number}} file couldn’t be put back: it was moved or changed since.",
-      "tagsSome_other": "{{count, number}} files couldn’t be put back: they were moved or changed since."
+      "tagsSome_one": "{{count, number}} file couldn’t be put back: it is gone or busy, or its old name is taken. Undo tries again.",
+      "tagsSome_other": "{{count, number}} files couldn’t be put back: they are gone or busy, or their old names are taken. Undo tries again."
     },
     "tools": {
       "installed": "Installed {{name}} {{version}}.",

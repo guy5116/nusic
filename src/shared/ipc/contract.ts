@@ -38,6 +38,7 @@ import {
   EditTrackSchema,
   LOOKUP_MAX,
   TagChangesSchema,
+  TagValuesSchema,
 } from '../tag-edit';
 import { ToolsStatusSchema } from '../tools';
 import type { WindowKind } from '../windows';
@@ -286,7 +287,12 @@ export const requests = {
   },
   /** Auto-tag's proposals, never written: the editor shows them in its diff (phase-4 §4.6). */
   'tags.lookup': {
-    input: z.object({ ids: z.array(dbId).min(1).max(LOOKUP_MAX) }),
+    input: z.object({
+      items: z
+        .array(z.object({ id: dbId, values: TagValuesSchema }))
+        .min(1)
+        .max(LOOKUP_MAX),
+    }),
     output: z.object({
       proposals: z.array(z.object({ trackId: dbId, set: TagChangesSchema })).max(LOOKUP_MAX),
     }),

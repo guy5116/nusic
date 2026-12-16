@@ -38,7 +38,7 @@ export type DeletedPlaylist = z.output<typeof DeletedPlaylistSchema>;
  * holds what each file had before. It lives as long as its entry.
  */
 export const FilesUndoSchema = z.object({
-  snapshot: z.string().regex(/^[0-9a-f-]{36}\.json$/),
+  snapshot: z.string().regex(/^[0-9a-f-]{36}\.jsonl$/),
   trackIds: z.array(z.number().int().positive()).max(EDIT_MAX),
 });
 export type FilesUndo = z.output<typeof FilesUndoSchema>;

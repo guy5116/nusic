@@ -38,15 +38,6 @@ const NUMBERS: ReadonlySet<EditField> = new Set([
   'discTotal',
   'year',
 ]);
-/** Fields an album's tracks share: "apply to whole album" spreads these (ADR-272). */
-export const ALBUM_FIELDS: readonly EditField[] = [
-  'album',
-  'albumArtists',
-  'year',
-  'genres',
-  'discTotal',
-];
-
 /** A track as the editor gets it. `rel` is for display (ADR-032); `mode` is its root's. */
 export const EditTrackSchema = z.object({
   id: z.number().int().positive(),
@@ -142,9 +133,6 @@ export function fixCase(text: string, style: CaseStyle): string {
     })
     .join('');
 }
-
-/** The text fields the case fixer changes. */
-export const CASE_FIELDS: readonly EditField[] = ['title', 'artists', 'album', 'albumArtists'];
 
 export function fixValues(v: TagValues, style: CaseStyle): TagValues {
   const fix = (s: string): string => fixCase(s, style);

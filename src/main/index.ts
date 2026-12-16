@@ -664,8 +664,8 @@ async function start(): Promise<void> {
     'imports.list': () => ok({ sessions: imports.list(), draft: imports.draft() }),
     'tags.load': async ({ ids, albums }) =>
       ok({ tracks: tagEditor.load(ids, albums), acoustid: await tagEditor.autoTagState() }),
-    'tags.lookup': async ({ ids }) => {
-      const r = await tagEditor.lookup(ids);
+    'tags.lookup': async ({ items }) => {
+      const r = await tagEditor.lookup(items);
       return r.ok ? ok({ proposals: r.value }) : r;
     },
     'covers.done': (result) => {

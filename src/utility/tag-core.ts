@@ -12,7 +12,17 @@
 // mtime. A file the user already has keeps its ID3v2 version and its ID3v1 tag (ADR-271).
 import { randomUUID } from 'node:crypto';
 import { constants } from 'node:fs';
-import { access, copyFile, open, readFile, realpath, rename, stat, unlink } from 'node:fs/promises';
+import {
+  access,
+  copyFile,
+  open,
+  readFile,
+  realpath,
+  rename,
+  stat,
+  unlink,
+  utimes,
+} from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import {
   isFileOperationError,
@@ -174,6 +184,8 @@ export async function writeTags(job: TagJob): Promise<TagReply> {
     const keep = job.preserve && (id3.major === 3 || id3.major === 4) ? id3.major : null;
     const id3v1 = !job.preserve ? 'remove' : id3.v1 ? 'write' : 'keep';
     await copyFile(real, tmp, constants.COPYFILE_FICLONE | constants.COPYFILE_EXCL);
+    // Windows keeps the source's mtime on a copy; the scanner deletes temp files by age.
+    await utimes(tmp, new Date(), new Date());
     const f = await openCopy(await lib(), tmp);
     if (f === 'TAGS_TOO_LARGE') return fail(f);
     let changed;

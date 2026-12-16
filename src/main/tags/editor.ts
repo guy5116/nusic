@@ -3,9 +3,10 @@
 // previous tags and pictures goes into the undo log (data-model.md §Undo, ADR-270). Files in a
 // folder the user watches are their own: changing them asks first in a native dialog that names
 // the files (security.md §8, ADR-272). A rename files the track the way downloads are filed
-// (naming.md), and is undone too. The library rescans each file it changed.
+// (naming.md); its undo puts the file back under exactly its old name. The library rescans each
+// file it changed.
 import { randomUUID } from 'node:crypto';
-import { mkdir, readdir, readFile, realpath, rmdir, unlink } from 'node:fs/promises';
+import { mkdir, open, readdir, readFile, realpath, rmdir, unlink } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import type Database from 'better-sqlite3';
 import { z } from 'zod';
@@ -13,6 +14,7 @@ import { t } from '../../shared/i18n';
 import type { EventPayload } from '../../shared/ipc/contract';
 import { err, ok, type Result } from '../../shared/result';
 import { sanitizeComponent, tagText } from '../../shared/sanitize';
+import { RelPathSchema } from '../../shared/scanner-protocol';
 import type { SettingId, SettingValue } from '../../shared/settings';
 import {
   type AcoustidState,
@@ -26,7 +28,7 @@ import {
   type TagValues,
 } from '../../shared/tag-edit';
 import { onMainCommand } from '../commands/dispatcher';
-import { fileInto } from '../downloads/filing';
+import { claim, fileInto } from '../downloads/filing';
 import type { Enriched } from '../downloads/musicbrainz';
 import type { Roots } from '../library/roots';
 import type { FilesUndo, UndoLog } from '../library/undo';
@@ -42,36 +44,41 @@ const LISTED = 10;
 const WRITE_TIMEOUT_MS = 60_000;
 
 const b64 = z.string().transform((s): Uint8Array => new Uint8Array(Buffer.from(s, 'base64')));
-const SnapshotFileSchema = z.object({
-  version: z.literal(1),
-  files: z.array(
-    z.object({
-      trackId: z.number().int().positive(),
-      rootId: z.number().int().positive(),
-      /** Where the edit left the file, and where it was before a rename (null: not renamed). */
-      rel: z.string(),
-      from: z.string().nullable(),
-      before: z
-        .object({
-          props: z.record(z.string(), z.array(z.string())),
-          pictures: z
-            .array(
-              z.object({ data: b64, mime: z.string(), type: z.string(), description: z.string() }),
-            )
-            .nullable(),
-          id3v1: b64.nullable(),
-        })
+/** One file's undo: one line of the snapshot file (JSON Lines, ADR-270). */
+const FileUndoSchema = z.object({
+  trackId: z.number().int().positive(),
+  rootId: z.number().int().positive(),
+  /** Where the edit left the file, and where it was before a rename (null: not renamed). */
+  rel: RelPathSchema,
+  from: RelPathSchema.nullable(),
+  before: z
+    .object({
+      props: z.record(z.string(), z.array(z.string())),
+      pictures: z
+        .array(z.object({ data: b64, mime: z.string(), type: z.string(), description: z.string() }))
         .nullable(),
-    }),
-  ),
+      id3v1: b64.nullable(),
+    })
+    .nullable(),
 });
-type SnapshotFile = z.output<typeof SnapshotFileSchema>;
-type FileUndo = SnapshotFile['files'][number];
+type FileUndo = z.output<typeof FileUndoSchema>;
 
-const encode = (f: SnapshotFile): string =>
-  JSON.stringify(f, (_k, v: unknown) =>
+const line = (f: FileUndo): string =>
+  `${JSON.stringify(f, (_k, v: unknown) =>
     v instanceof Uint8Array ? Buffer.from(v).toString('base64') : v,
-  );
+  )}\n`;
+/** The lines that parse; a line torn by a crash mid-append is skipped. */
+const parseLines = (text: string): FileUndo[] =>
+  text.split('\n').flatMap((l) => {
+    try {
+      const r = FileUndoSchema.safeParse(JSON.parse(l));
+      return r.success ? [r.data] : [];
+    } catch {
+      return [];
+    }
+  });
+const kindOf = (files: readonly { before: unknown }[]): 'tag_edit' | 'file_move' =>
+  files.some((f) => f.before) ? 'tag_edit' : 'file_move';
 
 /** The changed fields as TagLib properties; an empty value removes the field. */
 export function toProps(set: TagChanges): Props {
@@ -134,8 +141,13 @@ export interface EditorDeps {
 export interface TagEditor {
   /** With `albums`, every track of their albums too ("apply to whole album"). */
   load(ids: readonly number[], albums: boolean): EditTrack[];
-  /** Auto-tag proposals by track, never written: the editor shows them as a diff. */
-  lookup(ids: readonly number[]): Promise<Result<{ trackId: number; set: TagChanges }[]>>;
+  /**
+   * Auto-tag proposals by track against the editor's current values, never written: the editor
+   * shows them as a diff.
+   */
+  lookup(
+    items: readonly { id: number; values: TagValues }[],
+  ): Promise<Result<{ trackId: number; set: TagChanges }[]>>;
   autoTagState(): Promise<AcoustidState>;
   apply(edits: readonly TagEdit[]): Promise<Result<object>>;
   undo(e: FilesUndo): Promise<void>;
@@ -206,7 +218,18 @@ export function createTagEditor(deps: EditorDeps): TagEditor {
   });
   // A rename changes the row's path at once, and every file the editor changed is read again
   // by the next scan: an mtime no file has (ADR-273).
-  const moved = sqlite.prepare('UPDATE tracks SET rel_path = ? WHERE id = ?');
+  const setPath = sqlite.prepare('UPDATE tracks SET rel_path = ? WHERE id = ?');
+  // Another row still holding the path the file now has is stale: the name was free to claim,
+  // so its file is gone. It stays as a missing track under a path no file has (ADR-273).
+  const ghost = sqlite.prepare(`UPDATE tracks SET rel_path = rel_path || '#gone-' || id,
+    missing_since = coalesce(missing_since, ?)
+    WHERE root_id = (SELECT root_id FROM tracks WHERE id = ?) AND rel_path = ? AND id != ?`);
+  const moved = {
+    run: sqlite.transaction((rel: string, id: number) => {
+      ghost.run(Date.now(), id, rel, id);
+      setPath.run(rel, id);
+    }),
+  };
   const stale = sqlite.prepare('UPDATE tracks SET mtime_ms = 0 WHERE id = ?');
   const where = sqlite.prepare(
     'SELECT root_id AS rootId, rel_path AS rel FROM tracks WHERE id = ?',
@@ -238,6 +261,17 @@ export function createTagEditor(deps: EditorDeps): TagEditor {
       timeoutMs: WRITE_TIMEOUT_MS,
     });
 
+  /** Removes the folders a move left empty, up to the root. */
+  async function tidy(dir: string, realRoot: string): Promise<void> {
+    for (; isInside(dir, realRoot); dir = dirname(dir)) {
+      const gone = await rmdir(dir).then(
+        () => true,
+        () => false,
+      );
+      if (!gone) return;
+    }
+  }
+
   /**
    * Moves a library file to `to` the way filing does: folders made one at a time inside the
    * root, nothing replaced (a taken name gets " (2)"). Folders it leaves empty go.
@@ -252,16 +286,33 @@ export function createTagEditor(deps: EditorDeps): TagEditor {
     const dot = name.lastIndexOf('.');
     const filed = await fileInto(root, dirs, name.slice(0, dot), name.slice(dot + 1), src);
     if (!filed.ok) return filed;
-    for (let dir = dirname(real); isInside(dir, realRoot); dir = dirname(dir)) {
-      if (
-        !(await rmdir(dir).then(
-          () => true,
-          () => false,
-        ))
-      )
-        break;
-    }
+    await tidy(dirname(real), realRoot);
     return ok(filed.value.rel);
+  }
+
+  /**
+   * Undo of a rename: the file goes back to exactly `to`, its old path, not re-sanitized, so the
+   * user's own names survive (ADR-273). Folders are made one at a time and realpath-checked
+   * inside the root; a name taken since is never replaced, and the file then stays put.
+   */
+  async function putBack(root: string, rel: string, to: string): Promise<boolean> {
+    const realRoot = await realpath(root);
+    const src = await realpath(abs(root, rel)).catch(() => null);
+    if (!src || !isInside(src, realRoot)) return false;
+    const dirs = to.split('/');
+    const name = dirs.pop() ?? '';
+    let dir = realRoot;
+    for (const part of dirs) {
+      const next = join(dir, part);
+      await mkdir(next).catch((e: unknown) => {
+        if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e;
+      });
+      dir = await realpath(next);
+      if (!isInside(dir, realRoot)) return false;
+    }
+    if ((await claim(src, join(dir, name))) !== 'claimed') return false;
+    await tidy(dirname(src), realRoot);
+    return true;
   }
 
   /** A rename the editor may make: sanitized components, the same extension, inside the root. */
@@ -304,64 +355,71 @@ export function createTagEditor(deps: EditorDeps): TagEditor {
       if (!yes) return ok({});
     }
 
-    const files: FileUndo[] = [];
+    // The entry goes in first, and each file's line once that file is written, so a crash or a
+    // quit mid-batch keeps the undo of every file changed before it (ADR-270).
+    const snapshot = `${randomUUID()}.jsonl`;
+    await mkdir(deps.undoDir, { recursive: true });
+    const fh = await open(join(deps.undoDir, snapshot), 'wx', 0o600);
+    deps.undoLog.push({
+      kind: kindOf(todo.map(({ e }) => ({ before: Object.keys(e.set).length > 0 }))),
+      payload: { snapshot, trackIds: todo.map(({ r }) => r.id) },
+    });
+    const entry = deps.undoLog.newest();
     const roots = new Set<number>();
+    let saved = 0;
     let failed = 0;
-    for (const { e, r } of todo) {
-      const root = deps.roots.get(r.rootId);
-      if (!root) {
-        failed++;
-        continue;
-      }
-      let before: TagSnapshot | null = null;
-      if (Object.keys(e.set).length > 0) {
-        const w = await write(root.path, r.rel, { props: toProps(e.set), pictures: null });
-        if (!w.ok) {
-          log.warn('a tag write failed', w.error.code);
+    try {
+      for (const [i, { e, r }] of todo.entries()) {
+        const root = deps.roots.get(r.rootId);
+        if (!root) {
           failed++;
           continue;
         }
-        before = w.value.before;
+        let before: TagSnapshot | null = null;
+        if (Object.keys(e.set).length > 0) {
+          const w = await write(root.path, r.rel, { props: toProps(e.set), pictures: null });
+          if (!w.ok) {
+            log.warn('a tag write failed', w.error.code);
+            failed++;
+            continue;
+          }
+          before = w.value.before;
+        }
+        let rel = r.rel;
+        if (e.rename) {
+          const m = await move(root.path, r.rel, e.rename).catch(() => null);
+          if (m?.ok) {
+            rel = m.value;
+            moved.run(rel, r.id);
+          } else failed++;
+        }
+        stale.run(r.id);
+        roots.add(r.rootId);
+        if (!before && rel === r.rel) continue;
+        const from = rel === r.rel ? null : r.rel;
+        try {
+          await fh.appendFile(line({ trackId: r.id, rootId: r.rootId, rel, from, before }));
+          await fh.sync();
+          saved++;
+        } catch (x) {
+          // No undo for what comes next: stop rather than change files it can't put back.
+          log.error('the undo snapshot could not be saved; the edit stopped', x);
+          failed += todo.length - i - 1;
+          break;
+        }
       }
-      let rel = r.rel;
-      if (e.rename) {
-        const m = await move(root.path, r.rel, e.rename).catch(() => null);
-        if (m?.ok) {
-          rel = m.value;
-          moved.run(rel, r.id);
-        } else failed++;
-      }
-      stale.run(r.id);
-      roots.add(r.rootId);
-      if (before || rel !== r.rel)
-        files.push({
-          trackId: r.id,
-          rootId: r.rootId,
-          rel,
-          from: rel === r.rel ? null : r.rel,
-          before,
-        });
+    } finally {
+      await fh.close();
     }
-
-    let undo: number | undefined;
-    if (files.length > 0) {
-      const snapshot = `${randomUUID()}.json`;
-      await mkdir(deps.undoDir, { recursive: true });
-      await writeFileAtomic(join(deps.undoDir, snapshot), encode({ version: 1, files }));
-      deps.undoLog.push({
-        kind: files.some((f) => f.before) ? 'tag_edit' : 'file_move',
-        payload: { snapshot, trackIds: files.map((f) => f.trackId) },
-      });
-      undo = deps.undoLog.newest() ?? undefined;
-      await sweep();
-    }
+    if (saved === 0 && entry !== null) deps.undoLog.pop(entry);
+    await sweep();
     for (const id of roots) await deps.rescan(id);
-    if (files.length > 0)
+    if (saved > 0)
       deps.notify({
         level: 'info',
         messageKey: 'notice.tags.saved',
-        params: { count: files.length },
-        ...(undo === undefined ? {} : { undo }),
+        params: { count: saved },
+        ...(entry === null ? {} : { undo: entry }),
       });
     if (failed > 0)
       deps.notify({
@@ -373,58 +431,80 @@ export function createTagEditor(deps: EditorDeps): TagEditor {
   }
 
   async function undo(p: FilesUndo): Promise<void> {
-    let snap: SnapshotFile | null = null;
-    try {
-      const raw: unknown = JSON.parse(await readFile(join(deps.undoDir, p.snapshot), 'utf8'));
-      snap = SnapshotFileSchema.parse(raw);
-    } catch (e) {
+    const text = await readFile(join(deps.undoDir, p.snapshot), 'utf8').catch((e: unknown) => {
       log.warn('an undo snapshot is unreadable', e);
-    }
-    await sweep();
-    if (!snap) {
+      return null;
+    });
+    await sweep(); // the popped entry's snapshot goes once it has been read
+    if (text === null) {
       deps.notify({ level: 'warning', messageKey: 'notice.undo.invalid' });
       return;
     }
+    const files = parseLines(text);
     const roots = new Set<number>();
-    let done = 0;
-    for (const f of snap.files.toReversed()) {
+    /** Files that couldn't be put back now (busy, or their old name taken): undo tries again. */
+    const left: FileUndo[] = [];
+    let gone = 0;
+    for (const f of files.toReversed()) {
       // Where the library has the file now: the edit's rename, or a move since.
       const at = where.get(f.trackId) as { rootId: number; rel: string } | undefined;
       const root = at && deps.roots.get(at.rootId);
-      if (!at || !root) continue;
-      let ok = true;
+      if (!at || !root) {
+        gone++;
+        continue;
+      }
+      let done = true;
       if (f.before) {
         const w = await write(root.path, at.rel, f.before, f.before.id3v1);
         if (!w.ok) log.warn('an undo write failed', w.error.code);
-        ok = w.ok;
+        done = w.ok;
       }
-      if (f.from && ok) {
-        const m = await move(root.path, at.rel, f.from).catch(() => null);
-        if (m?.ok) moved.run(m.value, f.trackId);
-        ok = m?.ok ?? false;
+      if (done && f.from !== null && f.from !== at.rel) {
+        const to = f.from;
+        done = await putBack(root.path, at.rel, to).catch(() => false);
+        if (done) moved.run(to, f.trackId);
       }
       stale.run(f.trackId);
       roots.add(at.rootId);
-      if (ok) done++;
+      if (!done) left.push({ ...f, rel: at.rel });
     }
     for (const id of roots) await deps.rescan(id);
-    const missed = snap.files.length - done;
+    let retry: number | null = null;
+    if (left.length > 0) {
+      const snapshot = `${randomUUID()}.jsonl`;
+      await writeFileAtomic(join(deps.undoDir, snapshot), left.toReversed().map(line).join(''));
+      deps.undoLog.push({
+        kind: kindOf(left),
+        payload: { snapshot, trackIds: left.map((f) => f.trackId) },
+      });
+      retry = deps.undoLog.newest();
+    }
+    const missed = left.length + gone;
     deps.notify(
       missed === 0
-        ? { level: 'info', messageKey: 'notice.undo.tags', params: { count: done } }
-        : { level: 'warning', messageKey: 'notice.undo.tagsSome', params: { count: missed } },
+        ? { level: 'info', messageKey: 'notice.undo.tags', params: { count: files.length } }
+        : {
+            level: 'warning',
+            messageKey: 'notice.undo.tagsSome',
+            params: { count: missed },
+            ...(retry === null ? {} : { undo: retry }),
+          },
     );
   }
 
   async function lookup(
-    ids: readonly number[],
+    items: readonly { id: number; values: TagValues }[],
   ): Promise<Result<{ trackId: number; set: TagChanges }[]>> {
     if (!deps.settings.get('tags.autoTag')) return err('AUTOTAG_OFF', 'error.tags.autoTagOff');
     if (deps.settings.get('network.offline')) return err('OFFLINE', 'error.net.offline');
     const fingerprints = (await deps.acoustid.status()) === 'ready';
     const out: { trackId: number; set: TagChanges }[] = [];
-    for (const r of rows(ids.slice(0, LOOKUP_MAX)).values()) {
-      const v = valuesOf(r);
+    const asked = items.slice(0, LOOKUP_MAX);
+    const have = rows(asked.map((i) => i.id));
+    // The editor's values, not the library's: tags filled in from file names count (ADR-274).
+    for (const { id, values: v } of asked) {
+      const r = have.get(id);
+      if (!r) continue;
       const durationS = r.durationMs === null ? null : r.durationMs / 1000;
       const group = r.albumId === null ? null : `album:${String(r.albumId)}`;
       const info = {
