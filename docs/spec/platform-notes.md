@@ -13,8 +13,9 @@ Things that behave differently per OS, plus packaging and CI. Items marked *(ver
 
 **Media controls (MPRIS)**
 
-- Chromium's built-in MPRIS integration has historically registered Electron apps under a generic `chromium.instance<pid>` name and exposes only basic transport controls. Spike S1 checks what the pinned Electron does and whether it meets the need (correct name, shuffle, loop, volume, survives buffer-only playback). ADR-007 records the choice between it and Nusic's own MPRIS service.
-- If Nusic runs its own service, disable Chromium's so two players don't appear.
+- Chromium's MediaSession integration is the MPRIS service (ADR-007, verified with Electron 45.7 on Hyprland). It registers `org.mpris.MediaPlayer2.chromium.instance<pid>` with `Identity` from `app.setName` (`Nusic`), and no `DesktopEntry`. It exposes metadata, art, position and transport. It does not expose Shuffle, LoopStatus or a writable Volume. `playerctl -p chromium` can also match a Chromium browser; the CLI is the precise way to script Nusic.
+- Media keys on Wayland arrive through the compositor or shell calling MPRIS, so they work whenever the MPRIS player is active. The engine's session anchor (architecture.md §7) keeps it active through pauses during buffer playback.
+- Never pass `--disable-features=MediaSessionService` or `HardwareMediaKeyHandling`: either one removes the MPRIS player (and SMTC on Windows).
 
 **Tray, autostart, notifications**
 
@@ -45,7 +46,7 @@ Things that behave differently per OS, plus packaging and CI. Items marked *(ver
 
 ## Windows
 
-- **Media controls:** SMTC through MediaSession (or per ADR-007). Set the AppUserModelID to `APP_ID` so the overlay and notifications show the right name and icon.
+- **Media controls:** SMTC through Chromium's MediaSession (ADR-007), the same engine code as Linux. Set the AppUserModelID to `APP_ID` so the overlay and notifications show the right name and icon; this needs the installer's Start-menu shortcut to carry the same AUMID. `[manual]` behavior per the procedure in `spikes/s1/README.md`.
 - **Taskbar:** thumbnail buttons, progress, jump list.
 - **Code signing:** unsigned installers trigger SmartScreen warnings. Signing is a maintainer decision (STATUS.md). Without it, the updater still verifies file hashes from the release metadata over HTTPS.
 - **ASAR integrity** is enforced here (and on macOS), not on Linux.

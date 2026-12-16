@@ -117,7 +117,7 @@ defineCommand({
 | Origin | Allowed commands |
 |---|---|
 | `palette`, `keybinding`, `menu`, `tray` | All |
-| `mpris`, `smtc` | `playback.*`, `queue.next/previous`, `player.seek/volume/shuffle/repeat` |
+| `mpris`, `smtc` | `playback.*`, `queue.next/previous`, `player.seek`. Main assigns this origin to MediaSession actions reported by the engine (ADR-007) |
 | `cli` | `playback.*`, `queue.*`, `library.play`, `import.openSheet`, `window.show` |
 | `deeplink` | `import.openSheet` only (opens a confirmation; see security.md) |
 | `remote` | `playback.*`, `queue.add/next/previous`, `library.search`; guests only `party.request` |
@@ -190,7 +190,7 @@ Rules that follow from this:
 
 **Analysis data.** While any visualizer is subscribed, the engine posts frames over the port at ≤ 60 Hz: `{ t, freq: Uint8Array(1024), timeL: Uint8Array(1024), timeR: Uint8Array(1024) }`. Renderers interpolate to the display rate. No subscriber, no frames.
 
-**OS media controls.** Linux MPRIS and Windows SMTC behavior is decided by spike S1 (ADR-007): Chromium's built-in MediaSession integration, or Nusic's own MPRIS service over D-Bus in main. Either way the control surface dispatches commands with origin `mpris` / `smtc`, and must keep working during buffer-only playback.
+**OS media controls.** Chromium's MediaSession integration provides Linux MPRIS and Windows SMTC (ADR-007); Nusic runs no D-Bus service of its own. The engine sets `navigator.mediaSession.metadata` (artwork as a `data:` URL of the cached cover thumbnail; Chromium ignores `blob:` and custom-scheme artwork), `playbackState` and `setPositionState`, and registers `play`, `pause`, `stop`, `previoustrack`, `nexttrack`, `seekto`, `seekforward` and `seekbackward`. Handlers only report the action to main, which dispatches the command with origin `mpris` (Linux) or `smtc` (Windows, macOS). `seekforward`/`seekbackward` carry no offset and use the Seek −/+ step (5 s, keybindings.md). Because Chromium drops a paused session whose only audio was an `AudioBufferSourceNode`, the engine keeps a **session anchor**: one never-muted `<audio>` element looping silence from a `blob:` URL, routed into the graph, playing and pausing with the transport. MPRIS exposes no Shuffle, LoopStatus or writable Volume, and its bus name is `org.mpris.MediaPlayer2.chromium.instance<pid>`.
 
 ## 8. Queue model
 
