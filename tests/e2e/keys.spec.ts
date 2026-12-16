@@ -287,3 +287,59 @@ test('Vim keys move through a list: j, k, gg and G', async () => {
   await ui.waitForTimeout(300);
   await expect(focused).not.toHaveAttribute('aria-rowindex', String(TRACKS + 1));
 });
+
+// phase-5 exit criterion [local]: a keyboard-only walkthrough of every view. Each view opens from
+// the palette; Tab then walks the page without getting stuck and reaches the view's content.
+test('keyboard only: every view opens from the palette and Tab walks it', async () => {
+  const views: [hash: string, name: string][] = [
+    ['songs', 'Songs'],
+    ['albums', 'Albums'],
+    ['artists', 'Artists'],
+    ['genres', 'Genres'],
+    ['folder-tree', 'Folders'],
+    ['recent', 'Recently added'],
+    ['downloads', 'Downloads'],
+    ['folders', 'Library folders'],
+    ['tools', 'Download tools'],
+    ['diagnostics', 'Diagnostics'],
+    ['settings', 'Settings'],
+    ['shortcuts', 'Keyboard shortcuts'],
+    ['about', 'About Nusic'],
+  ];
+  for (const [hash, name] of views) {
+    await focusPage();
+    await ui.keyboard.press('Control+k');
+    await expect(paletteInput()).toBeFocused();
+    await ui.keyboard.type(`go to ${name}`);
+    await expect(activeOption()).toContainText(`Go to ${name}`);
+    await ui.keyboard.press('Enter');
+    await expect.poll(() => ui.evaluate(() => window.location.hash)).toBe(`#/${hash}`);
+    await expect(palette()).toHaveCount(0);
+
+    const seen: string[] = [];
+    let inContent = false;
+    for (let i = 0; i < 30 && !inContent; i++) {
+      await ui.keyboard.press('Tab');
+      const at = await ui.evaluate(() => {
+        const el = document.activeElement;
+        if (!el || el === document.body) return null;
+        // Element identity across evaluations: a number per element, kept on the window.
+        const w = window as unknown as { tabIds?: WeakMap<Element, number>; tabNext?: number };
+        w.tabIds ??= new WeakMap();
+        w.tabNext ??= 0;
+        if (!w.tabIds.has(el)) w.tabIds.set(el, w.tabNext++);
+        const label = el.getAttribute('aria-label') ?? el.textContent.slice(0, 30);
+        return {
+          id: `${String(w.tabIds.get(el))} ${el.tagName} ${label}`,
+          content: el.closest('[data-ui="content"]') !== null,
+        };
+      });
+      expect(at, `${hash}: focus fell to the page after ${String(i + 1)} Tabs`).not.toBeNull();
+      if (!at) break;
+      expect(at.id, `${hash}: Tab stuck on ${at.id}`).not.toBe(seen.at(-1));
+      seen.push(at.id);
+      inContent = at.content;
+    }
+    expect(inContent, `${hash}: Tab never reached the view (${seen.join(' → ')})`).toBe(true);
+  }
+});
