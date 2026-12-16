@@ -195,7 +195,7 @@ export function TileGrid({
                 }}
               >
                 {tile.monogram === undefined ? (
-                  <Art hash={tile.art ?? null} size={tileW} />
+                  <Art hash={tile.art ?? null} size={256} />
                 ) : (
                   <div className={styles.monogram} aria-hidden>
                     {tile.monogram}

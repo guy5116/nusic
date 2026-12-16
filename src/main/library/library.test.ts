@@ -1,9 +1,11 @@
 // Integration: scanner core → orchestrator → repository on a real SQLite database
 // (testing.md §2). The utility process is replaced by an in-process fake with the same
 // message flow, including crashes.
+import { createHash } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import {
   copyFileSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   realpathSync,
@@ -17,9 +19,11 @@ import { join } from 'node:path';
 import type Database from 'better-sqlite3';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { id3v24, type Id3Tags } from '../../../scripts/lib/id3';
+import { ART_SIZES, type CoverResult } from '../../shared/covers';
 import type { ScanJob } from '../../shared/scanner-protocol';
 import { readFile, runJob } from '../../utility/scan-core';
 import { openDatabase } from '../db/database';
+import { Covers } from './covers';
 import { LibraryRepo } from './repo';
 import { Roots } from './roots';
 import { Scanner, type ScanProgress, type ScannerChild, type ScannerDeps } from './scan';
@@ -67,7 +71,8 @@ function scripted(steps: unknown[], everyMs = 0): () => ScannerChild {
   };
 }
 
-function fakeSpawn(crashOn?: string): () => ScannerChild {
+/** `onlyPass` 2 crashes only while reading the file's cover. */
+function fakeSpawn(crashOn?: string, onlyPass?: 2): () => ScannerChild {
   return () => {
     const ee = new EventEmitter();
     let dead = false;
@@ -82,7 +87,12 @@ function fakeSpawn(crashOn?: string): () => ScannerChild {
           if (dead) return;
           const m = structuredClone(message); // cloned now, as postMessage does
           setImmediate(() => ee.emit('message', m));
-          if (m.t === 'file' && m.rel === crashOn) die(1);
+          if (
+            m.t === 'file' &&
+            m.rel === crashOn &&
+            (onlyPass === undefined || m.pass === onlyPass)
+          )
+            die(1);
         });
       },
       on: (event: string, listener: (arg: never) => void) =>
@@ -107,6 +117,15 @@ interface Env {
   track(rel: string): Record<string, unknown> | undefined;
   changes(): number;
 }
+
+/** A cover store whose thumbnails never finish, so it writes nothing after storing originals. */
+const idleCovers = (sqlite: Database.Database, dir: string): Covers =>
+  new Covers({
+    sqlite,
+    dir: join(dir, 'covers'),
+    decode: () => new Promise<CoverResult>(() => undefined),
+    onChanged: () => undefined,
+  });
 
 async function setup(): Promise<Env> {
   const dir = realpathSync.native(mkdtempSync(join(tmpdir(), 'nusic-lib-'))); // long name, as roots store it
@@ -165,6 +184,7 @@ async function setup(): Promise<Env> {
     rootPath: (id) => roots.get(id)?.path ?? null,
     onProgress: () => undefined,
     onChanged: () => undefined,
+    covers: idleCovers(sqlite, dir),
     backoffMs: 1,
   });
   return {
@@ -398,6 +418,7 @@ describe('library scan', () => {
         rootPath: (id) => env.roots.get(id)?.path ?? null,
         onProgress: () => undefined,
         onChanged: () => undefined,
+        covers: idleCovers(env.sqlite, env.dir),
         backoffMs: 1,
         ...deps,
       });
@@ -444,6 +465,88 @@ describe('library scan', () => {
       expect(await scanner.enqueue(env.rootId)).toBeNull();
       expect(stuck).toHaveBeenCalledTimes(5); // the first try and 4 restarts
       expect(scanner.failed.has(env.rootId)).toBe(true);
+    });
+
+    describe('covers (pass 2)', () => {
+      const webp = new Uint8Array(readFileSync(join(audio, 'cover.webp')));
+      const jpg = readFileSync(join(audio, 'cover.jpg'));
+      const sha = (b: Uint8Array): string => createHash('sha256').update(b).digest('hex');
+      const decode = (hash: string): Promise<CoverResult> =>
+        Promise.resolve({
+          hash,
+          ok: true,
+          width: 1,
+          height: 1,
+          thumbs: ART_SIZES.map((size) => ({ size, bytes: webp })),
+        });
+      let covers: Covers;
+      let dir: string;
+      beforeEach(() => {
+        dir = join(env.dir, 'covers');
+        covers = new Covers({ sqlite: env.sqlite, dir, decode, onChanged: () => undefined });
+        writeFileSync(join(env.root, 'Album A/folder.jpg'), jpg);
+      });
+      const cover = (rel: string): unknown => env.track(rel)?.cover_hash;
+      const albumCover = (title: string): unknown =>
+        env.sqlite.prepare('SELECT cover_hash FROM albums WHERE title = ?').pluck().get(title);
+      const settle = (n: number): Promise<void> =>
+        vi.waitFor(() => {
+          expect(covers.counts()).toEqual({ ready: n, pending: 0, failed: 0 });
+        });
+
+      it("stores covers from tags and folders; albums take their first track's", async () => {
+        await make({ covers }).enqueue(env.rootId);
+        await settle(2); // the folder JPEG and the FLAC's embedded PNG
+        expect(cover('Album A/01.mp3')).toBe(sha(jpg));
+        expect(cover('Album A/02.mp3')).toBe(sha(jpg));
+        expect(albumCover('First')).toBe(sha(jpg));
+        expect(cover('Odd/sine.flac')).toMatch(/^[0-9a-f]{64}$/);
+        expect(albumCover('Fixtures')).toBe(cover('Odd/sine.flac'));
+        expect(cover('Comp/01.mp3')).toBeNull();
+        expect(albumCover('Hits')).toBeNull();
+        expect(new Uint8Array(readFileSync(join(dir, sha(jpg))))).toEqual(new Uint8Array(jpg));
+        // An unchanged rescan reads no covers and writes nothing.
+        const before = env.changes();
+        expect((await make({ covers }).enqueue(env.rootId))?.changes).toBe(0);
+        expect(env.changes()).toBe(before);
+      });
+
+      it('picks up a changed folder image and prunes the old cover with its files', async () => {
+        await make({ covers }).enqueue(env.rootId);
+        await settle(2);
+        writeFileSync(join(env.root, 'Album A/folder.jpg'), webp); // a WebP named .jpg is fine
+        await make({ covers }).enqueue(env.rootId);
+        await settle(2);
+        expect(cover('Album A/01.mp3')).toBe(sha(webp));
+        expect(albumCover('First')).toBe(sha(webp));
+        expect(covers.hashes()).not.toContain(sha(jpg));
+        expect(existsSync(join(dir, sha(jpg)))).toBe(false);
+        expect(existsSync(join(dir, `${sha(jpg)}.256.webp`))).toBe(false);
+      });
+
+      it('tries a cover again on the next scan when its bytes never got stored', async () => {
+        vi.spyOn(covers, 'store').mockResolvedValueOnce(undefined);
+        await make({ covers }).enqueue(env.rootId);
+        expect(env.track('Album A/01.mp3')).toMatchObject({ art_sig: null, cover_hash: null });
+        await make({ covers }).enqueue(env.rootId);
+        await settle(2);
+        expect(cover('Album A/01.mp3')).toBe(sha(jpg));
+      });
+
+      it('leaves a track whose cover crashes the scanner twice without one, and keeps it', async () => {
+        const scanner = make({ covers, spawn: fakeSpawn('Album A/01.mp3', 2) });
+        expect(await scanner.enqueue(env.rootId)).not.toBeNull();
+        expect(env.track('Album A/01.mp3')).toMatchObject({
+          art_sig: 'crashed',
+          cover_hash: null,
+          scan_error: null,
+        });
+        expect(cover('Album A/02.mp3')).toBe(sha(jpg));
+        expect(issues(env.sqlite)['Album A/01.mp3']).toBeUndefined();
+        // Not tried again while the file is unchanged.
+        await settle(2);
+        expect((await scanner.enqueue(env.rootId))?.changes).toBe(0);
+      });
     });
 
     it('never stores a track the walk could not have returned', async () => {

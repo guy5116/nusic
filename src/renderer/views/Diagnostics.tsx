@@ -55,6 +55,9 @@ export function Diagnostics(): React.JSX.Element {
       [
         ['diagnostics.roots', String(data.library.roots)],
         ['diagnostics.watched', String(data.library.watched)],
+        ['diagnostics.coversReady', String(data.library.covers.ready)],
+        ['diagnostics.coversPending', String(data.library.covers.pending)],
+        ['diagnostics.coversFailed', String(data.library.covers.failed)],
         // Roots rescanned on a timer, by folder name (never a full path).
         ...data.library.periodic.map((p, i): [string, string, string] => [
           `diagnostics.periodic.${String(i)}`,

@@ -16,11 +16,11 @@ Defaults are the "Nightshift" theme in `src/renderer/theme/tokens.css`.
 | `--surface-3` | Slider rails, focused menu item, disabled primary button | `oklch(0.31 0.016 60)` |
 | `--text-0` / `--text-1` / `--text-2` | Primary, secondary, muted text | `oklch(0.96/0.80/0.62 0.01 80)` |
 | `--accent` / `--accent-contrast` | The one accent and the text on it | amber / dark amber |
+| `--art-placeholder-bg` / `--art-placeholder-fg` | Album art placeholder (no cover, not ready yet, or unreadable) and its note icon | `var(--surface-2)` / `var(--text-2)` |
 | `--radius-1` / `-2` / `-3` / `--radius-art` | Controls, menus, panels, album art | `6px` / `10px` / `16px` / `8px` |
 | `--space-unit`, `--density` | Spacing base and density multiplier | `4px`, `1` |
 | `--titlebar-height`, `--sidebar-width`, `--panel-width`, `--bar-height`, `--bar-art-size` | Layout | `40px`, `232px`, `320px`, `84px`, `56px` |
 | `--row-height`, `--queue-row-height` | Row height of track lists and of Up Next (lists are virtualized, so rows have one fixed height) | `36px`, `48px` |
-| `--art-placeholder-bg`, `--art-placeholder-fg` | The tile shown where album art has not loaded or does not exist | `oklch(0.29 0.02 60)`, `oklch(0.5 0.02 70)` |
 | `--grain-opacity` | Film grain on the base layer (`0` turns it off) | `0.05` |
 | `--font-ui`, `--font-display`, `--font-mono` | Instrument Sans, Fraunces, JetBrains Mono, each ending in CJK/Arabic fallbacks | |
 | `--dur-fast`, `--dur-med`, `--ease-out` | Motion | `120ms`, `220ms`, `cubic-bezier(0.2, 0.8, 0.2, 1)` |
@@ -43,7 +43,7 @@ Structural elements carry `data-ui="<name>"` and, where useful, `data-state="<st
 | `track-column` | A column header | `idle`, `sorted`, `dragging` |
 | `track-row` | A track in a list; `data-current` marks the playing track | `idle`, `selected` |
 | `album-tile`, `artist-tile`, `genre-tile` | A tile in a grid of albums, artists or genres | |
-| `art` | Album art | `placeholder` |
+| `art` | Album art, wherever it is shown | `ready`, `placeholder` |
 | `folder-tree` | The folder tree on the Folders view | |
 | `folder-tree-item` | A folder in it | `idle`, `selected` |
 | `context-menu` | A right-click or Shift+F10 menu | |
@@ -57,7 +57,7 @@ Structural elements carry `data-ui="<name>"` and, where useful, `data-state="<st
 | `now-playing` | The now-playing bar | `idle`, `playing`, `paused` |
 | `now-playing-art` | Art in the now-playing bar | |
 | `now-playing-title`, `now-playing-artist` | Track title and artists in the bar | |
-| `now-playing-elapsed`, `now-playing-duration` | Time on either side of the seek bar | |
+| `now-playing-elapsed`, `now-playing-duration` | Time on either side of the seek bar | elapsed: `exact`, `approximate` (after a seek in VBR MP3 or Vorbis, ADR-046) |
 | `import-sheet` | The import dialog | |
 | `notices` | The notice stack | notices use `info`, `warning`, `error` |
 | `diagnostics` | The Diagnostics page | |

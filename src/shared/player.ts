@@ -51,6 +51,8 @@ export const DeckStateSchema = z.object({
   /** Slider value 0..1 before the perceptual curve. */
   volume: z.number().min(0).max(1),
   muted: z.boolean(),
+  /** The position follows a seek in a format that seeks approximately (ADR-046). */
+  approximate: z.boolean(),
 });
 export type DeckState = z.output<typeof DeckStateSchema>;
 
@@ -68,7 +70,8 @@ export const TrackSummarySchema = z.object({
   title: z.string(),
   artist: z.string(),
   album: z.string(),
-  durationMs: z.number().int().nonnegative().nullable(),
+  /** Unknown is null, never 0. */
+  durationMs: z.number().int().positive().nullable(),
 });
 export type TrackSummary = z.output<typeof TrackSummarySchema>;
 

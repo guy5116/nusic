@@ -189,7 +189,7 @@ export function AlbumPage({ id }: { id: number }): React.JSX.Element | null {
   return (
     <div className={styles.view} data-ui="album-view">
       <header className={styles.hero}>
-        <Art hash={album.art} size={200} className={styles.heroArt ?? ''} />
+        <Art hash={album.art} size={256} className={styles.heroArt ?? ''} />
         <div className={styles.heroText}>
           <span className={styles.kicker}>{t('browse.album')}</span>
           <h1 className={styles.title}>{album.title}</h1>

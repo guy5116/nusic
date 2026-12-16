@@ -22,7 +22,7 @@
 | Main | Everything privileged. Never decodes untrusted media or images. | Full |
 | UI, mini player | React UI. Sandboxed, no Node, own preload. | Low |
 | Engine | Hidden window (`show: false`, `backgroundThrottling: false`, `autoplayPolicy: 'no-user-gesture-required'`). All audio lives here. | Low |
-| Tasks | Hidden sandboxed renderer created on demand and destroyed after 60 s idle. Decodes and resizes images (`createImageBitmap` + `OffscreenCanvas` in a Worker) and extracts palettes. | Low |
+| Tasks | Hidden sandboxed renderer created on demand and destroyed after 60 s idle. Decodes and resizes images (`createImageBitmap` + `OffscreenCanvas`, on the page itself: ADR-057) and extracts palettes. | Low |
 | Utility: scanner | Walks folders, parses tags with music-metadata, returns batches. | Medium (no Electron APIs) |
 | Utility: analyzer | Drives ffmpeg for loudness, silence and waveform peaks. | Medium |
 | Utility: tagger | Reads and writes tags behind `TagWriter` (ADR-009; proposed implementation: taglib-wasm). Started on demand, closed after 60 s idle. | Medium (no Electron APIs) |
@@ -62,7 +62,7 @@ Register schemes before `app.ready`.
 
 `nusic-media` handler:
 
-1. Resolve the ID to a database row, then to an absolute path. `realpath` it and assert it is inside a registered root (or the app cache for `art`, `thumb`, `preview`). Unknown IDs and escapes return 404.
+1. Resolve the ID to a database row, then to an absolute path. `realpath` it and assert it is inside a registered root (or `userData/covers` for `art`, ADR-056; the app cache for `thumb`, `preview`). Unknown IDs and escapes return 404.
 2. Implement HTTP Range by hand. Parse a single `bytes=` range and open `fs.createReadStream(path, { start, end })`. Return 206 with `Content-Range`, `Accept-Ranges: bytes`, `Content-Length` and the right `Content-Type`. An unsatisfiable range gets 416 with `Content-Range: bytes */<size>`. A multi-range request gets 200 with the full body. HEAD gets the same headers and no body.
 
    Chromium's media loader only sends open-ended `bytes=N-` requests: one at load, one for the file's tail, and one per seek outside its buffer. It aborts the previous request each time, so a cancelled response body must close its file stream.
@@ -182,12 +182,12 @@ interface Deck {
 |---|---|---|
 | Exact | WAV, FLAC, M4A/AAC, Opus | ≤ 0.2 ms (rarely a 2.7 ms slip under load) |
 | Frame | CBR MP3 | ≤ encoder delay + 1 frame (≤ 26 ms) |
-| Approximate | VBR MP3 with a Xing/LAME header; Ogg Vorbis | MP3: the Xing TOC's quantization on a jump into unread audio, up to about 1% of the duration. Vorbis: up to 0.5 s, dependent on seek history |
+| Approximate | VBR MP3 with a Xing/LAME header; Ogg Vorbis | MP3: the Xing TOC's quantization on a jump into unread audio, up to about 1% of the duration on the test fixture, more on files with quiet passages (`spikes/s3/toc.ts` computes a per-file bound). Vorbis: up to 0.5 s, dependent on seek history |
 | Unbounded | MP3 without a Xing/VBRI header | The element's `duration` is a bitrate guess (5.6× too long measured), and seeks are off by tens of seconds |
 
 - The deck's `duration` is the library's `duration_ms` whenever it is known, never the element's estimate. The progress bar and MediaSession `setPositionState` use it.
-- A BufferDeck is sample-exact. Once a track is on one, its position comes from the buffer.
-- The element → buffer handoff (below) can trust `el.currentTime` to ±20 ms only for Exact tracks, or before any seek. After a seek on a Frame or Approximate track, the search window is widened by the class bound. After a seek on an Unbounded track, the handoff is skipped for that track and its boundary uses the crossfade fallback. Capture does not start right at a seek: the first MP3 frame after one decodes to silence.
+- A BufferDeck is sample-exact. Once a track is on one, its position comes from the buffer. Handoffs happen only within gapless runs, so outside them (single tracks, shuffle, mixed queues) a track stays on the element, and after a seek its position is off by up to its class bound for the rest of the track.
+- The element → buffer handoff (below) can trust `el.currentTime` to ±20 ms only for Exact tracks, or before any seek. After a seek on a Frame or Approximate track, the search window is widened by the class bound; if it still misses, the boundary uses the crossfade fallback. After a seek on an Unbounded track, the handoff is skipped for that track and its boundary uses the crossfade fallback. Capture does not start right at a seek: the first MP3 frame after one decodes to silence.
 
 Rules that follow from this:
 
@@ -257,7 +257,14 @@ Crash dumps stay local and are off by default. There is no crash reporter upload
 - **Fonts.** Bundled: Fraunces (display), Instrument Sans (UI), JetBrains Mono (numbers), Atkinson Hyperlegible Next (accessibility option). All OFL; ship their license texts. Every font stack ends with script fallbacks (`"Noto Sans CJK JP"`, `"Noto Sans CJK KR"`, `"Noto Sans CJK SC"`, `"Noto Sans Arabic"`, `system-ui`) so non-Latin titles never render as boxes. No font CDNs.
 - **Search.** Two FTS5 indexes over the same text: `unicode61 remove_diacritics 2` with prefix indexes for fast word-prefix search, and `trigram` for substring matches and scripts without spaces. Use trigram when the query contains CJK or is at least 3 characters and the prefix index returns nothing.
 - **Sorting.** `sort_key` columns hold NFKD-normalized, diacritic-stripped, lowercased text with an optional leading-article strip. Tag-provided sort names win. Non-Latin text sorts after Latin by code point.
-- **Accessibility baseline (all phases).** Every control reachable by keyboard with a visible focus ring. React Aria Components supply ARIA semantics; virtualized collections expose row counts and indexes. Track changes announce through a polite live region. Text contrast meets WCAG AA in built-in themes. `prefers-reduced-motion` is honored.
+- **Accessibility baseline (all phases).** Every control reachable by keyboard with a visible focus ring. React Aria Components supply ARIA semantics for controls. `VirtualTable` (ADR-010) implements the grid pattern itself:
+  - `grid` with `aria-rowcount` (rows + 1 header row), `aria-colcount` and `aria-multiselectable`;
+  - rows with `aria-rowindex` (the header row is 1) and `aria-selected`;
+  - a `rowheader` cell for the title;
+  - `aria-sort` on the sorted column header;
+  - announcements in the polite live region for the selection count ("N items selected") and sort changes.
+
+  Track changes announce through a polite live region. Text contrast meets WCAG AA in built-in themes. `prefers-reduced-motion` is honored.
 
 ## 12. Repository layout
 

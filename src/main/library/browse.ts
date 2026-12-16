@@ -1,7 +1,7 @@
 // Read side of the library for the browse views (phase-1 §1.3). Lists come back as ordered
 // track IDs and rows are fetched by ID for what is on screen (ADR-060). Every query here stays
 // under the 16 ms budget at 50,000 tracks (architecture.md §1): the Songs sorts are covering
-// index scans (migration 0003), the rest touch one album, artist or folder.
+// index scans (migration 0004), the rest touch one album, artist or folder.
 import { basename } from 'node:path';
 import type Database from 'better-sqlite3';
 import type {
@@ -53,8 +53,10 @@ WHERE t.id IN (SELECT value FROM json_each(?))`;
 
 // 1.2 connects covers here: `c.hash` from `covers c ON c.hash = a.cover_hash AND c.state = 'ready'`.
 export const ALBUM_COLUMNS = `a.id, a.title, r.name AS artist, a.album_artist_id AS artistId,
-  a.year, NULL AS art`;
-const ALBUM_FROM = 'albums a LEFT JOIN artists r ON r.id = a.album_artist_id';
+  a.year, c.hash AS art`;
+/** `art` is the album's cover once its thumbnails are ready (ADR-058). */
+export const ALBUM_FROM = `albums a LEFT JOIN artists r ON r.id = a.album_artist_id
+  LEFT JOIN covers c ON c.hash = a.cover_hash AND c.state = 'ready'`;
 export const ALBUM_PRESENT = `EXISTS (SELECT 1 FROM tracks t WHERE t.album_id = a.id
   AND t.missing_since IS NULL)`;
 /** Credited, not as a remixer, on a track that is present. */

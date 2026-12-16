@@ -1,32 +1,44 @@
-// Album art. Covers arrive with milestone 1.2, which replaces this file (same props); until then
-// every album shows the placeholder (ADR-064).
-import { VinylRecordIcon } from '@phosphor-icons/react';
+import { MusicNoteIcon } from '@phosphor-icons/react';
+import { useState } from 'react';
+import { artUrl, type ArtSize } from '../../shared/covers';
 import styles from './Art.module.css';
 
-export function Art({
-  hash: _hash,
-  size,
-  label,
-  className,
-}: {
-  /** The cover's content hash, from `AlbumRow.art`; `null` shows the placeholder. */
+interface ArtProps {
+  /** A cover hash with thumbnails, or null for the placeholder. */
   hash: string | null;
-  /** Rendered size in px (picks the thumbnail size once covers exist). */
-  size: number;
-  /** Alt text; omit for decorative art next to its own title. */
+  size: ArtSize;
+  /** Accessible name; omit when a visible title sits next to the art. */
   label?: string;
   className?: string;
-}): React.JSX.Element {
+}
+
+/** Album art, or the placeholder when there is no cover, it isn't ready, or it failed. */
+export function Art({ hash, size, label, className }: ArtProps): React.JSX.Element {
+  const [broken, setBroken] = useState<string | null>(null);
+  const cls = className ? `${styles.art} ${className}` : styles.art;
+  if (hash === null || broken === hash) {
+    return (
+      <div
+        className={cls}
+        data-ui="art"
+        data-state="placeholder"
+        {...(label ? { role: 'img', 'aria-label': label } : { 'aria-hidden': true })}
+      >
+        <MusicNoteIcon className={styles.icon} />
+      </div>
+    );
+  }
   return (
-    <div
-      className={`${styles.art ?? ''} ${className ?? ''}`}
+    <img
+      className={cls}
       data-ui="art"
-      data-state="placeholder"
-      role={label === undefined ? undefined : 'img'}
-      aria-label={label}
-      aria-hidden={label === undefined || undefined}
-    >
-      <VinylRecordIcon size={Math.round(size * 0.36)} weight="thin" />
-    </div>
+      data-state="ready"
+      src={artUrl(hash, size)}
+      alt={label ?? ''}
+      draggable={false}
+      onError={() => {
+        setBroken(hash);
+      }}
+    />
   );
 }

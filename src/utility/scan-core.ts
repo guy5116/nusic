@@ -1,12 +1,19 @@
 // Scanner pass 1 (phase-1 §1.1): walk → filter by extension and magic bytes → tags with
-// music-metadata (`skipCovers`) → batches. Runs in the scanner utility process; no Electron APIs.
-// Pass 2 (cover bytes, milestone 1.2) hooks in after pass 1 for the tracks main reports back.
+// music-metadata (`skipCovers`) → batches. Pass 2 (phase-1 §1.2) then reads cover bytes from
+// tags or `cover.*`/`folder.*`/`front.*` next to the files and sends each new one once, by
+// SHA-256. It only reads bytes; images are decoded in the tasks window (ADR-015).
+// Runs in the scanner utility process; no Electron APIs.
+import { createHash } from 'node:crypto';
 import type { Dirent } from 'node:fs';
-import { open, opendir, realpath, stat } from 'node:fs/promises';
+import { open, opendir, readFile as readBytes, realpath, stat } from 'node:fs/promises';
 import { join } from 'node:path';
-import { parseFile, type IAudioMetadata } from 'music-metadata';
+import { parseFile, selectCover, type IAudioMetadata } from 'music-metadata';
 import { isInside } from '../main/util/paths';
+import { COVER_MAX_BYTES, coverFileRank, imageMime, isCoverFileName } from '../shared/covers';
 import {
+  COVER_BATCH_BYTES,
+  type CoverImage,
+  type CoverRecord,
   extensionOf,
   isAudioName,
   MAX_TAG_LENGTH,
@@ -37,9 +44,14 @@ export interface WalkEntry {
  * Lists audio files under `root`. Symlinks are followed only when their target stays inside the
  * root; every directory is entered once by realpath, which stops loops and duplicate subtrees.
  * Dot-directories (trash, `.nusic`, VCS) and AppleDouble `._` files are skipped. A subfolder
- * that can't be opened becomes a `folder` entry; an unopenable root throws.
+ * that can't be opened becomes a `folder` entry; an unopenable root throws. Folder images
+ * (`cover.*`, `folder.*`, `front.*`) go into `covers`, keyed by their folder's relative path.
  */
-export async function walk(root: string, onDir?: () => void): Promise<WalkEntry[]> {
+export async function walk(
+  root: string,
+  onDir?: () => void,
+  covers?: Map<string, WalkEntry[]>,
+): Promise<WalkEntry[]> {
   const rootReal = await realpath(root);
   const dirsSeen = new Set<string>();
   const byReal = new Map<string, WalkEntry & { linked: boolean }>();
@@ -85,12 +97,19 @@ export async function walk(root: string, onDir?: () => void): Promise<WalkEntry[
           if (!d.name.startsWith('.')) (linked ? linkedDirs : subdirs).push([abs, real, rel]);
           return;
         }
-        if (!isFile || d.name.startsWith('._') || !isAudioName(d.name)) return;
+        const cover = covers !== undefined && isCoverFileName(d.name);
+        if (!isFile || d.name.startsWith('._') || !(cover || isAudioName(d.name))) return;
         let st;
         try {
           st = await stat(abs);
         } catch {
           return; // vanished during the walk
+        }
+        if (cover) {
+          const list = covers.get(relDir) ?? [];
+          list.push({ rel, abs, size: st.size, mtimeMs: Math.floor(st.mtimeMs) });
+          covers.set(relDir, list);
+          return;
         }
         const prev = byReal.get(real);
         // The same file reached twice (through a link): keep the real location.
@@ -178,7 +197,7 @@ const idOf = (s: string | undefined): string | null => (s ? s.slice(0, 100) : nu
 export function toTags(m: IAudioMetadata): Tags {
   const { format: f, common: c } = m;
   return {
-    durationMs: f.duration === undefined ? null : whole(f.duration * 1000),
+    durationMs: f.duration === undefined ? null : whole(f.duration * 1000) || null,
     container: clip(f.container),
     codec: clip(f.codec),
     bitrate: whole(f.bitrate),
@@ -239,17 +258,87 @@ export async function readFile(e: WalkEntry): Promise<ScanRecord> {
   }
 }
 
+const sha256 = (b: Uint8Array): string => createHash('sha256').update(b).digest('hex');
+/** A cover Nusic may store: an accepted image type within the byte limit. Never decoded here. */
+const usable = (b: Uint8Array): boolean => b.byteLength <= COVER_MAX_BYTES && imageMime(b) !== null;
+const folderOf = (rel: string): string => rel.slice(0, Math.max(0, rel.lastIndexOf('/')));
+
+/** The file's front cover (or first picture) from its tags, if usable. Never throws. */
+export async function embeddedCover(abs: string): Promise<Uint8Array | null> {
+  try {
+    const meta = await parseFile(abs, { signal: AbortSignal.timeout(PARSE_TIMEOUT_MS) });
+    const picture = selectCover(meta.common.picture);
+    return picture && usable(picture.data) ? picture.data : null;
+  } catch {
+    return null;
+  }
+}
+
+/** A folder's images in order of preference: cover, folder, front, then by name. */
+const preferred = (images: readonly WalkEntry[] = []): WalkEntry[] =>
+  images.toSorted(
+    (a, b) =>
+      coverFileRank(a.rel.slice(a.rel.lastIndexOf('/') + 1)) -
+        coverFileRank(b.rel.slice(b.rel.lastIndexOf('/') + 1)) || (a.rel < b.rel ? -1 : 1),
+  );
+
+/** `art` for covers from a folder: changes whenever one of its images is added, edited or removed. */
+export function folderArt(images?: readonly WalkEntry[]): string {
+  const list = preferred(images);
+  if (list.length === 0) return 'dir:';
+  return `dir:${sha256(Buffer.from(list.map((e) => `${e.rel}:${String(e.size)}:${String(e.mtimeMs)}`).join('\n'))).slice(0, 16)}`;
+}
+
+/** The first usable folder image. */
+async function folderCover(images?: readonly WalkEntry[]): Promise<Uint8Array | null> {
+  for (const e of preferred(images)) {
+    if (e.size > COVER_MAX_BYTES) continue;
+    try {
+      const bytes = await readBytes(e.abs);
+      if (usable(bytes)) return bytes;
+    } catch {
+      // unreadable: try the next one
+    }
+  }
+  return null;
+}
+
+/** Runs `fn` over files: suspects from an earlier crash one at a time first, then in parallel. */
+async function eachFile(
+  files: readonly WalkEntry[],
+  isolate: ReadonlySet<string>,
+  fn: (e: WalkEntry) => Promise<void>,
+  flush: () => void,
+): Promise<void> {
+  for (const e of files.filter((x) => isolate.has(x.rel))) {
+    await fn(e);
+    flush(); // so main knows this suspect finished
+  }
+  const rest = files.filter((x) => !isolate.has(x.rel));
+  let next = 0;
+  await Promise.all(
+    Array.from({ length: PARSE_CONCURRENCY }, async () => {
+      while (next < rest.length) {
+        const e = rest[next++];
+        if (e) await fn(e);
+      }
+    }),
+  );
+  flush();
+}
+
 /** Runs one scan job, posting messages as it goes. */
 export async function runJob(job: ScanJob, post: (m: ScannerMessage) => void): Promise<void> {
   const known = new Map(job.known.map(([rel, size, mtimeMs]) => [rel, { size, mtimeMs }]));
   let entries: WalkEntry[] = [];
+  const folderImages = new Map<string, WalkEntry[]>();
   let reachable = true;
   let dirs = 0;
   const beat = setInterval(() => {
     post({ t: 'walking', dirs });
   }, WALK_BEAT_MS);
   try {
-    entries = await walk(job.root, () => dirs++);
+    entries = await walk(job.root, () => dirs++, folderImages);
   } catch {
     reachable = false; // unplugged drive or deleted folder: everything known is missing
   } finally {
@@ -263,34 +352,92 @@ export async function runJob(job: ScanJob, post: (m: ScannerMessage) => void): P
   });
   post({ t: 'walked', reachable, vanished, total: entries.length, toParse: todo.length });
 
+  // Pass 1: tags only.
   let batch: ScanRecord[] = [];
   const flush = (): void => {
     if (batch.length === 0) return;
     post({ t: 'batch', records: batch });
     batch = [];
   };
-  const one = async (e: WalkEntry): Promise<void> => {
-    post({ t: 'file', rel: e.rel, size: e.size, mtimeMs: e.mtimeMs });
-    const record = await readFile(e); // before touching `batch`: flush() may replace it meanwhile
-    batch.push(record);
-    if (batch.length >= SCAN_BATCH_SIZE) flush();
-  };
-
+  const parsed = new Set<string>();
   const isolate = new Set(job.isolate);
-  for (const e of todo.filter((x) => isolate.has(x.rel))) {
-    await one(e);
-    flush(); // so main knows this suspect finished
-  }
-  const rest = todo.filter((x) => !isolate.has(x.rel));
-  let next = 0;
-  await Promise.all(
-    Array.from({ length: PARSE_CONCURRENCY }, async () => {
-      while (next < rest.length) {
-        const e = rest[next++];
-        if (e) await one(e);
-      }
-    }),
+  await eachFile(
+    todo,
+    isolate,
+    async (e) => {
+      post({ t: 'file', rel: e.rel, size: e.size, mtimeMs: e.mtimeMs });
+      const record = await readFile(e); // before touching `batch`: flush() may replace it meanwhile
+      if (record.tags) parsed.add(e.rel);
+      batch.push(record);
+      if (batch.length >= SCAN_BATCH_SIZE) flush();
+    },
+    flush,
   );
-  flush();
+
+  // Pass 2: covers for tracks parsed just now, never looked at, or whose folder images changed.
+  const art = new Map(job.art);
+  const reparsed = new Set(todo.map((e) => e.rel));
+  const needsCover = (e: WalkEntry): boolean => {
+    if (reparsed.has(e.rel)) return parsed.has(e.rel);
+    const a = art.get(e.rel);
+    if (a === undefined) return false; // not a track main keeps covers for
+    return (
+      a === null || (a.startsWith('dir:') && a !== folderArt(folderImages.get(folderOf(e.rel))))
+    );
+  };
+  const sent = new Set(job.covers);
+  let records: CoverRecord[] = [];
+  let images: CoverImage[] = [];
+  let imageBytes = 0;
+  const flushCovers = (): void => {
+    if (records.length === 0 && images.length === 0) return;
+    post({ t: 'covers', records, images });
+    records = [];
+    images = [];
+    imageBytes = 0;
+  };
+  const send = (hash: string, bytes: Uint8Array): void => {
+    if (sent.has(hash)) return;
+    sent.add(hash);
+    images.push({ hash, bytes });
+    imageBytes += bytes.byteLength;
+  };
+  // One read per folder; its bytes are sent once and not kept.
+  const folders = new Map<string, Promise<{ art: string; hash: string | null }>>();
+  const fromFolder = (dir: string): Promise<{ art: string; hash: string | null }> => {
+    let p = folders.get(dir);
+    if (!p) {
+      const list = folderImages.get(dir);
+      p = folderCover(list).then((bytes) => {
+        const hash = bytes ? sha256(bytes) : null;
+        if (bytes && hash) send(hash, bytes);
+        return { art: folderArt(list), hash };
+      });
+      folders.set(dir, p);
+    }
+    return p;
+  };
+  await eachFile(
+    entries.filter((e) => !e.folder && needsCover(e)),
+    isolate,
+    async (e) => {
+      post({ t: 'file', rel: e.rel, size: e.size, mtimeMs: e.mtimeMs, pass: 2 });
+      const embedded = await embeddedCover(e.abs);
+      let record: CoverRecord;
+      if (embedded) {
+        const hash = sha256(embedded);
+        send(hash, embedded);
+        record = { rel: e.rel, art: 'tag', hash };
+      } else record = { rel: e.rel, ...(await fromFolder(folderOf(e.rel))) };
+      records.push(record);
+      if (
+        records.length >= SCAN_BATCH_SIZE ||
+        images.length >= SCAN_BATCH_SIZE ||
+        imageBytes >= COVER_BATCH_BYTES
+      )
+        flushCovers();
+    },
+    flushCovers,
+  );
   post({ t: 'done' });
 }

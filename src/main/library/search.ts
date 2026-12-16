@@ -9,7 +9,7 @@ import {
   type ArtistRow,
   type SearchResult,
 } from '../../shared/library';
-import { ALBUM_COLUMNS, ALBUM_PRESENT, Browse } from './browse';
+import { ALBUM_COLUMNS, ALBUM_FROM, ALBUM_PRESENT, Browse } from './browse';
 import { normalize } from './text';
 
 export interface ParsedQuery {
@@ -215,7 +215,7 @@ export class Search extends Browse {
     if (names.length === 0) return this.albumsOf(tracks);
     const narrow = this.narrow(filters, 'a.id IN (SELECT t.album_id FROM tracks t WHERE');
     return this.named<AlbumRow>(
-      `SELECT ${ALBUM_COLUMNS} FROM albums a LEFT JOIN artists r ON r.id = a.album_artist_id`,
+      `SELECT ${ALBUM_COLUMNS} FROM ${ALBUM_FROM}`,
       'album',
       'a',
       'title_norm',
@@ -290,7 +290,7 @@ export class Search extends Browse {
   private albumsOf(tracks: readonly number[]): AlbumRow[] {
     if (tracks.length === 0) return [];
     return this.st(
-      `SELECT ${ALBUM_COLUMNS} FROM albums a LEFT JOIN artists r ON r.id = a.album_artist_id
+      `SELECT ${ALBUM_COLUMNS} FROM ${ALBUM_FROM}
        WHERE a.id IN (SELECT album_id FROM tracks WHERE id IN (SELECT value FROM json_each(?)))
        ORDER BY a.sort_key, a.id LIMIT ${String(SEARCH_GROUP)}`,
     ).all(JSON.stringify(tracks)) as AlbumRow[];

@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "4e10e55e-895a-4a26-a3c2-cbec033a7323",
+  "id": "6535c590-184f-4f14-b3fd-59bfcdd27bfe",
   "prevId": "3774fbe9-2d1c-49e7-807c-161127046773",
   "tables": {
     "album_overrides": {
@@ -157,14 +157,6 @@
           "notNull": true,
           "autoincrement": false,
           "default": "(CAST(unixepoch('subsec') * 1000 AS INTEGER))"
-        },
-        "sort_key": {
-          "name": "sort_key",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": "''"
         }
       },
       "indexes": {
@@ -179,14 +171,6 @@
           "name": "albums_artist_idx",
           "columns": [
             "album_artist_id"
-          ],
-          "isUnique": false
-        },
-        "albums_sort_idx": {
-          "name": "albums_sort_idx",
-          "columns": [
-            "sort_key",
-            "id"
           ],
           "isUnique": false
         }
@@ -300,6 +284,14 @@
           "primaryKey": false,
           "notNull": true,
           "autoincrement": false
+        },
+        "state": {
+          "name": "state",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "'pending'"
         }
       },
       "indexes": {},
@@ -1307,6 +1299,13 @@
           "notNull": false,
           "autoincrement": false
         },
+        "art_sig": {
+          "name": "art_sig",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
         "has_lyrics": {
           "name": "has_lyrics",
           "type": "integer",
@@ -1382,33 +1381,6 @@
           "primaryKey": false,
           "notNull": false,
           "autoincrement": false
-        },
-        "artist_sort": {
-          "name": "artist_sort",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": "''"
-        },
-        "album_sort": {
-          "name": "album_sort",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": "''"
-        },
-        "dir": {
-          "name": "dir",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false,
-          "generated": {
-            "as": "(rtrim(rel_path, replace(rel_path, '/', '')))",
-            "type": "virtual"
-          }
         }
       },
       "indexes": {
@@ -1427,6 +1399,20 @@
           ],
           "isUnique": false
         },
+        "tracks_sort_idx": {
+          "name": "tracks_sort_idx",
+          "columns": [
+            "sort_key"
+          ],
+          "isUnique": false
+        },
+        "tracks_added_idx": {
+          "name": "tracks_added_idx",
+          "columns": [
+            "added_at"
+          ],
+          "isUnique": false
+        },
         "tracks_size_duration_idx": {
           "name": "tracks_size_duration_idx",
           "columns": [
@@ -1434,99 +1420,6 @@
             "duration_ms"
           ],
           "isUnique": false
-        },
-        "tracks_by_title": {
-          "name": "tracks_by_title",
-          "columns": [
-            "sort_key",
-            "id"
-          ],
-          "isUnique": false,
-          "where": "missing_since IS NULL"
-        },
-        "tracks_by_artist": {
-          "name": "tracks_by_artist",
-          "columns": [
-            "artist_sort",
-            "album_sort",
-            "album_id",
-            "disc_no",
-            "track_no",
-            "id"
-          ],
-          "isUnique": false,
-          "where": "missing_since IS NULL"
-        },
-        "tracks_by_album": {
-          "name": "tracks_by_album",
-          "columns": [
-            "album_sort",
-            "album_id",
-            "disc_no",
-            "track_no",
-            "id"
-          ],
-          "isUnique": false,
-          "where": "missing_since IS NULL"
-        },
-        "tracks_by_year": {
-          "name": "tracks_by_year",
-          "columns": [
-            "year",
-            "album_sort",
-            "album_id",
-            "disc_no",
-            "track_no",
-            "id"
-          ],
-          "isUnique": false,
-          "where": "missing_since IS NULL"
-        },
-        "tracks_by_genre": {
-          "name": "tracks_by_genre",
-          "columns": [
-            "genres_json",
-            "id"
-          ],
-          "isUnique": false,
-          "where": "missing_since IS NULL"
-        },
-        "tracks_by_duration": {
-          "name": "tracks_by_duration",
-          "columns": [
-            "duration_ms",
-            "id"
-          ],
-          "isUnique": false,
-          "where": "missing_since IS NULL"
-        },
-        "tracks_by_added": {
-          "name": "tracks_by_added",
-          "columns": [
-            "added_at",
-            "id"
-          ],
-          "isUnique": false,
-          "where": "missing_since IS NULL"
-        },
-        "tracks_by_plays": {
-          "name": "tracks_by_plays",
-          "columns": [
-            "play_count",
-            "id"
-          ],
-          "isUnique": false,
-          "where": "missing_since IS NULL"
-        },
-        "tracks_by_dir": {
-          "name": "tracks_by_dir",
-          "columns": [
-            "root_id",
-            "dir",
-            "rel_path"
-          ],
-          "isUnique": false,
-          "where": "missing_since IS NULL"
         }
       },
       "foreignKeys": {

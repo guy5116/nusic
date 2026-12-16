@@ -4,11 +4,13 @@ import { mkdir, rmdir } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, sep } from 'node:path';
 import type Database from 'better-sqlite3';
+import type { CoverResult } from '../../shared/covers';
 import type { EventPayload, RequestOutput } from '../../shared/ipc/contract';
 import { ok, type Result } from '../../shared/result';
 import type { IssueReason } from '../../shared/scanner-protocol';
 import { onMainCommand } from '../commands/dispatcher';
 import type { MediaTarget } from '../security/media-protocol';
+import { Covers } from './covers';
 import { LibraryRepo } from './repo';
 import { Roots } from './roots';
 import { Scanner, type ScannerChild, type ScanSummary } from './scan';
@@ -21,6 +23,10 @@ export interface LibraryDeps {
   /** Default managed folder (~/Music/Nusic), created only when the user asks for it. */
   managedDir: () => string;
   spawnScanner: () => ScannerChild;
+  /** userData/covers: originals and thumbnails (ADR-056). */
+  coversDir: string;
+  /** Thumbnails from the tasks window (src/main/windows/tasks.ts). */
+  decodeCover: (hash: string, bytes: Uint8Array) => Promise<CoverResult>;
   onScan: (p: EventPayload<'library.scan'>) => void;
   onChanged: (p: EventPayload<'library.changed'>) => void;
   now?: () => number;
@@ -31,6 +37,7 @@ export interface Library {
   stop(): void;
   scanner: Scanner;
   resolveTrack(id: string): MediaTarget | null;
+  resolveArt(id: string): MediaTarget | null;
   roots(): RequestOutput<'library.roots'>;
   issues(offset: number, limit: number): RequestOutput<'library.issues'>;
   diagnostics(): RequestOutput<'diagnostics.get'>['library'];
@@ -50,13 +57,23 @@ export function createLibrary(deps: LibraryDeps): Library {
   const repo = new LibraryRepo(sqlite);
   const roots = new Roots(sqlite);
 
-  let changedTimer: NodeJS.Timeout | undefined;
-  const changed = (): void => {
-    changedTimer ??= setTimeout(() => {
-      changedTimer = undefined;
-      deps.onChanged({ kinds: ['tracks', 'albums', 'artists'] });
-    }, 300);
+  // At most one event per 300 ms; a scan or a run of thumbnails changes rows in bursts.
+  const debounced = (kinds: EventPayload<'library.changed'>['kinds']): (() => void) => {
+    let timer: NodeJS.Timeout | undefined;
+    return () => {
+      timer ??= setTimeout(() => {
+        timer = undefined;
+        deps.onChanged({ kinds });
+      }, 300);
+    };
   };
+  const changed = debounced(['tracks', 'albums', 'artists']);
+  const covers = new Covers({
+    sqlite,
+    dir: deps.coversDir,
+    decode: deps.decodeCover,
+    onChanged: debounced(['albums']),
+  });
   const scanner = new Scanner({
     sqlite,
     repo,
@@ -64,6 +81,7 @@ export function createLibrary(deps: LibraryDeps): Library {
     rootPath: (id) => roots.get(id)?.path ?? null,
     onProgress: deps.onScan,
     onChanged: changed,
+    covers,
     now,
   });
   const watcher = new RootWatcher((id) => void scanner.enqueue(id));
@@ -126,11 +144,13 @@ export function createLibrary(deps: LibraryDeps): Library {
       syncWatch();
       // Reconcile whatever changed while Nusic was closed (and after a database restore).
       for (const r of roots.active()) void scanner.enqueue(r.id);
+      covers.kick(); // thumbnails left pending when Nusic last quit
     },
     stop() {
       watcher.close();
     },
     resolveTrack: (id) => roots.resolveTrack(id),
+    resolveArt: (id) => covers.resolve(id),
     roots() {
       const counts = new Map(
         (
@@ -204,6 +224,7 @@ export function createLibrary(deps: LibraryDeps): Library {
         roots: active.length,
         watched: active.filter((r) => watcher.status(r.id).mode === 'native').length,
         periodic,
+        covers: covers.counts(),
       };
     },
   };

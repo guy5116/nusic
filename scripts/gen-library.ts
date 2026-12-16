@@ -45,22 +45,34 @@ const bases = Array.from({ length: BODY_COUNT }, (_, i) => {
   ]);
   return readFileSync(f);
 });
-const cover = join(tmp, 'cover.png');
-ffmpeg(['-f', 'lavfi', '-i', 'color=c=0x3a6ea5:s=300x300:d=1', '-frames:v', '1', cover]);
-const coverBytes = readFileSync(cover);
+// Eight gradient covers, so albums look different in screenshots.
+const palette = ['3a6ea5', 'd08a2a', '7a2e4d', '2e6b5e', 'c4553a', '4b3f8c', 'a8a23a', '1f4f7a'];
+const covers = palette.map((c0, i) => {
+  const f = join(tmp, `cover-${String(i)}.png`);
+  const c1 = palette[(i + 3) % palette.length] ?? c0;
+  const src = `gradients=s=300x300:c0=0x${c0}:c1=0x${c1}:x0=0:y0=0:x1=300:y1=300:nb_colors=2:d=1`;
+  ffmpeg(['-f', 'lavfi', '-i', src, '-frames:v', '1', f]);
+  return readFileSync(f);
+});
 
 const albums = planLibrary(count, Number(values.seed));
-for (const album of albums) {
+albums.forEach((album, a) => {
   const dir = join(out, album.dir);
   mkdirSync(dir, { recursive: true });
+  const coverBytes = covers[(a + 1) % covers.length] as Buffer;
+  // Every third album with art keeps it in a folder image instead of the tags.
+  const folderCover = album.withCover && (a + 1) % 3 === 0;
+  if (folderCover) writeFileSync(join(dir, 'cover.png'), coverBytes);
   album.tracks.forEach(({ file, tags, body }, i) => {
     const art =
-      album.withCover && i === 0 ? { cover: { mime: 'image/png', data: coverBytes } } : {};
+      album.withCover && !folderCover && i === 0
+        ? { cover: { mime: 'image/png', data: coverBytes } }
+        : {};
     writeFileSync(
       join(dir, file),
       Buffer.concat([id3v24({ ...tags, ...art }), bases[body] as Buffer]),
     );
   });
-}
+});
 rmSync(tmp, { recursive: true, force: true });
 console.log(`gen:library: ${String(count)} tracks in ${String(albums.length)} albums → ${out}`);

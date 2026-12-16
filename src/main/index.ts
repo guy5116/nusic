@@ -42,7 +42,7 @@ import {
   openDatabase,
   type Opened,
 } from './db/database';
-import { trackSummaries } from './db/summaries';
+import { playbackInfo, trackSummaries } from './db/summaries';
 import { fixtureResolver } from './dev-fixtures';
 import { APP_VERSION, FLAVOR } from './flavor';
 import { emit, registerIpc } from './ipc/router';
@@ -64,6 +64,7 @@ import { rotatingFileSink } from './util/log-file';
 import { addLogSink, logger } from './util/logger';
 import { createEngineWindow, createUiWindow, tasksWindow } from './windows/create';
 import { getWindow } from './windows/registry';
+import { coverDecoded, decodeCover } from './windows/tasks';
 
 const log = logger('main');
 
@@ -228,7 +229,7 @@ async function start(): Promise<void> {
     notify,
     clearManualOnActivate: () => settings.get('playback.clearQueueOnPlay'),
     volumeCap: () => settings.get('device.volumeCap'),
-    durationMs: (id) => trackSummaries(sqlite, [id])[0]?.durationMs ?? null,
+    playback: (id) => playbackInfo(sqlite, id),
     now: Date.now,
     rng: Math.random,
   });
@@ -263,6 +264,8 @@ async function start(): Promise<void> {
       utilityProcess.fork(join(import.meta.dirname, 'scanner.js'), [], {
         serviceName: `${APP_NAME} scanner`,
       }),
+    coversDir: join(userData, 'covers'),
+    decodeCover,
     onScan: (p) => {
       emit('library.scan', p);
     },
@@ -348,6 +351,10 @@ async function start(): Promise<void> {
     'library.folders': () => ok({ roots: reader.folders() }),
     'library.search': ({ query }) => ok(reader.search(query)),
     'player.upNext': ({ section, offset, limit }) => ok(player.upNext(section, offset, limit)),
+    'covers.done': (result) => {
+      coverDecoded(result);
+      return ok({});
+    },
   });
 
   setDispatchTransport({ forward, showUi });
@@ -487,9 +494,17 @@ async function runActions(actions: CliAction[]): Promise<void> {
 
 function mediaResolver(): MediaResolver {
   const fixtures = process.env.NUSIC_FIXTURE_DIR;
-  if (FLAVOR !== 'release' && fixtures) return fixtureResolver(fixtures);
-  // Library tracks by database ID; the handler realpaths and checks root containment.
-  return (kind, id) => (kind === 'track' && library ? library.resolveTrack(id) : null);
+  const tracks: MediaResolver =
+    FLAVOR !== 'release' && fixtures
+      ? fixtureResolver(fixtures)
+      : (_kind, id) => library?.resolveTrack(id) ?? null;
+  // Library tracks by database ID and cover thumbnails by hash; the handler realpaths and
+  // checks containment in the library root or userData/covers.
+  return (kind, id) => {
+    if (kind === 'track') return tracks(kind, id);
+    if (kind === 'art') return library?.resolveArt(id) ?? null;
+    return null;
+  };
 }
 
 function installDevCsp(ses: Session, origin: string): void {

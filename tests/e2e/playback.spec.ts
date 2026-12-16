@@ -1,5 +1,5 @@
 // Engine v1 and queue (phase-1 §1.4): transport, queue, Up Next, seek accuracy, crash recovery.
-import { mkdtempSync, readdirSync } from 'node:fs';
+import { copyFileSync, mkdtempSync, readdirSync, renameSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test, type ElectronApplication, type Page } from '@playwright/test';
@@ -195,12 +195,124 @@ test('repeat-all over missing tracks gives up after three and stays responsive',
     await expect.poll(loads).toBe(3);
     await ui.waitForTimeout(1_500);
     expect(await loads()).toBe(3);
-    expect((await engineState(engine)).trackId).toBe(9003);
+    // Given up on the third: the deck is paused, and the bar says so.
+    expect(await engineState(engine)).toMatchObject({ trackId: 9003, paused: true });
+    await expect(ui.locator('[data-ui="now-playing"]')).toHaveAttribute('data-state', 'paused');
     // One notice, however many failures.
     await expect(ui.locator('[data-ui="notices"] [role="status"]')).toHaveCount(1);
     const started = Date.now();
     expect((await ui.evaluate(() => window.nusic.player.snapshot({}))).ok).toBe(true);
     expect(Date.now() - started).toBeLessThan(1_000);
+  } finally {
+    await app.close();
+  }
+});
+
+test('a track that failed plays once its file is back: selected again, or Play', async () => {
+  // nusic-media://track/1 is a.flac, 2 is b.flac (the listing is read once, so 1 stays a.flac).
+  const dir = mkdtempSync(join(tmpdir(), 'nusic-e2e-failed-'));
+  const [a, away] = [join(dir, 'a.flac'), join(dir, 'a.flac.away')];
+  copyFileSync(join(fixtureDir, 'sine.flac'), a);
+  copyFileSync(join(fixtureDir, 'sine.flac'), join(dir, 'b.flac'));
+  const app = await launch({ env: { NUSIC_FIXTURE_DIR: dir } });
+  try {
+    const ui = await uiWindow(app);
+    const engine = await engineWindow(app);
+    const playOnly = (trackId: number) =>
+      run(ui, 'queue.playContext', {
+        source: { kind: 'tracks', name: '' },
+        trackIds: [trackId],
+        index: 0,
+      });
+    const plays = (trackId: number) =>
+      expect
+        .poll(async () => {
+          const s = await engineState(engine);
+          return s.trackId === trackId && !s.paused && s.currentTime > 0.3;
+        })
+        .toBe(true);
+    const fails = async () => {
+      await expect(ui.locator('[data-ui="notices"]')).toContainText('couldn’t play a track');
+      await expect.poll(async () => (await engineState(engine)).paused).toBe(true);
+      await expect(ui.locator('[data-ui="now-playing"]')).toHaveAttribute('data-state', 'paused');
+    };
+
+    await playOnly(2);
+    await plays(2);
+    renameSync(a, away);
+    await playOnly(1);
+    await fails();
+    // Back again (a drive reconnected): selecting the same track loads it again.
+    renameSync(away, a);
+    await playOnly(1);
+    await plays(1);
+
+    // Same with Play on the failed track.
+    await playOnly(2);
+    await plays(2);
+    renameSync(a, away);
+    await playOnly(1);
+    await fails();
+    renameSync(away, a);
+    await run(ui, 'playback.play', {});
+    await plays(1);
+  } finally {
+    await app.close();
+  }
+});
+
+test('a scanned track plays from its library root; a seek in VBR MP3 is marked approximate', async () => {
+  const music = mkdtempSync(join(tmpdir(), 'nusic-e2e-root-'));
+  copyFileSync(join(fixtureDir, 'seek-vbr-xing.mp3'), join(music, 'vbr.mp3'));
+  copyFileSync(join(fixtureDir, 'sine.flac'), join(music, 'sine.flac'));
+  // No NUSIC_FIXTURE_DIR: nusic-media resolves track IDs through the library (resolveTrack).
+  const app = await launch();
+  try {
+    const ui = await uiWindow(app);
+    const engine = await engineWindow(app);
+    await app.evaluate(({ dialog }, folder) => {
+      dialog.showOpenDialog = () => Promise.resolve({ canceled: false, filePaths: [folder] });
+    }, music);
+    await run(ui, 'library.addFolder', { mode: 'watched' });
+    await expect
+      .poll(
+        async () => {
+          const r = await ui.evaluate(() => window.nusic.library.roots({}));
+          const root = r.ok ? r.value.roots[0] : undefined;
+          return root?.scan === null && root.tracks === 2;
+        },
+        { timeout: 30_000 },
+      )
+      .toBe(true);
+    const summaries = await ui.evaluate(() => window.nusic.library.trackSummaries({ ids: [1, 2] }));
+    if (!summaries.ok) throw new Error(summaries.error.code);
+    const byLength = (ms: number) => summaries.value.tracks.find((t) => t.durationMs === ms);
+    const [vbr, flac] = [byLength(180_024), byLength(3_000)];
+    if (!vbr || !flac) throw new Error(JSON.stringify(summaries.value.tracks));
+
+    const elapsed = ui.locator('[data-ui="now-playing-elapsed"]');
+    await run(ui, 'queue.playContext', {
+      source: { kind: 'tracks', name: '' },
+      trackIds: [vbr.id],
+      index: 0,
+    });
+    await expect.poll(async () => (await engineState(engine)).currentTime).toBeGreaterThan(0.3);
+    expect((await engineState(engine)).src).toBe(`nusic-media://track/${String(vbr.id)}`);
+    await expect(ui.locator('[data-ui="now-playing-title"]')).toHaveText(vbr.title);
+    await expect(ui.locator('[data-ui="now-playing-duration"]')).toHaveText('3:00');
+    await expect(elapsed).toHaveAttribute('data-state', 'exact');
+    await run(ui, 'player.seek', { to: 60 });
+    await expect(elapsed).toHaveAttribute('data-state', 'approximate');
+    await expect(elapsed).toContainText('≈1:0');
+
+    await run(ui, 'queue.playContext', {
+      source: { kind: 'tracks', name: '' },
+      trackIds: [flac.id],
+      index: 0,
+    });
+    await run(ui, 'player.seek', { to: 1 });
+    await expect.poll(async () => (await engineState(engine)).currentTime).toBeGreaterThan(1);
+    await expect(elapsed).toHaveAttribute('data-state', 'exact');
   } finally {
     await app.close();
   }
@@ -291,6 +403,8 @@ const SEEK_BOUND: Record<string, number | null> = {
   'seek-vbr-noxing.mp3': null,
 };
 const FREQS = Array.from({ length: 90 }, (_, m) => burstFreq(m));
+/** Power ratio a burst's frequency needs over its rivals to identify the second. */
+const MIN_MARGIN = 10;
 interface Recorder {
   on: boolean;
   chunks: Float32Array[];
@@ -327,24 +441,30 @@ async function installRecorder(engine: Page): Promise<void> {
  * 120 ms, which may be cut or muted by the MP3 bit reservoir) and returns, per burst onset, the
  * element time at which it reached Web Audio minus the second it belongs to.
  */
-async function seekOffsets(
-  ui: Page,
-  engine: Page,
-  file: string,
-  target: number,
-): Promise<{ offsets: number[]; played: number }> {
+/** Plays `file` from the start; a new src gives the element a fresh media pipeline. */
+async function playFresh(ui: Page, engine: Page, file: string): Promise<void> {
   await run(ui, 'queue.playContext', {
     source: { kind: 'tracks', name: '' },
     trackIds: [id(file)],
     index: 0,
   });
-  // A new src gives the element a fresh media pipeline; wait until it plays, then seek paused.
   await expect
     .poll(async () => {
       const s = await engineState(engine);
       return s.trackId === id(file) && !s.paused && s.currentTime > 0.05;
     })
     .toBe(true);
+}
+
+async function seekOffsets(
+  ui: Page,
+  engine: Page,
+  file: string,
+  target: number,
+  /** Seconds of audio to record after the seek. */
+  seconds = 2.3,
+): Promise<{ offsets: number[]; ambiguous: number; played: number; margin: number }> {
+  await playFresh(ui, engine, file);
   await run(ui, 'playback.pause', {});
   await run(ui, 'player.seek', { to: target });
   await expect
@@ -360,17 +480,17 @@ async function seekOffsets(
     rec.on = true;
   });
   await run(ui, 'playback.play', {});
-  await engine.evaluate(async () => {
+  await engine.evaluate(async (want) => {
     const rec = (window as unknown as { seekRecorder: Recorder }).seekRecorder;
     const sr = window.nusicEngineDebug.tap().context.sampleRate;
-    const deadline = performance.now() + 6_000;
+    const deadline = performance.now() + 2_000 * want + 2_000;
     for (;;) {
       const played = rec.meta.filter((m) => !m[2]).length;
       const ended = played > 0 && window.nusicEngineDebug.state().paused;
-      if (played * 1024 >= 2.3 * sr || ended || performance.now() > deadline) break;
+      if (played * 1024 >= want * sr || ended || performance.now() > deadline) break;
       await new Promise((r) => setTimeout(r, 20));
     }
-  });
+  }, seconds);
   await run(ui, 'playback.pause', {});
   const { onsets, played } = await engine.evaluate(
     ([freqs, from]) => {
@@ -402,7 +522,7 @@ async function seekOffsets(
         }
         return s1 * s1 + s2 * s2 - c * s1 * s2;
       };
-      const found: { m: number; at: number }[] = [];
+      const found: { m: number; at: number; margin: number }[] = [];
       let lastAbove = -Infinity;
       for (let i = j0 * B; i < x.length; i++) {
         if (Math.abs(x[i] ?? 0) <= 0.15) continue;
@@ -412,21 +532,25 @@ async function seekOffsets(
         const j = Math.floor(i / B);
         const t = clock(j, 0) + (i % B) / sr + offset;
         if (t - from < 0.12) continue;
-        let m = 0;
-        let best = -1;
-        freqs.forEach((f, n) => {
-          const p = power(i + Math.round(0.005 * sr), Math.round(0.04 * sr), f);
-          if (p > best) [m, best] = [n, p];
-        });
-        found.push({ m, at: t });
+        const powers = freqs.map((f) =>
+          power(i + Math.round(0.005 * sr), Math.round(0.04 * sr), f),
+        );
+        const m = powers.indexOf(Math.max(...powers));
+        // How clearly it wins over every candidate at least two steps (80 Hz) away.
+        const rival = Math.max(...powers.filter((_, n) => Math.abs(n - m) >= 2));
+        found.push({ m, at: t, margin: (powers[m] ?? 0) / rival });
       }
       return { onsets: found, played: (playing.length * B) / sr };
     },
     [FREQS, target] as const,
   );
   // Burst m sounds at seconds m, m + 90, …: take the one nearest to where the element says it is.
-  const offsets = onsets.map((o) => o.at - (o.m + 90 * Math.round((o.at - o.m) / 90)));
-  return { offsets, played };
+  // A burst whose frequency does not clearly win (a tap glitch inside it) names no second.
+  const offsets = onsets
+    .filter((o) => o.margin >= MIN_MARGIN)
+    .map((o) => o.at - (o.m + 90 * Math.round((o.at - o.m) / 90)));
+  const margin = Math.min(...onsets.map((o) => o.margin));
+  return { offsets, ambiguous: onsets.length - offsets.length, played, margin };
 }
 
 const median = (xs: number[]): number => {
@@ -454,17 +578,29 @@ test('seeking lands within each format class’s bound (ADR-018)', async () => {
 
     // Target by target, so every measurement loads a different file than the one before.
     const D = new Map<string, number[]>(seekFiles.map((f) => [f, []]));
+    /** Seconds of audio played after each seek; near the end this is (end − audible start). */
+    const played = new Map<string, number[]>(seekFiles.map((f) => [f, []]));
+    const margins = new Map<string, number[]>(seekFiles.map((f) => [f, []]));
     for (const target of SEEK_TARGETS) {
-      for (const file of seekFiles) {
+      // At least two bursts (testing.md §4), except before the end, where only one is left.
+      const needed = SEEK_SECONDS - target > 2.2 ? 2 : 1;
+      for (const [n, file] of seekFiles.entries()) {
         let r = await seekOffsets(ui, engine, file, target);
         const spread = Math.max(...r.offsets) - Math.min(...r.offsets);
-        if (spread > 0.001) r = await seekOffsets(ui, engine, file, target); // a tap glitch
+        if (spread > 0.001 || r.ambiguous > 0 || r.offsets.length < needed) {
+          // Probably a tap glitch (a slow runner can drop a recorder buffer): once more, on a
+          // freshly loaded element, recording a burst longer.
+          await playFresh(ui, engine, seekFiles[n === 0 ? 1 : 0] ?? file);
+          r = await seekOffsets(ui, engine, file, target, 3.3);
+        }
         expect.soft(r.played, `${file} at ${String(target)} s plays`).toBeGreaterThan(0.2);
         if (SEEK_BOUND[file] !== null)
           expect
             .soft(r.offsets.length, `${file} at ${String(target)} s: bursts`)
-            .toBeGreaterThan(0);
+            .toBeGreaterThanOrEqual(needed);
         D.get(file)?.push(median(r.offsets));
+        played.get(file)?.push(r.played);
+        margins.get(file)?.push(r.margin);
       }
     }
     // The pipeline's constant latency, measured on the reference.
@@ -475,11 +611,17 @@ test('seeking lands within each format class’s bound (ADR-018)', async () => {
         type: `${file} error (ms)`,
         description: errors.map((e) => (e * 1000).toFixed(1)).join(', '),
       });
+      test.info().annotations.push({
+        type: `${file} weakest burst margin`,
+        description: Math.min(...(margins.get(file) ?? [])).toFixed(0),
+      });
       const bound = SEEK_BOUND[file];
       if (bound === null || bound === undefined) continue;
       errors.forEach((e, i) => {
+        // Near the end, audio that really starts early plays longer than the reference's.
+        const tail = `played ${String(played.get(file)?.[i])} s, WAV ${String(played.get('seek.wav')?.[i])} s`;
         expect
-          .soft(Math.abs(e), `${file} at ${String(SEEK_TARGETS[i])} s`)
+          .soft(Math.abs(e), `${file} at ${String(SEEK_TARGETS[i])} s (${tail})`)
           .toBeLessThanOrEqual(bound);
       });
     }

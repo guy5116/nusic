@@ -1,11 +1,15 @@
 # STATUS
 
-_Last updated: 2026-12-15_
+_Last updated: 2026-12-16_
 
 ## Current position
 
-- **Phase 0:** 0.1–0.5 done. In 0.6, spikes S1, S2, S4, S5 and S7 are merged into the spec; S3 (seek accuracy) and S6 (50k-row table) are still running. The Phase 0 **gate** (packaged builds on your machines) is open.
-- **Phase 1:** 1.1 (scanner) is done and passed its phase review. 1.4 (engine and queue) is code-complete but failed its review; fixes are in progress on `m1.4-engine-queue`. 1.1 and 1.4 were pulled forward in parallel because they don't depend on each other.
+- **Phase 0:** 0.1–0.6 done. All seven spikes are merged into the spec (ADR-007–012, 018), and the 0.6 review passed; its findings are fixed. The Phase 0 **gate** (packaged builds launching on your machines) is still open.
+- **Phase 1:**
+  - 1.1 (scanner), 1.2 (covers) and 1.4 (engine and queue) are done and passed their phase reviews. 1.4 needed two rounds.
+  - 1.3 (views and search) is in progress on `m1.3-browse-search`.
+  - Next: 1.5 (now playing and OS controls), then 1.6 (playlists).
+  - Milestones ran in parallel where they don't depend on each other.
 
 ## Decisions for the maintainer
 
@@ -25,7 +29,7 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
 
 ## Done this session
 
-- **0.1 Scaffold:** electron-vite (Vite 8) with strict TS 6.0, separate bundles for main, three sandboxed CJS preloads, and the UI / engine / tasks pages. ESLint (strict-type-checked, react-hooks, security bans), Stylelint (token-only colors), Prettier, Vitest (on Electron's Node, ADR-021), Playwright `_electron`. Every command in CLAUDE.md exists (`golden:*` are stubs until 3.2). `gen:fixtures` (ffmpeg audio set, gapless pair, seek clicks, hostile files) and `gen:library` (2,000 tracks in < 1 s) work. CI workflow for Ubuntu and Windows. Local `npm run package` builds AppImage, pacman and deb; `fuses:check` passes on the release flavor.
+- **0.1 Scaffold:** electron-vite (Vite 8) with strict TS 6.0, separate bundles for main, three sandboxed CJS preloads, and the UI / engine / tasks pages. ESLint (strict-type-checked, react-hooks, security bans), Stylelint (token-only colors), Prettier, Vitest (on Electron's Node, ADR-021), Playwright `_electron`. Every command in CLAUDE.md exists (`golden:*` are stubs until 3.2). `gen:fixtures` (ffmpeg audio set, gapless pair, hostile files; the 180 s seek set and covers came later) and `gen:library` (2,000 tracks in < 1 s) work. CI workflow for Ubuntu and Windows. Local `npm run package` builds AppImage, pacman and deb; `fuses:check` passes on the release flavor.
 
 - **0.2 Shell:** `nusic-app://` serves bundles with per-window CSP headers; dev adds only the Vite origin, its websocket and the ADR-019 nonce. `nusic-media://` with hand-rolled Range + CORS (unit-tested, incl. symlink escapes and a fast-check property on range parsing); until 1.1 it serves generated fixtures by ID when `NUSIC_FIXTURE_DIR` is set (non-release only). Navigation/new-window guards, deny-by-default permissions (now the ADR-011 allowlist from spike S7). Typed IPC contract → generated preload API, router with sender/origin/window/zod checks. `defineCommand` + dispatcher with origin allowlists and a deep-link rate limit; `defineSetting` with all four scopes (app/profile in atomic, versioned JSON files; library/device in memory until 0.3). Single-instance argv → CLI parser; a `nusic://` URL makes every other argument ignored. Engine window with the full graph skeleton and an element deck; engine ↔ UI MessagePort brokered by main. `--smoke-test`.
 - E2E (unpackaged and packaged e2e flavor, 9 tests): webPreferences, per-window CSP, inline-script and UI→media blocking, navigation/new-window blocking, IPC validation, the engine hearing a generated tone through the Web Audio path, argv deep link, packaged build ignoring the dev origin. `npm run smoke` passes; `fuses:check` passes on both flavors.
@@ -77,14 +81,37 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
   - **UI:** the Library folders page and scan progress.
   - **Verified:** check, 133 unit tests; E2E, 17 pass and 1 skip; packaged e2e flavor, 18 pass, so the scanner starts from inside the asar; `npm audit --omit=dev` is clean. Phase review passed; its nine findings are fixed.
 
+- **0.6 spikes, final two:**
+  - **S3 → ADR-018:** seek accuracy depends on the format.
+    - WAV, FLAC, M4A and Opus are exact; CBR MP3 is within 26 ms.
+    - VBR MP3 can be up to 1.4 s off; Vorbis up to 0.5 s.
+    - MP3 without a Xing header gives no usable element duration (the element reported 1,004 s for a 180 s file).
+    - So the library's frame-counted duration always wins. ADR-008's gapless handoff window widens after a seek, or the handoff is skipped.
+  - **S6 → ADR-010:** React Aria's Table misses the budgets at 50k rows, so the tables use `@tanstack/react-virtual` inside a hand-built grid. This is **pending your approval of the dependency**. The strict 144 Hz fling budget is still missed on about 6% of frames.
+- **1.2 Covers** (ADR-055–058).
+  - **Storage:** cover bytes from tags or `cover`/`folder`/`front` images are stored untouched by SHA-256 in `userData/covers`.
+  - **Thumbnails:** the sandboxed tasks window checks dimensions from the header and writes 64/256/1024 px WebP thumbnails, served as `nusic-media://art/<hash>/<size>`. Main validates them with zod.
+  - **Limits:** over 20 MB, over 10,000 px or undecodable → placeholder. A tasks-window crash or timeout marks the cover failed, and it is not retried.
+  - **UI:** a "Recently added" strip, and cover states in Diagnostics.
+  - **Verified:** 171 unit tests; E2E 20 + 1 skipped; packaged e2e flavor 21/21; CI green on Ubuntu and Windows.
+- **1.4 Engine and queue** (ADR-040–046).
+  - **Queue:** main owns the queue: activate, play next, add, shuffle, repeat, history, and Up Next with reorder, remove and clear. Session files are saved on every change and flushed on quit. Session restore was pulled forward from 1.5; it always starts paused.
+  - **Engine:** the engine owns the MediaElementDeck: transport, perceptual volume with ramps, the device volume cap, and position over the MessagePort.
+  - **Failures:** a failed track is reloaded under a fresh URL when selected again. Playback gives up paused after three unplayable tracks in a row, with one notice.
+  - **Seeking:** positions after a seek in MP3 or Vorbis show "≈" (ADR-046). The seek E2E uses S3's per-format bounds.
+  - **Deferred:** "Save as playlist" to 1.6 (ADR-043); the §7 `Deck` interface to 4.1 (ADR-044).
+  - **Verified:** check, 217 unit tests; E2E 30 + 1 skipped; packaged e2e flavor 31/31.
+  - **CI:** the seek test passes on Windows. A flaky keyboard-reorder test on Ubuntu now waits for React Aria's drop targets.
+
 ## In progress (exact next step)
 
-- 0.6: S3 and S6 are still running. When each finishes, merge its ADR (ADR-018, ADR-010) and spec changes, then tighten the 1.4 seek test to S3's per-format bounds.
-- 1.4: the agent is fixing the review findings on `m1.4-engine-queue`. The main one: the "give up after 3 unplayable tracks" guard never tripped. After that: merge main, re-run the review, merge.
+- 1.3 views and search: an agent is building it on `m1.3-browse-search`, branched from 1.4. Its tables follow S6's rules: px-only widths, no React Aria hooks in rows, one drag item of track IDs, selection keyed by ID. When it's done: merge main, verify, review, merge.
 
 ## Next up
 
-- 1.2 covers (uses the tasks window and the scanner's pass-2 hook), 1.3 views and search (after S6 / ADR-010), 1.5 now playing and OS controls (after 1.4, per ADR-007), 1.6 playlists.
+- 1.5 now playing and OS controls (ADR-007: MediaSession from the engine, `data:` artwork, the session anchor for buffer-only playback, `setPositionState` from the library duration).
+- 1.6 playlists, including "save Up Next as playlist" (ADR-043).
+- Phase-0 review leftovers: font-size tokens; gating the engine debug hook and `#/gallery` to non-release builds; `{{app}}` in `en.json`.
 
 ## Awaiting maintainer (`[manual]` checks)
 
@@ -93,10 +120,19 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
 | 0.1–0.5 | **gate** Packaged release builds launch on your Linux (Wayland) and Windows machines | `npm run package`, then run the AppImage / NSIS installer |
 | 0.5 | Confirm the `APP_ID` owner (decision #1) | Edit `APP_OWNER` in `src/shared/constants.ts` if `guy5116` is wrong |
 | 0.6 | Windows media overlay (SMTC) shows title, artist and art (S1) | Procedure in `spikes/s1/README.md` |
+| 0.6 | A physical media-key press on Hyprland controls playback (ADR-007) | Press play/pause and next on the keyboard |
+| 0.6 | On Windows, the permission spike shows labeled outputs, working `setSinkId` and no microphone access (ADR-011) | `node_modules/.bin/electron spikes/s7/main.cjs`, see `spikes/s7/README.md` |
+| 1.3 | Screen-reader pass over the Songs view with Orca (Linux) and NVDA (Windows) (ADR-010) | Arrow through rows, sort a column, select with Shift |
 | 1.1 | Unplugging and reconnecting a library drive marks tracks missing, then restores them | Add a folder on a USB drive, unplug it, plug it back |
 
 ## Blockers and questions
 
+- ADR-010: `@tanstack/react-virtual` (MIT, plus `@tanstack/virtual-core`) is a new dependency for the virtualized tables. It's installed and used by 1.3 pending your approval (rule 8). To undo, revert 1.3's `build(deps)` commit.
+- ADR-010 / testing.md §8: about 6% of fling-scroll frames exceed 6.9 ms (144 Hz), and 1 in 2,153 exceeded 16.7 ms. The budget is unchanged; relaxing it is your call.
+- Decision #4 (MP3 V0 default): VBR MP3 seeks are approximate (ADR-018). Opus or M4A seek exactly, if that matters to you.
+- CLAUDE.md's stack table still says React Aria handles "virtualized tables" and doesn't list taglib-wasm. I left CLAUDE.md alone; update it if you approve the two dependencies (ADR-009, ADR-010).
+- ADR-029 (from the 0.6 review): the whole yt-dlp tree (about 150 files) is verified against its manifest before the first spawn in each session. The cost is hashing about 96 MB once per session, not yet measured; 2.1 measures it.
+- ADR-018: on MP3 libraries without Xing headers, `duration: true` counts every frame (about 8 ms per 4.5 MB), which may miss the ≥ 300 files/s pass-1 budget. The perf runs will measure it.
 - ADR-019: dev builds add a fixed style nonce to the CSP so Vite can inject styles. Please confirm this dev-only exception is acceptable.
 - ADR-009: taglib-wasm (MIT, one dependency) is the proposed tag writer. It's a new runtime dependency, so it needs your approval (rule 8). It isn't installed; 2.4 is the first milestone that needs it.
 - ADR-037: with `~/Music` watched, "Create the Nusic folder" is refused, because the default managed folder `~/Music/Nusic` would overlap a watched root. Should a managed folder be allowed inside a watched one?
@@ -106,10 +142,21 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
 
 ## Known issues
 
-- Safe mode after three launch crashes (architecture.md §10) waits for 6.4, when there are themes, custom CSS and integrations to turn off. Restoring queue and position after an engine crash waits for the queue (1.4); today the engine is recreated empty.
-- The database restore path does not yet rescan to reconcile (no scanner until 1.1).
+- Safe mode after three launch crashes (architecture.md §10) waits for 6.4, when there are themes, custom CSS and integrations to turn off.
+- The database restore path does not yet trigger a rescan to reconcile.
+- 1.2: a corrupt embedded cover still wins over a good folder image (F6).
+- Up Next: after a keyboard reorder, a click within about 150 ms leaves focus on the dropped row.
 
 ## Measurements
 
-- Performance budgets (docs/spec/testing.md §8): …
+- Performance budgets (docs/spec/testing.md §8):
+  - Scan pass 1, 2,000 tracks: 0.65 s, or 0.94 s with the cover pass (budget 10 s).
+  - 20,000 tracks: 3.9 s; unchanged rescan 0.42 s.
+- Seek error by format (ADR-018, measured on the seek set):
+  - WAV/FLAC/M4A/Opus ≤ 0.2 ms;
+  - CBR MP3 +23/−1 ms;
+  - VBR MP3 with Xing up to +1,368 ms;
+  - Vorbis up to +491 ms;
+  - MP3 without Xing −43 s to +16 s, before the library duration fix.
+- S6, Songs table at 50k rows: first paint 0.06 s; sort 31–66 ms; input 2–22 ms; memory at 20k tracks 307 MB (budget 450 MB).
 - Matcher golden set: precision …, coverage …

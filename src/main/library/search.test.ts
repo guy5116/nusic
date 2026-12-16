@@ -313,14 +313,14 @@ describe('browse and search on a small library', () => {
     expect(s.search('discovery year:2001').albums.map((a) => a.title)).toEqual(['Discovery']);
   });
 
-  it('migration 0003 backfills the same sort keys the repository writes', () => {
+  it('migration 0004 backfills the same sort keys the repository writes', () => {
     const snapshot = (): unknown[] =>
       sqlite
         .prepare('SELECT id, artist_sort, album_sort FROM tracks ORDER BY id')
         .all()
         .concat(sqlite.prepare('SELECT id, sort_key FROM albums ORDER BY id').all());
     const before = snapshot();
-    const sql = readFileSync(join(import.meta.dirname, '../db/migrations/0003_browse.sql'), 'utf8');
+    const sql = readFileSync(join(import.meta.dirname, '../db/migrations/0004_browse.sql'), 'utf8');
     for (const statement of sql.split('--> statement-breakpoint'))
       if (/^\s*UPDATE/m.test(statement.replace(/^--.*$/gm, ''))) sqlite.exec(statement);
     expect(snapshot()).toEqual(before);

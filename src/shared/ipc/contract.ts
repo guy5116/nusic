@@ -1,6 +1,7 @@
 // The one typed IPC contract (architecture.md §4). Preload APIs are generated from it, and main
 // validates every request against it. `windows` is each channel's per-window allowlist.
 import { z } from 'zod';
+import { CoverHashSchema, CoverResultSchema } from '../covers';
 import {
   AlbumDetailSchema,
   AlbumRowSchema,
@@ -105,6 +106,8 @@ export const DiagnosticsSchema = z.object({
     watched: int,
     /** Roots rescanned on a timer instead of watched, and why (phase-1 §1.1). */
     periodic: z.array(z.object({ name: z.string(), reason: z.enum(['network', 'limit']) })),
+    /** Covers by thumbnail state (phase-1 §1.2). */
+    covers: z.object({ ready: int, pending: int, failed: int }),
   }),
 });
 
@@ -158,6 +161,8 @@ export const requests = {
     output: z.object({ roots: z.array(RootInfoSchema), tracks: int, hasManaged: z.boolean() }),
     windows: ['ui'],
   },
+  /** The tasks window's thumbnails (or failure) for the cover main sent it. */
+  'covers.done': { input: CoverResultSchema, output: empty, windows: ['tasks'] },
   /** The "Couldn't import" list across active roots. */
   'library.issues': {
     input: z.object({ offset: int.min(0), limit: int.min(1).max(500) }),
@@ -257,6 +262,8 @@ export const events = {
       play: z.boolean(),
       /** The library's duration, which wins over the element's estimate (ADR-018). */
       durationMs: z.number().int().positive().nullable(),
+      /** VBR MP3 or Vorbis: positions after a seek are approximate (ADR-018, ADR-046). */
+      approximateSeek: z.boolean(),
     }),
     windows: ['engine'],
   },
@@ -270,6 +277,14 @@ export const events = {
     windows: ['engine'],
   },
   'library.scan': { payload: ScanProgressSchema, windows: ['ui'] },
+  /** Main → tasks window: decode these original cover bytes and make thumbnails. */
+  'covers.decode': {
+    payload: z.object({
+      hash: CoverHashSchema,
+      bytes: z.custom<Uint8Array>((b) => b instanceof Uint8Array),
+    }),
+    windows: ['tasks'],
+  },
   'library.changed': {
     payload: z.object({ kinds: z.array(z.enum(['tracks', 'albums', 'artists', 'playlists'])) }),
     windows: ['ui'],

@@ -1,5 +1,5 @@
 // npm run gen:fixtures — audio set and hostile-input files (testing.md §5). Nothing copyrighted.
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { hostileTitles } from '../tests/fixtures/hostile';
 import { ffmpeg, hasEncoder, hasFfmpeg } from './lib/ffmpeg';
@@ -24,6 +24,14 @@ if (!hasFfmpeg()) {
 } else {
   const cover = join(audio, 'cover.png');
   ffmpeg(['-f', 'lavfi', '-i', 'color=c=0xd08a2a:s=600x600:d=1', '-frames:v', '1', cover]);
+  // More cover types; the JPEG is not square, so thumbnails must keep its aspect (phase-1 §1.2).
+  const pattern = ['-f', 'lavfi', '-i', 'testsrc2=s=800x600:d=1', '-frames:v', '1'];
+  ffmpeg([...pattern, join(audio, 'cover.jpg')]);
+  ffmpeg([...pattern, join(audio, 'cover.gif')]);
+  if (hasEncoder('libwebp')) ffmpeg([...pattern, join(audio, 'cover.webp')]);
+  else missing.push('cover.webp');
+  // A PNG whose header is fine but whose pixel data stops early: only a decoder can tell.
+  writeFileSync(join(hostile, 'truncated-cover.png'), readFileSync(cover).subarray(0, 120));
 
   const meta = (fmt: string): string[] => [
     '-metadata',

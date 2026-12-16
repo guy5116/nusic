@@ -117,6 +117,8 @@ export const tracks = sqliteTable(
     encDelay: integer('enc_delay'),
     encPadding: integer('enc_padding'),
     coverHash: text('cover_hash'),
+    /** Where scan pass 2 found the cover: `tag`, `dir:<folder images>`; null until it ran (ADR-055). */
+    artSig: text('art_sig'),
     hasLyrics: integer('has_lyrics', { mode: 'boolean' }).notNull().default(false),
     hasSyncedLyrics: integer('has_synced_lyrics', { mode: 'boolean' }).notNull().default(false),
     rating: integer('rating'),
@@ -201,12 +203,17 @@ export const trackSources = sqliteTable(
   ],
 );
 
+/** Original cover bytes live in userData/covers/<hash>; thumbnails next to them (ADR-056). */
 export const covers = sqliteTable('covers', {
   hash: text('hash').primaryKey(),
   mime: text('mime').notNull(),
   width: integer('width'),
   height: integer('height'),
   bytes: integer('bytes').notNull(),
+  /** `pending` until the tasks window made thumbnails; `failed` covers show the placeholder. */
+  state: text('state', { enum: ['pending', 'ready', 'failed'] })
+    .notNull()
+    .default('pending'),
 });
 
 export const waveforms = sqliteTable('waveforms', {

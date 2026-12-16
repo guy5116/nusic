@@ -1,0 +1,9 @@
+{
+  "name": "nusic-spike-s6",
+  "private": true,
+  "description": "S6 fallback comparison only: @tanstack/react-virtual. React comes from the root node_modules.",
+  "type": "module",
+  "dependencies": {
+    "@tanstack/react-virtual": "3.15.0"
+  }
+}

@@ -1,3 +1,5 @@
+> Draft from the spike. The accepted text is ADR-008 in docs/DECISIONS.md, which supersedes this file.
+
 ## ADR-008 — Gapless strategy
 
 **Context.** A gapless boundary needs both tracks on BufferDecks scheduled on the audio clock (architecture.md §7). The question was how the first track of a run gets onto a BufferDeck without a slow start, and whether Nusic must trim encoder delay and padding itself.

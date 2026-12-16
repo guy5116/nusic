@@ -49,7 +49,7 @@ All generated; nothing copyrighted is committed.
 
 | Fixture | Made by | Contents |
 |---|---|---|
-| Audio set | `npm run gen:fixtures` | Short sine and noise clips in MP3 (CBR, VBR with and without a Xing header), M4A, Opus, Ogg Vorbis, FLAC, WAV, with tags and embedded art; data Nusic never writes, for preservation tests (TXXX, PRIV, an experimental ID3 frame, an iTunes freeform atom, a FLAC APPLICATION block, a custom Vorbis comment); an M4A with `moov` before `mdat`; an ID3v2.3 MP3; a sine split across two files for gapless tests |
+| Audio set | `npm run gen:fixtures` | Short sine and noise clips in MP3 (CBR, VBR with and without a Xing header), M4A, Opus, Ogg Vorbis, FLAC, WAV, with tags and embedded art; a sine split across two files for gapless tests. Added with 2.4 for the tag-writer tests: data Nusic never writes, for preservation tests (TXXX, PRIV, an experimental ID3 frame, an iTunes freeform atom, a FLAC APPLICATION block, a custom Vorbis comment), an M4A with `moov` before `mdat`, and an ID3v2.3 MP3 |
 | Seek set | `npm run gen:fixtures` | 180 s at 48 kHz. At every whole second k a 60 ms tone burst of 400 + 40·(k mod 90) Hz starts with a sharp onset, so each second is identifiable. Under it, a noise bed above 8 kHz is silent for the first 12 s, then changes level every 15 s so VBR bitrates vary. Encoded as WAV (reference), CBR MP3, VBR MP3 with and without a Xing header, M4A, Opus, Ogg Vorbis and FLAC (generator: `spikes/s3/gen.ts`). It replaces the 10 s identical clicks, which alias errors of 0.5 s or more and hide TOC error |
 | Library | `npm run gen:library -- --tracks N` | N tiny tagged files with realistic variety: multi-disc albums, compilations, featured artists, non-Latin titles (CJK, Cyrillic, Arabic), missing tags, duplicate titles. CI uses 2,000; local perf runs use 20,000 and 50,000 |
 | Hostile inputs | `npm run gen:fixtures` | Titles and tags with path traversal, reserved names, HTML, 300+ characters, RTL overrides; oversized and corrupt cover images; a playlist file disguised as audio; a zip-slip theme pack; a theme that tries to hide a security prompt; injection URLs; malicious deep links; M3U files pointing outside the library |
@@ -78,7 +78,7 @@ Reference machine: a 6–8-core desktop CPU with an SSD. Record measurements in 
 | Cold start → interactive, 20,000 tracks | ≤ 1.5 s |
 | Library search, 50,000 tracks | ≤ 50 ms |
 | Any single query on main | ≤ 16 ms at 50,000 tracks |
-| Scrolling a 50,000-row list | No dropped frames at 60 Hz and at 144 Hz |
+| Scrolling a 50,000-row list | No dropped frames at 60 Hz and at 144 Hz: at 60 Hz no frame's work above 16.7 ms, at 144 Hz none above 6.9 ms. Work is main-thread time per frame (rAF to after paint) while the Songs view is scrolled by script: slow scroll, wheel, flings, keyboard and scrollbar drags (method: `spikes/s6/README.md`). Every mode counts against the budget; each is also reported on its own |
 | Scan pass 1 (tags only, SSD) | ≥ 300 files/s; the 2,000-track CI fixture in ≤ 10 s including process start |
 | Idle CPU while playing, no visualizer | < 2% of one core |
 | Memory, all processes, 20,000-track library, element playback | < 450 MB |
