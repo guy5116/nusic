@@ -141,10 +141,13 @@ function SessionItem({ session: s }: { session: SessionRow }): React.JSX.Element
   );
 }
 
+const NO_COLUMNS: Cols = { title: null, artist: null, album: null, duration: null, isrc: null };
+
 function DraftPanel({ draft }: { draft: Draft }): React.JSX.Element {
   const [picked, setPicked] = useState(() => new Set(draft.lists.map((_, i) => i)));
   const [name, setName] = useState(draft.lists[0]?.name ?? '');
-  const [mapping, setMapping] = useState<CsvMapping | null>(draft.csv?.mapping ?? null);
+  const [cols, setCols] = useState<Cols>(() => draft.csv?.mapping ?? NO_COLUMNS);
+  const mapping: CsvMapping | null = cols.title === null ? null : { ...cols, title: cols.title };
   const single = draft.lists.length === 1;
   const ready = draft.csv ? mapping !== null : picked.size > 0;
 
@@ -200,7 +203,7 @@ function DraftPanel({ draft }: { draft: Draft }): React.JSX.Element {
         </fieldset>
       )}
 
-      {draft.csv && <Columns csv={draft.csv} mapping={mapping} setMapping={setMapping} />}
+      {draft.csv && <Columns csv={draft.csv} cols={cols} setCols={setCols} />}
 
       <div className={styles.actions}>
         <Button variant="primary" isDisabled={!ready} onPress={start}>
@@ -231,45 +234,40 @@ function ListCounts({ list }: { list: Draft['lists'][number] | undefined }): Rea
 
 const NONE = 'none';
 
+/** The column screen's picks; Import waits for a title column. */
+type Cols = Record<CsvField, number | null>;
+
 /** The column screen: which column holds what, over the file's first rows. */
 function Columns({
   csv,
-  mapping,
-  setMapping,
+  cols,
+  setCols,
 }: {
   csv: NonNullable<Draft['csv']>;
-  mapping: CsvMapping | null;
-  setMapping: (m: CsvMapping) => void;
+  cols: Cols;
+  setCols: (c: Cols) => void;
 }): React.JSX.Element {
   const header = csv.header.map((h, i) => h || t('import.files.unnamed', { n: i + 1 }));
-  const options = header.map((h, i) => ({ value: String(i), label: h }));
-  const pick = (field: CsvField, value: string): void => {
-    const col = value === NONE ? null : Number(value);
-    const base = mapping ?? { title: 0, artist: null, album: null, duration: null, isrc: null };
-    if (field === 'title') {
-      if (col !== null) setMapping({ ...base, title: col });
-    } else setMapping({ ...base, [field]: col });
-  };
+  const options = [
+    { value: NONE, label: t('import.files.none') },
+    ...header.map((h, i) => ({ value: String(i), label: h })),
+  ];
   return (
     <div className={styles.columns} data-ui="import-columns">
       <h3 className={styles.subheading}>{t('import.files.columns')}</h3>
       <p className={styles.hint}>{t('import.files.columnsHint')}</p>
       <div className={styles.selects}>
         {CSV_FIELDS.map((f) => {
-          const col = mapping?.[f] ?? null;
+          const col = cols[f];
           return (
             <Select
               key={f}
               ui={`import-column-${f}`}
               label={t(`import.files.column.${f}`)}
               value={col === null ? NONE : String(col)}
-              options={
-                f === 'title' && mapping !== null
-                  ? options
-                  : [{ value: NONE, label: t('import.files.none') }, ...options]
-              }
+              options={options}
               onChange={(v) => {
-                pick(f, v);
+                setCols({ ...cols, [f]: v === NONE ? null : Number(v) });
               }}
             />
           );

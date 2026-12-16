@@ -106,10 +106,12 @@ test('a CSV becomes a playlist in its order, with ghost rows for songs the libra
   const start = draft.getByRole('button', { name: 'Import', exact: true });
   await expect(start).toBeDisabled();
 
-  await ui.locator('[data-ui="import-column-title"] button').click();
-  await ui.getByRole('option', { name: 'Lied' }).click();
+  // An artist column alone is not enough: Import waits for the title.
   await ui.locator('[data-ui="import-column-artist"] button').click();
   await ui.getByRole('option', { name: 'Wer' }).click();
+  await expect(start).toBeDisabled();
+  await ui.locator('[data-ui="import-column-title"] button').click();
+  await ui.getByRole('option', { name: 'Lied' }).click();
   await expect(start).toBeEnabled();
   await start.click();
 
