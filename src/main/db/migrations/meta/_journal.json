@@ -43,6 +43,13 @@
       "when": 1797422604314,
       "tag": "0005_playlists",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "6",
+      "when": 1797425585571,
+      "tag": "0006_net_log",
+      "breakpoints": true
     }
   ]
 }

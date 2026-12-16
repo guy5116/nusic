@@ -319,3 +319,15 @@ export const deviceProfiles = sqliteTable('device_profiles', {
   volumeCap: real('volume_cap'),
   lastSeenAt: integer('last_seen_at'),
 });
+
+/** Network Activity (security.md §4): the newest 5,000 exchanges. Hosts only, never URLs. */
+export const netLog = sqliteTable('net_log', {
+  id: integer('id').primaryKey(),
+  at: integer('at').notNull(),
+  host: text('host').notNull(),
+  purpose: text('purpose').notNull(),
+  bytesOut: integer('bytes_out').notNull(),
+  bytesIn: integer('bytes_in').notNull(),
+  /** Null when the exchange failed before a status arrived. */
+  status: integer('status'),
+});

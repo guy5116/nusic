@@ -45,6 +45,46 @@ const childProcessSyntax = [
   },
 ];
 
+// src/main/net is the only network client in main and utility code (security.md §4, ADR-080).
+const NET_MESSAGE = 'Only src/main/net may talk to the network (security.md §4).';
+// No slashes inside: esquery cannot parse an escaped one. The dot stands in for dns/promises.
+const NET_MODULES = /^(node:)?(https?|http2|net|tls|dgram|dns|dns.promises)$|^undici/;
+const netSyntax = [
+  // Any member named like a network entry point: globalThis.fetch, session.fetch, net.request,
+  // session.downloadURL, session.resolveHost, require('electron').net, obj['fetch'].
+  {
+    selector: 'MemberExpression[property.name=/^(fetch|net|downloadURL|resolveHost)$/]',
+    message: NET_MESSAGE,
+  },
+  { selector: 'MemberExpression[property.value=/^(fetch|net)$/]', message: NET_MESSAGE },
+  // const { net } = await import('electron')
+  { selector: "ObjectPattern > Property[key.name='net']", message: NET_MESSAGE },
+  {
+    selector: `CallExpression[callee.name='require'][arguments.0.value=${String(NET_MODULES)}]`,
+    message: NET_MESSAGE,
+  },
+  { selector: `ImportExpression[source.value=${String(NET_MODULES)}]`, message: NET_MESSAGE },
+  // Computed module names and createRequire would slip past the checks above.
+  { selector: "ImportExpression[source.type!='Literal']", message: NET_MESSAGE },
+  {
+    selector: "CallExpression[callee.name='require'][arguments.0.type!='Literal']",
+    message: NET_MESSAGE,
+  },
+  { selector: "Identifier[name='createRequire']", message: NET_MESSAGE },
+];
+// Network globals in Electron's Node: fetch, and WebSocket and EventSource since Node 22.
+const netGlobals = ['fetch', 'WebSocket', 'EventSource'].map((name) => ({
+  name,
+  message: NET_MESSAGE,
+}));
+const netImportPatterns = [
+  {
+    regex: NET_MODULES.source,
+    message: NET_MESSAGE,
+  },
+];
+const netImportPaths = [{ name: 'electron', importNames: ['net'], message: NET_MESSAGE }];
+
 const bannedImports = {
   paths: [
     {
@@ -111,6 +151,34 @@ export default tseslint.config(
     rules: {
       'no-restricted-imports': ['error', { paths: bannedImports.paths.slice(2) }],
       'no-restricted-syntax': ['error', ...bannedSyntax],
+    },
+  },
+  {
+    // Main, utility and shared code reach the network only through src/main/net.
+    files: ['src/main/**/*.ts', 'src/utility/**/*.ts', 'src/shared/**/*.ts'],
+    ignores: ['src/main/net/**', 'src/main/tools/**', 'src/main/downloads/**'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        { paths: [...bannedImports.paths, ...netImportPaths], patterns: netImportPatterns },
+      ],
+      'no-restricted-syntax': ['error', ...bannedSyntax, ...childProcessSyntax, ...netSyntax],
+      'no-restricted-globals': ['error', ...netGlobals],
+    },
+  },
+  {
+    // The tools and the downloads runner may spawn processes, but still never open a socket.
+    files: ['src/main/tools/**/*.ts', 'src/main/downloads/**/*.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          paths: [...bannedImports.paths.slice(2), ...netImportPaths],
+          patterns: netImportPatterns,
+        },
+      ],
+      'no-restricted-syntax': ['error', ...bannedSyntax, ...netSyntax],
+      'no-restricted-globals': ['error', ...netGlobals],
     },
   },
   {

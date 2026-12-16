@@ -26,6 +26,8 @@ export default defineConfig(({ command }) => ({
           index: r('src/main/index.ts'),
           // The scanner utility process (architecture.md §1).
           scanner: r('src/utility/scanner.ts'),
+          // The worker that verifies managed tool trees (ADR-083).
+          'tool-verify': r('src/main/tools/tree.ts'),
         },
       },
     },

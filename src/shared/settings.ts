@@ -90,6 +90,26 @@ export const settingList = [
     descriptionKey: 'set.albumArtSize.desc',
   }),
   defineSetting({
+    // Refuses all egress: the net client, import screening, downloads and update checks (security.md §4).
+    id: 'network.offline',
+    schema: z.boolean(),
+    default: false,
+    scope: 'app',
+    category: 'network',
+    labelKey: 'set.offline.label',
+    descriptionKey: 'set.offline.desc',
+  }),
+  defineSetting({
+    // Lets import URLs reach loopback and private addresses (security.md threat 9, ADR-082).
+    id: 'network.allowLocalSources',
+    schema: z.boolean(),
+    default: false,
+    scope: 'app',
+    category: 'network',
+    labelKey: 'set.allowLocalSources.label',
+    descriptionKey: 'set.allowLocalSources.desc',
+  }),
+  defineSetting({
     id: 'device.volumeCap',
     schema: z.number().min(0).max(1),
     default: 1,
