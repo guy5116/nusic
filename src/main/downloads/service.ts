@@ -185,14 +185,19 @@ export function createDownloads(deps: DownloadsDeps): Downloads {
 
   function queueState(): QueueState {
     const hourly = settings.get('downloads.hourlyLimit');
+    const now = Date.now();
     const queued = new Map<string, number>();
-    for (const j of store.queued())
-      queued.set(bucketOf(j.source), (queued.get(bucketOf(j.source)) ?? 0) + 1);
+    /** The last retry delay to run out, per site. */
+    const retryAt = new Map<string, number>();
+    for (const j of store.queued()) {
+      const b = bucketOf(j.source);
+      queued.set(b, (queued.get(b) ?? 0) + 1);
+      retryAt.set(b, Math.max(retryAt.get(b) ?? 0, j.nextAttemptAt));
+    }
     const buckets = new Set([
       ...queued.keys(),
       ...[...live.values()].map((j) => bucketOf(j.source)),
     ]);
-    const now = Date.now();
     const perS = (hourly - burstOf(hourly)) / 3600;
     return {
       paused: settings.get('downloads.paused'),
@@ -208,11 +213,12 @@ export function createDownloads(deps: DownloadsDeps): Downloads {
         const spacingS = (waiting * (spacing.minMs + spacing.maxMs)) / 2000;
         const workS = ((waiting + running) * TYPICAL_JOB_S) / settings.get('downloads.concurrency');
         const pausedS = resumeAt === null ? 0 : (resumeAt - now) / 1000;
+        const retryS = ((retryAt.get(bucket) ?? 0) - now) / 1000 + TYPICAL_JOB_S;
         return {
           bucket,
           queued: waiting,
           running,
-          etaS: Math.round(pausedS + Math.max(budgetS, spacingS, workS)),
+          etaS: Math.round(Math.max(pausedS + Math.max(budgetS, spacingS, workS), retryS)),
           resumeAt,
         };
       }),

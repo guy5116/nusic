@@ -1,16 +1,17 @@
 import { useState } from 'react';
-import { canCancel, UPDATE_HELPS, type DownloadJob } from '../../shared/downloads';
+import { Link } from 'wouter';
 import { t } from '../../shared/i18n';
-import { runCommand } from '../commands';
-import { useDownload } from '../stores/downloads';
+import { useNewestJob } from '../stores/downloads';
 import { useUi } from '../stores/ui';
-import { Button, Dialog, ProgressBar, TextField } from '../ui/controls';
+import { Button, Dialog, TextField } from '../ui/controls';
+import { JobRow } from '../views/Downloads';
 import styles from './ImportSheet.module.css';
 
 /**
  * Paste one link and download it (phase-2 §2.2). A link that arrived by deep link or the command
  * line is only shown here: nothing is contacted until the user chooses Download (security.md §4).
- * 2.5 replaces this with preview cards, playlists and options.
+ * The newest download shows here; the rest are in the Downloads view (2.3). 2.5 replaces this
+ * with preview cards, playlists and options.
  */
 export function ImportSheet(): React.JSX.Element {
   const { open, url } = useUi((s) => s.importSheet);
@@ -24,7 +25,7 @@ export function ImportSheet(): React.JSX.Element {
 }
 
 function ImportForm({ initial, close }: { initial: string; close: () => void }): React.JSX.Element {
-  const job = useDownload((s) => s.job);
+  const job = useNewestJob();
   const [link, setLink] = useState(initial);
   const [refused, setRefused] = useState<string | null>(null);
 
@@ -67,64 +68,19 @@ function ImportForm({ initial, close }: { initial: string; close: () => void }):
           {t(refused)}
         </p>
       )}
-      {job ? <JobView job={job} /> : <p className={styles.notice}>{t('import.sheet.notice')}</p>}
-      <Button onPress={close}>{t('import.sheet.cancel')}</Button>
-    </>
-  );
-}
-
-function JobView({ job }: { job: DownloadJob }): React.JSX.Element {
-  const update =
-    job.source.startsWith('youtube') && job.error !== null && UPDATE_HELPS.has(job.error.code);
-  return (
-    <section className={styles.job} data-ui="download-job" data-state={job.stage}>
-      <p className={styles.title}>{job.title ?? job.url}</p>
-      {job.artist && <p className={styles.artist}>{job.artist}</p>}
-      <p className={styles.stage} aria-live="polite">
-        {t(`download.stage.${job.stage}`)}
-      </p>
-      {job.error && (
-        <p className={styles.error} role="alert" data-ui="download-error">
-          {t(job.error.messageKey)}
-        </p>
-      )}
-      {canCancel(job.stage) && (
-        <ProgressBar
-          label={t('download.progress')}
-          {...(job.progress === null ? {} : { value: job.progress * 100 })}
-        />
+      {job ? (
+        <section className={styles.job} data-ui="download-job" data-state={job.status}>
+          <JobRow job={job} />
+        </section>
+      ) : (
+        <p className={styles.notice}>{t('import.sheet.notice')}</p>
       )}
       <div className={styles.actions}>
-        {canCancel(job.stage) && (
-          <Button
-            onPress={() => {
-              runCommand('downloads.cancel', { id: job.id });
-            }}
-          >
-            {t('download.cancel')}
-          </Button>
-        )}
-        {job.stage === 'done' && job.trackId !== null && (
-          <Button
-            variant="primary"
-            onPress={() => {
-              runCommand('playback.playTrack', { trackId: job.trackId ?? 0 });
-            }}
-          >
-            {t('download.play')}
-          </Button>
-        )}
-        {/* A YouTube failure a newer yt-dlp may fix offers the update (phase-2 §2.1). */}
-        {update && (
-          <Button
-            onPress={() => {
-              runCommand('tools.update', { tool: 'yt-dlp' });
-            }}
-          >
-            {t('download.updateTool')}
-          </Button>
-        )}
+        <Button onPress={close}>{t('import.sheet.cancel')}</Button>
+        <Link href="/downloads" className={styles.all ?? ''} onClick={close}>
+          {t('download.all')}
+        </Link>
       </div>
-    </section>
+    </>
   );
 }

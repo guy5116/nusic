@@ -783,7 +783,9 @@
       "youtube": "YouTube",
       "soundcloud": "SoundCloud",
       "bandcamp": "Bandcamp",
-      "internet-archive": "Internet Archive"
+      "internet-archive": "Internet Archive",
+      "youtube-music": "YouTube Music",
+      "other": "Other"
     },
     "view": {
       "title": "Downloads",
@@ -804,12 +806,12 @@
       "timeLeft": "{{time}} left"
     },
     "time": {
-      "lessThanMinute": "less than a minute",
       "minutes_one": "1 minute",
       "minutes_other": "{{count}} minutes",
       "hours_one": "1 hour",
       "hours_other": "{{count}} hours",
       "hoursMinutes": "{{hours}} {{minutes}}"
-    }
+    },
+    "speed": "{{speed}}/s"
   }
 }

@@ -24,26 +24,17 @@
 }
 
 .job {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-unit);
   margin: calc(var(--space-unit) * 4) 0;
-}
-
-.title {
-  margin: 0;
-  font-weight: 600;
-  overflow-wrap: anywhere;
-}
-
-.artist,
-.stage {
-  margin: 0;
-  color: var(--text-2);
-  font-size: var(--font-size-sm);
 }
 
 .actions {
   display: flex;
-  gap: calc(var(--space-unit) * 2);
+  gap: calc(var(--space-unit) * 4);
+  align-items: center;
+}
+
+.all {
+  color: var(--accent);
+  font-size: var(--font-size-sm);
+  text-underline-offset: 3px;
 }
