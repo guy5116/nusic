@@ -23,6 +23,8 @@ export interface Timeouts {
 }
 export const TIMEOUTS: Timeouts = { resolveMs: 60_000, stallMs: 120_000, ppMinMs: 180_000 };
 
+/** The one post-processor that runs before the download: the thumbnail's (ADR-126). */
+const BEFORE_DOWNLOAD = 'ThumbnailsConvertor';
 /** When resolve reports no duration, the timers assume this much media. */
 const UNKNOWN_DURATION_S = 3600;
 const MAX_OUTPUT_BYTES = 64 * 1024 * 1024;
@@ -207,9 +209,12 @@ export async function downloadUrl(
           ctx.onStage('downloading', { fraction: p.fraction, speed: p.speed, eta: p.eta });
           break;
         case 'pp':
-          postprocessing = true;
           // A post-processor may be silent for a long time; the next one starts its own clock.
           run.arm(p.status === 'started' ? ppMs : timeouts.stallMs);
+          // --convert-thumbnails runs before the download (yt-dlp's `before_dl`): timed like a
+          // post-processor, but the download and its progress lines are still to come.
+          if (p.name === BEFORE_DOWNLOAD) break;
+          postprocessing = true;
           ctx.onStage('postprocessing', null);
           break;
         case 'done':

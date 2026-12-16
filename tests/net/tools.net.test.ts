@@ -156,6 +156,9 @@ describe('tool manager against the real releases', () => {
 // "Musopen - The Complete Chopin Collection", CC0 1.0 (licenseurl on the item): 32 s, 730 KB.
 const CC0_TRACK = 'https://archive.org/details/musopen-chopin/Prelude+Op.+28+no.+14.mp3';
 const SCENARIOS = fileURLToPath(new URL('../fixtures/fake-tools/scenarios', import.meta.url));
+const COVER = readFileSync(
+  fileURLToPath(new URL('../fixtures/generated/audio/cover.jpg', import.meta.url)),
+);
 
 describe('download contract (ytdlp-runner.md, against the installed yt-dlp)', () => {
   it('resolves, downloads, tags and files one CC0 recording', { timeout: 300_000 }, async () => {
@@ -202,13 +205,12 @@ describe('download contract (ytdlp-runner.md, against the installed yt-dlp)', ()
     expect([meta.title, meta.artists]).toEqual(['Prelude Op. 28 no. 14', ['aaron@musopen.org']]);
     const staged = readdirSync(staging).filter((f) => f.endsWith('.mp3'));
     expect(staged).toHaveLength(1);
-    // The thumbnail for the cover, under an ID-based name like the audio (ADR-004).
-    const thumbs = readdirSync(staging).filter((f) => f.endsWith('.jpg'));
-    expect(thumbs).toEqual([staged[0]?.replace(/\.mp3$/u, '.jpg')]);
-    const thumb = readFileSync(join(staging, thumbs[0] ?? ''));
-    expect([...thumb.subarray(0, 3)]).toEqual([0xff, 0xd8, 0xff]);
+    // A file in an Internet Archive item has no thumbnail: ThumbnailsConvertor still runs (before
+    // the download, ADR-126) and nothing is written, so the job gets no cover. The fake yt-dlp's
+    // scenarios with a `thumb` line cover the thumbnail path.
+    expect(readdirSync(staging).filter((f) => /\.(?:jpe?g|png|webp)$/u.test(f))).toEqual([]);
 
-    // The tasks window's square crop needs Electron; the test embeds the thumbnail as it is.
+    // The tasks window's square crop needs Electron; the test embeds a generated cover as it is.
     const audio = join(staging, staged[0] ?? '');
     const tag = await createFfmpegTagWriter({ tools: manager, userData }).write(
       audio,
@@ -221,7 +223,7 @@ describe('download contract (ytdlp-runner.md, against the installed yt-dlp)', ()
         disc: null,
         year: meta.year,
         genres: meta.genres,
-        cover: { data: thumb, mime: 'image/jpeg', width: 0, height: 0 },
+        cover: { data: COVER, mime: 'image/jpeg', width: 0, height: 0 },
         custom: { NUSIC_SOURCE: done.value.webpage_url ?? CC0_TRACK },
       },
       { within: staging, id3v2Version: 4, signal: ctx.signal, timeoutMs: 60_000 },
@@ -238,7 +240,7 @@ describe('download contract (ytdlp-runner.md, against the installed yt-dlp)', ()
       duration: true,
     });
     expect([tags.common.title, tags.common.artist]).toEqual([meta.title, artist]);
-    expect(tags.common.picture?.[0]?.data.byteLength).toBe(thumb.byteLength);
+    expect(tags.common.picture?.[0]?.data.byteLength).toBe(COVER.byteLength);
     expect(tags.format.duration).toBeCloseTo(32.35, 0);
 
     const missing = await resolveUrl(
@@ -275,7 +277,16 @@ describe('download contract (ytdlp-runner.md, against the installed yt-dlp)', ()
       );
       writeFileSync(
         join(SCENARIOS, 'ok.download'),
-        [`audio ${staged0}`, ...raw.filter((l) => / NUSIC_/.test(l)), 'exit 0', '']
+        [
+          `audio ${staged0}`,
+          // The real download takes a moment after the thumbnail; the fake's would not, and its
+          // two pipes would race (ADR-101, ADR-126).
+          ...raw
+            .filter((l) => / NUSIC_/.test(l))
+            .flatMap((l) => (l.includes('ThumbnailsConvertor finished') ? [l, 'sleep 0.2'] : [l])),
+          'exit 0',
+          '',
+        ]
           .join('\n')
           .replaceAll(staging, '@STAGING@'),
       );

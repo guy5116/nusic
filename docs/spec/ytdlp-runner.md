@@ -106,7 +106,7 @@ No secrets are ever placed in the environment.
 |---|---|---|
 | Resolve | Process running | 60 s total |
 | Download | `NUSIC_PROGRESS` lines | No progress for 120 s |
-| Post-processing | `NUSIC_PP` lines (`started`, `finished`, with the post-processor's name) | max(180 s, 1.5 × media duration) per post-processor |
+| Post-processing | `NUSIC_PP` lines (`started`, `finished`, with the post-processor's name), except `ThumbnailsConvertor`, which runs before the download (ADR-126) | max(180 s, 1.5 × media duration) per post-processor, `ThumbnailsConvertor` included |
 | Whole job | — | 4 × media duration + 10 minutes |
 
 On timeout or cancel, kill the whole process tree, wipe the staging directory, and retry with backoff if attempts remain.

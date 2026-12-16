@@ -1,0 +1,18 @@
+# The thumbnail is converted before the download (yt-dlp's before_dl, captured 2026-12-16 from
+# 2026.12.12), then the download's progress comes a second apart, for longer than the stall
+# allowance: progress after the thumbnail's post-processor must keep the download alive (ADR-126).
+thumb musopen-chopin⧸Prelude Op. 28 no. 14.mp3.jpg
+err NUSIC_PP {"status": "started", "postprocessor": "ThumbnailsConvertor", "_default_template": "ThumbnailsConvertor started"}
+err NUSIC_PP {"status": "finished", "postprocessor": "ThumbnailsConvertor", "_default_template": "ThumbnailsConvertor finished"}
+out NUSIC_PROGRESS {"status": "downloading", "downloaded_bytes": 1024, "total_bytes": 730560}
+sleep 1
+out NUSIC_PROGRESS {"status": "downloading", "downloaded_bytes": 245760, "total_bytes": 730560}
+sleep 1
+out NUSIC_PROGRESS {"status": "downloading", "downloaded_bytes": 491520, "total_bytes": 730560}
+sleep 1
+audio musopen-chopin⧸Prelude Op. 28 no. 14.mp3.mp3
+out NUSIC_PROGRESS {"status": "finished", "downloaded_bytes": 730560, "total_bytes": 730560}
+err NUSIC_PP {"status": "started", "postprocessor": "ExtractAudio", "_default_template": "ExtractAudio started"}
+err NUSIC_PP {"status": "finished", "postprocessor": "ExtractAudio", "_default_template": "ExtractAudio finished"}
+out NUSIC_DONE {"id": "musopen-chopin/Prelude Op. 28 no. 14.mp3", "title": "Prelude Op. 28 no. 14.mp3", "track": "Prelude Op. 28 no. 14", "duration": 32.35, "uploader": "aaron@musopen.org", "webpage_url": "https://archive.org/details/musopen-chopin"}
+exit 0

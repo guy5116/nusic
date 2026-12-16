@@ -287,6 +287,7 @@ describe.skipIf(!ffmpegDir)('downloads service', () => {
     const args = readFileSync(join(s.userData, 'toolhome', 'fake-yt-dlp.log'), 'utf8')
       .trim()
       .split('\n')
+      .filter((l) => l.split(' ')[1] === 'download')
       .at(-1);
     expect(args).toContain('--audio-format mp3 --audio-quality 0');
 

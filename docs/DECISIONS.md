@@ -1127,3 +1127,9 @@ Not built:
 - **Chapter splitting.** yt-dlp's `--split-chapters` is not passed. Splitting also needs a source ID per chapter: `track_sources` is unique on `(kind, source_id)`, and the duplicate guard looks up the video's ID.
 
 **Consequences.** This narrows 2.4 against the spec. The `[local]` exit criterion with a YouTube Music album URL also needs 2.5's playlist expansion, so it stays open. To flag in STATUS.md.
+
+## ADR-126 — The thumbnail is converted before the download starts
+
+**Context.** ADR-121 adds `--write-thumbnail --convert-thumbnails jpg`. Running `test:net` against yt-dlp 2026.12.12 showed that `ThumbnailsConvertor` runs as a `before_dl` post-processor: its two `NUSIC_PP` lines come before the first `NUSIC_PROGRESS` line. The runner took any `NUSIC_PP` line as the start of post-processing, so the job skipped the download stage and ignored every progress line after it.
+**Decision.** The runner still arms the post-processor timer for `ThumbnailsConvertor` (a large image may take a while), but doesn't enter the post-processing stage for it. The fake yt-dlp's scenarios print the two lines first, as the real one does, and `thumb-first.download` keeps the download alive past the stall allowance with progress after them. ytdlp-runner.md §3 says so.
+**Consequences.** Should another `before_dl` post-processor be added, it needs the same exception; the stage test fails if it is missed. The CC0 file `test:net` downloads has no thumbnail (yt-dlp: "There are no video thumbnails to download"), so `ok.download` no longer claims one and that job gets no cover; a real site's thumbnail reaching the staging folder under its ID-based name is verified only through the fake yt-dlp until a CC0 source with thumbnails is found.

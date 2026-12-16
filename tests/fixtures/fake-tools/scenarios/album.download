@@ -2,6 +2,10 @@
 thumb nusicAlbum03.jpg
 mp3 audio nusicAlbum03.mp3
 original audio nusicAlbum03.m4a
+err NUSIC_PP {"status": "started", "postprocessor": "ThumbnailsConvertor", "_default_template": "ThumbnailsConvertor started"}
+err NUSIC_PP {"status": "finished", "postprocessor": "ThumbnailsConvertor", "_default_template": "ThumbnailsConvertor finished"}
+# The download takes a moment after the thumbnail; without it the two pipes race (ADR-101).
+sleep 0.2
 out NUSIC_PROGRESS {"status": "finished", "downloaded_bytes": 49000, "total_bytes": 49000, "speed": 100000.0}
 err NUSIC_PP {"status": "started", "postprocessor": "ExtractAudio"}
 err NUSIC_PP {"status": "finished", "postprocessor": "ExtractAudio"}

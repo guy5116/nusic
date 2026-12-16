@@ -88,7 +88,8 @@ describe('downloads runner (fake yt-dlp)', () => {
     }
     expect(readdirSync(s.staging).filter((f) => f.endsWith('.mp3'))).toHaveLength(1);
     // The URL always follows `--`, after every option.
-    for (const line of s.log()) expect(line.endsWith(`-- ${IA}`)).toBe(true);
+    for (const line of s.log().filter((l) => !l.endsWith(' sleep')))
+      expect(line.endsWith(`-- ${IA}`)).toBe(true);
   });
 
   it('maps a failed resolve to an error code and nothing else', async () => {
@@ -132,6 +133,25 @@ describe('downloads runner (fake yt-dlp)', () => {
     );
     expect(r.ok).toBe(true);
     expect(stages).toEqual(['postprocessing']);
+  });
+
+  it('times the thumbnail converted before the download without leaving the download stage', async () => {
+    const s = setup();
+    const stages: string[] = [];
+    const r = await downloadUrl(
+      s.exe,
+      s.args('https://archive.org/details/nusic-thumb-first').download,
+      {
+        ...s.ctx,
+        durationS: 1,
+        onStage: (stage) => {
+          if (stages.at(-1) !== stage) stages.push(stage);
+        },
+      },
+      quick, // the download's 3 s outlast the 1.5 s stall allowance, a progress line a second
+    );
+    expect(r.ok).toBe(true);
+    expect(stages).toEqual(['downloading', 'postprocessing']);
   });
 
   it('kills a stalled download with its whole process tree', async () => {

@@ -161,7 +161,9 @@ test('a pasted link becomes a tagged, filed, playable track', async () => {
   expect(s.dialogs).toEqual(['Before you download']);
   expect(s.requests).toEqual([]);
   expect(s.lookups).toEqual(['archive.org']);
-  const runs = fakeLog().map((l) => l.split(' ').slice(1));
+  const runs = fakeLog()
+    .map((l) => l.split(' ').slice(1))
+    .filter((r) => r[0] !== 'sleep');
   expect(runs.map((r) => r[0])).toEqual(['resolve', 'download']);
   for (const r of runs) expect(r.slice(-2)).toEqual(['--', IA]);
   expect(runs.flat()).not.toContain('--cookies-from-browser');
