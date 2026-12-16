@@ -13,7 +13,7 @@ describe('host registry', () => {
       table
         .split('\n')
         .filter((line) => line.startsWith('|') && !line.includes('yt-dlp'))
-        .flatMap((line) => [...line.split('|')[2]!.matchAll(/`([^`]+)`/g)].map((m) => m[1])),
+        .flatMap((line) => [...(line.split('|')[2] ?? '').matchAll(/`([^`]+)`/g)].map((m) => m[1])),
     );
     const registered = new Set(Object.values(NET_SERVICES).flatMap((s) => [...s.hosts]));
     expect([...registered].sort()).toEqual([...documented].sort());

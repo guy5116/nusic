@@ -42,6 +42,7 @@ function harness(replies: (Reply | Error)[], extra: Partial<NetDeps> = {}) {
         headers: r?.headers ?? {},
         body: (async function* () {
           for (const c of chunks) {
+            await Promise.resolve();
             if (req.signal.aborted) throw new Error('aborted');
             yield c;
           }
