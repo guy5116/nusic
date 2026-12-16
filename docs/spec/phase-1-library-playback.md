@@ -9,7 +9,7 @@ Read with: architecture.md (§7 engine, §8 queue, §11 text), data-model.md, ke
 - Add and remove library folders. Modes: `watched` (existing folders Nusic indexes but never reorganizes) and `managed` (where downloads go and Nusic organizes files; default `~/Music/Nusic`).
 - Roots may not overlap or nest. Compare by `realpath`. Follow symlinks inside a root only when the target stays inside it; detect loops.
 - Scanner (utility process): walk → filter by extension and magic bytes → parse tags with music-metadata → batches of 500 to main. It skips `.nusic-tmp-*` files left by an interrupted tag write and deletes any older than one hour (ADR-009).
-  - Pass 1 reads tags and technical info only (`skipCovers`), so the library becomes browsable fast.
+  - Pass 1 reads tags and technical info only (`skipCovers`, `duration: true`), so the library becomes browsable fast. `duration: true` makes music-metadata count frames for MP3 without a Xing/VBRI header and read the last page of Ogg/Opus; Nusic never stores a bitrate estimate (ADR-018).
   - Pass 2 extracts embedded cover bytes (1.2).
 - Incremental rescans compare `(size, mtime_ms)` with a 2-second tolerance (some filesystems round timestamps).
 - Populate `artists`, `albums`, `track_artists` per data-model.md (album identity, artist splitting, sort keys).
@@ -35,6 +35,7 @@ Read with: architecture.md (§7 engine, §8 queue, §11 text), data-model.md, ke
 
 - One MediaElementDeck through the full graph skeleton (architecture.md §7).
 - Play, pause, stop, seek, previous, next; volume with the perceptual curve; mute.
+- The deck reports the library's `duration_ms`, not the element's. Seek positions on VBR MP3 and Vorbis are approximate (ADR-018) and are not presented as exact.
 - The queue model exactly as specified in architecture.md §8, including shuffle, repeat and the manual queue.
 - Up Next panel: reorder, remove, clear, "save as playlist", and a label showing the context.
 - Formats: what Chromium decodes (MP3, AAC/M4A, Opus, Vorbis, FLAC, WAV). Other formats list as unsupported until 4.4 adds a fallback.
@@ -57,7 +58,12 @@ Read with: architecture.md (§7 engine, §8 queue, §11 text), data-model.md, ke
 - [ ] `[auto]` The 2,000-track CI fixture completes scan pass 1 within the testing.md budget; rescanning an unchanged library touches no rows.
 - [ ] `[auto]` Search returns in ≤ 50 ms on the 50,000-track fixture, including a CJK substring query and a diacritic-insensitive query.
 - [ ] `[auto]` Queue model tests cover: activate-in-list, play next versus add to queue, shuffle on and off restoring order, repeat-all reshuffle, previous at < 3 s and > 3 s, removal of a queued track.
-- [ ] `[auto]` Seek lands within the per-format accuracy set by spike S3.
+- [ ] `[auto]` Seek accuracy on the MediaElementDeck (ADR-018). Use the seek fixtures (testing.md §5), with a fresh element per target and targets 0.5, 10.25, 30.75, 95.1 s and the duration − 1.2 s. Measure `currentTime` minus the audible position against the WAV reference:
+  - ≤ 10 ms for WAV, FLAC, M4A and Opus
+  - ≤ 35 ms for CBR MP3
+  - ≤ 1% of the duration for VBR MP3 with a Xing header
+  - ≤ 1 s for Ogg Vorbis
+  - VBR MP3 without a Xing header: the deck's `duration` equals the library's within 50 ms, and seeking to every target plays without error
 - [ ] `[auto]` Session restore never auto-plays.
 - [ ] `[auto]` Removing a library root or marking files missing preserves play counts; a moved file keeps its stats.
 - [ ] `[auto]` An oversized or corrupt cover yields a placeholder and never reaches main's decoders.
