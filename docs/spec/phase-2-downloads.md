@@ -6,7 +6,7 @@ Read with: ytdlp-runner.md, naming.md, services.md, security.md (§3 child proce
 
 ## 2.1 Tool manager
 
-- Manages yt-dlp, ffmpeg + ffprobe and Deno (later fpcalc). For each: discover (app-managed directory → user-configured path → `PATH`), check version, install, update, verify, roll back.
+- Manages yt-dlp, ffmpeg + ffprobe and Deno (AcoustID fingerprints use ffmpeg, not fpcalc: ADR-275). For each: discover (app-managed directory → user-configured path → `PATH`), check version, install, update, verify, roll back.
 - **Sources:** yt-dlp and Deno from their GitHub releases. ffmpeg from the distro package on Linux (recommended there); on Windows prefer the yt-dlp project's FFmpeg-Builds, which carry fixes yt-dlp relies on, with gyan.dev release builds as the alternative. Use versioned release URLs, not rolling "latest" links that disappear.
 - **Verification:** published SHA-256 checksums for everything; yt-dlp's signed checksum file where the release provides one, against a public key pinned in the repo (adding an OpenPGP library needs approval; without it, checksum only, and say so in Diagnostics).
 - **Layout:** `userData/tools/<name>/<version>/` with an atomically switched `current` pointer. Keep the previous version for rollback.

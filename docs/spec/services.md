@@ -14,7 +14,7 @@ Every host Nusic or its tools contact is listed here, in the net client's allowl
 | MusicBrainz | `musicbrainz.org` | Tag enrichment, ISRC and alias lookup | None | ≤ 1 request/s, identifying User-Agent | Asked in onboarding; off until then, and a switch in the import sheet (ADR-134) |
 | Cover Art Archive | `coverartarchive.org`, `archive.org`, and archive.org's numbered data nodes such as dn710004.ca.archive.org, where its images redirect (ADR-130) | Album art | None | Cache permanently | With MusicBrainz |
 | LRCLIB | `lrclib.net` | Lyrics | None | Identifying User-Agent, cache | Asked in onboarding |
-| AcoustID | `api.acoustid.org` | Identifying untagged files | Application key | ≤ 3 requests/s | Off |
+| AcoustID | `api.acoustid.org` | Identifying untagged files (fingerprints from ffmpeg's `chromaprint` muxer, ADR-275) | Application key | ≤ 3 requests/s | Off |
 | ListenBrainz | `api.listenbrainz.org` | Scrobbling, playlists, history import | User token | Batching, offline queue | Off |
 | Last.fm | `ws.audioscrobbler.com` | Scrobbling, loved tracks, history import | The user's own key and secret | Standard scrobble rules | Off |
 | Deezer | `api.deezer.com` | Public playlist metadata | None | Caching | On use |

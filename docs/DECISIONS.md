@@ -1161,7 +1161,7 @@ Not built:
   - A cover replaces all of the file's pictures, as ADR-120's did. ffmpeg marks embedded art "Other", so keeping pictures that are not front covers would leave the old art next to the new.
   - MP3 gets the requested ID3v2 version and loses any ID3v1 tag: files Nusic creates get no ID3v1 (§2.4).
 - **Removed** because nothing calls them: the ffmpeg writer and its tests, `Picture.width` and `height`, and `WriteOptions.onLog`.
-- **Deferred to 4.6**, the first caller that edits files the user already has:
+- **Deferred to 4.6**, the first caller that edits files the user already has (done there: ADR-270, ADR-271, ADR-273):
   - ADR-009's "preserve" policy (keep an existing ID3v2 version and update an existing ID3v1);
   - undo snapshots;
   - returning the new size and mtime, so main can ignore its own watcher event;
@@ -1636,6 +1636,69 @@ The tests need fixtures and the engine's tap.
 **Context.** The spec names the modes and the target's default, not the mode's default.
 **Decision.** `playback.normalization` (`off | track | album | auto`, default `auto`) and `playback.targetLufs` (−30 to −5, default −14) are profile settings; `analysis.workers` and `analysis.pauseOnBattery` are app settings. As with ADR-116, they have no page until 6.6; they are validated and can be set over IPC.
 **Consequences.** Normalization is on for new users. To confirm in STATUS.md.
+
+## ADR-270 — Tag undo: the changed properties, in a snapshot file the entry names (4.6)
+
+**Context.** data-model.md §Undo: a `tag_edit` holds the track IDs and a reference to a snapshot of the previous tags and pictures under `userData/undo/`; undo rewrites them atomically. The exit criterion asks that undo restore every value and picture exactly and leave frames Nusic never wrote untouched. `undo_log` has a `blob_ref` column; ADR-076 kept playlist snapshots in a table.
+**Decision.**
+- **What a write returns.** The tagger diffs TagLib's property map before and after it applies the patch, in memory, and returns the old values of every key that changed (`[]` for one that was added). When the patch replaces pictures it returns the old ones too. For an MP3 it returns the raw 128-byte ID3v1 block, if any. It also returns the new size and mtime (ADR-127's deferred items).
+- **Undo** writes that snapshot back as a patch through the same `TagWriter`, then splices the saved ID3v1 bytes over the one TagLib leaves.
+- **Where it lives.** One JSON file per apply, `userData/undo/<uuid>.json` (binary as base64), written atomically before the entry is pushed. The entry's payload is `{ snapshot, trackIds }`; `blob_ref` stays unused, so no migration. Snapshot files no live entry names are deleted at launch, after each apply and after each undo, so pruning (30 days, 500 entries) takes them along.
+- **Kinds.** `tag_edit` when any tags were written (with or without renames), `file_move` when the apply only renamed files. Both undo through the same code, newest file first.
+- **One place undoes every kind.** `registerUndo` (`library/undo.ts`) pops the newest entry and hands it to its kind's handler; playlists keep their own. This was the ponytail note on the old handler.
+- Undo goes to where the library has the file now, so a rename since the edit is followed.
+**Consequences.** "Exactly" means TagLib's property values and the pictures, as the tests compare them; padding and text encodings may differ, as the criterion allows. Frames outside the property map are never touched by either write. An undo after another program changed the same fields puts back only the snapshot's keys. Tests: every format restores exactly, packets unchanged, an unknown ID3 frame and a FLAC APPLICATION block kept; an ID3v1 tag restored byte for byte; SIGKILL during a 13 MB write leaves the old file or the new one, byte for byte.
+
+## ADR-271 — Writes to the user's files keep their ID3 versions; a lone number keeps its total
+
+**Context.** ADR-009's preserve policy was deferred to 4.6 (ADR-127). The spec does not say what writing a track number alone does to its total.
+**Decision.**
+- `WriteOptions.preserve`, on for the editor and for undo: an existing ID3v2.3 or v2.4 tag keeps its version; an existing ID3v1 tag is kept and updated; a file without one gets none. A v2.2 tag or no tag gets `tags.id3v2Version`. Downloads keep `preserve: false` (the setting's version, no ID3v1, phase-2 §2.4).
+- TagLib drops the total when only the number is set (and the reverse). The tagger fills in the half the patch leaves out from the file, so the other one stays as it was.
+**Consequences.** A user's ID3v2.3 library stays v2.3. Editing only the total keeps the track number.
+
+## ADR-272 — The tag editor: library values, the changed fields only, and who must confirm
+
+**Context.** phase-4 §4.6 asks for single and bulk edits with a diff preview, "apply to whole album", and an explicit action for watched-root files that says which files change. The spec is silent on where the editor's values come from, on limits, and on covers.
+**Decision.**
+- **Values** come from the library index, which the scanner already read from the files. Main never parses untrusted bytes (architecture.md), and re-reading the files would need a new utility path. Only the fields that differ from those values are written; the rest of the file is untouched.
+- Some shown values are the library's reading of the file (artists split on "feat." and "&" per ADR-034, an album artist taken from the artist). They are written only if the user changes them.
+- **Bulk.** A field shows its value when every song shares it, else "Multiple values". Typing into it sets that field on every song. The tools (case fixer, tags from file names, auto-tag) change each song's own values. "Whole album" adds every song of the selected songs' albums. One edit takes up to 2,000 songs, and the preview is virtualized.
+- **Preview.** Nothing is written until the preview lists every changed field and rename per file and Apply is pressed. Apply runs `tags.apply`, which the palette reaches through `list.editTags`. "Edit tags…" is in every song's menu.
+- **Confirmation.** If any file is in a watched or portable folder, main asks in a native dialog (security.md §7). The dialog names up to 10 files, then "…and N more". No means nothing is written. For managed folders, which Nusic files itself, the preview is the confirmation.
+- Covers are not edited in 4.6. The writer and undo support pictures; the editor sends none.
+- Applies and undos run one at a time.
+**Consequences.** Values the scanner could not read (an unreadable file) are not editable: those tracks are left out. WAV files can be renamed but not tagged, and the editor says so. A cover editor is a later addition.
+
+## ADR-273 — After a write: rescan the file; renames file like downloads do; stale temp files go
+
+**Context.** The library must show the new values after a write. Renames must follow naming.md and the filing code. ADR-127 deferred deleting stale `.nusic-tmp-*` files.
+**Decision.**
+- **Reindexing.** Each changed track's stored mtime is set to 0, so the next scan reads it again whatever the clock says, and its root is rescanned. This uses the same incremental scan as downloads and the watcher.
+- **Renames.** "Rename files to match their tags" proposes the path that `previewPath` gives under the naming settings, keeping the file's extension; the preview shows it. A case-only change is not offered.
+- Main accepts a rename only if every component is already sanitized, the extension is unchanged and the file is inside its root by realpath. It moves the file with `fileInto`: one folder at a time inside the root, never replacing a file (a taken name gets " (2)"). The row's `rel_path` is updated at once. Folders the move leaves empty are removed. Undo moves the file back the same way.
+- **Temp files.** The scanner's walk deletes a `.nusic-tmp-*` regular file older than an hour and still never lists one (phase-1 §1.1). Only Nusic makes these names.
+**Consequences.** A renamed track keeps its ID, play counts and playlist entries. The undo of a rename recreates the folders it removed.
+
+## ADR-274 — Auto-tag: opt-in, MusicBrainz through the downloads' client, always a proposal
+
+**Context.** phase-4 §4.6: auto-tag is opt-in, a MusicBrainz lookup with §2.4's release choice, always proposed as a diff. services.md: MusicBrainz at one request a second.
+**Decision.**
+- `tags.autoTag` (app scope, off by default) enables the editor's "Look up on MusicBrainz". When it is off, the button says why.
+- Main uses `enrich()` from the downloads' MusicBrainz module, one instance shared with downloads so the two keep one pace. The song's album is the group, so one album's songs land on one release.
+- A lookup takes up to 100 songs (about 100 s). Its answers fill the editor's values and show in the preview. Nothing is written until Apply. Covers are not fetched.
+**Consequences.** Offline mode refuses the lookup. Larger selections look up their first 100 songs.
+
+## ADR-275 — AcoustID through ffmpeg's chromaprint muxer, and unavailable without a key
+
+**Context.** phase-4 §4.6 names fpcalc for fingerprints. The task forbids new tools or dependencies. services.md lets the AcoustID application key ship in constants, and the maintainer has not registered one yet.
+**Decision.**
+- `ACOUSTID_KEY` in `shared/constants.ts` is empty, so AcoustID is unavailable ("no-key").
+- With a key, main asks ffmpeg once per binary (`-hide_banner -muxers`) whether it has the `chromaprint` muxer. If not, AcoustID is unavailable ("no-chromaprint"; "no-ffmpeg" when there is no ffmpeg). The editor shows the reason.
+- **Fingerprinting.** Through the downloads runner, like analysis: the file is vetted first (realpath inside its root, magic bytes, threat 5). The arguments are `-nostdin`, `-protocol_whitelist file,pipe`, the forced demuxer, the first 120 s and `-f chromaprint -fp_format base64`.
+- **Lookup.** `api.acoustid.org/v2/lookup` with `meta=recordings`, spaced 334 ms apart. A result below 0.8 is ignored. The best recording's title and artists go to MusicBrainz's `enrich()`, so the release still follows §2.4.
+- AcoustID runs only for songs MusicBrainz could not match by their tags.
+**Consequences.** **Blocker for the maintainer:** register an AcoustID application key. The system ffmpeg on the dev machine (Arch, n9.1) has no chromaprint, and which managed builds have it is unchecked, so the fingerprint path has not run end to end. phase-4 §4.6 and phase-2 §2.1 now name ffmpeg instead of fpcalc.
 
 ## ADR-320 — The keymap: notation, `when` and user changes in shared code (5.2)
 
