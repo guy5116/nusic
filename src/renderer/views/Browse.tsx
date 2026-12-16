@@ -135,7 +135,7 @@ export function Albums(): React.JSX.Element {
   const saved = useSetting('layout.albumArtSize');
   const [live, setLive] = useState<number | null>(null);
   const size = live ?? saved;
-  const data = useLibraryData('albums', () => window.nusic.library.albums({ order: 'title' }));
+  const data = useLibraryData('albums', () => window.nusic.library.albums({}));
   const albums = data?.albums;
   return (
     <div className={styles.view} data-ui="albums-view">

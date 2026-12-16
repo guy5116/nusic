@@ -13,6 +13,7 @@ import {
   TrackRowSchema,
 } from '../library';
 import {
+  CONTEXT_MAX,
   DeckReportSchema,
   QueueEntrySchema,
   QueueSnapshotSchema,
@@ -178,8 +179,18 @@ export const requests = {
     output: z.object({ rows: z.array(TrackRowSchema) }),
     windows: ['ui'],
   },
+  /** Type-ahead: the first of `ids` whose sort key for `by` starts with `text` (ADR-066). */
+  'library.find': {
+    input: z.object({
+      ids: z.array(dbId).max(CONTEXT_MAX),
+      by: z.enum(['title', 'artist', 'album']),
+      text: z.string().min(1).max(100),
+    }),
+    output: z.object({ id: dbId.nullable() }),
+    windows: ['ui'],
+  },
   'library.albums': {
-    input: z.object({ order: z.enum(['title', 'added']) }),
+    input: empty,
     output: z.object({ albums: z.array(AlbumRowSchema) }),
     windows: ['ui'],
   },

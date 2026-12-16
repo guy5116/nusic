@@ -176,6 +176,21 @@ describe('browse and search on a small library', () => {
     ]);
   });
 
+  it('finds the first track in list order whose sort column starts with typed text', () => {
+    const byTitle = s.list({ kind: 'all', sort: { by: 'title', desc: false } });
+    const byArtist = s.list({ kind: 'all', sort: { by: 'artist', desc: false } });
+    const title = (id: number | null): string => (id === null ? '-' : (titles([id])[0] ?? '?'));
+    expect(title(s.find(byTitle, 'title', 'Ae'))).toBe('Aerodynamic');
+    expect(title(s.find(byTitle, 'title', 'cafe s'))).toBe('Café Société'); // no diacritics
+    expect(title(s.find(byTitle, 'title', '夜明'))).toBe('夜明けのうた');
+    expect(title(s.find(byArtist, 'artist', 'daft'))).toBe('One More Time'); // list order wins
+    expect(title(s.find([...byArtist].reverse(), 'artist', 'daft'))).toBe('Aerodynamic');
+    expect(title(s.find(byArtist, 'album', 'the disc'))).toBe('One More Time'); // article dropped
+    expect(s.find(byTitle, 'title', 'missing')).toBeNull(); // missing tracks never match
+    expect(s.find(byTitle, 'title', 'zz')).toBeNull();
+    expect(s.find(byTitle, 'title', '  ')).toBeNull();
+  });
+
   it('returns rows with credits, album and genres', () => {
     const [id] = s.search('cafe').tracks;
     const [row] = s.rows([id ?? 0]);
@@ -194,13 +209,8 @@ describe('browse and search on a small library', () => {
   });
 
   it('lists albums, artists and genres, with details', () => {
-    expect(s.albums('title').map((a) => a.title)).toEqual([
-      'Discovery',
-      'Lemonade',
-      'The 東京の夜',
-    ]);
-    expect(s.albums('added')).toHaveLength(3);
-    const discovery = s.albums('title')[0];
+    expect(s.albums().map((a) => a.title)).toEqual(['Discovery', 'Lemonade', 'The 東京の夜']);
+    const discovery = s.albums()[0];
     const detail = s.album(discovery?.id ?? 0);
     expect(detail).toMatchObject({
       title: 'Discovery',
@@ -349,11 +359,10 @@ describe('50,000-track library', () => {
   });
 
   it('keeps every list query under 16 ms (architecture.md §1)', () => {
-    const albums = s.albums('title');
+    const albums = s.albums();
     const artist = s.artists()[3];
     const timings: Record<string, number> = {
-      albums: timed(() => s.albums('title')).ms,
-      recent: timed(() => s.albums('added')).ms,
+      albums: timed(() => s.albums()).ms,
       artists: timed(() => s.artists()).ms,
       genres: timed(() => s.genres()).ms,
       folders: timed(() => s.folders()).ms,

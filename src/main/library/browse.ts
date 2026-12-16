@@ -16,6 +16,7 @@ import type {
   TrackRow,
 } from '../../shared/library';
 import { TOP_TRACKS } from '../../shared/library';
+import { sortKey } from './text';
 
 const ALBUM_ORDER = 'album_sort, album_id, disc_no, track_no, id';
 /** Each matches a `tracks_by_*` index column for column, so the scan needs no sort. */
@@ -158,11 +159,28 @@ export class Browse {
     return rows.map(({ genres, ...r }) => ({ ...r, genre: parseGenres(genres).join(', ') }));
   }
 
-  /** Every album with a present track, by title or newest first (Recently added). */
-  albums(order: 'title' | 'added'): AlbumRow[] {
-    const by = order === 'title' ? 'a.sort_key, a.id' : 'a.added_at DESC, a.id DESC';
+  /**
+   * Type-ahead (ADR-066): the first of `ids`, in their order, whose sort key for `by` starts with
+   * `text`. One range scan of that column's sort index, then one pass over the list.
+   */
+  find(ids: readonly number[], by: 'title' | 'artist' | 'album', text: string): number | null {
+    const prefix = sortKey(text);
+    if (prefix === '') return null;
+    const col = { title: 'sort_key', artist: 'artist_sort', album: 'album_sort' }[by];
+    const hits = new Set(
+      this.ids(
+        `SELECT id FROM tracks WHERE missing_since IS NULL AND ${col} >= ? AND ${col} < ?`,
+        prefix,
+        `${prefix}\u{10FFFF}`,
+      ),
+    );
+    return ids.find((id) => hits.has(id)) ?? null;
+  }
+
+  /** Every album with a present track, by title. */
+  albums(): AlbumRow[] {
     return this.st(
-      `SELECT ${ALBUM_COLUMNS} FROM ${ALBUM_FROM} WHERE ${ALBUM_PRESENT} ORDER BY ${by}`,
+      `SELECT ${ALBUM_COLUMNS} FROM ${ALBUM_FROM} WHERE ${ALBUM_PRESENT} ORDER BY a.sort_key, a.id`,
     ).all() as AlbumRow[];
   }
 
