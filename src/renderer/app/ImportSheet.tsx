@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { canCancel, type DownloadJob } from '../../shared/downloads';
+import { canCancel, UPDATE_HELPS, type DownloadJob } from '../../shared/downloads';
 import { t } from '../../shared/i18n';
 import { runCommand } from '../commands';
 import { useDownload } from '../stores/downloads';
@@ -74,7 +74,8 @@ function ImportForm({ initial, close }: { initial: string; close: () => void }):
 }
 
 function JobView({ job }: { job: DownloadJob }): React.JSX.Element {
-  const youtube = job.source.startsWith('youtube');
+  const update =
+    job.source.startsWith('youtube') && job.error !== null && UPDATE_HELPS.has(job.error.code);
   return (
     <section className={styles.job} data-ui="download-job" data-state={job.stage}>
       <p className={styles.title}>{job.title ?? job.url}</p>
@@ -113,8 +114,8 @@ function JobView({ job }: { job: DownloadJob }): React.JSX.Element {
             {t('download.play')}
           </Button>
         )}
-        {/* Every YouTube-related failure offers an update (phase-2 §2.1, ADR-094). */}
-        {job.stage === 'failed' && youtube && (
+        {/* A YouTube failure a newer yt-dlp may fix offers the update (phase-2 §2.1). */}
+        {update && (
           <Button
             onPress={() => {
               runCommand('tools.update', { tool: 'yt-dlp' });

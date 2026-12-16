@@ -37,3 +37,14 @@ export const isFinished = (s: DownloadStage): boolean =>
 /** From filing on, the file is going into the library, and a cancel no longer applies. */
 export const canCancel = (s: DownloadStage): boolean =>
   s === 'resolving' || s === 'downloading' || s === 'postprocessing' || s === 'tagging';
+
+/** Failures a newer yt-dlp may fix (ytdlp-runner.md §6): only these offer an update. */
+export const UPDATE_HELPS: ReadonlySet<string> = new Set([
+  'JS_RUNTIME',
+  'PO_TOKEN',
+  'HTTP_403',
+  'NO_FORMAT',
+  'YT_BOT_CHECK',
+  'DOWNLOAD_FAILED',
+  'NOTHING_DOWNLOADED',
+]);

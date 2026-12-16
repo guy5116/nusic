@@ -24,14 +24,20 @@ let userData: string;
 let music: string;
 
 /** Launches with the fake yt-dlp (unless `tools` is false), a managed folder and no network. */
-async function start(o: { tools?: boolean; env?: Record<string, string> } = {}): Promise<void> {
+async function start(
+  o: { tools?: boolean; env?: Record<string, string>; args?: string[] } = {},
+): Promise<void> {
   userData = mkdtempSync(join(tmpdir(), 'nusic-e2e-'));
   music = mkdtempSync(join(tmpdir(), 'nusic-e2e-music-'));
   if (o.tools !== false) {
     await installFakeYtdlp(userData);
     await provideFfmpeg(userData);
   }
-  app = await launch({ userData, ...(o.env ? { env: o.env } : {}) });
+  app = await launch({
+    userData,
+    ...(o.env ? { env: o.env } : {}),
+    ...(o.args ? { args: o.args } : {}),
+  });
   await app.evaluate(({ app: a, dialog, net }, dir) => {
     const seen: Seen = { requests: [], dialogs: [], lookups: [] };
     (globalThis as { seen?: Seen }).seen = seen;
@@ -41,7 +47,9 @@ async function start(o: { tools?: boolean; env?: Record<string, string> } = {}):
     };
     dialog.showMessageBox = (...args: unknown[]) => {
       seen.dialogs.push((args.at(-1) as { message: string }).message);
-      return Promise.resolve({ response: 0, checkboxChecked: false }); // I understand
+      // The first button (I understand, Download) unless a test says otherwise.
+      const response = (globalThis as { answer?: number }).answer ?? 0;
+      return Promise.resolve({ response, checkboxChecked: false });
     };
     // The URL screen resolves the host (security.md §4): answer with a public address.
     const dns = process.getBuiltinModule('node:dns/promises');
@@ -182,6 +190,39 @@ test('a refused link starts nothing and says why', async () => {
   const s = await seen();
   expect([s.dialogs, s.requests, s.lookups]).toEqual([[], [], []]);
   expect(fakeLog()).toEqual([]);
+});
+
+test('a deep link only fills the sheet; downloading it asks natively first', async () => {
+  const deepLink = `nusic://import?url=${encodeURIComponent(IA)}`;
+  await start({ args: ['--', deepLink] });
+  const field = ui.getByLabel('Link');
+  await expect(field).toHaveValue(IA);
+  // Nothing ran and nothing was looked up for the link itself (security.md §4).
+  expect(fakeLog()).toEqual([]);
+  expect((await seen()).lookups).toEqual([]);
+
+  // The sheet is themable, so a link from outside is confirmed in a native dialog (ADR-107).
+  await app.evaluate(() => {
+    (globalThis as { answer?: number }).answer = 1; // Cancel
+  });
+  const sheet = ui.locator('[data-ui="import-sheet"]');
+  await sheet.getByRole('button', { name: 'Download', exact: true }).click();
+  await expect.poll(async () => (await seen()).dialogs).toEqual(['Download this link?']);
+  expect(fakeLog()).toEqual([]);
+  expect((await seen()).lookups).toEqual([]);
+
+  await app.evaluate(() => {
+    (globalThis as { answer?: number }).answer = 0;
+  });
+  await sheet.getByRole('button', { name: 'Download', exact: true }).click();
+  await expect(ui.locator('[data-ui="download-job"]')).toHaveAttribute('data-state', 'done', {
+    timeout: 60_000,
+  });
+  expect((await seen()).dialogs).toEqual([
+    'Download this link?',
+    'Download this link?',
+    'Before you download',
+  ]);
 });
 
 test('offline mode refuses a download before anything runs', async () => {

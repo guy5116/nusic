@@ -77,7 +77,8 @@ export interface NetError extends AppError {
 export interface NetLogRow {
   at: number;
   host: string;
-  purpose: Purpose;
+  /** `yt-dlp`: a run of that tool against `host`, which bypasses this client (security.md §4). */
+  purpose: Purpose | 'yt-dlp';
   bytesOut: number;
   bytesIn: number;
   /** HTTP status; null when the exchange failed before one arrived. */

@@ -117,6 +117,9 @@ let library: Library | undefined;
 let tools: ToolManager;
 let quitting = false;
 const notices: EventPayload<'app.notice'>[] = [];
+/** Links that arrived by deep link or command line; a download of one asks natively first. */
+const outsideUrls = new Set<string>();
+let downloadsOffline = (): void => undefined;
 const DEVICE_KEY = 'default'; // the engine reports real output devices from 4.3
 
 if (!app.requestSingleInstanceLock()) {
@@ -214,6 +217,7 @@ async function start(): Promise<void> {
     },
     (id, value) => {
       if (!settingById.get(id)?.hidden) emit('settings.changed', { id, value });
+      if (id === 'network.offline' && value === true) downloadsOffline();
     },
   );
   await settings.load();
@@ -333,11 +337,13 @@ async function start(): Promise<void> {
     lib.stop();
   });
 
-  // The only HTTP client (security.md §4, ADR-080); every exchange lands in Network Activity.
+  // The only HTTP client (security.md §4, ADR-080); every exchange lands in Network Activity,
+  // and so does every yt-dlp run.
+  const recordNet = netLogWriter(sqlite);
   const http = createNetClient({
     transport: electronTransport,
     isOffline: () => settings.get('network.offline'),
-    record: netLogWriter(sqlite),
+    record: recordNet,
   });
   tools = createTools({
     userData,
@@ -365,12 +371,17 @@ async function start(): Promise<void> {
     library: lib,
     settings,
     ask: confirm,
+    record: recordNet,
+    outside: outsideUrls,
     notify,
     publish: (job) => {
       emit('downloads.changed', job);
     },
     nav: (view) => void dispatch('nav.go', { view }, 'menu'),
   });
+  downloadsOffline = () => {
+    downloads.offline();
+  };
   app.on('will-quit', () => {
     downloads.stop();
   });
@@ -612,6 +623,8 @@ async function showUi(): Promise<boolean> {
 
 async function runActions(actions: CliAction[]): Promise<void> {
   for (const a of actions) {
+    const url = a.id === 'import.openSheet' ? (a.args as { url?: unknown }).url : undefined;
+    if (typeof url === 'string') outsideUrls.add(url.trim());
     const r = await dispatch(a.id, a.args, a.origin);
     if (!r.ok) log.warn('argv command refused', a.id, r.error.code);
   }

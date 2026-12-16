@@ -16,6 +16,7 @@ import { TOOL_NAMES } from '../../shared/tools';
 import { onMainCommand } from '../commands/dispatcher';
 import type { Library } from '../library/service';
 import { screenImportUrl, screenUrl, type Lookup } from '../net/screen';
+import type { NetLogRow } from '../net/client';
 import type { Source } from '../net/services';
 import type { ToolBinary } from '../tools/discover';
 import { toolEnv } from '../tools/env';
@@ -39,12 +40,19 @@ export interface DownloadsDeps {
     get<Id extends SettingId>(id: Id): SettingValue<Id>;
     set(id: SettingId, value: unknown): Promise<Result<unknown>>;
   };
+  /** Network Activity: one row per yt-dlp run, which the HTTP client never sees. */
+  record: (row: NetLogRow) => void;
   /** A native dialog (security.md §7); true when the user chose `yes`. */
   ask: (o: { message: string; detail: string; yes: string }) => Promise<boolean>;
   notify: (n: EventPayload<'app.notice'>) => void;
   publish: (job: DownloadJob) => void;
   /** Opens a view in the UI (Download tools, Library folders). */
   nav: (view: string) => void;
+  /**
+   * Links that arrived from outside (deep link, command line). A theme can restyle the import
+   * sheet, so downloading one of these first asks in a native dialog (security.md §7).
+   */
+  outside: Set<string>;
   lookup?: Lookup;
   timeouts?: Timeouts;
 }
@@ -58,6 +66,7 @@ interface Tools {
 
 const fail = (code: string, messageKey: string): AppError => ({ code, messageKey });
 const CANCELED = fail('CANCELED', 'error.download.canceled');
+const OFFLINE = 'offline'; // the abort reason when offline mode turns on mid-download
 const errno = (e: unknown): string | undefined => (e as NodeJS.ErrnoException | null)?.code;
 
 /** The one MP3 yt-dlp left in staging, if it really starts like one (security.md threat 5). */
@@ -79,7 +88,7 @@ async function stagedMp3(staging: string): Promise<string | null> {
   }
 }
 
-export function createDownloads(deps: DownloadsDeps): { stop(): void } {
+export function createDownloads(deps: DownloadsDeps): { stop(): void; offline(): void } {
   const { settings, userData } = deps;
   const stagingRoot = join(userData, 'staging');
   const timeouts = deps.timeouts ?? TIMEOUTS;
@@ -103,20 +112,28 @@ export function createDownloads(deps: DownloadsDeps): { stop(): void } {
     ];
     await deps.toolsReady;
     const found = new Map<ToolBinary, string>();
+    const toTools = (binary: ToolBinary, missing: boolean): void => {
+      deps.notify({
+        level: 'info',
+        messageKey: missing ? 'notice.download.needsTool' : 'notice.download.toolProblem',
+        params: { name: TOOL_NAMES[binary] },
+      });
+      deps.nav('tools');
+    };
     for (const binary of need) {
       const r = await deps.tools.resolve(binary);
       if (!r.ok) {
-        deps.notify({
-          level: 'info',
-          messageKey: 'notice.download.needsTool',
-          params: { name: TOOL_NAMES[binary] },
-        });
-        deps.nav('tools');
-        return r.error.code === 'TOOL_NOT_INSTALLED'
-          ? err('TOOL_MISSING', 'error.download.toolMissing', TOOL_NAMES[binary])
-          : r;
+        const missing = r.error.code === 'TOOL_NOT_INSTALLED';
+        toTools(binary, missing);
+        return missing ? err('TOOL_MISSING', 'error.download.toolMissing', TOOL_NAMES[binary]) : r;
       }
       found.set(binary, r.value);
+    }
+    // yt-dlp is given one ffmpeg folder and looks for ffprobe there too.
+    const [ffmpeg = '', ffprobe = ''] = [found.get('ffmpeg'), found.get('ffprobe')];
+    if (dirname(ffmpeg) !== dirname(ffprobe)) {
+      toTools('ffprobe', false);
+      return err('TOOLS_APART', 'error.download.toolsApart');
     }
     const status = await deps.tools.status();
     const version =
@@ -124,7 +141,7 @@ export function createDownloads(deps: DownloadsDeps): { stop(): void } {
       null;
     return ok({
       ytdlp: found.get('yt-dlp') ?? '',
-      ffmpeg: found.get('ffmpeg') ?? '',
+      ffmpeg,
       version,
       deno: found.get('deno') ?? null,
     });
@@ -139,6 +156,15 @@ export function createDownloads(deps: DownloadsDeps): { stop(): void } {
     // "Other (experimental)" sites need a per-URL confirmation, which arrives with 2.5 (ADR-105).
     if (source === 'other') return err('IMPORT_URL_UNSUPPORTED', 'error.importUrl.unsupported');
     if (settings.get('network.offline')) return err('NET_OFFLINE', 'error.net.offline');
+    if (deps.outside.has(raw)) {
+      const sure = await deps.ask({
+        message: t('download.outside.title'),
+        detail: t('download.outside.detail', { url: screened.value.href }),
+        yes: t('download.outside.yes'),
+      });
+      if (!sure) return ok(undefined);
+      deps.outside.delete(raw);
+    }
     if (!settings.get('downloads.noticeAccepted')) {
       const agreed = await deps.ask({
         message: t('download.notice.title'),
@@ -188,17 +214,32 @@ export function createDownloads(deps: DownloadsDeps): { stop(): void } {
   ): Promise<void> {
     const { signal } = c.abort;
     const url = c.job.url;
+    // yt-dlp's own requests bypass the HTTP client; each run is one row with its site's host.
+    const host = new URL(url).hostname;
+    const logRun = (): void => {
+      deps.record({
+        at: Date.now(),
+        host,
+        purpose: 'yt-dlp',
+        bytesOut: 0,
+        bytesIn: 0,
+        status: null,
+      });
+    };
     const staging = join(stagingRoot, c.job.id);
     const tmp = join(staging, '.tmp');
     const finish = (e: AppError): void => {
-      const canceled = signal.aborted || e.code === 'CANCELED';
+      const offline = signal.reason === OFFLINE;
+      const canceled = !offline && (signal.aborted || e.code === 'CANCELED');
+      const error = offline ? fail('NET_OFFLINE', 'error.net.offline') : e;
       update(c, {
         stage: canceled ? 'canceled' : 'failed',
         progress: null,
-        error: canceled ? null : e,
+        error: canceled ? null : error,
       });
-      if (!canceled) log.warn('download failed', e.code);
+      if (!canceled) log.warn('download failed', error.code);
     };
+    let filed = false;
     try {
       await cleaned;
       await mkdir(tmp, { recursive: true });
@@ -211,6 +252,7 @@ export function createDownloads(deps: DownloadsDeps): { stop(): void } {
         tmp,
       };
 
+      logRun();
       const resolved = await resolveUrl(tools.ytdlp, resolveArgs(o, url), ctx, timeouts);
       if (!resolved.ok) {
         finish(resolved.error);
@@ -227,6 +269,7 @@ export function createDownloads(deps: DownloadsDeps): { stop(): void } {
       const { track, title } = resolved.value;
       update(c, { stage: 'downloading', title: tagText(track ?? title ?? '') || null });
 
+      logRun();
       const done = await downloadUrl(
         tools.ytdlp,
         downloadArgs(o, url),
@@ -265,14 +308,15 @@ export function createDownloads(deps: DownloadsDeps): { stop(): void } {
 
       // From here on the file goes into the library; a cancel no longer applies.
       update(c, { stage: 'filing', title: meta.title, artist: meta.artist || null });
-      const filed = await fileInto(root.path, [meta.artist, 'Singles'], meta.title, 'mp3', tagged);
-      if (!filed.ok) {
-        finish(filed.error);
+      const into = await fileInto(root.path, [meta.artist, 'Singles'], meta.title, 'mp3', tagged);
+      if (!into.ok) {
+        finish(into.error);
         return;
       }
+      filed = true;
 
       update(c, { stage: 'indexing' });
-      const trackId = await deps.library.index(root.id, filed.value.rel);
+      const trackId = await deps.library.index(root.id, into.value.rel);
       if (trackId === null) {
         finish(fail('INDEX_FAILED', 'error.download.index'));
         return;
@@ -294,10 +338,13 @@ export function createDownloads(deps: DownloadsDeps): { stop(): void } {
       log.info('downloaded and filed a track', source);
     } catch (e) {
       log.error('download failed', e);
+      // Once filed, the file is in the library whatever failed next: say so.
       finish(
-        errno(e) === 'ENOSPC'
-          ? fail('DISK_FULL', 'error.download.diskFull')
-          : fail('INTERNAL', 'error.internal'),
+        filed
+          ? fail('INDEX_FAILED', 'error.download.index')
+          : errno(e) === 'ENOSPC'
+            ? fail('DISK_FULL', 'error.download.diskFull')
+            : fail('INTERNAL', 'error.internal'),
       );
     } finally {
       await rm(staging, { recursive: true, force: true }).catch(() => undefined);
@@ -325,6 +372,11 @@ export function createDownloads(deps: DownloadsDeps): { stop(): void } {
     /** At quit: a running download is killed with its process tree. */
     stop() {
       current?.abort.abort();
+    },
+    /** Offline mode turned on: a download still contacting its site stops (security.md §4). */
+    offline() {
+      const stage = current?.job.stage;
+      if (stage === 'resolving' || stage === 'downloading') current?.abort.abort(OFFLINE);
     },
   };
 }

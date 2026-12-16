@@ -270,7 +270,8 @@
       "unavailable": "This item isn’t available.",
       "ffmpegMissing": "ffmpeg isn’t installed.",
       "diskFull": "Out of disk space.",
-      "offline": "No connection."
+      "offline": "No connection.",
+      "toolsApart": "ffmpeg and ffprobe must be in the same folder. Check Download tools."
     }
   },
   "notice": {
@@ -311,7 +312,8 @@
       "updateFailed": "Updating {{name}} didn't work. The current version is still in use."
     },
     "download": {
-      "needsTool": "Install {{name}} to download music."
+      "needsTool": "Install {{name}} to download music.",
+      "toolProblem": "{{name}} can’t be used right now. See Download tools."
     }
   },
   "dialog": {
@@ -724,6 +726,11 @@
       "title": "Before you download",
       "detail": "{{app}} downloads with yt-dlp from the sites you choose. Downloading from sites like YouTube may conflict with their terms or with copyright law, depending on the content and your country. Download only what you have the right to keep.\n\nMany recordings may be downloaded freely: public-domain and Creative Commons music on the Internet Archive, and tracks whose artists offer free downloads on Bandcamp and SoundCloud.\n\n{{app}} never removes copy protection, never downloads from streaming services such as Spotify, Apple Music, Tidal or Deezer, and never shares your files with anyone.",
       "agree": "I understand"
+    },
+    "outside": {
+      "title": "Download this link?",
+      "detail": "This link was opened from outside {{app}}:\n\n{{url}}\n\nDownloading contacts that site.",
+      "yes": "Download"
     }
   }
 }

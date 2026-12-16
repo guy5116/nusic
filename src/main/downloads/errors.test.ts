@@ -31,6 +31,8 @@ const samples: [string, string[]][] = [
     ],
   ],
   ['UNAVAILABLE', ['ERROR: [youtube] abc: Video unavailable. This video is not available']],
+  // Captured from yt-dlp 2026.12.12 (2026-12-16).
+  ['UNAVAILABLE', ['ERROR: [youtube] BaW_jenozKc: This video is unavailable']],
   ['UNAVAILABLE', ["ERROR: [youtube] abc: Private video. Sign in if you've been granted access"]],
   [
     'UNAVAILABLE',

@@ -29,7 +29,7 @@ const PATTERNS: readonly (readonly [RegExp, string, string])[] = [
   [/HTTP Error 403/i, 'HTTP_403', 'error.download.http403'],
   [/Requested format is not available/i, 'NO_FORMAT', 'error.download.noFormat'],
   [
-    /Video unavailable|Private video|This video has been removed|HTTP Error 404|does not exist/i,
+    /Video unavailable|video is unavailable|Private video|This video has been removed|HTTP Error 404|does not exist/i,
     'UNAVAILABLE',
     'error.download.unavailable',
   ],
