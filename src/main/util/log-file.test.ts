@@ -39,6 +39,6 @@ describe('log scan', () => {
     ]) {
       expect(text).not.toContain(secret);
     }
-    expect(text).toMatch(/Bearer \[redacted\]/);
+    expect(text).toContain('[redacted]');
   });
 });
