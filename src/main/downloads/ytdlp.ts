@@ -1,0 +1,191 @@
+// yt-dlp's command lines and output, as Nusic uses them (ytdlp-runner.md §1). Every flag here is
+// in YTDLP_FLAGS, so the contract test covers it (ADR-099). Sentinel lines carry ASCII-safe JSON;
+// each is validated with zod, and anything else is log text. Paths that yt-dlp prints are never
+// used: the pipeline enumerates the staging folder itself (phase-2 §2.4 step 1).
+import { z } from 'zod';
+import { tagText } from '../util/sanitize';
+
+export interface CommonOptions {
+  /** Managed Deno to solve YouTube's challenges, or null for no JavaScript runtime at all. */
+  deno: string | null;
+  cacheDir: string;
+}
+
+export interface DownloadOptions extends CommonOptions {
+  /** The folder holding ffmpeg and ffprobe. */
+  ffmpegDir: string;
+  staging: string;
+  /** yt-dlp's temp folder, inside the staging folder. */
+  tmp: string;
+}
+
+/** yt-dlp's own size cap per download (security.md §8); 2.3 adds a confirmation past it. */
+export const MAX_FILESIZE = '1G';
+
+// `--no-js-runtimes` alone keeps yt-dlp from looking up a `deno` on PATH that no rule vetted.
+const common = (o: CommonOptions): string[] => [
+  '--ignore-config',
+  '--no-plugin-dirs',
+  ...(o.deno ? ['--js-runtimes', `deno:${o.deno}`] : ['--no-js-runtimes']),
+  '--cache-dir',
+  o.cacheDir,
+  '--socket-timeout',
+  '30',
+];
+
+/**
+ * Resolve: what one URL is (a single item or a playlist, live or not, how long). `--no-playlist`
+ * makes a watch link that also names a playlist resolve to its video (ADR-101).
+ */
+export const resolveArgs = (o: CommonOptions, url: string): string[] => [
+  ...common(o),
+  '--no-playlist',
+  '--flat-playlist',
+  '-J',
+  '--',
+  url,
+];
+
+/** Download one item as MP3 V0 into the staging folder, under ID-based names (ADR-004). */
+export const downloadArgs = (o: DownloadOptions, url: string): string[] => [
+  ...common(o),
+  '--no-playlist',
+  '--ffmpeg-location',
+  o.ffmpegDir,
+  '--paths',
+  o.staging,
+  '--paths',
+  `temp:${o.tmp}`,
+  '--output',
+  '%(id)s.%(ext)s',
+  '--output',
+  'thumbnail:%(id)s.%(ext)s',
+  '--output',
+  'chapter:%(id)s.%(section_number)03d.%(ext)s',
+  '--format',
+  'bestaudio/best',
+  '--extract-audio',
+  '--audio-quality',
+  '0',
+  '--audio-format',
+  'mp3',
+  '--no-sponsorblock',
+  // `?`: an item without a live status (most sites but YouTube) passes (ADR-101).
+  '--match-filters',
+  '!is_live & live_status!=?is_upcoming',
+  '--max-filesize',
+  MAX_FILESIZE,
+  '--no-overwrites',
+  '--no-mtime',
+  '--retries',
+  '5',
+  '--fragment-retries',
+  '5',
+  '--sleep-requests',
+  '1',
+  '--newline',
+  '--progress',
+  '--progress-delta',
+  '0.5',
+  '--progress-template',
+  'download:NUSIC_PROGRESS %(progress)j',
+  '--progress-template',
+  'postprocess:NUSIC_PP %(progress)j',
+  '--print',
+  'after_move:NUSIC_DONE %(.{id,title,track,artist,artists,album,release_year,duration,channel,channel_id,uploader,webpage_url,filepath})j',
+  '--',
+  url,
+];
+
+const text = z.string().max(10_000);
+const num = z.number().nonnegative();
+
+/** `-J` output. A playlist's entries are not needed until 2.5. */
+export const ResolveSchema = z.object({
+  _type: z.string().optional(),
+  id: text,
+  title: text.nullish(),
+  duration: num.nullish(),
+  is_live: z.boolean().nullish(),
+  live_status: z.string().nullish(),
+});
+export type Resolved = z.infer<typeof ResolveSchema>;
+
+export const isPlaylist = (r: Resolved): boolean => r._type === 'playlist';
+export const isLive = (r: Resolved): boolean =>
+  r.is_live === true || r.live_status === 'is_live' || r.live_status === 'is_upcoming';
+
+const ProgressSchema = z.object({
+  status: z.string(),
+  downloaded_bytes: num.nullish(),
+  total_bytes: num.nullish(),
+  total_bytes_estimate: num.nullish(),
+});
+const PpSchema = z.object({ status: z.string(), postprocessor: z.string() });
+export const DoneSchema = z.object({
+  id: text,
+  title: text.nullish(),
+  track: text.nullish(),
+  artist: text.nullish(),
+  artists: z.array(text).max(100).nullish(),
+  album: text.nullish(),
+  duration: num.nullish(),
+  channel: text.nullish(),
+  uploader: text.nullish(),
+  webpage_url: text.nullish(),
+});
+export type Done = z.infer<typeof DoneSchema>;
+
+export type Line =
+  | { kind: 'progress'; status: string; fraction: number | null }
+  | { kind: 'pp'; status: string; name: string }
+  | { kind: 'done'; info: Done }
+  | { kind: 'log'; text: string };
+
+const SENTINEL = /^NUSIC_(PROGRESS|PP|DONE) (\{.*\})\s*$/;
+
+/** One line of output. A sentinel that does not validate is treated as plain log text. */
+export function parseLine(line: string): Line {
+  const m = SENTINEL.exec(line);
+  const log = { kind: 'log', text: line } as const;
+  if (!m?.[2]) return log;
+  let json: unknown;
+  try {
+    json = JSON.parse(m[2]);
+  } catch {
+    return log;
+  }
+  if (m[1] === 'PROGRESS') {
+    const p = ProgressSchema.safeParse(json);
+    if (!p.success) return log;
+    const total = p.data.total_bytes ?? p.data.total_bytes_estimate;
+    const done = p.data.downloaded_bytes;
+    return {
+      kind: 'progress',
+      status: p.data.status,
+      fraction: total && done != null ? Math.min(1, done / total) : null,
+    };
+  }
+  if (m[1] === 'PP') {
+    const p = PpSchema.safeParse(json);
+    return p.success ? { kind: 'pp', status: p.data.status, name: p.data.postprocessor } : log;
+  }
+  const d = DoneSchema.safeParse(json);
+  return d.success ? { kind: 'done', info: d.data } : log;
+}
+
+/**
+ * Title and artist for the tags and the file name. 2.4's rules engine replaces this: structured
+ * fields first (YouTube Music's `track` and `artists`), then the uploader, with " - Topic"
+ * (YouTube's auto-generated artist channels) removed.
+ */
+export function trackMeta(d: Done): { title: string; artist: string } {
+  const title = tagText(d.track ?? d.title ?? d.id);
+  const artist =
+    (d.artists?.length ? d.artists.join(', ') : null) ??
+    d.artist ??
+    d.channel?.replace(/ - Topic$/u, '') ??
+    d.uploader ??
+    '';
+  return { title, artist: tagText(artist) };
+}

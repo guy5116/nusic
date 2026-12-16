@@ -1,0 +1,109 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { helpFlags, YTDLP_FLAGS } from '../tools/ytdlp-flags';
+import {
+  downloadArgs,
+  isLive,
+  isPlaylist,
+  parseLine,
+  ResolveSchema,
+  resolveArgs,
+  trackMeta,
+} from './ytdlp';
+
+const fixtures = join(import.meta.dirname, '../../../tests/fixtures');
+const scenario = (name: string): string[] =>
+  readFileSync(join(fixtures, 'fake-tools/scenarios', name), 'utf8')
+    .split('\n')
+    .filter((l) => /^(out|err) /.test(l))
+    .map((l) => l.slice(4));
+
+const opts = { deno: null, cacheDir: '/c', ffmpegDir: '/usr/bin', staging: '/s', tmp: '/s/.tmp' };
+const url = 'https://www.youtube.com/watch?v=abc';
+
+/** The options in an argument list: everything before `--` that starts with a dash. */
+const flagsOf = (args: string[]): string[] =>
+  args.slice(0, args.indexOf('--')).filter((a) => a.startsWith('-'));
+
+describe('yt-dlp arguments (ytdlp-runner.md §1)', () => {
+  const lists = [
+    resolveArgs(opts, url),
+    downloadArgs(opts, url),
+    downloadArgs({ ...opts, deno: '/d/deno' }, url),
+  ];
+
+  it('use only flags in YTDLP_FLAGS, and the recorded --help lists each (ADR-099)', () => {
+    const help = helpFlags(readFileSync(join(fixtures, 'ytdlp-help.txt'), 'utf8'));
+    for (const args of lists)
+      for (const f of flagsOf(args)) {
+        expect(YTDLP_FLAGS).toContain(f);
+        expect(help.has(f)).toBe(true);
+      }
+  });
+
+  it('end with `--` and the URL, never load configs or plugins, and pick the JS runtime', () => {
+    for (const args of lists) {
+      expect(args.slice(-2)).toEqual(['--', url]);
+      expect(args.slice(0, 2)).toEqual(['--ignore-config', '--no-plugin-dirs']);
+    }
+    expect(lists[1]).toContain('--no-js-runtimes');
+    expect(lists[2]?.join(' ')).toContain('--js-runtimes deno:/d/deno');
+    expect(lists[1]).not.toContain('--cookies-from-browser');
+  });
+});
+
+describe('parseLine', () => {
+  it('reads the captured download output', () => {
+    const kinds = scenario('ok.download').map((l) => parseLine(l));
+    expect(kinds.map((k) => k.kind)).toEqual([
+      'progress',
+      'progress',
+      'progress',
+      'progress',
+      'pp',
+      'pp',
+      'pp',
+      'pp',
+      'done',
+    ]);
+    expect(kinds[3]).toEqual({ kind: 'progress', status: 'finished', fraction: 1 });
+    expect(kinds[4]).toEqual({ kind: 'pp', status: 'started', name: 'ExtractAudio' });
+  });
+
+  it('treats malformed or unknown sentinels and plain text as log lines', () => {
+    for (const l of [
+      'NUSIC_DONE {not json}',
+      'NUSIC_DONE {"title": "no id"}',
+      'NUSIC_PROGRESS []',
+      'NUSIC_OTHER {}',
+      '[download] Destination: x',
+    ])
+      expect(parseLine(l)).toEqual({ kind: 'log', text: l });
+  });
+
+  it('classifies resolves: single item, playlist, live', () => {
+    const parse = (name: string) => ResolveSchema.parse(JSON.parse(scenario(name)[0] ?? ''));
+    const ok = parse('ok.resolve');
+    expect([isPlaylist(ok), isLive(ok), ok.duration]).toEqual([false, false, 32.35]);
+    expect(isPlaylist(parse('playlist.resolve'))).toBe(true);
+    expect(isLive(parse('live.resolve'))).toBe(true);
+  });
+});
+
+describe('trackMeta', () => {
+  it('prefers structured fields, then the channel without " - Topic", then the uploader', () => {
+    expect(
+      trackMeta({ id: 'x', title: 'Song (Official Video)', track: 'Song', artists: ['A', 'B'] }),
+    ).toEqual({
+      title: 'Song',
+      artist: 'A, B',
+    });
+    expect(trackMeta({ id: 'x', title: 'T', channel: 'Band - Topic', uploader: 'u' })).toEqual({
+      title: 'T',
+      artist: 'Band',
+    });
+    expect(trackMeta({ id: 'x', uploader: 'u\u0000' })).toEqual({ title: 'x', artist: 'u' });
+    expect(trackMeta({ id: 'x' })).toEqual({ title: 'x', artist: '' });
+  });
+});
