@@ -354,6 +354,8 @@ Confirms manual Range handling and CORS for `nusic-media://` under Web Audio, an
 
 ## ADR-042 — Interim seek accuracy (until spike S3)
 
+**Status.** Superseded by ADR-018 (spike S3). The seek test now uses the 180 s frequency-coded seek set and the per-class bounds of ADR-018, and the deck reports the library's duration; the 10 s clicks fixtures are gone.
+
 **Context.** Spike S3 (ADR-018) sets the per-format seek criterion; 1.4 needs a test now.
 **Decision.** `tests/e2e/playback.spec.ts` seeks each `clicks-*` fixture and requires the reported position within 250 ms, then plays from 4.6 s and times the 5 s beep on the analyser. Measured on this machine: CBR and Xing VBR MP3 +47 ms, FLAC, M4A and Opus +27 ms (the analyser window accounts for most of it), VBR MP3 without a Xing header **+706 ms**: Chromium seeks it by bitrate estimate. That format is exempt from the audible check and recorded as a test annotation.
 **Consequences.** S3 decides the remedy for header-less VBR MP3 (for example a seek index or a BufferDeck) and tightens the bound.
