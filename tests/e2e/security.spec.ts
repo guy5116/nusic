@@ -98,9 +98,21 @@ test('IPC rejects malformed payloads and channels outside the window allowlist',
   );
   expect(invalidValue).toMatchObject({ ok: false, error: { code: 'SETTING_INVALID' } });
 
+  // Player channels (1.4): the engine alone may report, the UI alone reads summaries.
+  expect(await ui.evaluate(() => Object.keys(window.nusic.player).sort())).toEqual(['snapshot']);
+  const tooMany = await ui.evaluate(() =>
+    window.nusic.library.trackSummaries({ ids: Array.from({ length: 501 }, (_, i) => i + 1) }),
+  );
+  expect(tooMany).toMatchObject({ ok: false, error: { code: 'IPC_INVALID' } });
+
   const engine = await engineWindow(app);
   const keys = await engine.evaluate(() => Object.keys(window.nusic).sort());
-  expect(keys).toEqual(['on', 'settings']);
+  expect(keys).toEqual(['on', 'player', 'settings']);
+  expect(await engine.evaluate(() => Object.keys(window.nusic.player))).toEqual(['report']);
+  const forgedReport = await engine.evaluate(() =>
+    window.nusic.player.report({ event: 'ended', seq: -1 } as never),
+  );
+  expect(forgedReport).toMatchObject({ ok: false, error: { code: 'IPC_INVALID' } });
   const forged = await engine.evaluate(
     () => (window as unknown as { ipcRenderer?: unknown }).ipcRenderer === undefined,
   );
