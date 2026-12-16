@@ -1260,3 +1260,120 @@ SponsorBlock is not applied to a video split by chapters: yt-dlp cuts the segmen
 **Decision.** Look-ups run one at a time in main, each taking one token from the site's budget and writing a Network Activity row. Jobs resolve again as they always did. Stopping the app aborts look-ups in flight.
 A look-up that meets a bot check or HTTP 429 pauses the site's bucket and sends its running jobs back to the queue, as a job's would; while a site is paused, look-ups for it fail at once with "Too many requests for now" instead of waiting in line. Look-ups and downloads alike compare outside links in their screened form, so a deep link spelled differently is still asked about. A playlist's duplicate entries are listed and queued once.
 **Consequences.** One extra yt-dlp run per downloaded link (the E2E tests count it). With 240 YouTube requests an hour, looking up 50 links costs 50 of them; a cache is the fix if that is ever felt.
+
+## ADR-380 — Themes override tokens; tokens.css stays Nightshift
+
+**Context.** phase-6 §6.1 asks for tokens in every category (color, typography, shape, space, depth, motion, art), built-in themes and live switching. Nightshift, the default, must not change.
+**Decision.**
+- `tokens.css` keeps every token's Nightshift value, and a theme is a set of overrides. Nightshift's theme file sets nothing.
+- New tokens replace literals that had the same value, so no pixel changed:
+  - states: `--success`, `--warning`, `--danger`;
+  - interaction: `--focus-ring`, `--selection`, `--scrollbar-thumb`;
+  - depth: `--hairline`, `--sheet-edge`, `--shadow-1`…`-3`, `--scrim`, `--blur-1`, `--blur-2`, `--art-shadow`;
+  - type: `--font-weight-regular`/`-medium`/`-strong`, `--tracking`, `--line-height`, `--numerals`.
+- Nightshift's warning and danger stay the accent, as before.
+- Tracking is one multiplier (`calc(-0.01em * var(--tracking))`), not named steps: the UI uses six different letter-spacings, and a multiplier keeps each while letting Terminal turn them all off.
+- Checked: screenshots of eleven views and the import sheet, before and after, compared with ImageMagick. They match except for sub-level noise (a few pixels at most 1/255 apart); the same noise shows between two runs of the base build.
+**Consequences.** A theme inherits Nightshift for anything it leaves out, so a light theme must set every color. The contrast test checks built-in themes; for user themes, the 6.2 editor's checker will. Literals used once (the About title's tracking, some line heights) stay literals.
+
+## ADR-381 — Color math and the palette generator, without a color library
+
+**Context.** Colors are OKLCH; §6.1 asks for a palette generator, and the exit criteria ask for contrast checks. Rule 8 rules out a new dependency.
+**Decision.**
+- **Conversion (`src/shared/theme/color.ts`).** OKLab to linear sRGB uses Björn Ottosson's matrices. A color is brought into gamut by bisecting chroma at the same lightness and hue. Contrast uses Chromium's behavior: out-of-gamut channels are clipped, and translucent colors are blended in gamma-encoded sRGB.
+- **Contrast** is WCAG 2's ratio (not APCA), because the spec's 4.5:1 and AAA are WCAG 2 terms.
+- **Accepted color syntax:** `oklch()` with optional alpha, `transparent`, `var(--token)`, and `color-mix(in oklch, …)` (premultiplied, shorter hue arc, an achromatic side takes the other's hue).
+- **`ensureContrast`** walks lightness away from the backgrounds in steps of 0.005 until a ratio holds. 6.3's art accent will reuse it.
+- **Generator (`palette.ts`).** Seed 1 is the accent, seed 2 tints the neutrals, seed 3 is a second accent for focus and selection.
+  - Ramps: 11 stops with equal OKLab lightness steps from 0.97 to 0.2.
+  - Tokens: surfaces at fixed lightness per scheme. Text, accent, the ink on the accent, and the state colors are each moved by `ensureContrast` to 4.6:1. State hues lean up to 15° toward the accent.
+  - **Harmonize** moves seeds 2 and 3 to the nearest of 0, ±30, ±120, ±150 or 180° from seed 1.
+  - **Randomize** picks a moderately saturated accent, near-grey neutrals with a related hue, and sometimes a second accent at a harmonic angle. It takes a random source, so tests can repeat it.
+- `formatOklch` rounds to three decimals and lowers chroma if rounding would leave sRGB.
+**Consequences.** A fast-check property (300 runs in CI, 20,000 run once here) shows every generated set passes AA and stays in gamut. The 6.2 editor drives the generator; nothing in 6.1 shows it in the UI.
+
+## ADR-382 — The theme file, format 1
+
+**Context.** §6.1 asks for versioned JSON with `extends`, light and dark variants and optional assets, validated with zod. security.md §7 says themes are data, never code.
+**Decision.** `ThemeFileSchema` (`src/shared/theme/theme.ts`):
+- **Fields:** `format` (1), `name`, `extends`, `tokens`, and `dark` and `light`, each with its own `extends` and `tokens`. `assets` takes `background` and `grain`: a bare file name ending in png, jpg, webp or svg. `css` may only be `"custom.css"`. Every object is strict, so an unknown key (a script, an event handler) fails the whole file.
+- **Tokens:** only those in `THEME_TOKENS`. The layout sizes, row heights and `--density` are left out: they belong to 6.5's layout settings, and virtualized lists read row heights only when they mount, so a live switch would leave rows stale.
+- **Values:**
+  - allowed characters only: letters, digits, spaces, `. , % ( ) ' " + - * / _`;
+  - functions only from an allowlist (`var`, `calc`, `clamp`, `min`, `max`, `oklch`, `color-mix`, `cubic-bezier`, `steps`, `blur`);
+  - `var()` only names tokens;
+  - balanced parentheses and quotes, at most 400 characters, at most 200 tokens;
+  - color tokens must parse as OKLCH colors (ADR-381). Hex, `rgb()` and names are refused, since the spec defines colors in OKLCH.
+- **Resolving:** parent first, then the file's tokens, then the variant's. A variant's `extends` beats the file's. A theme with no variants takes its parent's; with none anywhere it is dark, like the base. Unknown IDs and loops resolve to nothing, which shows Nightshift.
+- **Applying:** values reach the page through `CSSStyleDeclaration.setProperty` in a constructable stylesheet, never as CSS text. Even a value that got past the schema could not end its declaration.
+**Consequences.** Assets and `css` validate but are not applied: packs and their files arrive with 6.2's import (ADR-386). A user theme cannot set a layout token; 6.5 decides how layout presets travel.
+
+## ADR-383 — The built-in themes, and Follow System
+
+**Context.** §6.1 names Nightshift, Paper, Terminal, Vapor, Oxide and Follow System ("light/dark automatically, with optional time-of-day switching"). architecture.md §12 lists `resources/themes/`.
+**Decision.**
+- **Where they live:** the built-in themes are JSON in `src/shared/theme/builtin/`, bundled with the code and parsed by the schema when the module loads. They are not in `resources/themes/`, which the sandboxed UI can't read without a new protocol route. Their names are i18n keys (`theme.<id>`).
+- **The themes:**
+  - **Paper:** warm paper and ink, a vermilion accent, small radii, shadows drawn from the ink.
+  - **Terminal:** JetBrains Mono everywhere, ANSI green, yellow, red and cyan on near-black, square corners, 1px boxes from `--sheet-edge`, `--hairline` and `--shadow-1`, no tracking or grain, short linear motion.
+  - **Vapor:** violet surfaces, a hot-pink accent, a cyan focus ring, a glowing art shadow and a blurred dialog backdrop.
+  - **Oxide:** black surfaces, near-white text, a rust accent and heavier weights; every pair passes 7:1.
+- **Follow System** is a theme file whose light variant extends Paper and whose dark variant extends Nightshift. It follows `prefers-color-scheme`.
+- **Time of day** is the `appearance.timeOfDay` setting (`{ on, light: "HH:MM", dark: "HH:MM" }`, off by default; the window may cross midnight). When on, it decides the variant of any theme that has both. It is checked every minute.
+**Consequences.** The light and dark pair is fixed to Paper and Nightshift until user themes exist (6.2). Any user theme with two variants also follows the system or the clock.
+
+## ADR-384 — Which pairs the contrast check covers, and Nightshift's muted text on hover
+
+**Context.** The exit criteria ask the checker to flag body text below 4.5:1 and Oxide to pass AAA "on all token pairs". architecture.md §11 asks built-in themes for AA text. Nightshift must not change (ADR-380).
+**Decision.**
+- **Pairs (`CONTRAST_PAIRS`):**
+  - `--text-0` and `--text-1` on all four surfaces;
+  - `--text-2` and `--accent` (used as text) on surfaces 0–2;
+  - `--accent-contrast` on `--accent`;
+  - `--text-0` on `--selection` over surfaces 0 and 1;
+  - as UI marks (WCAG 1.4.11): `--focus-ring`, `--danger`, `--warning` and `--success` on surfaces 0–2.
+- Surface 3 carries only slider rails, switch tracks, the focused menu item and disabled controls, so muted text there would be disabled text, which WCAG exempts.
+- **Minimums:** AA is 4.5:1 for text and 3:1 for marks. AAA is 7:1 for everything, so Oxide is held to more than WCAG asks. Oxide is also checked with every text token on every surface.
+- **Nightshift's gap:** its muted text on surface 2 is **4.28:1**, below AA. That pair is hovered rows, menus and chips. Raising `--text-2` from L 0.62 to about 0.645 fixes it, but changes Nightshift. The test lists this pair as the one known gap and fails on any other.
+**Consequences.** For the maintainer: approve the `--text-2` change, or keep the gap. Every other built-in theme passes AA on every pair, and Oxide passes AAA.
+
+## ADR-385 — Switching: a setting, a command, a menu, and no reload
+
+**Context.** §6.1: a theme switches live and is a setting. CLAUDE.md: every action is a command. The settings UI (6.6) and the palette (5.2) don't exist yet.
+**Decision.**
+- **The setting:** `appearance.theme` (profile scope) holds a theme ID, default `nightshift`. It is a string, not an enum, so 6.2's user themes fit; an ID that names no theme shows Nightshift.
+- **The command:** `view.setTheme` (target main) sets it.
+- **The menu:** the app menu gets a **Theme** submenu of `menuitemradio` items that dispatch the command.
+- **The renderer (`src/renderer/theme/engine.ts`):**
+  - It adopts one constructable stylesheet after `tokens.css` and rewrites it when the theme, the variant or the system scheme changes. The sheet holds `color-scheme` and the theme's tokens.
+  - `<html>` gets `data-theme` and `data-scheme`, which THEMING.md adds to the public API.
+  - React's first render waits for the settings to load (one IPC round trip), so a saved light theme never paints Nightshift first.
+- **The window:** its background color stays Nightshift's. It shows only before the first paint, which happens after the theme is applied, and briefly while resizing.
+- `npm run shot -- … --theme <id> [--scheme light|dark]` switches through the command. The `NUSIC_THEME` variable the script used to pass was never read.
+**Consequences.** The E2E suite proves a live switch (with a marker on `window` to show there was no reload), persistence across a restart, and Follow System under emulated light and dark and under the clock. It does not prove that the first paint is themed: React's first commit lands after the settings arrive even without the wait, so a test can't tell the two apart. The wait is kept for a main process slowed by startup work.
+
+## ADR-386 — Where 6.2, 6.3 and 6.4 plug in
+
+**Context.** 6.1 builds the engine. The editor and packs (6.2), dynamic color (6.3) and custom CSS and safe mode (6.4) are later milestones.
+**Decision.**
+- **6.2:**
+  - `.nusictheme` import checks the zip against security.md §7's limits and parses `theme.json` with `ThemeFileSchema`.
+  - Pack assets are served as images under a theme route. The engine sets them as tokens it builds itself (for example a grain image), never from theme text.
+  - User themes join `BUILTIN_THEMES` in the map that `schemesOf` and `resolveTokens` already take, and `view.setTheme` then accepts their IDs.
+  - The editor uses `generatePalette`, `harmonize`, `randomSeeds` and `checkContrast`.
+- **6.3:** the album-art accent is one more token layer between the theme's sheet and the user's CSS, made with `ensureContrast`.
+- **6.4:**
+  - A theme's `custom.css` and the user's stylesheet become two more constructable sheets, adopted after the theme's sheet in `engine.ts`. Constructable sheets ignore `@import`.
+  - Safe mode adopts neither and forces `DEFAULT_THEME`.
+  - The hostile-theme and broken-CSS exit criteria are tested there. In 6.1 a theme has no selectors and every security prompt is a native dialog, so no theme can reach one.
+**Consequences.** Four of the phase's `[auto]` criteria belong to those milestones and stay open: pack rejection (6.2), the hostile theme and safe mode (6.4), and profile import (6.6).
+
+## ADR-387 — Visual snapshots: baselines recorded on Linux CI, skipped until then
+
+**Context.** The exit criterion asks for visual snapshot tests of every built-in theme on the main views, with Linux CI as the reference renderer. Agents never push, so they can't run CI. This machine renders on Wayland with a GPU and has no Xvfb; CI renders under Xvfb in software, so baselines recorded here would not match there.
+**Decision.**
+- `tests/e2e/themes.spec.ts` compares Songs and Albums for each of the six themes (Follow System under an emulated light scheme) at 1280×800, with `toHaveScreenshot` and `maxDiffPixelRatio: 0.002`, on Linux only.
+- While any baseline is missing, the test skips unless Playwright runs with `--update-snapshots`.
+- A new `snapshots` input on the CI workflow's manual dispatch records the baselines on Ubuntu and uploads them as the `theme-snapshots` artifact, to be committed in `tests/e2e/themes.spec.ts-snapshots/`.
+- Here, recording and then comparing passed, so the views render stably. Those local baselines were deleted, not committed.
+**Consequences.** The criterion stays unticked until the maintainer runs the workflow with `snapshots` and commits the PNGs. After that, a theme change that moves pixels fails CI until the baselines are recorded again the same way.

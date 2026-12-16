@@ -1,32 +1,46 @@
 # Theming
 
-_Stub. Filled in during Phase 6; started in milestone 0.4._
+_Started in milestone 0.4; tokens, theme files and the built-in themes are milestone 6.1. The editor (6.2), dynamic color (6.3) and custom CSS (6.4) add to it._
 
 This document is the public reference for theme authors. Treat everything listed here as a public API: renames need a changelog entry.
 
 ## Tokens
 
-Defaults are the "Nightshift" theme in `src/renderer/theme/tokens.css`.
+Defaults are the "Nightshift" theme in `src/renderer/theme/tokens.css`. A theme sets some of them (the **Theme** column); the rest keep these values. Colors are OKLCH.
 
-| Token | Purpose | Default |
-|---|---|---|
-| `--surface-0` | App background (the grained base layer) | `oklch(0.17 0.01 60)` |
-| `--surface-1` | Raised panels: content sheet, right panel, dialogs | `oklch(0.21 0.012 60)` |
-| `--surface-2` | Hover, selected sidebar item, menus | `oklch(0.26 0.014 60)` |
-| `--surface-3` | Slider rails, switch tracks when off, focused menu item, disabled primary button | `oklch(0.31 0.016 60)` |
-| `--text-0` / `--text-1` / `--text-2` | Primary, secondary, muted text | `oklch(0.96/0.80/0.62 0.01 80)` |
-| `--accent` / `--accent-contrast` | The one accent and the text on it | amber / dark amber |
-| `--art-placeholder-bg` / `--art-placeholder-fg` | Album art placeholder (no cover, not ready yet, or unreadable) and its note icon | `var(--surface-2)` / `var(--text-2)` |
-| `--radius-1` / `-2` / `-3` / `--radius-art` | Controls, menus, panels, album art | `6px` / `10px` / `16px` / `8px` |
-| `--space-unit`, `--density` | Spacing base and density multiplier | `4px`, `1` |
-| `--titlebar-height`, `--sidebar-width`, `--panel-width`, `--bar-height`, `--bar-art-size` | Layout | `40px`, `232px`, `320px`, `84px`, `56px` |
-| `--row-height`, `--queue-row-height`, `--tree-row-height`, `--sidebar-row-height` | Row height of track lists, Up Next, the folder tree and the sidebar playlists (lists are virtualized, so rows have one fixed height, read when the list mounts) | `36px`, `48px`, `32px`, `32px`, each times `--density` |
-| `--grain-opacity` | Film grain on the base layer (`0` turns it off) | `0.05` |
-| `--font-size-2xs` … `--font-size-5xl` | Type scale | `11px`, `12px`, `13px`, `14px` (body), `15px`, `20px`, `22px`, `28px`, `48px`, `64px` |
-| `--font-size-hero`, `--font-size-display` | Album/artist page titles and the empty-library title; scale with the window | `clamp(32px, 4.5vw, 56px)`, `clamp(40px, 6vw, 72px)` |
-| `--icon-size-sm`, `--icon-size-md` | Icon glyphs sized by font-size | `16px`, `18px` |
-| `--font-ui`, `--font-display`, `--font-mono` | Instrument Sans, Fraunces, JetBrains Mono, each ending in CJK/Arabic fallbacks | |
-| `--dur-fast`, `--dur-med`, `--ease-out` | Motion | `120ms`, `220ms`, `cubic-bezier(0.2, 0.8, 0.2, 1)` |
+| Token | Purpose | Default | Theme |
+|---|---|---|---|
+| `--surface-0` | App background (the grained base layer) | `oklch(0.17 0.01 60)` | yes |
+| `--surface-1` | Raised panels: content sheet, right panel, dialogs | `oklch(0.21 0.012 60)` | yes |
+| `--surface-2` | Hover, selected sidebar item, menus | `oklch(0.26 0.014 60)` | yes |
+| `--surface-3` | Slider rails, switch tracks when off, focused menu item, disabled primary button | `oklch(0.31 0.016 60)` | yes |
+| `--text-0` / `--text-1` / `--text-2` | Primary, secondary, muted text | `oklch(0.96/0.80/0.62 0.01 80)` | yes |
+| `--accent` / `--accent-contrast` | The one accent and the text on it | amber / dark amber | yes |
+| `--success`, `--warning`, `--danger` | States: problem boxes, notices, a tool's problem dot | green, `var(--accent)`, `var(--accent)` | yes |
+| `--focus-ring` | Keyboard focus outlines | `var(--accent)` | yes |
+| `--selection` | Selected rows and list items | `color-mix(in oklch, var(--accent) 16%, transparent)` | yes |
+| `--scrollbar-thumb` | Scrollbars | `var(--surface-3)` | yes |
+| `--hairline` | The 1px ring around menus, dialogs and album art | `--text-0` at 6% | yes |
+| `--sheet-edge` | The content sheet's edge (a `box-shadow`) | a 1px top highlight | yes |
+| `--shadow-1` / `-2` / `-3` | Elevation: notices, menus, dialogs (a `box-shadow` each; use `0 0 transparent` for none, since menus and dialogs add the hairline in front) | soft dark shadows | yes |
+| `--scrim` | Behind dialogs | `--surface-0` at 70% | yes |
+| `--blur-1` / `--blur-2` | `backdrop-filter` behind menus and dialogs | `none` | yes |
+| `--art-placeholder-bg` / `--art-placeholder-fg` | Album art placeholder (no cover, not ready yet, or unreadable) and its note icon | `var(--surface-2)` / `var(--text-2)` | yes |
+| `--radius-1` / `-2` / `-3` / `--radius-art` | Controls, menus, panels, album art | `6px` / `10px` / `16px` / `8px` | yes |
+| `--art-shadow` | The shadow under the album and artist page art | a soft dark shadow | yes |
+| `--space-unit`, `--density` | Spacing base and density multiplier | `4px`, `1` | `--space-unit` only; density is a layout setting (6.5) |
+| `--titlebar-height`, `--sidebar-width`, `--panel-width`, `--bar-height`, `--bar-art-size` | Layout | `40px`, `232px`, `320px`, `84px`, `56px` | no (6.5) |
+| `--row-height`, `--queue-row-height`, `--tree-row-height`, `--sidebar-row-height` | Row height of track lists, Up Next, the folder tree and the sidebar playlists (lists are virtualized, so rows have one fixed height, read when the list mounts) | `36px`, `48px`, `32px`, `32px`, each times `--density` | no (6.5) |
+| `--grain-opacity` | Film grain on the base layer (`0` turns it off) | `0.05` | yes |
+| `--font-size-2xs` … `--font-size-5xl` | Type scale | `11px`, `12px`, `13px`, `14px` (body), `15px`, `20px`, `22px`, `28px`, `48px`, `64px` | yes |
+| `--font-size-hero`, `--font-size-display` | Album/artist page titles and the empty-library title; scale with the window | `clamp(32px, 4.5vw, 56px)`, `clamp(40px, 6vw, 72px)` | yes |
+| `--icon-size-sm`, `--icon-size-md` | Icon glyphs sized by font-size | `16px`, `18px` | yes |
+| `--font-ui`, `--font-display`, `--font-mono` | Instrument Sans, Fraunces, JetBrains Mono, each ending in CJK/Arabic fallbacks | | yes |
+| `--font-weight-regular` / `-medium` / `-strong` | Weights | `400` / `500` / `600` | yes |
+| `--tracking` | Multiplies every letter-spacing (`0` turns it off, as Terminal does) | `1` | yes |
+| `--line-height` | Body text | `1.45` | yes |
+| `--numerals` | `font-variant-numeric` for times and counts | `tabular-nums` | yes |
+| `--dur-fast`, `--dur-med`, `--ease-out` | Motion | `120ms`, `220ms`, `cubic-bezier(0.2, 0.8, 0.2, 1)` | yes |
 
 ## Selectors
 
@@ -83,10 +97,38 @@ Structural elements carry `data-ui="<name>"` and, where useful, `data-state="<st
 
 React Aria state attributes (`data-hovered`, `data-pressed`, `data-selected`, `data-focus-visible`, `data-disabled`) are present on controls and may be used too.
 
+The document element (`<html>`) carries `data-theme`, the showing theme's ID, and `data-scheme`, `light` or `dark`.
+
 ## Theme files
 
-Format, inheritance (`extends`), light and dark variants, assets, limits. See `docs/spec/security.md` §7 for what a theme may contain.
+A theme is JSON, validated against `ThemeFileSchema` in `src/shared/theme/theme.ts` (format 1, ADR-382). The built-in themes in `src/shared/theme/builtin/` are examples.
+
+```json
+{
+  "format": 1,
+  "name": "Dusk",
+  "extends": "nightshift",
+  "tokens": { "--radius-art": "4px" },
+  "dark": { "tokens": { "--accent": "oklch(0.78 0.12 250)" } },
+  "light": { "extends": "paper", "tokens": { "--accent": "oklch(0.5 0.15 250)" } },
+  "assets": { "background": "background.webp", "grain": "grain.png" },
+  "css": "custom.css"
+}
+```
+
+- **`format`** is `1`. **`name`** is shown in menus (1–64 characters).
+- **`tokens`** apply to every variant; a variant's own `tokens` win over them. Only the tokens marked "yes" above may be set.
+- **Variants.** `dark` and `light`, at least one in the theme or its parent. A theme with both follows the system's light or dark setting, or the time-of-day switch (setting `appearance.timeOfDay`). One with only one always shows it.
+- **`extends`** names a theme to start from, at the top level or per variant (a variant's wins). Its tokens come first, then this file's. A theme that names no variants takes its parent's.
+- **Values.** Colors are `oklch(L C H)` or `oklch(L C H / A)`, `transparent`, `var(--token)` or `color-mix(in oklch, …)`; hex, `rgb()` and color names are refused. Other values may use `var()`, `calc()`, `clamp()`, `min()`, `max()`, `oklch()`, `color-mix()`, `cubic-bezier()`, `steps()` and `blur()`, and quoted font names. Nothing else: no `url()`, escapes, `;`, braces, `!important` or `@`. A value is at most 400 characters; a theme sets at most 200 tokens.
+- **`assets`** (a background image, a grain texture) and **`css`** belong to theme packs (`.nusictheme`, security.md §7). They are part of the format now; packs arrive with the theme editor (6.2) and custom CSS with 6.4.
+
+Built-in themes: **Nightshift** (the default; it sets no tokens, so it is exactly `tokens.css`), **Paper** (light), **Terminal**, **Vapor**, **Oxide** (high contrast, AAA) and **Follow System** (Paper when the system is light, Nightshift when dark). Pick one from the app menu (**Theme**), the `view.setTheme` command or the `appearance.theme` setting; the window restyles without reloading.
+
+### Contrast
+
+`checkContrast` (in `theme.ts`) checks the pairs the UI draws: primary and secondary text on every surface; muted and accent-colored text on the base, panels and hover; text on the accent and on a selected row; the focus ring and state colors as UI marks. AA asks 4.5:1 of text and 3:1 of marks; AAA asks 7:1 of both. Every built-in theme passes AA (Nightshift has one recorded gap, ADR-384) and Oxide passes AAA. The palette generator (`palette.ts`) builds a passing set from one to three seed colors.
 
 ## What themes cannot do
 
-Run code, load remote resources, or restyle security prompts.
+Run code, load remote resources, or restyle security prompts. A theme sets token values only, through the CSSOM, in a stylesheet of its own; it has no selectors, so it cannot reach an element, and every security prompt is a native dialog (security.md §7).
