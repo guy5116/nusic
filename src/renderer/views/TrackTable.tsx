@@ -58,6 +58,8 @@ const NUMERIC = new Set<ColumnId>(['year', 'track', 'duration', 'plays', 'added'
 const RESIZE_STEP = 16;
 /** Type-ahead keeps adding to what was typed until a pause this long (keybindings.md chords). */
 const TYPE_AHEAD_MS = 800;
+/** Keys held for a capital or a shortcut; pressing one doesn't end type-ahead. */
+const MODIFIERS = new Set(['Shift', 'Control', 'Alt', 'AltGraph', 'Meta', 'CapsLock']);
 const FIND_BY = ['title', 'artist', 'album'] as const;
 const findBy = (c: ColumnId): c is (typeof FIND_BY)[number] =>
   (FIND_BY as readonly ColumnId[]).includes(c);
@@ -277,6 +279,10 @@ export function TrackTable({
   // Type-ahead (ADR-066): jumps to the first row whose sort column (the title in lists without
   // one) starts with what was typed.
   const typed = useRef({ text: '', at: -Infinity });
+  /** Any other key or a click ends it: Space after Enter plays and pauses, it doesn't type. */
+  const stopTyping = (): void => {
+    typed.current = { text: '', at: -Infinity };
+  };
   const typeAhead = (key: string): void => {
     const now = performance.now();
     const text = (now - typed.current.at < TYPE_AHEAD_MS ? typed.current.text : '') + key;
@@ -397,6 +403,7 @@ export function TrackTable({
     const i = rowIndex(e);
     const key = i === null ? undefined : rowKeys[i];
     if (i === null || key === undefined) return;
+    stopTyping();
     const mode = e.shiftKey ? 'extend' : e.ctrlKey || e.metaKey ? 'toggle' : 'replace';
     changeSelection(select(sel, rowKeys, i, mode));
     setFocusKey(key);
@@ -419,8 +426,9 @@ export function TrackTable({
     };
     // Printable keys type ahead, unless the keymap binds them here (Q on a selection, Vim, Space,
     // `/`; ADR-322); once typing is under way they all type. A key the keymap takes bubbles to it.
-    const typing = performance.now() - typed.current.at < TYPE_AHEAD_MS;
     const printable = e.key.length === 1 && !mod && !e.altKey;
+    if (!printable && !MODIFIERS.has(e.key)) stopTyping();
+    const typing = performance.now() - typed.current.at < TYPE_AHEAD_MS;
     if (!(printable && typing) && keymapClaims(e.nativeEvent)) return;
     if (printable && (typing || e.key !== ' ')) {
       typeAhead(e.key);

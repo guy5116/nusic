@@ -26,17 +26,16 @@ const lists = new WeakMap<Element, RefObject<ListActions>>();
 /** Registers `el`'s actions; the latest render's closures are the ones that run. */
 export function useListActions(el: RefObject<HTMLElement | null>, actions: ListActions): void {
   const ref = useRef(actions);
+  // Every render: the element may mount later than the hook (a list shown after its empty state).
   useLayoutEffect(() => {
     ref.current = actions;
-  });
-  useLayoutEffect(() => {
     const node = el.current;
     if (!node) return;
     lists.set(node, ref);
     return () => {
       lists.delete(node);
     };
-  }, [el]);
+  });
 }
 
 /** The list holding `el` (default: the focused element), if any. */
