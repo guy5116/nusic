@@ -886,18 +886,18 @@ Type-ahead: other printable keys add to a buffer that resets after 800 ms (the c
 **Context.** The spec asks for install, update, verify and rollback with a daily notify-only check, without details.
 **Decision.**
 - Install: download into `tools/.staging/<uuid>` (wiped at startup), check the SHA-256 before unpacking, unpack, write the manifest, run each executable's version command, verify the tree again afterwards (ADR-029), then move it into `tools/<name>/<version>/`, pin it and switch `current.json`. Any failure leaves the active version untouched.
-- Reinstall installs the newest release; reinstalling the same version replaces its folder.
+- Reinstall installs the newest release. Reinstalling the active version sets its folder aside, moves the new one in, and puts the old one back if that move fails.
 - Rollback switches to the previous version and holds back the version rolled away from, so the check does not offer it again. A newer release clears the hold.
 - The update check runs a minute after launch and then hourly, acting at most once per 24 h (the page can force it). It looks only at managed installs, notifies once per new version and, with auto-update on, installs it. A failed auto-update notifies and keeps the current version.
 - Managed Deno and ffmpeg are verified at launch; yt-dlp's tree before each session's first spawn.
 
-**Consequences.** Two versions per tool stay on disk. An install in progress blocks a second one for the same tool (`TOOL_BUSY`).
+**Consequences.** Two versions per tool stay on disk. An install in progress blocks a second one for the same tool (`TOOL_BUSY`). Switching yt-dlp from nightly to stable offers stable's newest release as an update even though its version is older; that is the channel change the user asked for. "Every YouTube-related error offers Update yt-dlp" needs the runner's errors, so it lands with 2.2 and 2.7 on top of the `tools.update` command.
 
 ## ADR-095 — A chosen tool file is a hidden setting, set only through main's file dialog
 
 **Context.** Discovery takes a user-configured path (ADR-086). ADR-032 keeps file paths out of renderers, and the setting registry sends every value to the UI.
 **Decision.** `defineSetting` gains `hidden`. `tools.paths` is hidden: `settings.getAll` and `settings.changed` leave it out, and `settings.set` and `settings.reset` refuse it over IPC. Only `tools.choosePath` sets it, through main's native open dialog, after the file passes the ownership rule and reports a version. `tools.clearPath` removes it. The UI sees display paths from `tools.status` only.
-**Consequences.** A theme or a compromised renderer cannot point Nusic at a binary. A user whose ffmpeg sits in a folder they own (a build in their home folder, Homebrew on Apple Silicon) is refused, as ADR-086 already accepted.
+**Consequences.** Amends ADR-032: Download tools and Diagnostics show each tool's full display path (home as `~`), as phase-2 §2.1 asks; they are still display-only. A theme or a compromised renderer cannot point Nusic at a binary. A user whose ffmpeg sits in a folder they own (a build in their home folder, Homebrew on Apple Silicon) is refused, as ADR-086 already accepted.
 
 ## ADR-096 — ffmpeg on Linux and macOS is the system's
 

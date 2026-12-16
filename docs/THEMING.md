@@ -13,7 +13,7 @@ Defaults are the "Nightshift" theme in `src/renderer/theme/tokens.css`.
 | `--surface-0` | App background (the grained base layer) | `oklch(0.17 0.01 60)` |
 | `--surface-1` | Raised panels: content sheet, right panel, dialogs | `oklch(0.21 0.012 60)` |
 | `--surface-2` | Hover, selected sidebar item, menus | `oklch(0.26 0.014 60)` |
-| `--surface-3` | Slider rails, focused menu item, disabled primary button | `oklch(0.31 0.016 60)` |
+| `--surface-3` | Slider rails, switch tracks when off, focused menu item, disabled primary button | `oklch(0.31 0.016 60)` |
 | `--text-0` / `--text-1` / `--text-2` | Primary, secondary, muted text | `oklch(0.96/0.80/0.62 0.01 80)` |
 | `--accent` / `--accent-contrast` | The one accent and the text on it | amber / dark amber |
 | `--art-placeholder-bg` / `--art-placeholder-fg` | Album art placeholder (no cover, not ready yet, or unreadable) and its note icon | `var(--surface-2)` / `var(--text-2)` |
@@ -69,6 +69,8 @@ Structural elements carry `data-ui="<name>"` and, where useful, `data-state="<st
 | `notice-undo` | The Undo button on the newest undoable notice | |
 | `notices` | The notice stack | notices use `info`, `warning`, `error` |
 | `diagnostics` | The Diagnostics page | |
+| `tools` | The Download tools page (`#/tools`) | |
+| `tool` | One tool on Download tools and in Diagnostics | `ready`, `missing`, `busy`, `problem` |
 | `gallery` | The controls gallery (`#/gallery`) | |
 
 React Aria state attributes (`data-hovered`, `data-pressed`, `data-selected`, `data-focus-visible`, `data-disabled`) are present on controls and may be used too.
