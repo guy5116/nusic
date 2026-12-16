@@ -179,3 +179,15 @@ describe('magic bytes', () => {
     expect(r.tags?.artists.length ?? 0).toBeLessThanOrEqual(1);
   });
 });
+
+describe('durations (ADR-018)', () => {
+  it.each(['sine-vbr-noxing.mp3', 'sine.ogg', 'sine.opus', 'sine-cbr.mp3', 'sine.flac'])(
+    '%s gets a duration within 60 ms of 3 s',
+    async (name) => {
+      const abs = join(audio, name);
+      const r = await readFile({ rel: name, abs, size: 1, mtimeMs: 1 });
+      expect(r.error).toBeNull();
+      expect(Math.abs((r.tags?.durationMs ?? 0) - 3000)).toBeLessThanOrEqual(60);
+    },
+  );
+});
