@@ -1,6 +1,6 @@
 // npm run shot -- <view>... [--theme <id>] [--scheme light|dark] [--size 1440x900]
 //   [--library <dir> | --no-library]
-//   [--play <trackId>] [--search <query>] [--playlists <n>] [--find <query>]
+//   [--play <trackId>] [--search <query>] [--playlists <n>] [--find <query>] [--palette <query>]
 // Launches the app with the generated library (testing.md §7), opens each view and writes PNGs to
 // .artifacts/shots/. The library defaults to tests/fixtures/generated/library-2000 when present.
 import { existsSync, mkdirSync, mkdtempSync } from 'node:fs';
@@ -35,6 +35,8 @@ const { values, positionals } = parseArgs({
      * `find` view shows the results. Their thumbnails are fetched from YouTube's image host.
      */
     find: { type: 'string' },
+    /** Opens the command palette and types this into it ('' for none). */
+    palette: { type: 'string' },
   },
 });
 const views = positionals.length > 0 ? positionals : ['shell'];
@@ -145,6 +147,12 @@ try {
           }),
         values.import,
       );
+    }
+    if (values.palette !== undefined) {
+      await page.evaluate(() =>
+        window.nusic.commands.dispatch({ id: 'palette.open', args: {}, origin: 'menu' }),
+      );
+      await page.locator('[data-ui="palette-input"]').fill(values.palette);
     }
     await page.waitForTimeout(800);
     const file = join(
