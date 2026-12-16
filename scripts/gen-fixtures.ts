@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { hostileTitles } from '../tests/fixtures/hostile';
 import { ffmpeg, hasEncoder, hasFfmpeg } from './lib/ffmpeg';
 import { id3v24 } from './lib/id3';
+import { writeSeekSet } from './lib/seek-set';
 import { sine, wav } from './lib/wav';
 
 const root = join(import.meta.dirname, '../tests/fixtures/generated');
@@ -141,26 +142,8 @@ if (!hasFfmpeg()) {
   if (hasEncoder('flac')) split(['-c:a', 'flac'], 'flac');
   if (hasEncoder('libmp3lame')) split(['-c:a', 'libmp3lame', '-q:a', '2'], 'mp3');
 
-  // Seek accuracy (spike S3): a 10 ms 1 kHz beep at every whole second over 10 s of silence.
-  const beeps =
-    'aevalsrc=exprs=if(lt(mod(t\\,1)\\,0.01)\\,0.8*sin(2*PI*1000*t)\\,0):duration=10:sample_rate=44100';
-  const beepTargets: [string, string, string[]][] = [
-    ['clicks-cbr.mp3', 'libmp3lame', ['-c:a', 'libmp3lame', '-b:a', '128k']],
-    ['clicks-vbr-xing.mp3', 'libmp3lame', ['-c:a', 'libmp3lame', '-q:a', '2']],
-    [
-      'clicks-vbr-noxing.mp3',
-      'libmp3lame',
-      ['-c:a', 'libmp3lame', '-q:a', '2', '-write_xing', '0'],
-    ],
-    ['clicks.m4a', 'aac', ['-c:a', 'aac', '-b:a', '128k']],
-    ['clicks.opus', 'libopus', ['-c:a', 'libopus']],
-    ['clicks.flac', 'flac', ['-c:a', 'flac']],
-  ];
-  for (const [file, enc, args] of beepTargets) {
-    if (hasEncoder(enc))
-      ffmpeg(['-f', 'lavfi', '-i', beeps, '-ac', '2', ...args, join(audio, file)]);
-    else missing.push(file);
-  }
+  // Seek accuracy (ADR-018): the frequency-coded 180 s seek set.
+  missing.push(...writeSeekSet(audio));
 
   // Hostile images: oversized dimensions, corrupt bytes.
   ffmpeg([
