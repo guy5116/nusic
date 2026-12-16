@@ -82,10 +82,17 @@ export function tasksWindow(): Promise<BrowserWindow> {
     log.warn('tasks window process gone; recreating on next request');
     if (!win.isDestroyed()) win.destroy();
   });
+  const ready = load(win, 'tasks').then(
+    () => win,
+    (e: unknown) => {
+      if (!win.isDestroyed()) win.destroy(); // so the next request starts afresh
+      throw e;
+    },
+  );
   win.on('closed', () => {
-    tasksReady = undefined;
+    // A replacement may already exist (the old window closes asynchronously after a crash).
+    if (tasksReady === ready) tasksReady = undefined;
   });
-  const ready = load(win, 'tasks').then(() => win);
   tasksReady = ready;
   return ready;
 }
