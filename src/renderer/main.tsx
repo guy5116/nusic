@@ -15,7 +15,8 @@ import { settingsLoaded } from './stores/settings';
 
 document.title = APP_NAME;
 
-// The theme is applied before the first render, so a light theme never starts dark.
+// Render once the settings, and so the theme, are in: the UI's first frame is themed. The empty
+// window can still show Nightshift's background for a frame before that (ADR-385).
 void settingsLoaded.then(() => {
   const root = document.getElementById('root');
   if (root) createRoot(root).render(<App />);

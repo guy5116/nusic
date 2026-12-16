@@ -162,9 +162,11 @@ test('every built-in theme matches its snapshot on the main views (Linux)', asyn
     (s) => !existsSync(test.info().snapshotPath(s.name, { kind: 'screenshot' })),
   );
   test.skip(
-    missing.length > 0 && !record,
-    `no baselines yet (${String(missing.length)} missing); record them on Linux CI (ADR-387)`,
+    missing.length === shots.length && !record,
+    'no baselines yet; record them on Linux CI (ADR-387)',
   );
+  // Once any are committed, a missing one is a failure, not a quiet skip.
+  if (!record) expect(missing.map((s) => s.name)).toEqual([]);
   await ui.setViewportSize({ width: 1280, height: 800 });
   await ui.emulateMedia({ colorScheme: 'light' });
   await ui.mouse.move(1, 1);
