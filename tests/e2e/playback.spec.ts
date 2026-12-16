@@ -677,6 +677,10 @@ test('the queue, position and volume survive a restart, paused; a cold --next pl
     expect(currentTime).toBeLessThan(6.5);
     await second.ui.waitForTimeout(500);
     expect((await engineState(second.engine)).paused).toBe(true);
+    // The restored track shows in the bar without being announced: nothing started playing.
+    const bar = second.ui.locator('[data-ui="now-playing"]');
+    await expect(bar.locator('[data-ui="now-playing-title"]')).not.toHaveText('');
+    await expect(bar.locator('[data-ui="now-playing-announcer"]')).toHaveText('');
   } finally {
     await second.app.close();
   }

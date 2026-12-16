@@ -180,11 +180,18 @@ test('the now-playing bar shows art, links, hover time and remaining time, and a
   await expect(bar.locator('[data-ui="now-playing-hover-time"]')).toHaveText('0:45');
   await ui.mouse.move(box.x + box.width / 2, box.y - 60);
   await expect(bar.locator('[data-ui="now-playing-hover-time"]')).toHaveCount(0);
+  // Screen readers hear the position in seconds, not a bare number.
+  await expect(bar.getByRole('slider', { name: 'Position' })).toHaveAttribute(
+    'aria-valuetext',
+    /^\d+ seconds?$/,
+  );
 
   // Length ↔ remaining time, saved as a setting.
   const duration = bar.locator('[data-ui="now-playing-duration"]');
   await expect(duration).toHaveText('3:00');
   await expect(duration).toHaveAttribute('data-state', 'total');
+  // Its name starts with the visible time (WCAG 2.5.3).
+  await expect(duration).toHaveAccessibleName('3:00, show time remaining');
   await duration.click();
   await expect(duration).toHaveAttribute('data-state', 'remaining');
   await expect(duration).toHaveAttribute('aria-pressed', 'true');
@@ -199,7 +206,25 @@ test('the now-playing bar shows art, links, hover time and remaining time, and a
     bar.getByRole('button', { name: 'Lyrics (arrive with lyrics support)' }),
   ).toBeDisabled();
 
-  // The next track is announced; pausing and resuming the same one is not.
+  // Pausing and resuming the same track leaves the live region alone; the next track is announced.
+  const changes = await announcer.evaluateHandle((el) => {
+    const seen = { n: 0 };
+    new MutationObserver((m) => (seen.n += m.length)).observe(el, {
+      childList: true,
+      characterData: true,
+      subtree: true,
+    });
+    return seen;
+  });
+  for (const id of ['playback.pause', 'playback.play'] as const) {
+    await ui.evaluate(
+      (c) => window.nusic.commands.dispatch({ id: c, args: {}, origin: 'menu' }),
+      id,
+    );
+    await expect(bar).toHaveAttribute('data-state', id === 'playback.pause' ? 'paused' : 'playing');
+  }
+  await ui.waitForTimeout(300);
+  expect(await changes.evaluate((c) => c.n)).toBe(0);
   await ui.evaluate(() =>
     window.nusic.commands.dispatch({ id: 'queue.next', args: {}, origin: 'menu' }),
   );
