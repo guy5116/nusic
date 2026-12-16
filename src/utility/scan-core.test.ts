@@ -50,12 +50,16 @@ describe('walk', () => {
   it('deletes temp files an interrupted write left over an hour ago, and only those', async () => {
     const root = mkdtempSync(join(tmpdir(), 'nusic-walk-'));
     const old = new Date(Date.now() - 2 * 60 * 60 * 1000);
-    for (const name of ['.nusic-tmp-old-a.mp3', '.nusic-tmp-new-b.mp3', 'song.mp3', '.hidden.mp3'])
+    const uuid = (n: number): string => `${String(n).repeat(8)}-1111-2222-3333-444455556666`;
+    const oldTmp = `.nusic-tmp-${uuid(1)}-a.mp3`;
+    const newTmp = `.nusic-tmp-${uuid(2)}-b.mp3`;
+    const usersOwn = '.nusic-tmp-notes.mp3'; // the prefix, but not the tagger's shape
+    for (const name of [oldTmp, newTmp, usersOwn, 'song.mp3', '.hidden.mp3'])
       writeFileSync(join(root, name), 'x');
-    for (const name of ['.nusic-tmp-old-a.mp3', 'song.mp3', '.hidden.mp3'])
+    for (const name of [oldTmp, usersOwn, 'song.mp3', '.hidden.mp3'])
       utimesSync(join(root, name), old, old);
     await walk(root);
-    expect(readdirSync(root).sort()).toEqual(['.hidden.mp3', '.nusic-tmp-new-b.mp3', 'song.mp3']);
+    expect(readdirSync(root).sort()).toEqual([newTmp, usersOwn, '.hidden.mp3', 'song.mp3'].sort());
   });
 
   it('keeps a link to a file inside the root that is not reachable otherwise', async () => {

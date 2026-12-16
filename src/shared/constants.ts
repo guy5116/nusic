@@ -23,6 +23,8 @@ export const PORTABLE_LIBRARY_DIR = '.nusic';
 export const DEFAULT_MANAGED_DIR_NAME = 'Nusic';
 /** A file being written beside its final name: the scanner never indexes one. */
 export const TEMP_FILE_PREFIX = '.nusic-tmp-';
+/** Exactly what the tagger names its temp copy (`.nusic-tmp-<uuid>-<name>`): the only files Nusic deletes on its own. */
+export const TEMP_FILE_RE = /^\.nusic-tmp-[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}-./;
 
 export const MINI_WINDOW_TITLE = 'Nusic Mini';
 export const READY_SENTINEL = 'NUSIC_READY';

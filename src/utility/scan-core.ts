@@ -18,7 +18,7 @@ import { join } from 'node:path';
 import { parseFile, selectCover, type IAudioMetadata } from 'music-metadata';
 import { isInside } from '../main/util/paths';
 import { MAGIC_WINDOW, sniffAudio } from '../shared/audio-magic';
-import { TEMP_FILE_PREFIX } from '../shared/constants';
+import { TEMP_FILE_PREFIX, TEMP_FILE_RE } from '../shared/constants';
 import { COVER_MAX_BYTES, coverFileRank, imageMime, isCoverFileName } from '../shared/covers';
 import {
   COVER_BATCH_BYTES,
@@ -113,7 +113,9 @@ export async function walk(
         }
         if (isFile && !linked && d.name.startsWith(TEMP_FILE_PREFIX)) {
           const st = await lstat(abs).catch(() => null);
-          if (st?.isFile() && Date.now() - st.mtimeMs > STALE_TEMP_MS)
+          // Only a name of exactly the tagger's shape: a file of the user's that merely starts
+          // with the prefix is skipped like any temp file, never deleted.
+          if (TEMP_FILE_RE.test(d.name) && st?.isFile() && Date.now() - st.mtimeMs > STALE_TEMP_MS)
             await unlink(abs).catch(() => undefined);
           return;
         }
