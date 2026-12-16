@@ -222,6 +222,13 @@ describe('Player', () => {
     // Reports carry the new seq; one for the old one is stale.
     t.player.report({ event: 'ended', seq, state: t.state({ trackId: 2, playing: false }) });
     expect(t.player.snapshot().current).toBe(2);
+    // The engine counts the advance too: a report before `player.next` arrives is current.
+    t.player.report({
+      event: 'state',
+      seq: seq + 1,
+      state: t.state({ trackId: 2, position: 7, playing: false }),
+    });
+    expect(t.player.position()).toBe(7);
 
     // A setting change re-sends; skip silence trims both sides outside gapless runs.
     t.join.crossfadeSeconds = 4;
@@ -249,8 +256,12 @@ describe('Player', () => {
   it('loads the queue’s track when the engine advanced into another one', () => {
     const t = setup();
     t.player.activate(album, [1, 2, 3], 0);
-    t.player.report({ event: 'advanced', seq: t.last().seq, state: t.state({ trackId: 3 }) });
-    expect(t.last()).toMatchObject({ trackId: 2, play: true });
+    const seq = t.last().seq;
+    t.player.report({ event: 'advanced', seq, state: t.state({ trackId: 3 }) });
+    expect(t.last()).toMatchObject({ trackId: 2, play: true, seq: seq + 2 });
+    // The engine's reports about 3, counted one on, are stale.
+    t.player.report({ event: 'ended', seq: seq + 1, state: t.state({ trackId: 3 }) });
+    expect(t.last()).toMatchObject({ trackId: 2, seq: seq + 2 });
   });
 
   it('a reshuffled repeat-all cycle plays the track the engine was told about', () => {

@@ -36,6 +36,8 @@ const transport = new Transport(ctx, graph.mix, {
   advanced: () => {
     showTrack(transport.item?.meta ?? null);
     report('advanced');
+    // Main counts the advance as a new seq too (ADR-220), before `player.next` confirms it.
+    seq += 1;
     post();
     syncSession();
   },
@@ -49,6 +51,10 @@ const anchor = createAnchor(ctx, graph.mix);
 reportActions((a) => void window.nusic.player.mediaAction(a));
 // The tap arrives a moment after startup; the handoff waits for it (ADR-221).
 const tapReady = Tap.attach(ctx, graph.mix, tapModule).then((tap) => (transport.tap = tap));
+// Without the tap every gapless join falls back to a crossfade: say why.
+tapReady.catch((e: unknown) => {
+  console.error('[engine] tap worklet failed to load', e);
+});
 
 let seq = 0;
 let volume = 1;
@@ -262,6 +268,7 @@ if (__NUSIC_FLAVOR__ !== 'release') {
         joins: transport.log.joins,
         sampleRate: ctx.sampleRate,
         lastLoad,
+        elementsPlaying: transport.elements.filter((e) => e.playing).length,
       };
     },
     capture: async (frames) => {

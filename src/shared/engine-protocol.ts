@@ -52,6 +52,8 @@ export interface EngineDebug {
     sampleRate: number;
     /** When the last `player.load` arrived: audio clock and wall clock (timeOrigin + now). */
     lastLoad: { ctx: number; wall: number } | null;
+    /** Element decks not paused: at most one outside a fade (ADR-227). */
+    elementsPlaying: number;
   };
   /** The next `frames` frames of the mix (mono) on the engine's worklet tap. */
   capture(frames: number): Promise<{ start: number; samples: number[] }>;

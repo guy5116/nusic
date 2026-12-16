@@ -14,7 +14,7 @@ import { BufferDeck, MediaElementDeck, trackUrl, type Deck } from './deck';
 import type { Tap } from './graph';
 
 /** The crossfade a gapless join falls back to (ADR-223). */
-export const FALLBACK_SECONDS = 0.3;
+const FALLBACK_SECONDS = 0.3;
 /** Frames captured for the handoff (ADR-008). */
 const CAPTURE = 2048;
 /** The element ramps out and the buffer in over this, at the handoff. */
@@ -76,7 +76,8 @@ export class Transport {
   private joinTimer: ReturnType<typeof setTimeout> | undefined;
   /** Bumped by every load: async work from an older one stops. */
   private gen = 0;
-  private handing = false;
+  /** The `gen` whose handoff is running, or -1: one handoff per load. */
+  private handing = -1;
   private readonly buffers = new Map<number, AudioBuffer>();
   private readonly decoding = new Map<number, Promise<AudioBuffer | null>>();
   capMb = 300;
@@ -162,6 +163,8 @@ export class Transport {
   async play(): Promise<void> {
     if (this.ctx.state !== 'running') await this.ctx.resume();
     const deck = this.cur;
+    // Already playing (an OS Play while playing): a BufferDeck would restart where it began.
+    if (deck.playing) return;
     try {
       await deck.play();
     } catch (e) {
@@ -193,9 +196,9 @@ export class Transport {
 
   /** Stops everything; decoded buffers for the new track survive `prune`. */
   private reset(): void {
-    this.gen += 1;
     clearTimeout(this.joinTimer);
-    this.settle();
+    this.settle(); // prepares the old next: the gen bump below stops that work
+    this.gen += 1;
     this.unqueue();
     this.dropSpare();
     this.release(this.cur);
@@ -230,7 +233,8 @@ export class Transport {
       }
       this.spare = el;
     }
-    if (n.join === 'gapless') void this.decodeRun(this.gen);
+    // Only while playing: a paused (or just restored) queue holds no buffers; play() prepares.
+    if (n.join === 'gapless' && this.cur.playing) void this.decodeRun(this.gen);
     this.arm();
   }
 
@@ -253,8 +257,11 @@ export class Transport {
     if (cur instanceof MediaElementDeck) {
       const buffer = await this.decode(item.trackId);
       if (gen !== this.gen || !buffer) return;
-      if (!this.handing && this.cur === cur && cur.playing) void this.handoff(gen, cur, buffer);
+      if (this.handing !== gen && this.cur === cur && cur.playing)
+        void this.handoff(gen, cur, buffer);
     }
+    // A newer next has its own run; decoding this one would hold a third buffer.
+    if (this.next !== n) return;
     const buffer = await this.decode(n.item.trackId);
     if (gen !== this.gen || !buffer || this.next !== n) return;
     if (this.bytes > this.capMb * 1e6) {
@@ -265,6 +272,8 @@ export class Transport {
     this.enqueue();
   }
 
+  // ponytail: a pruned decode still finishes and allocates before it is dropped, so skipping fast
+  // through a run can briefly exceed the cap; one decode in flight at a time if that matters.
   private decode(trackId: number): Promise<AudioBuffer | null> {
     const held = this.buffers.get(trackId);
     if (held) return Promise.resolve(held);
@@ -304,7 +313,7 @@ export class Transport {
    * matching offset and ramp the element out and the buffer in over 10 ms.
    */
   private async handoff(gen: number, el: MediaElementDeck, buffer: AudioBuffer): Promise<void> {
-    this.handing = true;
+    this.handing = gen;
     try {
       const sr = this.ctx.sampleRate;
       const channels = Array.from({ length: buffer.numberOfChannels }, (_, c) =>
@@ -352,7 +361,7 @@ export class Transport {
         return;
       }
     } finally {
-      this.handing = false;
+      if (this.handing === gen) this.handing = -1;
     }
   }
 
@@ -428,6 +437,7 @@ export class Transport {
     if (ended && this.queued) {
       this.log.joins.push({ at: this.queuedAt, fade: 0, kind: 'gapless', trackId: n.item.trackId });
       this.release(from);
+      this.dropSpare(); // preloaded with the track the buffer now plays
       this.advance(this.queued);
       return;
     }
@@ -454,10 +464,10 @@ export class Transport {
     } else {
       to.fade.gain.cancelScheduledValues(0);
       to.fade.gain.value = 1;
-      this.release(from);
     }
     this.advance(to);
-    if (to.element.error) this.hooks.failed();
+    // A cut releases after advancing: release() leaves the current deck's element loaded.
+    if (len <= 0.005) this.release(from);
   }
 
   private advance(to: Deck): void {

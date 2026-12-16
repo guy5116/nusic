@@ -157,18 +157,20 @@ export class Player {
   }
 
   /**
-   * The engine joined into the `next` it was given (ADR-220). The queue takes the same step;
-   * the engine gets a new `seq` and what follows. If the queue changed in between, main's
-   * track wins and is loaded.
+   * The engine joined into the `next` it was given (ADR-220). Both sides count the advance as a
+   * new `seq`, so the engine's next reports (an error on the new track) are current before
+   * `player.next` reaches it. The queue takes the same step and the engine gets what follows.
+   * If the queue changed in between, main's track wins and is loaded, a `seq` further on, so
+   * reports about the wrong track are stale.
    */
   private advanced(trackId: number | null): void {
+    this.seq += 1;
     const step = this.nextStep();
     if (trackId === null || upcomingId(step) !== trackId) {
       this.apply(step);
       return;
     }
     this.setQueue(step.state, false);
-    this.seq += 1;
     this.sendNext(true);
   }
 

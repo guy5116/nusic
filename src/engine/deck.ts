@@ -199,8 +199,12 @@ export class BufferDeck implements Deck {
     return this.t0 + (this.buffer.duration - this.from);
   }
 
-  /** Starts at context time `when` (now by default) from `offset` seconds into the track. */
-  play(when = this.ctx.currentTime, offset = this.from): Promise<void> {
+  /**
+   * Starts at context time `when` from `offset` seconds into the track. By default on a frame a
+   * little ahead: a start already rendered past would begin late, and a join queued on `endsAt`
+   * would overlap by that much (ADR-008).
+   */
+  play(when = this.soon(), offset = this.from): Promise<void> {
     this.stopSource();
     const src = new AudioBufferSourceNode(this.ctx, { buffer: this.buffer });
     src.connect(this.trackGain);
@@ -226,12 +230,19 @@ export class BufferDeck implements Deck {
   /** A seek restarts the source at the new offset (ADR-008). */
   seek(seconds: number): void {
     const to = Math.min(Math.max(0, seconds), this.buffer.duration);
-    if (this.src) void this.play(this.ctx.currentTime, to);
+    if (this.src) void this.play(undefined, to);
     else this.from = to;
   }
 
   onEnded(cb: () => void): void {
     this.ended.push(cb);
+  }
+
+  /** The first frame after the audio already rendered: the device buffer plus a margin. */
+  private soon(): number {
+    const base = 'baseLatency' in this.ctx ? (this.ctx as AudioContext).baseLatency : 0;
+    const sr = this.ctx.sampleRate;
+    return Math.ceil((this.ctx.currentTime + 0.03 + base) * sr) / sr;
   }
 
   /** Stops and disconnects; the transport drops its buffer. */
