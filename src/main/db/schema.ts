@@ -25,7 +25,26 @@ export const libraryRoots = sqliteTable('library_roots', {
   path: text('path').notNull().unique(),
   mode: text('mode', { enum: ['managed', 'watched', 'portable'] }).notNull(),
   addedAt: integer('added_at').notNull().default(now),
+  /** Set when the user removes the folder. Its tracks stay (missing) so stats survive a re-add. */
+  removedAt: integer('removed_at'),
 });
+
+/** The "Couldn't import" list: files that never became tracks, with why (phase-1 §1.1). */
+export const scanIssues = sqliteTable(
+  'scan_issues',
+  {
+    id: integer('id').primaryKey(),
+    rootId: integer('root_id')
+      .notNull()
+      .references(() => libraryRoots.id, { onDelete: 'cascade' }),
+    relPath: text('rel_path').notNull(),
+    size: integer('size').notNull(),
+    mtimeMs: integer('mtime_ms').notNull(),
+    reason: text('reason').notNull(),
+    at: integer('at').notNull(),
+  },
+  (t) => [uniqueIndex('scan_issues_root_path_uq').on(t.rootId, t.relPath)],
+);
 
 export const artists = sqliteTable('artists', {
   id: integer('id').primaryKey(),
