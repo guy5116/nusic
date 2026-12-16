@@ -1,0 +1,268 @@
+/* The browse views (phase-1 §1.3). They scroll in the content sheet; tables and grids inside
+   window against it. */
+.view {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--space-unit) * 6);
+  min-height: 100%;
+  padding: calc(var(--space-unit) * 8) calc(var(--space-unit) * 10) calc(var(--space-unit) * 12);
+}
+
+.head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: calc(var(--space-unit) * 4);
+  align-items: flex-end;
+}
+
+.heading {
+  flex: 1;
+  margin: 0;
+  overflow-wrap: anywhere;
+  color: var(--text-1);
+  font-family: var(--font-display);
+  font-size: 28px;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+}
+
+.count {
+  color: var(--text-2);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.sizer {
+  width: 160px;
+}
+
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--space-unit) * 3);
+}
+
+.sectionTitle {
+  margin: 0;
+  color: var(--text-1);
+  font-family: var(--font-display);
+  font-size: 20px;
+  font-weight: 500;
+}
+
+.hint {
+  margin: 0;
+  color: var(--text-2);
+}
+
+/* Album and artist pages: art (or monogram) with the credits beside it. */
+.hero {
+  display: flex;
+  gap: calc(var(--space-unit) * 8);
+  align-items: flex-end;
+}
+
+.heroArt {
+  flex: none;
+  width: 200px;
+  box-shadow: 0 16px 40px color-mix(in oklch, var(--surface-0) 60%, transparent);
+}
+
+.heroText {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--space-unit) * 2);
+  min-width: 0;
+}
+
+.kicker {
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.title {
+  margin: 0;
+  overflow-wrap: anywhere;
+  font-family: var(--font-display);
+  font-size: clamp(32px, 4.5vw, 56px);
+  font-weight: 400;
+  line-height: 1.05;
+  letter-spacing: -0.02em;
+  text-wrap: balance;
+}
+
+.meta {
+  margin: 0;
+  color: var(--text-1);
+}
+
+.meta a {
+  color: var(--text-0);
+  text-decoration: none;
+}
+
+.meta a:hover {
+  text-decoration: underline;
+}
+
+.actions {
+  display: flex;
+  gap: calc(var(--space-unit) * 2);
+  margin-top: calc(var(--space-unit) * 2);
+}
+
+/* Tile grid */
+.tiles {
+  position: relative;
+  outline: none;
+}
+
+.tileRow {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: grid;
+  grid-template-columns: repeat(var(--tile-cols), minmax(0, 1fr));
+  gap: var(--gap);
+  width: 100%;
+}
+
+.tile {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  border-radius: var(--radius-art);
+  cursor: default;
+  outline: none;
+}
+
+.tile:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 4px;
+}
+
+.tile > :first-child {
+  margin-bottom: calc(var(--space-unit) * 2);
+  transition: transform var(--dur-fast) var(--ease-out);
+}
+
+.tile:hover > :first-child {
+  transform: translateY(-2px);
+}
+
+.monogram {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: var(--art-placeholder-bg);
+  color: var(--art-placeholder-fg);
+  font-family: var(--font-display);
+  font-size: 48px;
+}
+
+[data-ui='genre-tile'] .monogram {
+  border-radius: var(--radius-art);
+}
+
+.tileTitle,
+.tileSub {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tileTitle {
+  color: var(--text-0);
+}
+
+.tileSub {
+  color: var(--text-2);
+  font-size: 13px;
+}
+
+/* Folders: the tree beside the tracks of the selected folder. */
+.split {
+  display: grid;
+  flex: 1;
+  grid-template-columns: minmax(200px, 280px) minmax(0, 1fr);
+  gap: calc(var(--space-unit) * 6);
+  align-items: start;
+}
+
+.tree {
+  position: sticky;
+  top: 0;
+  max-height: calc(100vh - var(--titlebar-height) - var(--bar-height) - 32px);
+  overflow: auto;
+  outline: none;
+}
+
+.treeItem {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: flex;
+  gap: var(--space-unit);
+  align-items: center;
+  width: 100%;
+  height: 32px;
+  padding-right: calc(var(--space-unit) * 2);
+  padding-left: calc(var(--space-unit) * (2 + var(--level) * 4));
+  border-radius: var(--radius-1);
+  color: var(--text-1);
+  white-space: nowrap;
+  cursor: default;
+  outline: none;
+}
+
+.treeItem:hover {
+  background: var(--surface-2);
+}
+
+.treeItem[aria-selected='true'] {
+  background: color-mix(in oklch, var(--accent) 16%, transparent);
+  color: var(--text-0);
+}
+
+.treeItem:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.twisty {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 16px;
+  color: var(--text-2);
+}
+
+.treeName {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Search */
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: calc(var(--space-unit) * 2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.chip {
+  padding: var(--space-unit) calc(var(--space-unit) * 3);
+  border-radius: var(--radius-1);
+  background: var(--surface-2);
+  color: var(--text-1);
+  font-family: var(--font-mono);
+  font-size: 12px;
+}

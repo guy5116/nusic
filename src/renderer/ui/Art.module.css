@@ -1,0 +1,8 @@
+.art {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 1;
+  border-radius: var(--radius-art);
+  background: var(--art-placeholder-bg);
+  color: var(--art-placeholder-fg);
+}

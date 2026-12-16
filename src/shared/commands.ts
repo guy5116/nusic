@@ -307,6 +307,15 @@ export const commandList = [
     needsVisibleUi: false,
   }),
   defineCommand({
+    id: 'nav.search',
+    titleKey: 'cmd.nav.search',
+    // Opens Search with the field focused; a query fills it in.
+    args: z.object({ query: z.string().max(500).optional() }),
+    target: 'ui',
+    when: 'always',
+    needsVisibleUi: true,
+  }),
+  defineCommand({
     id: 'view.toggleQueue',
     titleKey: 'cmd.view.toggleQueue',
     args: none,

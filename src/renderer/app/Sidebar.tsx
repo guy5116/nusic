@@ -1,16 +1,22 @@
 import {
   ClockCounterClockwiseIcon,
   DotsThreeIcon,
+  FolderSimpleIcon,
+  MagnifyingGlassIcon,
   MicrophoneStageIcon,
   MusicNotesIcon,
   PlusIcon,
+  TagIcon,
   VinylRecordIcon,
+  XIcon,
 } from '@phosphor-icons/react';
 import type { ReactNode } from 'react';
+import { Button as AriaButton, Input, SearchField } from 'react-aria-components';
 import { Link, useLocation } from 'wouter';
 import { APP_NAME } from '../../shared/constants';
 import { t } from '../../shared/i18n';
 import { runCommand } from '../commands';
+import { useUi } from '../stores/ui';
 import { Button, MenuButton, MenuItem } from '../ui/controls';
 import styles from './Sidebar.module.css';
 
@@ -18,12 +24,21 @@ const items: [path: string, key: string, icon: ReactNode][] = [
   ['/songs', 'nav.songs', <MusicNotesIcon key="i" />],
   ['/albums', 'nav.albums', <VinylRecordIcon key="i" />],
   ['/artists', 'nav.artists', <MicrophoneStageIcon key="i" />],
+  ['/genres', 'nav.genres', <TagIcon key="i" />],
+  ['/folder-tree', 'nav.folderTree', <FolderSimpleIcon key="i" />],
   ['/recent', 'nav.recent', <ClockCounterClockwiseIcon key="i" />],
 ];
 
+/** Detail pages light up their list's entry. */
+const parent: Record<string, string> = { album: '/albums', artist: '/artists', genre: '/genres' };
+
 export function Sidebar(): React.JSX.Element {
   const [location] = useLocation();
-  const current = location === '/' ? '/songs' : location;
+  const section = /^\/([a-z]+)\//.exec(location)?.[1];
+  const current =
+    location === '/'
+      ? '/songs'
+      : ((section === undefined ? undefined : parent[section]) ?? location);
   return (
     <aside className={styles.sidebar} data-ui="sidebar">
       <div className={styles.head}>
@@ -46,6 +61,7 @@ export function Sidebar(): React.JSX.Element {
           <MenuItem id="quit">{t('nav.quit')}</MenuItem>
         </MenuButton>
       </div>
+      <Search onSearchPage={location === '/search'} />
       <nav aria-label={t('nav.label')} className={styles.nav}>
         {items.map(([path, key, icon]) => (
           <Link
@@ -78,5 +94,33 @@ export function Sidebar(): React.JSX.Element {
         </Button>
       </div>
     </aside>
+  );
+}
+
+/** Typing searches at once and shows the Search view (phase-1 §1.3). */
+function Search({ onSearchPage }: { onSearchPage: boolean }): React.JSX.Element {
+  const query = useUi((s) => s.search);
+  const setSearch = useUi((s) => s.setSearch);
+  const [, navigate] = useLocation();
+  return (
+    <SearchField
+      aria-label={t('search.title')}
+      value={query}
+      onChange={(v) => {
+        setSearch(v);
+        if (!onSearchPage && v.trim() !== '') navigate('/search');
+      }}
+      onSubmit={() => {
+        if (!onSearchPage) navigate('/search');
+      }}
+      className={styles.search ?? ''}
+      data-ui="search-field"
+    >
+      <MagnifyingGlassIcon className={styles.searchIcon} aria-hidden />
+      <Input className={styles.searchInput ?? ''} placeholder={t('search.placeholder')} />
+      <AriaButton className={styles.searchClear ?? ''} aria-label={t('search.clear')}>
+        <XIcon />
+      </AriaButton>
+    </SearchField>
   );
 }

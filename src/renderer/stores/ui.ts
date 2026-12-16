@@ -6,6 +6,9 @@ interface UiState {
   closeImport: () => void;
   queueOpen: boolean;
   toggleQueue: () => void;
+  /** The Search view's query; the field is in the sidebar. */
+  search: string;
+  setSearch: (query: string) => void;
 }
 
 export const useUi = create<UiState>()((set) => ({
@@ -19,5 +22,9 @@ export const useUi = create<UiState>()((set) => ({
   queueOpen: false,
   toggleQueue: () => {
     set((s) => ({ queueOpen: !s.queueOpen }));
+  },
+  search: '',
+  setSearch: (search) => {
+    set({ search });
   },
 }));
