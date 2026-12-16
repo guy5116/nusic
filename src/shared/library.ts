@@ -157,10 +157,10 @@ export const PlaylistNameSchema = z
   .max(PLAYLIST_NAME_MAX)
   .regex(/^[^\p{Cc}]*$/u);
 
-export const PlaylistRowSchema = z.object({ id, name: z.string(), count: int });
+export const PlaylistRowSchema = z.object({ id, name: z.string(), count: int, updatedAt: int });
 export type PlaylistRow = z.output<typeof PlaylistRowSchema>;
 
-export const PlaylistDetailSchema = PlaylistRowSchema.extend({
+export const PlaylistDetailSchema = PlaylistRowSchema.omit({ updatedAt: true }).extend({
   durationMs: int,
   /** The first item's cover with thumbnails ready, for the header; null for the placeholder. */
   art: z.string().nullable(),

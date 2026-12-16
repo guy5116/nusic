@@ -69,7 +69,7 @@ export class PlaylistRepo {
 
   list(): PlaylistRow[] {
     return this.st(
-      `SELECT p.id, p.name,
+      `SELECT p.id, p.name, p.updated_at AS updatedAt,
          (SELECT count(*) FROM playlist_items i WHERE i.playlist_id = p.id) AS count
        FROM playlists p ORDER BY p.position, p.id`,
     ).all() as PlaylistRow[];
@@ -81,22 +81,25 @@ export class PlaylistRepo {
     return r ?? null;
   }
 
+  /** A track that is gone or missing (its file is not there) has track ID null (ADR-079). */
   get(id: number): PlaylistDetail | null {
     const name = this.name(id);
     if (name === null) return null;
     const items = this.st(
-      'SELECT id, track_id AS trackId FROM playlist_items WHERE playlist_id = ? ORDER BY position, id',
+      `SELECT i.id, t.id AS trackId FROM playlist_items i
+         LEFT JOIN tracks t ON t.id = i.track_id AND t.missing_since IS NULL
+       WHERE i.playlist_id = ? ORDER BY i.position, i.id`,
     ).all(id) as { id: number; trackId: number | null }[];
     const durationMs = this.st(
       `SELECT coalesce(sum(t.duration_ms), 0) FROM playlist_items i
-       JOIN tracks t ON t.id = i.track_id WHERE i.playlist_id = ?`,
+       JOIN tracks t ON t.id = i.track_id WHERE i.playlist_id = ? AND t.missing_since IS NULL`,
     )
       .pluck()
       .get(id) as number;
     // The first item with a cover: the track's own, else its album's (as the now-playing bar).
     const art = this.st(
       `SELECT coalesce(tc.hash, ac.hash) FROM playlist_items i
-         JOIN tracks t ON t.id = i.track_id
+         JOIN tracks t ON t.id = i.track_id AND t.missing_since IS NULL
          LEFT JOIN albums al ON al.id = t.album_id
          LEFT JOIN covers tc ON tc.hash = t.cover_hash AND tc.state = 'ready'
          LEFT JOIN covers ac ON ac.hash = al.cover_hash AND ac.state = 'ready'
@@ -293,6 +296,9 @@ export class PlaylistRepo {
   /**
    * Snapshot, change, log the undo entry, all in one transaction. A change that does nothing
    * (`fn` returns false) is rolled back, so it leaves no snapshot and no undo entry.
+   * ponytail: snapshots copy the whole playlist, about 17 bytes and 0.5 ms per 1,000 items; a
+   * 20,000-song playlist edited 500 times keeps ~175 MB. Log only the changed rows (added IDs,
+   * removed rows, old positions) if playlists that large become usual (ADR-076).
    */
   private edit(id: number, reason: string, fn: () => boolean): boolean {
     const nothing = new Error('nothing changed');

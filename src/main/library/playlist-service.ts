@@ -4,7 +4,7 @@ import { basename, dirname } from 'node:path';
 import type Database from 'better-sqlite3';
 import { i18n, t } from '../../shared/i18n';
 import type { EventPayload } from '../../shared/ipc/contract';
-import type { PlaylistDetail, PlaylistRow } from '../../shared/library';
+import { PLAYLIST_NAME_MAX, type PlaylistDetail, type PlaylistRow } from '../../shared/library';
 import { err, ok, type Result } from '../../shared/result';
 import { onMainCommand } from '../commands/dispatcher';
 import { writeFileAtomic } from '../util/atomic';
@@ -47,8 +47,14 @@ export function createPlaylists(deps: PlaylistDeps): Playlists {
     const undo = repo.undoLog.newest();
     deps.notify({ level: 'info', messageKey, params, ...(undo === null ? {} : { undo }) });
   };
+  /** A failure said in a notice (renderer-run commands drop their result). */
+  const fail = (code: string, messageKey: string): Result<never> => {
+    deps.notify({ level: 'error', messageKey });
+    return err(code, messageKey);
+  };
   /** `base`, or "base 2", "base 3"… when a playlist already has that name. */
-  const freshName = (base: string): string => {
+  const freshName = (wanted: string): string => {
+    const base = wanted.slice(0, PLAYLIST_NAME_MAX - 12); // room for " 2", " 3"…
     const taken = new Set(repo.list().map((p) => p.name));
     let name = base;
     for (let n = 2; taken.has(name); n++) name = t('playlist.numbered', { name: base, n });
@@ -65,9 +71,9 @@ export function createPlaylists(deps: PlaylistDeps): Playlists {
     const tracks = deps.upNext();
     if (tracks.length === 0) return err('QUEUE_EMPTY', 'error.queue.empty');
     const chosen = name ?? freshName(t('playlist.upNextName', { date: dates.format(now()) }));
-    repo.create(chosen, tracks);
+    const id = repo.create(chosen, tracks);
     deps.onChanged();
-    info('notice.playlist.saved', { name: chosen, count: tracks.length });
+    info('notice.playlist.saved', { name: chosen, count: repo.get(id)?.count ?? 0 });
     return ok({});
   });
   onMainCommand('playlist.rename', ({ id, name }) => {
@@ -78,7 +84,8 @@ export function createPlaylists(deps: PlaylistDeps): Playlists {
   onMainCommand('playlist.duplicate', ({ id }) => {
     const name = repo.name(id);
     if (name === null) return unknown();
-    repo.duplicate(id, freshName(t('playlist.copyName', { name })));
+    const short = name.slice(0, PLAYLIST_NAME_MAX - 20); // room for " (copy)" and a number
+    repo.duplicate(id, freshName(t('playlist.copyName', { name: short })));
     deps.onChanged();
     return ok({});
   });
@@ -127,12 +134,14 @@ export function createPlaylists(deps: PlaylistDeps): Playlists {
     if (name === null) return unknown();
     const file = await deps.saveFile(exportFileName(name));
     if (file === null) return ok({});
+    // Only a playlist file: a mistyped name must never replace a song (ADR-078).
+    if (!/\.m3u8?$/i.test(file)) return fail('EXPORT_NOT_M3U', 'error.playlist.exportNotM3u');
     const out = m3u8(name, repo.exportRows(id), dirname(file));
     try {
       await writeFileAtomic(file, out.text, 0o644);
     } catch (e) {
       log.warn('export failed', e);
-      return err('EXPORT_FAILED', 'error.playlist.exportFailed');
+      return fail('EXPORT_FAILED', 'error.playlist.exportFailed');
     }
     info(out.skipped > 0 ? 'notice.playlist.exportedSome' : 'notice.playlist.exported', {
       name,
@@ -152,7 +161,8 @@ export function createPlaylists(deps: PlaylistDeps): Playlists {
     }
     const id = e === 'invalid' ? null : repo.undo(e);
     if (id === null) {
-      deps.notify({ level: 'warning', messageKey: 'notice.undo.gone' });
+      const messageKey = e === 'invalid' ? 'notice.undo.invalid' : 'notice.undo.gone';
+      deps.notify({ level: 'warning', messageKey });
       return;
     }
     deps.onChanged();

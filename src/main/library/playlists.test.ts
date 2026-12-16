@@ -1,6 +1,6 @@
 // Playlists on real SQLite (testing.md §2): fractional positions and rebalancing (property tests,
 // testing.md §2 "position rebalancing"), snapshots and the undo log, and the commands.
-import { mkdtempSync, readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type Database from 'better-sqlite3';
@@ -83,8 +83,8 @@ describe('PlaylistRepo', () => {
     const a = repo.create('A', [t(0), t(1), t(0)]);
     const b = repo.create('B');
     expect(repo.list()).toEqual([
-      { id: a, name: 'A', count: 3 },
-      { id: b, name: 'B', count: 0 },
+      { id: a, name: 'A', count: 3, updatedAt: clock },
+      { id: b, name: 'B', count: 0, updatedAt: clock },
     ]);
     const detail = repo.get(a);
     expect(detail?.trackIds).toEqual([t(0), t(1), t(0)]);
@@ -260,8 +260,10 @@ describe('PlaylistRepo', () => {
     db.prepare('DELETE FROM tracks WHERE id = ?').run(t(1));
     expect(trackOrder(repo, p)).toEqual([t(0), null, t(2)]);
     expect(new Browse(db).list({ kind: 'playlist', id: p })).toEqual([t(0), t(2)]);
+    // A missing file's track is unavailable too, until the file is back.
     db.prepare('UPDATE tracks SET missing_since = 1 WHERE id = ?').run(t(2));
     expect(new Browse(db).list({ kind: 'playlist', id: p })).toEqual([t(0)]);
+    expect(trackOrder(repo, p)).toEqual([t(0), null, null]);
     db.prepare('UPDATE tracks SET missing_since = NULL WHERE id = ?').run(t(2));
     const rows = repo.exportRows(p);
     expect(rows.map((r) => r.root)).toEqual([ROOT, null, ROOT]);
@@ -376,6 +378,32 @@ describe('playlist commands', () => {
     await run('playlist.duplicate', { id });
     expect(names()).toEqual(['P', 'P (copy)']);
     expect(changes - before).toBe(4);
+  });
+
+  it('names stay within the limit, however long the original', async () => {
+    await run('playlist.create', { name: 'x'.repeat(200) });
+    const id = service.list()[0]?.id ?? 0;
+    await run('playlist.duplicate', { id });
+    await run('playlist.duplicate', { id });
+    // Each copy goes right after the original, so the newer copy comes first.
+    const [, again, copy] = names();
+    expect(copy).toMatch(/ \(copy\)$/);
+    expect(again).toMatch(/ \(copy\) 2$/);
+    for (const n of names()) expect(n.length).toBeLessThanOrEqual(200);
+  });
+
+  it('exports only to a playlist file name, and says so when it refuses', async () => {
+    await run('playlist.create', { name: 'P', trackIds: tracks.slice(0, 1) });
+    const id = service.list()[0]?.id ?? 0;
+    const dir = mkdtempSync(join(tmpdir(), 'nusic-m3u-'));
+    saveTo = join(dir, 'song.mp3');
+    writeFileSync(saveTo, 'audio');
+    expect(await run('playlist.export', { id })).toMatchObject({ ok: false });
+    expect(readFileSync(saveTo, 'utf8')).toBe('audio');
+    expect(notices.at(-1)).toMatchObject({
+      level: 'error',
+      messageKey: 'error.playlist.exportNotM3u',
+    });
   });
 
   it('exports M3U8 next to the music with paths relative to the file', async () => {

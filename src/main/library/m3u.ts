@@ -50,10 +50,10 @@ export function m3u8(
 
 /** A file name for the save dialog: one path component, nothing a filesystem refuses. */
 export function exportFileName(name: string): string {
-  const base = oneLine(name)
-    .replace(/[/\\:*?"<>|]/g, '_')
+  const base = Array.from(oneLine(name).replace(/[/\\:*?"<>|]/g, '_'))
+    .slice(0, 120) // code points, so a surrogate pair is never split
+    .join('')
     .replace(/[. ]+$/, '')
-    .replace(/^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i, '$1_')
-    .slice(0, 120);
+    .replace(/^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i, '$1_');
   return `${base === '' || /^\.+$/.test(base) ? 'playlist' : base}.m3u8`;
 }

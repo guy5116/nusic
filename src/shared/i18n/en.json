@@ -155,7 +155,8 @@
     },
     "playlist": {
       "unknown": "That playlist no longer exists.",
-      "exportFailed": "Nusic couldn’t write the playlist file. Check that you can save in that folder."
+      "exportFailed": "Nusic couldn’t write the playlist file. Check that you can save in that folder.",
+      "exportNotM3u": "Nothing was exported: the file name must end in .m3u8 or .m3u."
     },
     "queue": {
       "empty": "Up Next is empty, so there is nothing to save."
@@ -190,7 +191,8 @@
       "nothing": "Nothing to undo.",
       "gone": "That change can’t be undone any more: its playlist was deleted since.",
       "done": "Undid the last change to “{{name}}”.",
-      "stale": "That change can’t be undone from here: newer changes came after it. Press Ctrl+Z to undo one step at a time."
+      "stale": "That change can’t be undone from here: newer changes came after it. Undo those first, one at a time.",
+      "invalid": "That change can’t be undone."
     }
   },
   "dialog": {
@@ -450,10 +452,10 @@
     "copyName": "{{name}} (copy)",
     "upNextName": "Up Next, {{date}}",
     "deleteConfirm": "Delete the playlist “{{name}}”?",
-    "deleteDetail": "The songs stay in your library and your files are untouched. Ctrl+Z brings the playlist back.",
+    "deleteDetail": "The songs stay in your library and your files are untouched. You can undo this.",
     "delete": "Delete",
     "m3u8": "M3U8 playlist",
-    "unavailable": "Song no longer in your library",
+    "unavailable": "Song not in your library right now",
     "empty": "This playlist is empty. Drag songs here, or choose Add to playlist in a song’s menu.",
     "menu": "Playlist actions",
     "rename": "Rename…",

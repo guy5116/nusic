@@ -83,5 +83,7 @@ describe('exportFileName', () => {
     expect(exportFileName('  ')).toBe('playlist.m3u8');
     expect(exportFileName('CON')).toBe('CON_.m3u8');
     expect(exportFileName('Trailing. ')).toBe('Trailing.m3u8');
+    // 120 code points: an emoji at the cut stays whole.
+    expect(exportFileName(`${'a'.repeat(119)}😀😀`)).toBe(`${'a'.repeat(119)}😀.m3u8`);
   });
 });

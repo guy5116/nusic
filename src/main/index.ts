@@ -299,6 +299,8 @@ async function start(): Promise<void> {
       const opts = {
         defaultPath: join(app.getPath('music'), name),
         filters: [{ name: t('playlist.m3u8'), extensions: ['m3u8', 'm3u'] }],
+        // Linux leaves the overwrite question off by default.
+        properties: ['showOverwriteConfirmation' as const, 'createDirectory' as const],
       };
       const r = ui ? await dialog.showSaveDialog(ui, opts) : await dialog.showSaveDialog(opts);
       return r.canceled || !r.filePath ? null : r.filePath;
