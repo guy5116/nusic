@@ -1,5 +1,9 @@
 // Per-window Content Security Policy (security.md §2, ADR-013).
+import { SCHEME_MEDIA, SCHEME_VIZ } from '../../shared/constants';
 import type { WindowKind } from '../../shared/windows';
+
+const MEDIA = `${SCHEME_MEDIA}:`;
+const VIZ = `${SCHEME_VIZ}:`;
 
 const base = "object-src 'none'; base-uri 'none'; frame-ancestors 'none'";
 
@@ -8,27 +12,27 @@ const policies: Record<WindowKind | 'asset', Record<string, string>> = {
     'default-src': "'none'",
     'script-src': "'self'",
     'style-src': "'self'",
-    'img-src': "'self' nusic-media: data: blob:",
+    'img-src': `'self' ${MEDIA} data: blob:`,
     'font-src': "'self'",
     'connect-src': "'self'",
     'worker-src': "'self' blob:",
-    'frame-src': 'nusic-viz:',
+    'frame-src': VIZ,
     'media-src': "'none'",
     'form-action': "'none'",
   },
   engine: {
     'default-src': "'none'",
     'script-src': "'self'",
-    'connect-src': "'self' nusic-media:",
-    'media-src': 'nusic-media: blob:',
+    'connect-src': `'self' ${MEDIA}`,
+    'media-src': `${MEDIA} blob:`,
     'worker-src': "'self' blob:",
     'form-action': "'none'",
   },
   tasks: {
     'default-src': "'none'",
     'script-src': "'self'",
-    'img-src': 'nusic-media: data: blob:',
-    'connect-src': "'self' nusic-media:",
+    'img-src': `${MEDIA} data: blob:`,
+    'connect-src': `'self' ${MEDIA}`,
     'worker-src': "'self' blob:",
   },
   // Scripts loaded as workers take the policy of their own response.

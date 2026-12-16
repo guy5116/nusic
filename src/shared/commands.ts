@@ -298,15 +298,8 @@ export type CommandArgs<Id extends CommandId> = z.output<Extract<Command, { id: 
 export const commandById: ReadonlyMap<string, Command> = new Map(commandList.map((c) => [c.id, c]));
 
 // Which origins may dispatch what (architecture.md §5).
-const transport = [
-  'playback.*',
-  'queue.next',
-  'queue.previous',
-  'player.seek',
-  'player.volume',
-  'player.shuffle',
-  'player.repeat',
-];
+// OS media controls expose no shuffle, repeat or volume (ADR-007).
+const transport = ['playback.*', 'queue.next', 'queue.previous', 'player.seek'];
 const originPatterns: Record<CommandOrigin, readonly string[]> = {
   palette: ['*'],
   keybinding: ['*'],

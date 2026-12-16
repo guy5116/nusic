@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync, writeFileSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { jsonFileBackend, memoryBackend, SettingsStore } from './store';
+import { jsonFileBackend, memoryBackend, SettingsStore, type ScopeBackend } from './store';
 
 const fresh = (dir = mkdtempSync(join(tmpdir(), 'nusic-settings-'))) => ({
   dir,
@@ -80,5 +80,32 @@ describe('SettingsStore', () => {
     const { store } = fresh(dir);
     await store.load();
     expect(store.get('window.titlebar')).toBe('custom');
+  });
+});
+
+describe('SettingsStore write ordering', () => {
+  it('keeps both values when two writes to one scope overlap', async () => {
+    let saved: Record<string, unknown> = {};
+    const slow: ScopeBackend = {
+      load: () => Promise.resolve({}),
+      save: async (v) => {
+        await new Promise((r) => setTimeout(r, Math.random() * 20));
+        saved = v;
+      },
+    };
+    const store = new SettingsStore({
+      app: memoryBackend(),
+      profile: slow,
+      library: memoryBackend(),
+      device: memoryBackend(),
+    });
+    await store.load();
+    await Promise.all([
+      store.set('playback.crossfadeSeconds', 4),
+      store.reset('playback.crossfadeSeconds'),
+      store.set('playback.crossfadeSeconds', 6),
+    ]);
+    expect(store.get('playback.crossfadeSeconds')).toBe(6);
+    expect(saved).toEqual({ 'playback.crossfadeSeconds': 6 });
   });
 });

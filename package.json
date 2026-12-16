@@ -2,7 +2,7 @@
   "name": "nusic",
   "version": "0.0.1",
   "private": true,
-  "description": "Nusic — the new way to listen to music",
+  "description": "Nusic \u2014 the new way to listen to music",
   "main": "./out/main/index.js",
   "type": "module",
   "engines": {
@@ -10,8 +10,10 @@
   },
   "dependencies": {
     "better-sqlite3": "^13.2.0",
+    "chokidar": "^6.0.1",
     "drizzle-orm": "^0.45.4",
     "i18next": "^27.2.13",
+    "music-metadata": "^13.6.0",
     "zod": "^4.6.7"
   },
   "devDependencies": {
@@ -55,7 +57,7 @@
     "setup": "node node_modules/electron/install.js && electron-builder install-app-deps",
     "dev": "electron-vite dev",
     "build": "electron-vite build",
-    "check": "npm run typecheck && npm run lint && npm run lint:css && npm run test",
+    "check": "npm run typecheck && npm run lint && npm run lint:css && npm run format:check && npm run test",
     "typecheck": "tsc -p tsconfig.node.json && tsc -p tsconfig.web.json",
     "lint": "eslint .",
     "lint:css": "stylelint \"src/**/*.css\" --allow-empty-input",
@@ -72,7 +74,8 @@
     "package": "node scripts/package.mjs release",
     "package:e2e": "node scripts/package.mjs e2e",
     "smoke": "tsx scripts/smoke.ts",
-    "fuses:check": "tsx scripts/fuses-check.ts"
+    "fuses:check": "tsx scripts/fuses-check.ts",
+    "format:check": "prettier --check \"src/**/*.{ts,tsx,css,json}\" \"tests/**/*.ts\" \"scripts/**/*.{ts,mjs}\" \"*.{ts,js,mjs}\""
   },
   "author": {
     "name": "Nusic contributors"

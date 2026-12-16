@@ -28,9 +28,9 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: npm
@@ -63,6 +63,28 @@ jobs:
         if: runner.os == 'Linux'
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
 
+      # ponytail: temporary probe for the Windows-only argv launch failure; remove once fixed.
+      - name: Probe argv launch through cmd (Windows)
+        if: runner.os == 'Windows'
+        continue-on-error: true
+        shell: bash
+        run: |
+          npx electron-vite build
+          export NUSIC_USER_DATA="$RUNNER_TEMP/argv-probe"
+          for mode in direct cmd; do
+            rm -rf "$NUSIC_USER_DATA"
+            if [ "$mode" = direct ]; then
+              out=$(timeout 45 node_modules/electron/dist/electron.exe out/main/index.js --smoke-test --toggle "nusic://import?url=https%3A%2F%2Fmusic.youtube.com%2Fwatch%3Fv%3Dabc" --next --add https://evil.example 2>&1); code=$?
+            else
+              out=$(timeout 45 cmd //d //s //c "\"node_modules\electron\dist\electron.exe\" \"out\main\index.js\" \"--smoke-test\" \"--toggle\" \"nusic://import?url=https%3A%2F%2Fmusic.youtube.com%2Fwatch%3Fv%3Dabc\" \"--next\" \"--add\" \"https://evil.example\"" 2>&1); code=$?
+            fi
+            out="$out
+          --- main.log
+          $(tail -c 1500 "$NUSIC_USER_DATA/logs/main.log" 2>/dev/null)"
+            rm -rf "$NUSIC_USER_DATA"
+            body=$(printf '%s' "$out" | tail -c 3000 | sed 's/%/%25/g' | sed ':a;N;$!ba;s/\n/%0A/g')
+            echo "::warning title=argv probe ($mode, exit $code)::$body"
+          done
       - name: E2E (unpackaged build)
         shell: bash
         run: |
@@ -73,7 +95,7 @@ jobs:
       - name: Package release flavor
         run: npm run package -- --publish never
       - name: Fuse matrix
-        run: npm run fuses:check
+        run: npm run fuses:check -- --all
 
       - name: E2E (packaged e2e flavor)
         shell: bash
@@ -92,7 +114,7 @@ jobs:
         run: npm run test:net
 
       - name: Upload release artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: nusic-${{ runner.os }}
           retention-days: 7
@@ -105,7 +127,7 @@ jobs:
 
       - name: Upload test report
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: e2e-report-${{ runner.os }}
           retention-days: 7

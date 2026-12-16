@@ -58,7 +58,7 @@ import { deviceSettingsBackend, librarySettingsBackend } from './settings/db-bac
 import { jsonFileBackend, SettingsStore } from './settings/store';
 import { rotatingFileSink } from './util/log-file';
 import { addLogSink, logger } from './util/logger';
-import { createEngineWindow, createUiWindow } from './windows/create';
+import { createEngineWindow, createUiWindow, tasksWindow } from './windows/create';
 import { getWindow } from './windows/registry';
 
 const log = logger('main');
@@ -326,6 +326,10 @@ async function start(): Promise<void> {
   );
   openUi();
   log.info('windows created');
+  // Test hook: E2E opens the on-demand tasks window to assert its preferences and CSP.
+  if (FLAVOR !== 'release' && process.env.NUSIC_E2E_TASKS) {
+    tasksWindow().catch(() => undefined);
+  }
   await whenReady('ui');
   await runActions(parseArgv(process.argv));
 }

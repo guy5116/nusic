@@ -99,6 +99,15 @@ export class SettingsStore {
     for (const s of settingList) if (s.scope === scope) this.onChange(s.id, this.get(s.id));
   }
 
+  private writes: Promise<unknown> = Promise.resolve();
+
+  /** Writes run one at a time, so overlapping sets never drop each other's values. */
+  private serial(fn: () => Promise<void>): Promise<void> {
+    const run = this.writes.then(fn);
+    this.writes = run.catch(() => undefined);
+    return run;
+  }
+
   get<Id extends SettingId>(id: Id): SettingValue<Id> {
     const def = settingById.get(id);
     if (!def) throw new Error(`unknown setting ${id}`);
@@ -117,9 +126,11 @@ export class SettingsStore {
     if (!def) return err('SETTING_UNKNOWN', 'error.setting.unknown');
     const parsed = def.schema.safeParse(value);
     if (!parsed.success) return err('SETTING_INVALID', 'error.setting.invalid');
-    const scoped = { ...(this.values.get(def.scope) ?? {}), [id]: parsed.data };
-    await this.backends[def.scope].save(scoped);
-    this.values.set(def.scope, scoped);
+    await this.serial(async () => {
+      const scoped = { ...(this.values.get(def.scope) ?? {}), [id]: parsed.data };
+      await this.backends[def.scope].save(scoped);
+      this.values.set(def.scope, scoped);
+    });
     this.onChange(def.id, parsed.data);
     return ok({});
   }
@@ -127,9 +138,11 @@ export class SettingsStore {
   async reset(id: string): Promise<Result<Record<string, never>>> {
     const def = settingById.get(id);
     if (!def) return err('SETTING_UNKNOWN', 'error.setting.unknown');
-    const { [id]: _removed, ...scoped } = this.values.get(def.scope) ?? {};
-    await this.backends[def.scope].save(scoped);
-    this.values.set(def.scope, scoped);
+    await this.serial(async () => {
+      const { [id]: _removed, ...scoped } = this.values.get(def.scope) ?? {};
+      await this.backends[def.scope].save(scoped);
+      this.values.set(def.scope, scoped);
+    });
     this.onChange(def.id, def.default);
     return ok({});
   }

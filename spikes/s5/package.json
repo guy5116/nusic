@@ -1,0 +1,15 @@
+{
+  "name": "nusic-spike-s5",
+  "private": true,
+  "type": "module",
+  "description": "Spike S5: tag writer candidates (ADR-009). Install with npm install --ignore-scripts.",
+  "scripts": {
+    "spike": "node run.mjs",
+    "spike:electron": "node ../../scripts/electron-node.mjs run.mjs"
+  },
+  "dependencies": {
+    "music-metadata": "13.6.0",
+    "node-taglib-sharp": "6.0.3",
+    "taglib-wasm": "2.7.2"
+  }
+}

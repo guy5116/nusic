@@ -7,7 +7,10 @@ import './commands';
 import './stores/notices';
 import './stores/player';
 import { createRoot } from 'react-dom/client';
+import { APP_NAME } from '../shared/constants';
 import { App } from './app/App';
+
+document.title = APP_NAME;
 
 const root = document.getElementById('root');
 if (root) createRoot(root).render(<App />);

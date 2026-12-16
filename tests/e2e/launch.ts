@@ -1,10 +1,10 @@
 // Shared launcher for E2E tests and `npm run shot`.
 // NUSIC_E2E_TARGET=packaged runs the packaged e2e flavor; otherwise the unpackaged build in out/.
-import { mkdtempSync } from 'node:fs';
+import { mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { _electron as electron, type ElectronApplication, type Page } from '@playwright/test';
-import { APP_SLUG } from '../../src/shared/constants';
+import { APP_NAME, APP_SLUG } from '../../src/shared/constants';
 
 const repo = join(import.meta.dirname, '../..');
 
@@ -23,7 +23,7 @@ export async function launch(opts: LaunchOptions = {}): Promise<ElectronApplicat
   if (process.env.NUSIC_E2E_TARGET === 'packaged') {
     const exe =
       process.platform === 'win32'
-        ? join(repo, 'release/e2e/win-unpacked/Nusic.exe')
+        ? join(repo, `release/e2e/win-unpacked/${APP_NAME}.exe`)
         : join(repo, `release/e2e/linux-unpacked/${APP_SLUG}`);
     return electron.launch({
       executablePath: exe,
@@ -31,6 +31,11 @@ export async function launch(opts: LaunchOptions = {}): Promise<ElectronApplicat
       env,
       chromiumSandbox: true,
     });
+  }
+  // `npm run package` leaves a release build in out/, which ignores NUSIC_USER_DATA and would
+  // write into the real profile. Refuse it.
+  if (readFileSync(join(repo, 'out/main/index.js'), 'utf8').includes('FLAVOR = "release"')) {
+    throw new Error('out/ holds a release build; run `npx electron-vite build` before E2E tests.');
   }
   // The Chromium sandbox stays on in tests (platform-notes.md §CI).
   return electron.launch({

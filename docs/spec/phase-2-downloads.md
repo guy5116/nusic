@@ -46,10 +46,10 @@ Nusic owns everything after yt-dlp exits.
 3. **MusicBrainz enrichment** (if the user enabled it): recording search by artist, title and duration; accept only when one result clearly leads (similarity ≥ 0.9 and duration within 3 s). **Release choice:** keep the source's album if it gave one; otherwise prefer an official *Album* release over singles and compilations, earliest first. When importing a whole album URL, lock every track to the same release.
 4. **Cover art:** Cover Art Archive `front-1200` when a release is matched; otherwise the downloaded thumbnail, center-cropped to a square by the tasks window (minimum 500 px, maximum 1400 px).
 5. Queue loudness analysis.
-6. **Write tags** through the `TagWriter` chosen in ADR-009: title, artists, album, album artist, track and disc numbers, year, cover, and a `NUSIC_SOURCE` custom field with the source URL (a setting can turn the source field off). ID3 version and per-format limits follow the ADR.
+6. **Write tags** through `TagWriter` (ADR-009; proposed implementation: taglib-wasm): title, artists, album, album artist, track and disc numbers with totals, year, genres, front cover, and a `NUSIC_SOURCE` custom field with the source URL (a setting can turn the source field off). Multiple artists and genres are stored as separate values, each format in its native way. MP3 gets an ID3v2 tag in the version set by `tags.id3v2Version` (default 2.4) and no ID3v1.
 7. **File** it with the naming template (naming.md), index it, clean staging.
 
-Format options: **MP3 V0** (default) or **Original** (best available stream, no re-encode). The UI explains that converting YouTube's Opus or AAC to MP3 loses a little quality and costs space, and offers V2 and 320 kbps as alternatives. A source that is already MP3 is copied, not re-encoded.
+Format options: **MP3 V0** (default) or **Original** (best available stream, no re-encode). The UI explains that converting YouTube's Opus or AAC to MP3 loses a little quality and costs space, and offers V2 and 320 kbps as alternatives. A source that is already MP3 is copied, not re-encoded. Encodes keep their gapless metadata: MP3 output keeps ffmpeg's Xing/LAME header (never `-write_xing 0`), and M4A keeps its edit list. Chromium trims encoder delay from these, and Nusic does not (ADR-008).
 
 ## 2.5 Import UX
 
@@ -63,8 +63,8 @@ Format options: **MP3 V0** (default) or **Original** (best available stream, no 
 
 A search box inside Nusic for people who don't have a link.
 
-- Type a song, artist or album → candidates from YouTube Music song search through the same candidate fetcher the matcher uses (ADR-012).
-- Each result shows title, artist, album, duration, thumbnail, an "in library" badge, a 15-second preview on the preview deck, and Download.
+- Type a song, artist or album → candidates from YouTube search through the same candidate fetcher the matcher uses (ADR-012). One yt-dlp process runs the art-track-hinted and the plain query; art tracks are listed first, de-duplicated by ID.
+- Each result shows title, artist (art-track artists or channel), duration, thumbnail (cropped square), an "in library" badge, a 15-second preview on the preview deck, and Download. Search results carry no album; it appears once a result is resolved.
 - Counts against the rate budget. Results are cached like matcher queries.
 
 ## 2.7 Error UX and diagnostics
@@ -82,6 +82,7 @@ A search box inside Nusic for people who don't have a link.
 - [ ] `[auto]` Stage timeouts: a silent post-processing step shorter than its allowance is not killed; a stalled download is.
 - [ ] `[auto]` Rate budget: 500 queued YouTube jobs never exceed the configured hourly rate in a simulated clock test.
 - [ ] `[auto]` Tool manager installs, verifies, switches and rolls back; a tampered managed binary is refused; a changed system binary is accepted.
-- [ ] `[auto]` Tag round-trips pass on every supported output format (ADR-009).
+- [ ] `[auto]` Tag round-trips pass on MP3, M4A, Opus, Ogg Vorbis and FLAC: every written value and the cover read back through music-metadata, a frame Nusic doesn't write survives, and the MD5 of the audio packets is unchanged (ADR-009).
+- [ ] `[local]` On Windows, the managed unpacked yt-dlp build starts and runs a search; its `--version` startup time is recorded in STATUS.md (ADR-012).
 - [ ] `[local]` `npm run test:net`: a YouTube Music album URL yields `Album Artist/Album/01 - Title.mp3` files with correct tags and square art; Find music returns sensible results for five queries.
 - [ ] `[manual]` The first-run consent and tool install flow reads clearly.
