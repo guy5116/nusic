@@ -41,7 +41,14 @@ const config = {
   },
   deb: { packageName: APP_SLUG },
   win: { target: ['nsis', 'portable'] },
-  nsis: { oneClick: false, perMachine: false, allowToChangeInstallationDirectory: true },
+  // NSIS and portable are both .exe; distinct names keep one from overwriting the other.
+  nsis: {
+    oneClick: false,
+    perMachine: false,
+    allowToChangeInstallationDirectory: true,
+    artifactName: `\${productName}-\${version}-win-\${arch}-setup${suffix}.\${ext}`,
+  },
+  portable: { artifactName: `\${productName}-\${version}-win-\${arch}-portable${suffix}.\${ext}` },
   publish: null,
   extraMetadata: { homepage: REPO_URL, desktopName: `${APP_SLUG}.desktop` },
   async afterPack(context) {

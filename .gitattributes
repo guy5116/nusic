@@ -1,0 +1,8 @@
+# LF everywhere, so Prettier's check and generated hashes match on Windows checkouts too.
+* text=auto eol=lf
+*.png binary
+*.jpg binary
+*.webp binary
+*.woff2 binary
+*.ico binary
+*.icns binary

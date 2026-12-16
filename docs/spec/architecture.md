@@ -12,8 +12,8 @@
 ┌───▼──────┐  ┌────▼───────┐  ┌────▼──────────────┐ ┌──▼─────────┐ ┌──▼──────────────┐
 │ UI       │  │ Mini player│  │ Engine (hidden)   │ │ Tasks      │ │ utilityProcess  │
 │ renderer │  │ renderer   │  │ Web Audio graph,  │ │ (hidden,   │ │ scanner,        │
-│  └ viz   │◄─┼─ state + ──┼──┤ decks, EQ,        │ │ on demand) │ │ analyzer        │
-│ (iframe) │  │ audio data │  │ analysers         │ │ image work │ │                 │
+│  └ viz   │◄─┼─ state + ──┼──┤ decks, EQ,        │ │ on demand) │ │ analyzer,       │
+│ (iframe) │  │ audio data │  │ analysers         │ │ image work │ │ tagger          │
 └──────────┘  └────────────┘  └───────────────────┘ └────────────┘ └─────────────────┘
 ```
 
@@ -25,6 +25,7 @@
 | Tasks | Hidden sandboxed renderer created on demand and destroyed after 60 s idle. Decodes and resizes images (`createImageBitmap` + `OffscreenCanvas` in a Worker) and extracts palettes. | Low |
 | Utility: scanner | Walks folders, parses tags with music-metadata, returns batches. | Medium (no Electron APIs) |
 | Utility: analyzer | Drives ffmpeg for loudness, silence and waveform peaks. | Medium |
+| Utility: tagger | Reads and writes tags behind `TagWriter` (ADR-009; proposed implementation: taglib-wasm). Started on demand, closed after 60 s idle. | Medium (no Electron APIs) |
 | Viz frame | `nusic-viz://` iframe for Butterchurn. No preload, no IPC. | Untrusted |
 
 Rules:
@@ -116,7 +117,7 @@ defineCommand({
 | Origin | Allowed commands |
 |---|---|
 | `palette`, `keybinding`, `menu`, `tray` | All |
-| `mpris`, `smtc` | `playback.*`, `queue.next/previous`, `player.seek/volume/shuffle/repeat` |
+| `mpris`, `smtc` | `playback.*`, `queue.next/previous`, `player.seek`. Main assigns this origin to MediaSession actions reported by the engine (ADR-007) |
 | `cli` | `playback.*`, `queue.*`, `library.play`, `import.openSheet`, `window.show` |
 | `deeplink` | `import.openSheet` only (opens a confirmation; see security.md) |
 | `remote` | `playback.*`, `queue.add/next/previous`, `library.search`; guests only `party.request` |
@@ -169,19 +170,27 @@ interface Deck {
 ```
 
 - **MediaElementDeck:** `<audio>` → `MediaElementAudioSourceNode`. Streams, starts fast, supports pitch-preserving speed. Its timing is not on the audio clock.
-- **BufferDeck:** `fetch` + `decodeAudioData` → `AudioBufferSourceNode`. Sample-accurate start. Costs memory: seconds × sample rate × channels × 4 bytes (a 5-minute stereo track at 48 kHz is about 115 MB).
+- **BufferDeck:** `fetch` + `decodeAudioData` → `AudioBufferSourceNode`. Sample-accurate start. `decodeAudioData` resamples to the context rate and already trims encoder delay and padding from MP3 (Xing/LAME), MP4 (edit list), Opus and Vorbis (ADR-008). Costs memory at the context rate: seconds × rate × channels × 4 bytes (23.0 MB per stereo minute at 48 kHz; a 5-minute track is 115 MB).
 
 Rules that follow from this:
 
-- A gapless boundary needs **both** tracks on BufferDecks, scheduled on the audio clock (`next.start(prevStart + prevDuration)`). How the first track of a run gets onto a BufferDeck is decided by spike S2 (ADR-008): hand off from the element after a background decode, decode first, or streaming decode with WebCodecs and an AudioWorklet.
-- Decoded buffers are capped (default 300 MB, a setting). Over the cap, fall back to element-to-element handoff with a short crossfade.
+- A gapless boundary needs **both** tracks on BufferDecks, scheduled on the audio clock (`next.start(prevStart + prevDuration)`).
+- **Getting the first track of a run onto a BufferDeck (ADR-008).** Playback always starts on the MediaElementDeck. If the track starts a gapless run and current + next fit the cap, the engine decodes the current track, then the next, in the background. When the current buffer is ready, it hands off from element to buffer mid-track:
+  - Capture 2048 frames of the element deck's output through an AudioWorklet tap that reports `currentFrame`.
+  - Locate them in the decoded buffer by normalized cross-correlation (±20 ms around the `el.currentTime` estimate; accept a peak ≥ 0.9, otherwise retry on a later window).
+  - Start the BufferDeck at a scheduled time T at the matched offset, and ramp element out and buffer in over 10 ms at T.
+
+  The element clock alone is 1–3 ms off, which is not good enough. If no handoff succeeds by 2 s before the end, the boundary uses the crossfade fallback.
+- Decoded buffers: at most the current and the next track, budgeted before decoding as duration × context rate × channels × 4 bytes and capped (default 300 MB, a setting). A buffer is released when its track ends. Over the cap, skip the handoff and fall back to a short crossfade.
+- Nusic does not trim encoder delay or padding itself. Files without gapless metadata (MP3 without a Xing/LAME tag, MP4 without an edit list) play with their codec priming (23–30 ms).
+- AudioWorklet modules are bundled files served from `nusic-app://`; the engine CSP (`script-src 'self'`) blocks `blob:` worklets.
 - Speed other than 1× with pitch preservation forces the MediaElementDeck and disables gapless for that session.
 - Volume uses a perceptual curve (gain = v³). No instant jump larger than 6 dB.
 - The preview deck (review-queue and Find-music clips) ducks the main mix; it never enters the queue.
 
 **Analysis data.** While any visualizer is subscribed, the engine posts frames over the port at ≤ 60 Hz: `{ t, freq: Uint8Array(1024), timeL: Uint8Array(1024), timeR: Uint8Array(1024) }`. Renderers interpolate to the display rate. No subscriber, no frames.
 
-**OS media controls.** Linux MPRIS and Windows SMTC behavior is decided by spike S1 (ADR-007): Chromium's built-in MediaSession integration, or Nusic's own MPRIS service over D-Bus in main. Either way the control surface dispatches commands with origin `mpris` / `smtc`, and must keep working during buffer-only playback.
+**OS media controls.** Chromium's MediaSession integration provides Linux MPRIS and Windows SMTC (ADR-007); Nusic runs no D-Bus service of its own. The engine sets `navigator.mediaSession.metadata` (artwork as a `data:` URL of the cached cover thumbnail; Chromium ignores `blob:` and custom-scheme artwork), `playbackState` and `setPositionState`, and registers `play`, `pause`, `stop`, `previoustrack`, `nexttrack`, `seekto`, `seekforward` and `seekbackward`. Handlers only report the action to main, which dispatches the command with origin `mpris` (Linux) or `smtc` (Windows, macOS). `seekforward`/`seekbackward` carry no offset and use the Seek −/+ step (5 s, keybindings.md). Because Chromium drops a paused session whose only audio was an `AudioBufferSourceNode`, the engine keeps a **session anchor**: one never-muted `<audio>` element looping silence from a `blob:` URL, routed into the graph, playing and pausing with the transport. MPRIS exposes no Shuffle, LoopStatus or writable Volume, and its bus name is `org.mpris.MediaPlayer2.chromium.instance<pid>`.
 
 ## 8. Queue model
 
@@ -254,13 +263,13 @@ nusic/
 │  │  ├─ player/              # queue state, session persistence, media controls
 │  │  ├─ downloads/           # scheduler, state machine, runner, pipeline steps
 │  │  ├─ import/              # source adapters, sessions, matcher
-│  │  ├─ tags/                # TagWriter interface + implementation (ADR-009)
+│  │  ├─ tags/                # TagWriter interface + the client that drives the tagger utility (ADR-009)
 │  │  ├─ tools/               # managed binaries: install, verify, update, rollback
 │  │  ├─ net/                 # the only HTTP client: allowlist, timeouts, activity log
 │  │  ├─ services/            # musicbrainz, coverart, lrclib, scrobblers, discord
 │  │  ├─ remote/              # LAN remote server (Phase 5)
 │  │  └─ util/                # paths, sanitize, logger, result types
-│  ├─ utility/                # scanner.ts, analyzer.ts
+│  ├─ utility/                # scanner.ts, analyzer.ts, tagger.ts
 │  ├─ preload/                # ui.ts, engine.ts, tasks.ts (separate, minimal)
 │  ├─ engine/                 # audio engine, no React
 │  ├─ tasks/                  # image worker page

@@ -8,7 +8,7 @@ Read with: architecture.md (§7 engine, §8 queue, §11 text), data-model.md, ke
 
 - Add and remove library folders. Modes: `watched` (existing folders Nusic indexes but never reorganizes) and `managed` (where downloads go and Nusic organizes files; default `~/Music/Nusic`).
 - Roots may not overlap or nest. Compare by `realpath`. Follow symlinks inside a root only when the target stays inside it; detect loops.
-- Scanner (utility process): walk → filter by extension and magic bytes → parse tags with music-metadata → batches of 500 to main.
+- Scanner (utility process): walk → filter by extension and magic bytes → parse tags with music-metadata → batches of 500 to main. It skips `.nusic-tmp-*` files left by an interrupted tag write and deletes any older than one hour (ADR-009).
   - Pass 1 reads tags and technical info only (`skipCovers`), so the library becomes browsable fast.
   - Pass 2 extracts embedded cover bytes (1.2).
 - Incremental rescans compare `(size, mtime_ms)` with a 2-second tolerance (some filesystems round timestamps).
@@ -43,7 +43,7 @@ Read with: architecture.md (§7 engine, §8 queue, §11 text), data-model.md, ke
 
 - Now-playing bar: art, clickable title and artist, progress with hover time, elapsed/remaining toggle, volume, queue and lyrics toggles.
 - Session restore per architecture.md §8: always paused.
-- OS media controls as decided in ADR-007: metadata, artwork, play/pause/next/previous, seek and position on Linux (MPRIS) and Windows (SMTC).
+- OS media controls through Chromium's MediaSession (ADR-007): metadata, artwork (a `data:` URL of the cover thumbnail), play/pause/next/previous, seek and position on Linux (MPRIS) and Windows (SMTC). The engine keeps the session anchor (architecture.md §7) so controls survive pausing buffer-only playback. The engine page `<title>` is `APP_NAME`, because shells show it before the first metadata.
 - A polite live region announces track changes.
 
 ## 1.6 Manual playlists
@@ -63,5 +63,6 @@ Read with: architecture.md (§7 engine, §8 queue, §11 text), data-model.md, ke
 - [ ] `[auto]` An oversized or corrupt cover yields a placeholder and never reaches main's decoders.
 - [ ] `[local]` `npm run gen:library -- --tracks 20000`: cold start and scroll budgets from testing.md are met; numbers recorded in STATUS.md.
 - [ ] `[local]` Screenshots of every view reviewed.
+- [ ] `[local]` Linux: during buffer-only playback, pausing and then calling MPRIS `Play` over D-Bus resumes playback. `PlaybackStatus` reads `Paused` in between, and the metadata and art stay present.
 - [ ] `[manual]` Linux: media keys and `playerctl` control playback and show correct metadata. Windows: the media overlay shows title, artist and art.
 - [ ] `[manual]` Unplugging and reconnecting a library drive marks tracks missing, then restores them.

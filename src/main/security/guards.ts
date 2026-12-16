@@ -40,10 +40,11 @@ export function installNavigationGuards(): void {
   });
 }
 
-// Per-window allowlist; confirmed or replaced by spike S7 (ADR-011). Everything else is denied.
+// Per-window allowlist from spike S7 (ADR-011). Everything else is denied. `media` is never
+// allowed: it would expose microphone labels and let getUserMedia succeed.
 const allowlist: Record<WindowKind, { request: readonly string[]; check: readonly string[] }> = {
-  engine: { request: ['speaker-selection'], check: ['media', 'speaker-selection'] },
-  ui: { request: ['local-fonts'], check: ['local-fonts'] },
+  engine: { request: [], check: ['speaker-selection'] },
+  ui: { request: [], check: ['local-fonts'] },
   mini: { request: [], check: [] },
   tasks: { request: [], check: [] },
 };

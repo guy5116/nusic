@@ -12,7 +12,7 @@ Read with: platform-notes.md, security.md (§4 network, §6 LAN remote), keybind
 - **Mini player** window with three layouts: strip, square art, text-only. Its window title is exactly `Nusic Mini` so compositor rules can float or pin it; Wayland does not let apps set always-on-top or window position themselves. Ship example rules for Niri and Hyprland in the docs, checked against current compositor versions.
 - **Windows:** taskbar thumbnail buttons, taskbar progress, jump list.
 - **Linux:** `.desktop` actions (Play/Pause, Next), symbolic tray icons for light and dark panels.
-- **Global shortcuts** are opt-in. On Wayland they need the GlobalShortcuts portal, which not every compositor implements; the documented path there is MPRIS (`playerctl`) and the CLI.
+- **Global shortcuts** are opt-in. On Wayland they need the GlobalShortcuts portal, which not every compositor implements; the documented path there is MPRIS (`playerctl`) and the CLI. Global shortcuts must not disable Chromium's `HardwareMediaKeyHandling`; that also removes MPRIS and SMTC (ADR-007).
 
 ## 5.2 Command palette, keybindings, Vim mode
 

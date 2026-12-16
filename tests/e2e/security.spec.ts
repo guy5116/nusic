@@ -1,11 +1,12 @@
 import { expect, test, type ElectronApplication } from '@playwright/test';
-import { engineWindow, launch, uiWindow } from './launch';
+import { engineWindow, launch, uiWindow, windowByUrl } from './launch';
 
 let app: ElectronApplication;
 test.beforeAll(async () => {
-  app = await launch();
+  app = await launch({ env: { NUSIC_E2E_TASKS: '1' } });
   await uiWindow(app);
   await engineWindow(app);
+  await windowByUrl(app, '/tasks/');
 });
 test.afterAll(async () => {
   await app.close();
@@ -21,7 +22,11 @@ test('every window has the hardened webPreferences', async () => {
       ).getLastWebPreferences(),
     })),
   );
-  expect(all.length).toBeGreaterThanOrEqual(2);
+  expect(all.map((w) => new URL(w.url).pathname.split('/')[1]).sort()).toEqual([
+    'engine',
+    'renderer',
+    'tasks',
+  ]);
   for (const { url, prefs } of all) {
     expect(prefs, url).toMatchObject({
       contextIsolation: true,
@@ -50,6 +55,9 @@ test('each window gets its own CSP header', async () => {
   expect(engineCsp).toContain("connect-src 'self' nusic-media:");
   expect(engineCsp).toContain('media-src nusic-media: blob:');
   expect(uiCsp).not.toEqual(engineCsp);
+  const tasksCsp = await csp(await windowByUrl(app, '/tasks/'));
+  expect(tasksCsp).toContain('img-src nusic-media: data: blob:');
+  expect(tasksCsp).not.toContain('media-src');
 });
 
 test('CSP blocks inline scripts and keeps the UI away from nusic-media', async () => {
@@ -97,6 +105,14 @@ test('IPC rejects malformed payloads and channels outside the window allowlist',
     window.nusic.settings.set({ id: 'playback.crossfadeSeconds', value: 99 }),
   );
   expect(invalidValue).toMatchObject({ ok: false, error: { code: 'SETTING_INVALID' } });
+  const reset = await ui.evaluate(async () => {
+    const r = await window.nusic.settings.reset({ id: 'playback.crossfadeSeconds' });
+    const all = await window.nusic.settings.getAll({});
+    return { ok: r.ok, value: all.ok ? all.value['playback.crossfadeSeconds'] : null };
+  });
+  expect(reset).toEqual({ ok: true, value: 0 });
+  const badReset = await ui.evaluate(() => window.nusic.settings.reset({ id: 'no.such.setting' }));
+  expect(badReset.ok).toBe(false);
 
   const engine = await engineWindow(app);
   const keys = await engine.evaluate(() => Object.keys(window.nusic).sort());
@@ -121,4 +137,27 @@ test('a packaged build ignores the dev origin', async () => {
   } finally {
     await packaged.close();
   }
+});
+
+test('the engine lists labeled outputs, never microphones, and getUserMedia fails (ADR-011)', async () => {
+  const engine = await engineWindow(app);
+  const result = await engine.evaluate(async () => {
+    const devices = await navigator.mediaDevices.enumerateDevices();
+    let gum = 'resolved';
+    try {
+      const s = await navigator.mediaDevices.getUserMedia({ audio: true });
+      s.getTracks().forEach((t) => {
+        t.stop();
+      });
+    } catch (e) {
+      gum = (e as Error).name;
+    }
+    return {
+      labeledInputs: devices.filter((d) => d.kind === 'audioinput' && d.label !== '').length,
+      gum,
+    };
+  });
+  expect(result.labeledInputs).toBe(0);
+  // NotFoundError on machines with no microphone (CI); either way it never resolves.
+  expect(['NotAllowedError', 'NotFoundError']).toContain(result.gum);
 });

@@ -6,7 +6,7 @@ Every host Nusic or its tools contact is listed here, in the net client's allowl
 
 | Service | Hosts | Used for | Auth | Politeness | Default |
 |---|---|---|---|---|---|
-| yt-dlp → YouTube, YouTube Music | `youtube.com`, `music.youtube.com`, `googlevideo.com` and related | Downloads, candidate search | None (cookies opt-in per job) | Shared budget of 240 requests/hour; job starts 5–10 s apart; backoff | When the user imports or searches |
+| yt-dlp → YouTube, YouTube Music | `youtube.com`, `music.youtube.com`, `googlevideo.com` and related | Downloads, resolving links, candidate search (YouTube web search, one request each; ADR-012) | None (cookies opt-in per job) | Shared budget of 240 requests/hour; job starts 5–10 s apart; backoff | When the user imports or searches |
 | yt-dlp → SoundCloud, Bandcamp, Internet Archive | Their own domains | Downloads | None | Own budget per source | When the user imports |
 | SponsorBlock (via yt-dlp) | `sponsor.ajay.app` | Trimming non-music sections | None; sends a hash prefix of the video ID | One call per video | Asked in onboarding; off until answered |
 | Remote thumbnails | `i.ytimg.com`, `lh3.googleusercontent.com`, `i1.sndcdn.com`, `f4.bcbits.com`, `archive.org` | Preview cards, candidates, fallback cover art | None | 5 MB cap, cached | With imports and search |

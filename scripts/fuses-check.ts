@@ -5,8 +5,11 @@ import { FuseState, FuseV1Options, getCurrentFuseWire } from '@electron/fuses';
 import { APP_NAME, APP_SLUG } from '../src/shared/constants';
 import { electronBinary, fuseMatrix } from './fuses.mjs';
 
+// `-- --all` (CI) fails unless both flavors were built and checked.
+const requireAll = process.argv.includes('--all');
 let failures = 0;
 let checked = 0;
+const flavorsSeen = new Set<string>();
 for (const flavor of ['release', 'e2e'] as const) {
   const dir = join(import.meta.dirname, '../release', flavor);
   if (!existsSync(dir)) continue;
@@ -41,11 +44,16 @@ for (const flavor of ['release', 'e2e'] as const) {
       }
     }
     checked++;
+    flavorsSeen.add(flavor);
     console.log(`✓ checked ${flavor}/${unpacked}`);
   }
 }
 if (checked === 0) {
   console.error('fuses:check: no packaged builds found under release/. Run npm run package first.');
+  process.exit(1);
+}
+if (requireAll && flavorsSeen.size < 2) {
+  console.error(`fuses:check --all: only ${[...flavorsSeen].join(', ')} was built.`);
   process.exit(1);
 }
 process.exit(failures ? 1 : 0);

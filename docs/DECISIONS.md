@@ -36,29 +36,222 @@ Short ADRs: context → decision → consequences. Add new ones at the bottom. W
 **Decision.** A custom standard scheme gives a real origin for CSP and CORS and avoids `file://` privileges.
 **Consequences.** All origin checks go through `allowedOrigins()`, which also admits the Vite origin in development only.
 
-## ADR-007 — OS media controls · _to be decided by spike S1_
+## ADR-007 — OS media controls
 
-Options: Chromium's MediaSession integration, or Nusic's own MPRIS service over D-Bus (and whether a silent media element is needed to hold the session during buffer playback).
+**Context.** Phase 1.5 needs OS media controls: metadata, artwork, play/pause/next/previous, seek and position, over Linux MPRIS and Windows SMTC. They must keep working while audio comes from an `AudioBufferSourceNode` (gapless, ADR-008). The options were Chromium's MediaSession integration, or Nusic's own MPRIS service over D-Bus in main. Spike S1 (`spikes/s1/`) ran a standalone harness that mirrors the engine window: hidden, sandboxed, the engine CSP, `app.setName('Nusic')`. It used Electron 45.7.0 / Chromium 156 on Hyprland, drove the session bus with `busctl`, and covered eight playback scenarios. On this machine the media keys go through the Noctalia shell, which is an MPRIS client, so a D-Bus call is the media-key path. Evidence:
+- **Works hidden** (same as shown). Bus name `org.mpris.MediaPlayer2.chromium.instance<pid>`, `Identity` `Nusic`. Title, artist, album, `mpris:length`, `Position` (from `setPositionState`), `PlaybackStatus` and every `Can*` property are correct.
+- **D-Bus calls reach the page:**
+  - `Play`, `Pause`, `PlayPause`, `Stop`, `Next` and `Previous` → the matching action handler.
+  - `SetPosition` → `seekto {seekTime}`.
+  - `Seek(±offset)` → `seekforward`/`seekbackward` **without** `seekOffset`.
+- **Artwork** shows only for a `data:` URL. Chromium writes it to a temp file for `mpris:artUrl` and removes it on exit. `blob:` and `nusic-media://` URLs are dropped, and the protocol handler is never asked.
+- **Not exposed:**
+  - `Shuffle` and `LoopStatus` are absent.
+  - `Volume` is a constant 1.0 and `Rate` is fixed at 1. `Set` on any of them returns no error and does nothing.
+  - `DesktopEntry` is absent, even with `app.setDesktopName`.
+  - Introspection returns an empty node. `Get`/`GetAll`/`Set` still work.
+- **Buffer-only playback** registers while audible. After a pause, though, the session falls to `Stopped` with empty metadata, and every later call (Play included) reaches nothing. A `muted` `<audio>` element doesn't help. A **silent `<audio>` element**, unmuted, looping digital silence and played/paused with the transport, keeps the session `Paused` and fully controllable. It held for 120 s, and it works even when routed into the Web Audio graph, so it opens no second OS stream. With nothing playing there is no MPRIS player at all.
+- `--disable-features=MediaSessionService` **or** `HardwareMediaKeyHandling` removes Chromium's MPRIS player entirely.
+- An own service would need a new D-Bus dependency (npm registry, 2026-12-15): `dbus-next` 0.10.2 with no release since 2022 (fork `@particle/dbus-next` 0.11.x), `dbus-native`, or `mpris-service` 2.1.2 (wraps `dbus-next`, 2022). Windows would still need MediaSession for SMTC, so that would mean two code paths.
 
-## ADR-008 — Gapless strategy · _to be decided by spike S2_
+**Decision.** Use Chromium's MediaSession integration on every platform. Nusic does not run its own MPRIS service, and no D-Bus dependency is added.
+- **Metadata.** The engine owns `navigator.mediaSession`. It sets `metadata` (title, artists joined for display, album, and artwork as a `data:` URL of the cached cover thumbnail) before playback starts and on every track change. It keeps `playbackState` and `setPositionState` current on play, pause, seek and track change.
+- **Handlers.** The engine registers `play`, `pause`, `stop`, `previoustrack`, `nexttrack`, `seekto`, `seekforward` and `seekbackward`. Each handler only reports the action to main. Main maps it to a command and dispatches it with origin `mpris` on Linux and `smtc` on Windows and macOS. The engine never names an origin. `seekforward`/`seekbackward` arrive without an offset and use the Seek −/+ keybinding step (5 s, keybindings.md).
+- **Session anchor.** The engine keeps one *session anchor*: an `<audio>` element looping a short silent WAV from a `blob:` URL, never `muted`, and routed into the graph through `createMediaElementSource`. The anchor plays whenever the transport is playing and pauses when it pauses, whichever deck makes the sound.
+- **Flags.** Nusic never disables `MediaSessionService` or `HardwareMediaKeyHandling`.
 
-Options: element start with crossfade handoff to a decoded buffer; decode first; WebCodecs + AudioWorklet streaming. Fixed constraints are in architecture.md §7.
+**Consequences.**
+- **Commands.** Over MPRIS, shells and `playerctl` get transport, seek, metadata and art, but not shuffle, repeat or volume. Those stay in Nusic's own UI, keybindings and CLI (5.3). The `mpris`/`smtc` origin allowlist shrinks to what can arrive.
+- **Bus name.** The name is the generic `chromium.instance<pid>`, so `playerctl -p chromium` may also hit a Chromium browser. The CLI is the documented way to script Nusic specifically.
+- **Anchor cost.** The anchor costs one idle media element and no OS stream.
+- **Artwork.** Artwork bytes are Nusic's own cover thumbnails. Chromium decodes them in the sandboxed engine renderer, so main never decodes untrusted image bytes. A small thumbnail (≤ 512 px) keeps the `data:` URL cheap.
+- **Startup.** Until metadata is first set, shells show the engine page `<title>`. The real 0.2 build shows `engine`, so the engine page title becomes `APP_NAME`.
+- **Flags.** Phase 5 must not disable `HardwareMediaKeyHandling` to make `globalShortcut` media keys work, because doing so also removes MPRIS and SMTC.
+- **Revisit.** Revisit with an own MPRIS service (and disable Chromium's with `--disable-features=MediaSessionService`) only if MPRIS shuffle, loop or volume, or a stable bus name, become a real user need.
+- `[manual]` Windows SMTC was not testable here. The maintainer runs the procedure in `spikes/s1/README.md`: does the overlay show title, artist and art; do overlay buttons and hardware media keys reach the handlers; does the anchor hold through a pause; does the packaged build show "Nusic" with its icon (AUMID).
+- `[local]` A physical media-key press on the maintainer's Hyprland setup (`HOLD` mode of the harness).
 
-## ADR-009 — Tag writer · _to be decided by spike S5_
+Evidence: spikes/s1/README.md.
 
-Candidates: `node-taglib-sharp`, `taglib-wasm`; fallback of letting yt-dlp embed tags for downloads only. Must cover MP3, M4A, Opus, Ogg Vorbis and FLAC with cover art, preserve unknown frames, and write atomically. Also settles the default ID3 version.
+## ADR-008 — Gapless strategy
+
+**Context.** A gapless boundary needs both tracks on BufferDecks scheduled on the audio clock (architecture.md §7). The question was how the first track of a run gets onto a BufferDeck without a slow start, and whether Nusic must trim encoder delay and padding itself.
+
+Spike S2 measured three approaches on Electron 45.7.0 (Chrome 156) on Linux, using PipeWire's Pulse server at 48 kHz, under the engine's CSP:
+- (a) start on the element, then hand off to a decoded buffer
+- (b) decode the whole file first
+- (c) WebCodecs `AudioDecoder` plus a streaming AudioWorklet
+
+The joins were measured on rendered and captured samples, by fitting the phase of a 441 Hz sine split at sample 132300 on both sides of the seam (`spikes/s2/README.md`). Findings:
+- **Chromium already trims.** `decodeAudioData` trims priming and padding from MP3 (Xing/Info + LAME tag, VBR and CBR), AAC in MP4 (edit list), Ogg Vorbis and Opus (pre-skip). Every file decoded to exactly 132300 frames, with the signal at frame 0, in 44.1 kHz and 48 kHz contexts. FLAC and WAV are exact too.
+- **Without metadata nothing is trimmed, by anyone.** An MP3 with no Xing/LAME tag decodes with lead 1105 and trail 227 (a 30.2 ms gap). An M4A with no edit list decodes with lead 1024 (23.2 ms). WebCodecs `AudioDecoder` never trims: lead 1105 and trail 227 even with a LAME tag present.
+- **(b) is gapless but slow to start.** Buffer to buffer with `next.start(prevStart + prev.duration)` gave **0 samples** gap for all seven metadata-bearing formats, at both rates, offline and live, with no click. Resampling each file separately leaves no seam. But a click must wait for the whole file to decode: 0.70–1.29 s per 5-minute track (270–430× realtime), so 1.0–1.6 s until audible. That fails the ≤ 700 ms target and grows with track length.
+- **(a) starts fast but needs alignment.** The element starts within one render burst. Its clock does not map onto the audio clock:
+  - With `el.currentTime`, a mid-track handoff was 0.9–3.3 ms off.
+  - Scheduling the next buffer at the element's predicted end overlapped by 2.0 ms and clicked.
+  - Locating the element by cross-correlating 2048 frames of its output (worklet tap) against the decoded buffer gave a **0-frame** handoff in 3/3 runs, at correlation 1.000. The element path and the `decodeAudioData` path produce identical samples.
+- **(c) works but costs a lot.** It runs under the CSP (worklet from `'self'`; a `blob:` worklet is blocked) and starts as fast as the element. It joins at 0 samples only after Nusic trims from the LAME tag itself. It would also need Nusic's own demuxers for MP4, Ogg and FLAC, an in-worklet resampler, seeking per format, and PCM transfer without `SharedArrayBuffer`.
+
+**Decision.**
+1. **Element first, decode behind.** A play command always starts the track on the MediaElementDeck. When the track starts a gapless run and fits the cap, the engine decodes the current track and then the next one in the background with `decodeAudioData`. A run is the next queue item being the following track of the same album.
+2. **Aligned handoff.** Once the current track's buffer is ready, the engine hands off from element to BufferDeck mid-track:
+   - Capture 2048 frames of the element deck's output through an AudioWorklet tap that reports `currentFrame`.
+   - Find the matching offset in the decoded buffer by normalized cross-correlation, within ±20 ms of the `el.currentTime` estimate.
+   - Start the BufferDeck at a scheduled time T at that offset, and ramp the element out and the buffer in over 10 ms at T.
+   - If the peak correlation is below 0.9 (silence, or a seek during capture), retry on a later window.
+   - If no handoff succeeds by 2 s before the end, the boundary uses the crossfade fallback.
+3. **Buffer to buffer after that.** Every boundary from then on is buffer to buffer, `next.start(prevStart + prev.duration)`.
+4. **Nusic does not trim encoder delay or padding.** `decodeAudioData` does. Files without the metadata play with their codec priming, and Nusic does not guess.
+5. **Memory.** The engine holds at most two decoded tracks, the current one and the next.
+   - Before decoding, it budgets each track as `duration × ctx.sampleRate × channels × 4` bytes. That is 23.0 MB per stereo minute at 48 kHz and 21.2 MB at 44.1 kHz; the file's own rate does not matter, because decoding resamples to the context rate.
+   - The cap stays **300 MB** (a setting): about 13 minutes of 48 kHz stereo, so two tracks of up to ~6.5 min each.
+   - When current + next exceed the cap, there is no handoff, and the boundary falls back to a short crossfade.
+   - A buffer is released when its track ends.
+6. **WebCodecs + AudioWorklet streaming is not adopted.** It stays a Phase 8 Lab item; its only win is constant memory for very long tracks.
+
+**Consequences.**
+- **Fast start.** Click → audio at the start of a gapless run equals the element deck's: no decode on the click path, render-domain ≤ one render burst.
+- **Every boundary after the first is sample-exact**, at 0 measured samples.
+- **The engine needs an AudioWorklet tap with frame timestamps** on the element deck's output. An AnalyserNode cannot tell which frames it holds. The worklet module ships as a bundled file served from `nusic-app://`, because the engine CSP blocks `blob:` worklets. The correlation is about 4 M multiply-adds (2048 × ±20 ms at 48 kHz) on the engine's main thread, once per run.
+- **Repetitive content.** On strictly periodic material, the correlation may lock one period off. That is inaudible, because the content is identical, and moves the position by under 20 ms.
+- **Download metadata matters.** Gapless depends on the files' gapless metadata, so the download pipeline must keep it: ffmpeg's default Xing/LAME header for MP3, and edit lists for M4A. An MP3 without a LAME/Xing header, or an M4A without an edit list, plays with a 23–30 ms gap. Library Doctor may later flag such files (not specified here).
+- **Unverified:** M4A files carrying only `iTunSMPB` and no edit list, and Windows. FFmpeg's demuxer is the same on every platform, so Windows trimming should match, but its output latency will differ.
+- **Device latency dominates "audible" start time on Linux.** PipeWire's Pulse server reports 230–260 ms output latency for every `latencyHint` (`interactive` saves about 40 ms over `playback`). No approach can beat that floor, so click → audio budgets are measured to the first frame rendered by the graph, with `outputLatency` recorded separately (testing.md §8).
+- **Seeking.** A seek on a BufferDeck restarts the source at the new offset. A seek on the element before the handoff simply delays the handoff. Speed ≠ 1× still forces the element and disables gapless.
+
+Evidence: spikes/s2/README.md. `spikes/s2/page/analysis.mjs` is the seam-measurement method for the 4.1 tests.
+
+## ADR-009 — Tag writer
+
+**Context.** Nusic writes tags after a download (phase-2 §2.4) and in the metadata editor (phase-4 §4.6), on MP3, M4A, Opus, Ogg Vorbis and FLAC. A write must keep the cover and every frame Nusic doesn't understand, leave the audio untouched, and be atomic. Because writing means parsing untrusted bytes, it can't run in main (security.md §1 #4). Spike S5 (`spikes/s5/`; method and full tables in its README) tested `taglib-wasm` 2.7.2 (TagLib 2.3.2 compiled to WebAssembly) and `node-taglib-sharp` 6.0.3 (a TypeScript port of TagLib#). Each was run on Node 26 and on Electron 45's Node 24.23, and results were read back with music-metadata 13.6 and ffprobe. Findings:
+- **Both candidates** wrote the title, two artists, album, album artist, track 3/12, disc 1/2, year, two genres, `NUSIC_SOURCE`, and a byte-identical front cover (a 463 KB JPEG and a PNG). Both kept data that ffmpeg, metaflac and byte splices had planted earlier: TXXX, PRIV, an experimental `XNUS` ID3 frame, an iTunes freeform atom, a FLAC APPLICATION block and a custom Vorbis comment. Audio packets and decoded PCM stayed bit-identical (ffmpeg MD5), and every file decoded cleanly. That includes M4A with `moov` before `mdat`, fragmented M4A, and an ID3v2.3 input. Results were the same under Electron.
+- **node-taglib-sharp** has these problems:
+  - It joins MP4 multi-values into one `"A; B"` string, even though its own docs say otherwise.
+  - When forced from ID3v2.4 to v2.3 it drops the year: TDRC is not converted.
+  - It takes 17–62 ms per small file, where taglib-wasm takes 4–11 ms (atomic write included).
+  - It pulls in `uuid@8`, which has a moderate `npm audit` advisory, and `os-locale`, which it never calls but whose code spawns `locale` and `wmic`.
+  - It is LGPL, has 17 open issues, and its last release before April 2026 was in December 2024.
+- **taglib-wasm**:
+  - The wrapper is MIT; TagLib inside the `.wasm` is LGPL-2.1-or-later or MPL-1.1.
+  - It has no native code and no install scripts, and its release carries an npm provenance attestation.
+  - It is 3.7 MB installed with its one dependency.
+  - It is very active: 2.7.2 shipped on 2026-12-12, 1.0 came in March 2026 and 2.0 in August, and it has 0 open issues.
+  - It needs Node ≥ 24.23, which is exactly what Electron 45 ships.
+- **Atomic writes are required whichever library is used.** Killing the writer during an in-place rewrite of a 9.6 MB MP3 corrupted the audio in 22–23 of 25 trials (taglib-wasm; Node and Electron). With a temp copy plus rename, all 25 files stayed intact for every candidate; the only debris was the temp file.
+- **Fallback (ffmpeg or yt-dlp embedding), rejected:** an ffmpeg remux drops unknown ID3 frames, freeform atoms and FLAC APPLICATION blocks. It can't put a cover in Ogg or Opus, writes multiple artists as one string, rewrites the whole file, and offers nothing to the editor.
+
+**Decision.** Proposed, pending the maintainer's approval of the dependency: `taglib-wasm`, pinned to an exact version, implements `TagWriter`. One-line justification: *the only maintained JavaScript tag writer that round-trips all five formats, unknown frames included, with no native build.*
+- **Process.** It runs in a `tagger` utility process, never in main. The process starts on demand and closes after 60 s idle; init costs about 45 ms. Main resolves each track's path, then sends the path and the new values. The tagger returns the new size and mtime.
+- **Atomic write.**
+  1. Resolve symlinks.
+  2. Refuse a file the user can't write.
+  3. Copy the file to `.nusic-tmp-<uuid>-<name>` in the same folder with `COPYFILE_FICLONE`: a reflink on btrfs, XFS or APFS, a plain copy elsewhere. The file mode is kept.
+  4. Edit the copy in place through taglib-wasm's path (WASI) mode.
+  5. fsync the copy, rename it over the original, then fsync the folder (POSIX).
+
+  On Windows, a rename that fails with EPERM or EBUSY is retried for up to 2 s.
+
+  If a path is outside taglib-wasm's WASI preopens (Windows UNC paths, or drives mounted after the tagger started; read from the loader source, not tested on Windows), the tagger uses buffer mode for files up to 128 MB and refuses larger ones. Buffer mode means read, edit in memory, write the temp file, fsync, rename. The cap exists because buffer mode peaked at about 8× the file size in RAM (1.2–1.3 GB for a 144 MB FLAC), against a nearly flat footprint in path mode.
+- **ID3.**
+  - On files the user already has, an existing ID3v2 tag keeps its version. Forcing v2.3 drops v2.4-only frames, and forcing v2.4 can break an older device that only reads v2.3.
+  - Files Nusic creates (downloads) and files with no ID3v2 tag get the version in the `tags.id3v2Version` setting (library scope; default **2.4**). v2.4 gives UTF-8, real multi-value frames and full dates. Choose 2.3 only for legacy hardware.
+  - Nusic never adds ID3v1 and updates an ID3v1 tag that already exists.
+- **Representation.** The tagger writes these values in each format's native way:
+
+  | Field | MP3, ID3v2.4 | MP3, ID3v2.3 | MP4 | Vorbis comments (FLAC, Ogg, Opus) |
+  |---|---|---|---|---|
+  | Artists, genres | null-separated values in one frame, UTF-8 | null-separated values, UTF-16 (what TagLib writes) | one `data` atom per value | one field per value |
+  | Track, disc | `TRCK`/`TPOS` `n/N` | `TRCK`/`TPOS` `n/N` | `trkn`/`disk` | `TRACKNUMBER`+`TRACKTOTAL`, `DISCNUMBER`+`DISCTOTAL` |
+  | Year | `TDRC` | `TYER` | `©day` | `DATE` |
+  | Front cover | `APIC` type 3 | `APIC` type 3 | `covr` | `PICTURE` block (FLAC), `METADATA_BLOCK_PICTURE` (Ogg, Opus) |
+  | Custom field | `TXXX:NAME` | `TXXX:NAME` | `----:com.apple.iTunes:NAME` | `NAME` |
+- **Undo.** Nusic only ever changes property-map keys and pictures. Before a write, the tagger snapshots those two things; undo writes the snapshot back. In the spike probe, every value and picture came back exactly, frames Nusic never touched were untouched, and the audio was unchanged. The file bytes were not identical: padding changed, and text encodings changed (Latin-1 frames came back as UTF-16 in v2.3, and an empty APIC description changed encoding). Restoring raw ID3v2 frames instead fails on v2.3 tags: TagLib models frames as v2.4 in memory, so a raw TDRC is dropped from a v2.3 save.
+
+**Consequences.**
+- **Dependency.** One more runtime dependency, about 3.7 MB, of which 1.5 MB is `.wasm`.
+  - `scripts/licenses.ts` must also ship taglib-wasm's `legal/COPYING.LGPL`. The script picks up only top-level license files, and the package's `license` field says only MIT.
+  - Shipping the unmodified npm file satisfies LGPL relinking, and TagLib's MPL-1.1 option also applies.
+  - Upstream moves fast, so pin it exactly. The round-trip suite is the contract test (CLAUDE.md rule 9); read the changelog on every bump. Electron can't drop below Node 24.23.
+  - Loading the `.wasm` from inside `app.asar` was not tested. A packaged E2E check is needed when the tagger lands.
+- **Rename side effects.** Replacing the file gives it a new inode:
+  - Hard links split, and extended attributes, ACLs and NTFS alternate data streams are lost.
+  - The mtime changes. Main updates `size` and `mtime_ms` itself and ignores the watcher event caused by its own write.
+- **Leftover temp files.** A crash can leave a `.nusic-tmp-*` file (seen after SIGKILL). The scanner skips these and deletes any older than one hour.
+- **Format limits:**
+  - MP4 `covr` has no picture type or description.
+  - Apple's apps reportedly show only the first of several `©ART` atoms (not checked here).
+  - ffmpeg/ffprobe show only the first value of an ID3v2.4 multi-value frame.
+  - ID3v2.3 can't hold v2.4-only frames such as TMOO, TDRL, TSST and TIPL.
+  - Ogg and Opus store the cover as base64, which adds 33%. A bigger comment header renumbers every audio page, so the page bytes change while the packets don't.
+  - A tag that outgrows its padding rewrites the whole file: 6–31 ms for files of 3–27 MB (atomic, reflink).
+- **Reader issues found along the way (scanner, 1.1).** music-metadata splits ID3v2.3 `TPE1` on `/`, so "AC/DC" becomes two artists. It also leaves `artists` undefined when a v2.4 tag has a single value.
+
+Evidence: spikes/s5/README.md.
 
 ## ADR-010 — Large-list component · _to be decided by spike S6_
 
 Preferred: React Aria Components `Table` + `Virtualizer`. Fallback: `@tanstack/react-virtual` with hand-built semantics.
 
-## ADR-011 — Permission allowlist · _to be decided by spike S7_
+## ADR-011 — Permission allowlist
 
-The smallest per-window set that allows listing output devices, `setSinkId`, and the installed-font picker.
+**Context.** security.md §2 denies every permission by default and leaves the per-window allowlist to spike S7. The engine must list output devices with labels and call `setSinkId` for the output picker (phase 4.3). The UI must list installed fonts for the font picker (phase 6). The placeholder in `src/main/security/guards.ts` allowed the engine `media` + `speaker-selection` checks and a `speaker-selection` request, and allowed the UI `local-fonts` as both a check and a request. Spike S7 (`spikes/s7/`; Electron 45.7.0 / Chromium 156; Hyprland, PipeWire; 2 real outputs, 2 microphones) logged every permission event under different allowlists. Evidence:
+- With nothing allowed, the engine sees one unlabeled output with an empty id. `setSinkId` on any real id fails with `SecurityError`.
+- An engine **check** of `speaker-selection` alone lists all outputs with labels. `HTMLMediaElement.setSinkId` and `AudioContext.setSinkId` then succeed, and the signal really moves to the chosen sink (peaks measured per PipeWire stream, back and forth). Microphones stay hidden, and `permissions.query('microphone')` stays `denied`.
+- A `media` (or `media:audio`) check also works, but it exposes microphone labels and ids and reports the microphone as `granted`. Plain `media` also passes `video` checks.
+- A **request** for `speaker-selection` or `local-fonts` was never made by any API tested. Granting it alone changes nothing.
+- A UI **check** of `local-fonts` makes `queryLocalFonts()` return all 925 installed faces. It needs no user activation and works with the window hidden. Without the check it resolves to `[]` and does not throw.
+- `getUserMedia` reaches only the request handler (`media`), so it stays `NotAllowedError` under every allowlist. No prompt ever appears.
 
-## ADR-012 — Candidate search and yt-dlp binary flavor · _to be decided by spike S4_
+**Decision.** Allow exactly this; everything else is denied.
 
-How YouTube Music candidates are fetched, which fields are available without a per-candidate request, and whether Nusic manages the one-file or the unpacked yt-dlp build.
+| Window | Request handler | Check handler |
+|---|---|---|
+| engine | nothing | `speaker-selection` |
+| ui | nothing | `local-fonts` |
+| mini, tasks | nothing | nothing |
+
+The handlers still require the requesting origin to be in `allowedOrigins()` and the window kind to be known, as they do now. `setDevicePermissionHandler` keeps returning `false`. `media` is never allowed, in either handler, for any window.
+
+**Consequences.**
+- `guards.ts` loses three entries: engine `request: ['speaker-selection']`, engine check `media`, and UI `request: ['local-fonts']`. Its tests change to match. A new unit test asserts that `media` is denied for every window in both modes.
+- An `[auto]` E2E check (phase 4.3) asserts that, in the engine, `enumerateDevices()` returns labeled `audiooutput` entries and no labeled `audioinput`, and that `getUserMedia({ audio: true })` rejects with `NotAllowedError`.
+- The output picker can run with the UI window closed, because device listing lives in the engine.
+- Device ids are salted per profile. They were stable across restarts with the same `userData` and change when the profile is reset. Device profiles therefore key on the id and fall back to the label.
+- The engine has an ordering rule. On a fresh `AudioContext`, `setSinkId('')` followed by `setSinkId(id)` reported the new id but produced silence (4 of 4 runs). The engine therefore creates contexts with `new AudioContext({ sinkId })` and never issues a no-op `setSinkId` before a real one.
+- `[manual]` On the maintainer's Windows machine, run `spikes/s7/main.cjs` with the decided allowlist. Confirm that outputs are labeled, `setSinkId` succeeds on a non-default device, fonts are listed and `getUserMedia` is denied.
+
+Evidence: spikes/s7/README.md.
+
+## ADR-012 — Candidate search and yt-dlp binary flavor
+
+**Context.** The matcher and Find music need each candidate's title, artist, duration and source type without a request per candidate. A full resolve costs 3–6 requests and 1.4–3.1 s, against a YouTube budget of 240 requests/hour. The spec planned YouTube Music search (`…/search?q=…#songs`, `--flat-playlist -J`) and left open whether Nusic manages yt-dlp's one-file or unpacked build. Spike S4 tested this with yt-dlp 2026.12.12 and Deno 2.9.9 on Linux, using 8 queries (`spikes/s4/README.md`).
+
+**Decision.**
+1. Candidates come from plain YouTube search through yt-dlp: `ytsearch10:<query>` with `--flat-playlist -J --extractor-args youtubetab:skip=webpage`. That is one process and one HTTP request per search. The YouTube Music `#songs` search URL is not used for candidates.
+2. **Art tracks** are YouTube's auto-generated "Provided to YouTube by" uploads, the songs YouTube Music lists. A search entry whose `description` starts with `Provided to YouTube by` is treated as one. The matcher's first query appends `"provided to youtube by"` to steer results toward them.
+3. Nusic manages the official **unpacked** yt-dlp builds (`yt-dlp_linux.zip`, `yt-dlp_win.zip` and their siblings), not the one-file executables.
+4. Deno stays a managed tool for resolve and download. Candidate search does not need it.
+
+**Consequences.**
+- **YTM search entries are bare.** Flat `#songs` entries carry only `id`, `title` and `url` (70/70). yt-dlp reads only the first column of each result row and drops the artist, album and duration that YouTube sent. Their IDs barely overlap plain search results (2/70), so pairing the two searches does not help.
+- **Plain search entries are rich enough.** `ytsearch` entries carry `duration`, `channel`, `thumbnails` (`i.ytimg.com`, 16:9) and `view_count` (80/80). `channel_id` is present 78/80 and a `description` snippet 71/80. `channel_is_verified` appears only when true (31/80) and includes lyric and karaoke channels. They never carry `album` or `artists`.
+- **Album drops out of matching.** It is missing from search entries, and the art-track snippet is cut off after about 120 characters, so scoring renormalizes it away. Duration (within 1 s of the resolved value) is the corroborating signal. Find music shows no album.
+- **The hint is promising but tested once.** Plain search surfaced art tracks in only 4 of 7 queries, 1–3 per 10. With the hint, "Daft Punk Get Lucky" returned 9/10 art tracks, and the top two were YouTube Music's own top two songs, with durations. `golden:eval` in 3.2 must compare Q1 with and without the hint. If the hint loses, amend this ADR. If it stops working, results fall back to ordinary videos that are scored normally.
+- **One request per search.** `skip=webpage` skips the client-config page and halves requests per search (2 → 1) with identical results. If YouTube starts rejecting it, drop it first.
+- **The unpacked build is faster.** Median `--version` was 334 ms warm and 406 ms cold, against 544 and 560 ms for the one-file build. Identical searches took 943 against 1143 ms (n=3).
+- **The one-file build leaks disk.** It extracts 85 MiB (147 files) into `TMPDIR` on every start, and leaves that directory behind when its process tree is killed on cancel or timeout.
+- **Cost of the unpacked build.** It takes about 96 MB per version on Linux, against 41 MB. The tool manager must extract a zip tree, which it already does for Deno's zip. Builds marked "no auto-update" suit hash pinning, and Nusic never runs `-U`.
+- **Windows is not measured.** The README describes `yt-dlp.exe` as a "standalone x64 binary (recommended for Windows)" and `yt-dlp_win.zip` as an "Unpackaged … executable (no auto-update)". Both are PyInstaller bundles. Windows startup is a `[local]` check for 2.1.
+- **Search runs without Deno.** It ran with no JS runtime and printed no warning. yt-dlp starts Deno only to solve challenges, and it ignores a missing `deno:<path>`. Search therefore works before the user consents to installing Deno.
+- **Resolving without Deno is deprecated.** yt-dlp warns "YouTube extraction without a JS runtime has been deprecated, and some formats may be missing". With Deno it runs the bundled yt-dlp-ejs 0.9.0 under `deno run … --no-remote --no-npm --cached-only -`, with no permissions granted.
+- **The old flag is gone.** `--playlist-end`, used by the previous search command, is missing from 2026.12.12's `--help` (README: redundant, use `-I :N`).
+- **Rejected alternatives.**
+  - Resolving each candidate: 3–6 requests apiece.
+  - Calling YouTube Music's private search API from `src/main/net`: a second YouTube client to maintain, which "Update yt-dlp" cannot fix.
+  - Running both searches: twice the requests for title-only extras.
+  - Revisit if yt-dlp starts returning duration for YTM search entries.
+
+Evidence: spikes/s4/README.md.
 
 ## ADR-013 — Per-window Content Security Policy
 

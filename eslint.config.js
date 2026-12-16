@@ -33,6 +33,18 @@ const bannedSyntax = [
   },
 ];
 
+// require() and import() can reach child_process too; same exemptions as the import ban.
+const childProcessSyntax = [
+  {
+    selector: "CallExpression[callee.name='require'][arguments.0.value=/^(node:)?child_process$/]",
+    message: 'Only src/main/tools and src/main/downloads may spawn processes.',
+  },
+  {
+    selector: 'ImportExpression[source.value=/^(node:)?child_process$/]',
+    message: 'Only src/main/tools and src/main/downloads may spawn processes.',
+  },
+];
+
 const bannedImports = {
   paths: [
     {
@@ -68,7 +80,7 @@ export default tseslint.config(
       globals: { ...globals.node, ...globals.browser },
     },
     rules: {
-      'no-restricted-syntax': ['error', ...bannedSyntax],
+      'no-restricted-syntax': ['error', ...bannedSyntax, ...childProcessSyntax],
       'no-restricted-imports': ['error', bannedImports],
       'no-eval': 'error',
       'no-new-func': 'error',
@@ -94,7 +106,10 @@ export default tseslint.config(
       'scripts/**/*.{ts,mjs}',
       'tests/**/*.ts',
     ],
-    rules: { 'no-restricted-imports': ['error', { paths: bannedImports.paths.slice(2) }] },
+    rules: {
+      'no-restricted-imports': ['error', { paths: bannedImports.paths.slice(2) }],
+      'no-restricted-syntax': ['error', ...bannedSyntax],
+    },
   },
   {
     // Tool configs require default exports.

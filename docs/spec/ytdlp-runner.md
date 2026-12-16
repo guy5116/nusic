@@ -4,21 +4,26 @@ Check every flag against the pinned binary's `--help`. A contract test parses th
 
 ## 1. Invocations
 
+```ts
+const common = [ '--ignore-config', '--no-plugin-dirs', '--js-runtimes', `deno:${tools.deno}`,
+  '--cache-dir', paths.ytdlpCache, '--socket-timeout', '30' ];
+```
+
 **Resolve** (preview cards, playlist expansion, live and duration checks):
 
 ```ts
-[ '--ignore-config', '--no-plugin-dirs', '--js-runtimes', `deno:${tools.deno}`,
-  '--cache-dir', paths.ytdlpCache, '--socket-timeout', '30',
-  '--flat-playlist', '-J', '--', url ]
+[ ...common, '--flat-playlist', '-J', '--', url ]
 ```
 
-**Candidate search** (matcher and Find music; exact form set by ADR-012):
+**Candidate search** (matcher and Find music; ADR-012). Plain YouTube search: one process, one request, no JS runtime needed.
 
 ```ts
-// YouTube Music song results; fall back to `ytsearch5:<query>`
-[ ...common, '--flat-playlist', '--playlist-end', '5', '-J', '--',
-  `https://music.youtube.com/search?q=${encodeURIComponent(query)}#songs` ]
+// query: from matching.md §3 or typed in Find music; NFC, control characters removed, at most 200 characters
+[ ...common, '--extractor-args', 'youtubetab:skip=webpage',
+  '--flat-playlist', '-J', '--', `ytsearch10:${query}` ]
 ```
+
+Find music passes two targets in one process, `ytsearch10:${q} "provided to youtube by"` and `ytsearch10:${q}`, and gets one JSON line per target.
 
 **Preview clip:** as download, plus `--download-sections '*30-45'`, into the preview cache.
 
@@ -69,6 +74,11 @@ Notes:
 - If the user chose a system Node instead of Deno, pass `--no-js-runtimes --js-runtimes node:<path>`.
 - With `--split-chapters`, yt-dlp may keep the unsplit file; the pipeline deletes it. Chapter titles come from the resolve JSON, not from file names.
 - Parse stdout and stderr line by line. Sentinel prefixes (`NUSIC_PROGRESS`, `NUSIC_PP`, `NUSIC_DONE`) are unambiguous; every other line goes to the job log, redacted.
+- Do not use the YouTube Music search URL (`…/search?q=…#songs`) for candidates: yt-dlp's flat entries for it carry only `id` and `title` (ADR-012). `music.youtube.com` links are still resolved and downloaded as usual.
+- `youtubetab:skip=webpage` skips the client-config page, so a search costs one request. If searches start failing, drop it before anything else.
+- Don't use `--playlist-end`: it is a deprecated alias that is missing from `--help`. Where a limit is needed, use `-I :N`. `ytsearch10:` already caps results.
+- yt-dlp starts Deno only to solve challenges and ignores a `deno:<path>` that doesn't exist, so `common` is safe to use before Deno is installed.
+- Contract test (`test:net`): one search returns entries with `id`, `title`, `duration` and `channel`, and the hinted query returns at least one entry whose `description` starts with `Provided to YouTube by`.
 
 ## 2. Environment
 
@@ -132,5 +142,14 @@ Heuristic patterns; keep them in one module with tests built from captured outpu
 
 ## 7. Binaries
 
-- Use the official self-contained yt-dlp builds (they include the Python runtime and tagging libraries). Confirm current release asset names when implementing the tool manager.
-- The one-file build unpacks itself on every start, which adds latency to each search. Spike S4 measures it against the unpacked build; ADR-012 records which one Nusic manages.
+- Nusic manages the official **unpacked** builds (ADR-012): `yt-dlp_linux.zip`, `yt-dlp_linux_aarch64.zip`, `yt-dlp_win.zip`, `yt-dlp_win_arm64.zip` and `yt-dlp_macos.zip`. They bundle Python, the tagging libraries and yt-dlp-ejs.
+- Install:
+  - Verify the zip against the same release's `SHA2-256SUMS`.
+  - Extract it into `userData/tools/yt-dlp/<version>/`. Refuse absolute paths, `..` segments and symlink entries, and keep the executable bit.
+  - Write a SHA-256 manifest of the extracted files. Diagnostics' "verify" re-checks it.
+  - Run the executable at the archive root: `yt-dlp_linux` on Linux. Confirm the other names when implementing.
+- Not used:
+  - The one-file executables (`yt-dlp_linux`, `yt-dlp.exe`, …). They extract about 85 MiB into `TMPDIR` on every start, start about 200 ms slower, and leave the extracted files behind when their process tree is killed.
+  - `yt-dlp` (zipimport), which needs a system Python.
+- Never run `yt-dlp -U`. The unpacked builds don't self-update, and the tool manager owns updates.
+- Size: about 96 MB per Linux version on disk. Two versions are kept for rollback.

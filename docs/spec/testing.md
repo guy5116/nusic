@@ -35,7 +35,7 @@ Every exit criterion in a phase file starts with one label.
 
 - Render DSP paths (EQ, limiter, normalization, crossfade curves, gapless scheduling) through an `OfflineAudioContext` and assert on the samples.
 - For the live engine, an analyser or worklet tap reports levels and timing to the test.
-- "No audible gap" is asserted as: a continuous sine split across two files shows no discontinuity above a threshold and a boundary gap under 5 ms.
+- "No audible gap" is asserted as: a continuous sine split across two files shows, at the seam, a shift under 5 ms and no residual above 10% of the amplitude. Both are found by least-squares fitting the sine's phase on each side of the seam (method: `spikes/s2/page/analysis.mjs`).
 - Listening quality itself is `[manual]`.
 
 ## 5. Fixtures
@@ -44,7 +44,7 @@ All generated; nothing copyrighted is committed.
 
 | Fixture | Made by | Contents |
 |---|---|---|
-| Audio set | `npm run gen:fixtures` | Short sine and noise clips in MP3 (CBR, VBR with and without a Xing header), M4A, Opus, Ogg Vorbis, FLAC, WAV, with tags and embedded art; a sine split across two files for gapless tests |
+| Audio set | `npm run gen:fixtures` | Short sine and noise clips in MP3 (CBR, VBR with and without a Xing header), M4A, Opus, Ogg Vorbis, FLAC, WAV, with tags and embedded art; data Nusic never writes, for preservation tests (TXXX, PRIV, an experimental ID3 frame, an iTunes freeform atom, a FLAC APPLICATION block, a custom Vorbis comment); an M4A with `moov` before `mdat`; an ID3v2.3 MP3; a sine split across two files for gapless tests |
 | Library | `npm run gen:library -- --tracks N` | N tiny tagged files with realistic variety: multi-disc albums, compilations, featured artists, non-Latin titles (CJK, Cyrillic, Arabic), missing tags, duplicate titles. CI uses 2,000; local perf runs use 20,000 and 50,000 |
 | Hostile inputs | `npm run gen:fixtures` | Titles and tags with path traversal, reserved names, HTML, 300+ characters, RTL overrides; oversized and corrupt cover images; a playlist file disguised as audio; a zip-slip theme pack; a theme that tries to hide a security prompt; injection URLs; malicious deep links; M3U files pointing outside the library |
 | Fake tools | `tests/fixtures/fake-tools/` | Scripts that replay captured yt-dlp and ffmpeg output for each success and error path |
@@ -76,6 +76,6 @@ Reference machine: a 6–8-core desktop CPU with an SSD. Record measurements in 
 | Scan pass 1 (tags only, SSD) | ≥ 300 files/s; the 2,000-track CI fixture in ≤ 10 s including process start |
 | Idle CPU while playing, no visualizer | < 2% of one core |
 | Memory, all processes, 20,000-track library, element playback | < 450 MB |
-| Decoded gapless buffers | Budgeted separately; ≤ 300 MB by default (a setting) |
-| Click → audio, element deck | < 150 ms |
-| Click → audio at the start of a gapless run | Per ADR-008; target ≤ 700 ms worst case |
+| Decoded gapless buffers | Current + next track only; ≤ 300 MB by default (a setting; ADR-008) |
+| Click → audio, element deck | < 150 ms from the command to the first frame rendered by the graph (worklet tap). Record `ctx.outputLatency` separately: device latency is outside Nusic's control (PipeWire's Pulse server reports 230–260 ms) |
+| Click → audio at the start of a gapless run | Same as the element deck; the click never waits for a decode (ADR-008) |

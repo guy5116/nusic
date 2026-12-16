@@ -6,9 +6,9 @@ Read with: architecture.md §7, data-model.md, security.md §8, ADR-008 and ADR-
 
 ## 4.1 Engine v2: gapless and crossfade
 
-- Implement the gapless strategy chosen in ADR-008. Fixed rules regardless of strategy (architecture.md §7): both sides of a gapless boundary are scheduled on the audio clock; decoded buffers respect the memory cap; over the cap, fall back to a short crossfade handoff.
+- Implement ADR-008: element first, background `decodeAudioData` of the current and next track, cross-correlation-aligned element → buffer handoff mid-track, then buffer → buffer boundaries scheduled on the audio clock. Decoded buffers respect the memory cap (current + next only); over the cap, fall back to a short crossfade.
 - A **gapless run** is consecutive tracks of the same album in order (setting: always attempt).
-- Trim encoder delay and padding from LAME/iTunSMPB information only if spike S2 showed Chromium does not already do it.
+- Do not trim encoder delay or padding: `decodeAudioData` already does it for MP3 (Xing/LAME), MP4 (edit list), Opus and Vorbis (ADR-008).
 - **Crossfade** 0–12 s, equal-power. Album-aware: off between consecutive tracks of one album.
 - **Skip silence** at track boundaries uses the analyzer's offsets at playback time only; files are untouched.
 - OS media controls keep working during buffer playback (ADR-007).
@@ -24,7 +24,7 @@ Read with: architecture.md §7, data-model.md, security.md §8, ADR-008 and ADR-
 
 - 10-band graphic EQ (31 Hz–16 kHz) with presets; a parametric mode; AutoEQ `ParametricEQ.txt` import.
 - Auto-preamp = −(largest positive band gain). The safety limiter stays on.
-- Output device picker using the permission allowlist from ADR-011.
+- Output device picker. The engine lists `audiooutput` devices (the `speaker-selection` check from ADR-011 gives labels) and switches with `setSinkId`. It creates contexts with `new AudioContext({ sinkId })` and never issues a no-op `setSinkId('')` before a real id: on Chromium 156 that sequence reported the new id but played silence. Device profiles key on the device id, which is stable per profile, and fall back to the label.
 - Per-device profiles (`device_profiles`): EQ preset and volume cap switch when the selected or default device changes. Device identity on Linux can be coarse; if two devices can't be told apart, fall back to manual switching and say so.
 - Balance and mono downmix.
 
@@ -44,7 +44,7 @@ Read with: architecture.md §7, data-model.md, security.md §8, ADR-008 and ADR-
 ## 4.6 Metadata editor and auto-tag
 
 - Single and bulk edits with a diff preview, "apply to whole album", case fixer, tags from filename, filename from tags.
-- Writes go through `TagWriter`: atomic, preserving frames Nusic doesn't understand, recorded in the undo log with the previous tag block.
+- Writes go through `TagWriter` (ADR-009). They are atomic, preserve frames Nusic doesn't understand, and keep an existing ID3v2 tag's version. Each write goes into the undo log with a snapshot of the previous tags.
 - Editing tags on watched-root files is an explicit action and says which files will change.
 - **Auto-tag** (opt-in): MusicBrainz lookup; AcoustID fingerprints through fpcalc for unknown files. Always proposed as a diff. Release choice follows the rule in phase-2-downloads.md §2.4.
 
@@ -74,12 +74,16 @@ Each check produces a list and a previewed, undoable batch fix:
 
 ## Exit criteria
 
-- [ ] `[auto]` A generated continuous sine split across two files plays through a gapless boundary with a measured gap under 5 ms (rendered through an `OfflineAudioContext` or an analyser tap; testing.md §4).
+- [ ] `[auto]` A generated continuous sine split across two files plays through a gapless boundary with a measured gap under 5 ms for WAV, FLAC, MP3 (Xing/LAME), M4A (edit list), Ogg Vorbis and Opus, rendered through an `OfflineAudioContext` at 44.1 and 48 kHz (phase fit on both sides of the seam; testing.md §4).
+- [ ] `[auto]` In the e2e flavor, the element → buffer handoff on a noise fixture lands within ±1 frame of the element's position, measured on the worklet tap.
+- [ ] `[auto]` A play command at the start of a gapless run never waits on `decodeAudioData`: click → audio matches the element deck's budget (testing.md §8).
 - [ ] `[auto]` A +12 dB EQ boost never clips at the output (auto-preamp plus limiter, measured).
 - [ ] `[auto]` Decoded-buffer memory stays under the cap across a 20-track album run.
 - [ ] `[auto]` One analysis pass yields loudness, silence offsets and peaks; a hostile playlist-as-audio fixture is rejected before ffmpeg runs.
 - [ ] `[auto]` Smart playlists update when play counts change; rule compilation is parameterized (injection fixture).
-- [ ] `[auto]` A forced kill during a tag write never corrupts the file (fault injection); undo restores the previous tags byte-for-byte.
+- [ ] `[auto]` A forced kill during a tag write never corrupts the file (fault injection); undo restores every previous tag value and picture exactly, leaves frames Nusic never wrote untouched, and leaves the audio packets unchanged (padding and text encodings may differ).
 - [ ] `[auto]` Speed ≠ 1× switches to the element deck and back without losing position.
+- [ ] `[auto]` In the engine, `enumerateDevices()` returns labeled `audiooutput` entries and no labeled `audioinput`, and `getUserMedia({ audio: true })` rejects with `NotAllowedError`.
 - [ ] `[local]` Analysis of the 20,000-track fixture runs in the background without breaking the idle-CPU budget for playback; throughput recorded.
 - [ ] `[manual]` Listening check: no audible gap on a real gapless album; crossfade and normalization sound right; device switching applies the right EQ.
+- [ ] `[manual]` Windows: the output picker lists devices by name and switching moves playback.

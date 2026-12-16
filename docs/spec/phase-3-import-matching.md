@@ -25,7 +25,7 @@ Implement matching.md in full: normalization, queries (ISRC first), candidate fe
 
 ## 3.3 Review queue
 
-- Source and candidates side by side with the score breakdown ("duration +2 s ✓", "song result ✓", "bracket says live ✗").
+- Source and candidates side by side with the score breakdown ("duration +2 s ✓", "art track ✓", "bracket says live ✗").
 - Keyboard flow: 1–5 pick, S skip, N next, Enter accept, P preview.
 - Preview plays 15 seconds through the preview deck (fetched with `--download-sections` into a temporary cache).
 - **Local adaptive trust:** accept and reject decisions update `channel_trust`; channels the user keeps rejecting lose score. Nothing leaves the machine.

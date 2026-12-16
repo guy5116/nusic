@@ -8,7 +8,7 @@ Nothing here is required. Each item needs an ADR before work starts, and each mu
 | Auto-DJ | BPM-aware crossfades, harmonic (Camelot) ordering, energy curves. Depends on BPM and key |
 | Local radio | "More like this" from co-listening history, tags and audio features. No cloud |
 | Mood map | A 2D scatter of the library that you can paint a playlist on |
-| Streaming decode engine | WebCodecs + AudioWorklet: true streaming gapless with constant memory. Skip if ADR-008 already chose it |
+| Streaming decode engine | WebCodecs + AudioWorklet: true streaming gapless with constant memory, which removes the decoded-buffer cap for long tracks. ADR-008 did not choose it. It needs Nusic's own demuxers (MP4, Ogg, FLAC), its own delay and padding trim (`AudioDecoder` trims nothing), an in-worklet resampler and seeking per format |
 | Tool sandbox on Linux | Run yt-dlp and ffmpeg under bubblewrap: network allowed, filesystem limited to staging and tools |
 | "Send to Nusic" browser extension | Uses the `nusic://` deep link, so it inherits the confirmation sheet |
 | Export playlists to a service | Write a local playlist back to Spotify or YouTube Music. Needs write scopes and a clear consent screen |

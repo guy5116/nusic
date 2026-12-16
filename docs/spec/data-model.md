@@ -56,8 +56,8 @@ waveforms(track_id PK → tracks ON DELETE CASCADE, peaks BLOB, version)
 Rules:
 
 - **Album identity.** `identity_key` = normalized album artist (or `various artists` when `is_compilation`, or the primary track artist when no album artist tag exists) + normalized album title + `mb_release_group_id` when known. Users can split or merge albums; overrides are stored in `album_overrides(track_id, album_id)` and win over the computed key.
-- **Artists.** Split `feat.`, `ft.`, `&`, `,` and `;` in artist tags into `track_artists` rows, honoring a small exceptions list for names that contain those characters (maintained in `src/main/library/artist-exceptions.ts`). The first artist is `primary`.
-- **`audio_hash`** covers audio frames only (skip ID3v2, ID3v1, APE and Vorbis comment blocks), so a tag edit does not change it. It is used for exact-duplicate detection and to recognize moved files.
+- **Artists.** Split `feat.`, `ft.`, `&`, `,` and `;` in artist tags into `track_artists` rows, honoring a small exceptions list for names that contain those characters (maintained in `src/main/library/artist-exceptions.ts`). The first artist is `primary`. For ID3v2.3, split the raw `TPE1` text, not music-metadata's `artists`. music-metadata splits on `/`, which breaks names like AC/DC.
+- **`audio_hash`** covers audio frames only (skip ID3v2, ID3v1, APE and Vorbis comment blocks), so a tag edit does not change it. It is used for exact-duplicate detection and to recognize moved files. For Ogg, hash packets, not pages: a longer comment header renumbers every page. For MP4, hash the `mdat` payload: a tag write can move it.
 - **Loudness.** If ReplayGain tags exist, store them. Otherwise the analyzer fills `lufs` and `true_peak`. Playback gain = target LUFS − measured LUFS, where measured = −18 − `rg_track_gain` when only ReplayGain is known.
 - **Missing files** get `missing_since`; rows are removed only when the user confirms.
 
@@ -146,7 +146,7 @@ album_overrides(track_id PK → tracks ON DELETE CASCADE, album_id → albums)
 
 | Kind | Payload | Undo does |
 |---|---|---|
-| `tag_edit` | track IDs + reference to the previous tag block bytes saved under `userData/undo/` | Rewrites the old tags atomically |
+| `tag_edit` | track IDs + reference to a snapshot of the previous tag values (property map and pictures) saved under `userData/undo/` | Rewrites the old tags atomically |
 | `file_move` | old and new relative paths | Moves files back |
 | `playlist_edit` | snapshot ID | Restores the snapshot |
 | `library_remove` | full row JSON | Reinserts rows and un-ghosts playlist items |
