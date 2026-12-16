@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import {
   chmodSync,
   copyFileSync,
@@ -64,7 +65,9 @@ describe('walk', () => {
         if (entry) expect((await readFile(entry)).error).toBe('folder_unreadable');
         const messages: ScannerMessage[] = [];
         const known: [string, number, number][] = [['Private', 0, 0]];
-        await runJob({ t: 'scan', root, known, isolate: [] }, (m) => messages.push(m));
+        await runJob({ t: 'scan', root, known, isolate: [], art: [], covers: [] }, (m) =>
+          messages.push(m),
+        );
         expect(messages[0]).toMatchObject({ t: 'walked', vanished: [], toParse: 0 });
       } finally {
         chmodSync(join(root, 'Private'), 0o755);
@@ -83,7 +86,7 @@ describe('runJob', () => {
     for (let i = 0; i < 1234; i++) writeFileSync(join(root, `${String(i)}.mp3`), 'not audio');
     const messages: ScannerMessage[] = [];
     // Clone like postMessage does, so later mutation cannot hide a lost record.
-    await runJob({ t: 'scan', root, known: [], isolate: [] }, (m) =>
+    await runJob({ t: 'scan', root, known: [], isolate: [], art: [], covers: [] }, (m) =>
       messages.push(structuredClone(m)),
     );
     const rels = messages.flatMap((m) =>
@@ -177,5 +180,108 @@ describe('magic bytes', () => {
     const r = await readFile({ rel: 'acdc.mp3', abs: f, size: 1, mtimeMs: 1 });
     expect(r.tags?.artist).toBe('AC/DC');
     expect(r.tags?.artists.length ?? 0).toBeLessThanOrEqual(1);
+  });
+});
+
+describe('pass 2: covers', () => {
+  const frames = readFileSync(join(audio, 'gapless-1.mp3'));
+  const png = readFileSync(join(audio, 'cover.png'));
+  const jpg = readFileSync(join(audio, 'cover.jpg'));
+  const sha = (b: Uint8Array): string => createHash('sha256').update(b).digest('hex');
+  const song = (cover?: Buffer): Buffer =>
+    Buffer.concat([
+      id3v24({ title: 't', ...(cover ? { cover: { mime: 'image/png', data: cover } } : {}) }),
+      frames,
+    ]);
+  interface Rec {
+    rel: string;
+    art: string;
+    hash: string | null;
+  }
+
+  async function run(root: string, prev: ScannerMessage[] = [], art?: [string, string | null][]) {
+    const messages: ScannerMessage[] = [];
+    const before = prev.flatMap((m) => (m.t === 'covers' ? (m.records as Rec[]) : []));
+    const known = (await walk(root)).map((e): [string, number, number] => [
+      e.rel,
+      e.size,
+      e.mtimeMs,
+    ]);
+    await runJob(
+      {
+        t: 'scan',
+        root,
+        known: prev.length ? known : [],
+        isolate: [],
+        art: art ?? before.map((r): [string, string | null] => [r.rel, r.art]),
+        covers: prev.flatMap((m) =>
+          m.t === 'covers' ? (m.images as { hash: string }[]).map((i) => i.hash) : [],
+        ),
+      },
+      (m) => messages.push(structuredClone(m)),
+    );
+    const covers = messages.filter((m) => m.t === 'covers');
+    return {
+      messages,
+      records: Object.fromEntries(
+        covers.flatMap((m) => (m.records as Rec[]).map((r) => [r.rel, r])),
+      ),
+      images: covers.flatMap((m) => m.images as { hash: string; bytes: Uint8Array }[]),
+    };
+  }
+
+  function library(): string {
+    const root = mkdtempSync(join(tmpdir(), 'nusic-covers-'));
+    for (const d of ['A', 'B', 'C', 'D']) mkdirSync(join(root, d));
+    writeFileSync(join(root, 'A/01.mp3'), song(png));
+    writeFileSync(join(root, 'A/02.mp3'), song(png));
+    writeFileSync(join(root, 'A/folder.jpg'), jpg); // embedded art wins
+    writeFileSync(join(root, 'B/01.mp3'), song());
+    writeFileSync(join(root, 'B/front.png'), png);
+    writeFileSync(join(root, 'B/Cover.JPG'), jpg); // cover before folder before front
+    writeFileSync(join(root, 'C/01.mp3'), song());
+    const huge = Buffer.alloc(20 * 1024 * 1024 + 1);
+    png.copy(huge);
+    writeFileSync(join(root, 'C/cover.png'), huge); // over the limit: skipped
+    writeFileSync(join(root, 'C/folder.gif'), 'not an image');
+    writeFileSync(join(root, 'D/01.mp3'), song());
+    return root;
+  }
+
+  it('takes covers from tags first, then the best folder image, and sends each image once', async () => {
+    const root = library();
+    const { messages, records, images } = await run(root);
+    const dirArt = expect.stringMatching(/^dir:[0-9a-f]{16}$/) as string;
+    expect(records).toEqual({
+      'A/01.mp3': { rel: 'A/01.mp3', art: 'tag', hash: sha(png) },
+      'A/02.mp3': { rel: 'A/02.mp3', art: 'tag', hash: sha(png) },
+      'B/01.mp3': { rel: 'B/01.mp3', art: dirArt, hash: sha(jpg) },
+      'C/01.mp3': { rel: 'C/01.mp3', art: dirArt, hash: null },
+      'D/01.mp3': { rel: 'D/01.mp3', art: 'dir:', hash: null },
+    });
+    // The original bytes, untouched, once per hash.
+    expect(images.map((i) => i.hash).sort()).toEqual([sha(png), sha(jpg)].sort());
+    for (const i of images) expect(sha(i.bytes)).toBe(i.hash);
+    // Folder images are not tracks, and pass 2 announces each file for crash attribution.
+    expect(messages.find((m) => m.t === 'walked')).toMatchObject({ total: 5 });
+    expect(messages.filter((m) => m.t === 'file' && m.pass === 2)).toHaveLength(5);
+    expect(messages.at(-1)?.t).toBe('done');
+  });
+
+  it('looks again only at tracks never looked at, or whose folder images changed', async () => {
+    const root = library();
+    const first = await run(root);
+    expect((await run(root, first.messages)).records).toEqual({});
+
+    // A new folder image for D; A/02 lost its state (say, an older database).
+    writeFileSync(join(root, 'D/folder.jpg'), jpg);
+    const art = Object.values(first.records).map((r): [string, string | null] => [
+      r.rel,
+      r.rel === 'A/02.mp3' ? null : r.art,
+    ]);
+    const again = await run(root, first.messages, art);
+    expect(Object.keys(again.records).sort()).toEqual(['A/02.mp3', 'D/01.mp3']);
+    expect(again.records['D/01.mp3']).toMatchObject({ hash: sha(jpg) });
+    expect(again.images).toEqual([]); // main has both already
   });
 });
