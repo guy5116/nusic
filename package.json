@@ -17,6 +17,10 @@
   "devDependencies": {
     "@electron/fuses": "^2.1.3",
     "@eslint/js": "^10.0.1",
+    "@fontsource-variable/fraunces": "^5.3.2",
+    "@fontsource-variable/instrument-sans": "^5.3.1",
+    "@fontsource-variable/jetbrains-mono": "^5.3.1",
+    "@phosphor-icons/react": "^2.1.10",
     "@playwright/test": "^1.66.0",
     "@testing-library/dom": "^10.4.2",
     "@testing-library/react": "^16.3.3",
@@ -35,6 +39,7 @@
     "jsdom": "^31.3.0",
     "prettier": "^3.10.3",
     "react": "^19.3.1",
+    "react-aria-components": "^1.23.0",
     "react-dom": "^19.3.1",
     "stylelint": "^18.2.0",
     "stylelint-config-standard": "^41.1.0",

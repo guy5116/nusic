@@ -27,14 +27,26 @@
   --space-unit: 4px;
   --density: 1;
 
+  /* Layout */
+  --titlebar-height: 40px;
+  --sidebar-width: 232px;
+  --panel-width: 320px;
+  --bar-height: 84px;
+  --bar-art-size: 56px;
+
+  /* Texture: film grain on the base layer */
+  --grain-opacity: 0.05;
+
   /* Type */
   --font-ui:
-    'Instrument Sans', 'Noto Sans CJK JP', 'Noto Sans CJK KR', 'Noto Sans CJK SC',
-    'Noto Sans Arabic', system-ui, sans-serif;
+    'Instrument Sans Variable', 'Instrument Sans', 'Noto Sans CJK JP', 'Noto Sans CJK KR',
+    'Noto Sans CJK SC', 'Noto Sans Arabic', system-ui, sans-serif;
   --font-display:
-    'Fraunces', 'Noto Serif CJK JP', 'Noto Sans CJK KR', 'Noto Sans CJK SC', 'Noto Sans Arabic',
-    Georgia, serif;
-  --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+    'Fraunces Variable', 'Fraunces', 'Noto Serif CJK JP', 'Noto Sans CJK KR', 'Noto Sans CJK SC',
+    'Noto Sans Arabic', Georgia, serif;
+  --font-mono:
+    'JetBrains Mono Variable', 'JetBrains Mono', 'Noto Sans CJK JP', 'Noto Sans CJK KR',
+    'Noto Sans CJK SC', 'Noto Sans Arabic', ui-monospace, monospace;
 
   /* Motion */
   --dur-fast: 120ms;

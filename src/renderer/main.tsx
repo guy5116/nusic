@@ -1,3 +1,6 @@
+import '@fontsource-variable/instrument-sans';
+import '@fontsource-variable/fraunces/opsz.css';
+import '@fontsource-variable/jetbrains-mono';
 import './theme/tokens.css';
 import './theme/global.css';
 import './commands';

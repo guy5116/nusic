@@ -1,0 +1,146 @@
+// React Aria Components with token-based styles (phase-0 §0.4). Thin wrappers only: behavior,
+// focus and keyboard handling come from React Aria; looks come from controls.module.css.
+import type { ReactNode } from 'react';
+import {
+  Button as AriaButton,
+  Dialog as AriaDialog,
+  Heading,
+  ListBox,
+  ListBoxItem,
+  Menu,
+  MenuItem as AriaMenuItem,
+  MenuTrigger,
+  Modal,
+  ModalOverlay,
+  Popover,
+  Slider as AriaSlider,
+  SliderThumb,
+  SliderTrack,
+  ToggleButton as AriaToggleButton,
+  type ButtonProps,
+  type Key,
+  type ListBoxItemProps,
+  type ListBoxProps,
+  type MenuItemProps,
+  type SliderProps,
+  type ToggleButtonProps,
+} from 'react-aria-components';
+import styles from './controls.module.css';
+
+/** Class names joined; a missing module class is a typo, so fail loudly in dev. */
+function cls(...names: string[]): string {
+  return names
+    .map((n) => {
+      const c = styles[n];
+      if (c === undefined) throw new Error(`controls.module.css has no .${n}`);
+      return c;
+    })
+    .join(' ');
+}
+
+type Variant = 'primary' | 'quiet' | 'icon';
+
+export function Button({
+  variant = 'quiet',
+  ...props
+}: Omit<ButtonProps, 'className'> & { variant?: Variant }): React.JSX.Element {
+  return <AriaButton {...props} className={cls('button', variant)} />;
+}
+
+export function ToggleButton(props: Omit<ToggleButtonProps, 'className'>): React.JSX.Element {
+  return <AriaToggleButton {...props} className={cls('button', 'icon')} />;
+}
+
+export function Slider(
+  props: Omit<SliderProps<number>, 'className' | 'children'> & { 'aria-label': string },
+): React.JSX.Element {
+  return (
+    <AriaSlider {...props} className={cls('slider')}>
+      <SliderTrack className={cls('track')}>
+        {({ state }) => (
+          <>
+            <div
+              className={cls('fill')}
+              style={{ width: `${String(state.getThumbPercent(0) * 100)}%` }}
+            />
+            <SliderThumb className={cls('thumb')} />
+          </>
+        )}
+      </SliderTrack>
+    </AriaSlider>
+  );
+}
+
+export function MenuButton({
+  label,
+  icon,
+  onAction,
+  children,
+}: {
+  label: string;
+  icon: ReactNode;
+  onAction: (key: Key) => void;
+  children: ReactNode;
+}): React.JSX.Element {
+  return (
+    <MenuTrigger>
+      <Button variant="icon" aria-label={label}>
+        {icon}
+      </Button>
+      <Popover className={cls('popover')} placement="bottom start" offset={6}>
+        <Menu className={cls('menu')} onAction={onAction}>
+          {children}
+        </Menu>
+      </Popover>
+    </MenuTrigger>
+  );
+}
+
+export function MenuItem(props: Omit<MenuItemProps, 'className'>): React.JSX.Element {
+  return <AriaMenuItem {...props} className={cls('menuItem')} />;
+}
+
+export function Dialog({
+  isOpen,
+  onClose,
+  title,
+  ui,
+  children,
+}: {
+  isOpen: boolean;
+  onClose: () => void;
+  title: string;
+  /** data-ui name of the dialog, part of the theming API. */
+  ui: string;
+  children: ReactNode;
+}): React.JSX.Element {
+  return (
+    <ModalOverlay
+      isOpen={isOpen}
+      onOpenChange={(open) => {
+        if (!open) onClose();
+      }}
+      isDismissable
+      className={cls('overlay')}
+    >
+      <Modal className={cls('modal')}>
+        <AriaDialog className={cls('dialog')} data-ui={ui}>
+          <Heading slot="title" className={cls('dialogTitle')}>
+            {title}
+          </Heading>
+          {children}
+        </AriaDialog>
+      </Modal>
+    </ModalOverlay>
+  );
+}
+
+export function List<T extends object>(
+  props: Omit<ListBoxProps<T>, 'className'>,
+): React.JSX.Element {
+  return <ListBox {...props} className={cls('list')} />;
+}
+
+export function ListItem(props: Omit<ListBoxItemProps, 'className'>): React.JSX.Element {
+  return <ListBoxItem {...props} className={cls('listItem')} />;
+}
