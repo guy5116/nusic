@@ -5,6 +5,8 @@ import { constants, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { fakeTree, testFfmpegDir } from '../../../tests/fixtures/fake-tools/install';
+import { fixesFor } from '../../shared/downloads';
+import { hasKey } from '../../shared/i18n';
 import { toolEnv } from '../tools/env';
 import { downloadUrl, resolveUrl, runTool, TIMEOUTS, type Timeouts } from './runner';
 import { downloadArgs, resolveArgs } from './ytdlp';
@@ -198,6 +200,54 @@ describe('downloads runner (fake yt-dlp)', () => {
       for (const pid of pids) expect(alive(pid)).toBe(false);
     });
   });
+});
+
+/**
+ * Every row of ytdlp-runner.md §6, replayed by the fake yt-dlp from its scenario (captured where
+ * the failure can be made without a real site, else transcribed from yt-dlp's source) through the
+ * runner, as a job would meet it; TIMEOUT is the stall test above.
+ */
+describe('ytdlp-runner.md §6, row by row', () => {
+  const rows: [scenario: string, code: string][] = [
+    ['botcheck', 'YT_BOT_CHECK'],
+    ['ratelimit', 'RATE_LIMITED'],
+    ['sessionlimit', 'RATE_LIMITED'],
+    ['jsruntime', 'JS_RUNTIME'],
+    ['potoken', 'PO_TOKEN'],
+    ['forbidden', 'HTTP_403'],
+    ['noformat', 'NO_FORMAT'],
+    ['unavailable', 'UNAVAILABLE'], // a resolve, below
+    ['geo', 'GEO_BLOCKED'],
+    ['agegate', 'AGE_GATE'],
+    ['members', 'MEMBERS_ONLY'],
+    ['upcoming', 'LIVE'],
+    ['toolarge', 'TOO_LARGE'],
+    ['offline', 'OFFLINE'],
+    ['noffmpeg', 'FFMPEG_MISSING'],
+    ['diskfull', 'DISK_FULL'],
+  ];
+  it.each(rows)(
+    'nusic-%s → %s, with a message, a fix and no tool output',
+    async (scenario, code) => {
+      const s = setup();
+      const url = `https://archive.org/details/nusic-${scenario}`;
+      const r =
+        scenario === 'unavailable'
+          ? await resolveUrl(s.exe, s.args(url).resolve, s.ctx)
+          : await downloadUrl(
+              s.exe,
+              s.args(url).download,
+              { ...s.ctx, durationS: 30, onStage: () => undefined },
+              quick,
+            );
+      expect(r.ok).toBe(false);
+      if (r.ok) return;
+      expect(r.error.code).toBe(code);
+      expect(r.error.detail).toBeUndefined();
+      expect(hasKey(r.error.messageKey)).toBe(true);
+      expect(fixesFor(code)).not.toEqual([]);
+    },
+  );
 });
 
 it('runs background work at the lowest CPU priority', async () => {

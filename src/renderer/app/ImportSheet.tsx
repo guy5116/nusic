@@ -2,8 +2,9 @@ import { MusicNotesIcon, XIcon } from '@phosphor-icons/react';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'wouter';
+import { fromTool } from '../../shared/downloads';
 import { t } from '../../shared/i18n';
-import { MAX_LINKS, type ChosenOptions, type Preview } from '../../shared/import';
+import { MAX_LINKS, siteOf, type ChosenOptions, type Preview } from '../../shared/import';
 import { PLAYLIST_NAME_MAX } from '../../shared/library';
 import { parseTemplate, previewPath, templateFor, type TrackInfo } from '../../shared/naming';
 import { useNewestJob } from '../stores/downloads';
@@ -29,7 +30,7 @@ import {
   TextAreaField,
   TextField,
 } from '../ui/controls';
-import { JobRow } from '../views/Downloads';
+import { Details, FixButtons, FixHint, JobRow } from '../views/Downloads';
 import { formatTime } from './NowPlayingBar';
 import styles from './ImportSheet.module.css';
 
@@ -183,6 +184,7 @@ function ImportBody({ close }: { close: () => void }): React.JSX.Element {
                   if (sendsAway(code)) close();
                 });
               }}
+              onAway={close}
             />
           ))}
         </ul>
@@ -408,7 +410,16 @@ function PlaylistChoice({
   );
 }
 
-function ImportCard({ card, onLookUp }: { card: Card; onLookUp: () => void }): React.JSX.Element {
+function ImportCard({
+  card,
+  onLookUp,
+  onAway,
+}: {
+  card: Card;
+  onLookUp: () => void;
+  /** A fix opened another view: the sheet gets out of the way. */
+  onAway: () => void;
+}): React.JSX.Element {
   const p = card.preview;
   const meta = p
     ? [
@@ -444,9 +455,31 @@ function ImportCard({ card, onLookUp }: { card: Card; onLookUp: () => void }): R
         )}
         {card.state === 'looking' && <p className={styles.hint}>{t('import.card.looking')}</p>}
         {card.state === 'failed' && (
-          <p className={styles.error} role="alert" data-ui="import-refused">
-            {t(card.error ?? 'error.internal')}
-          </p>
+          <>
+            <p className={styles.error} role="alert" data-ui="import-refused">
+              {t(card.error?.messageKey ?? 'error.internal')}
+            </p>
+            {card.error && (
+              <>
+                <FixHint
+                  code={card.error.code}
+                  source={siteOf(card.link)}
+                  card
+                  className={styles.hint}
+                />
+                <div className={styles.fixes} data-ui="import-fixes">
+                  <FixButtons
+                    code={card.error.code}
+                    retry={onLookUp}
+                    retryKey="import.card.lookAgain"
+                    away={onAway}
+                  />
+                  {/* yt-dlp ran, or would have: its output and the debug report (§2.7). */}
+                  {fromTool(card.error.code) && <Details of={{ link: card.link }} />}
+                </div>
+              </>
+            )}
+          </>
         )}
         {p && p.skipped > 0 && (
           <p className={styles.hint}>{t('import.card.skipped', { count: p.skipped })}</p>

@@ -22,7 +22,13 @@ import { SCHEME_MEDIA } from '../../shared/constants';
 import { COVER_MAX_BYTES, imageMime, type ArtResult } from '../../shared/covers';
 import { CANDIDATES_MAX, watchUrl, type Candidate, type FindResults } from '../../shared/find';
 import { t } from '../../shared/i18n';
-import type { ChosenOptions, Preview, PreviewEntry } from '../../shared/import';
+import {
+  MAX_LINKS,
+  siteOf,
+  type ChosenOptions,
+  type Preview,
+  type PreviewEntry,
+} from '../../shared/import';
 import { pathFor, templateFor } from '../../shared/naming';
 import { tagText } from '../../shared/sanitize';
 import type { EventPayload } from '../../shared/ipc/contract';
@@ -45,9 +51,18 @@ import { logger, redact } from '../util/logger';
 import { bucketOf, burstOf, HOUR, RateBudget, SPACING } from './budget';
 import { cleanQuery, clipSection, findQueries, rank, searchArgs, splitPages } from './candidates';
 import { fileInto } from './filing';
-import { forUi, JobStore, ulid, type JobChoices, type JobPatch, type JobRecord } from './jobs';
+import {
+  forUi,
+  JobStore,
+  ulid,
+  type JobChoices,
+  type JobLog,
+  type JobPatch,
+  type JobRecord,
+} from './jobs';
 import { trackInfo, type TrackInfo } from './metadata';
 import { createMusicBrainz } from './musicbrainz';
+import { debugReport, type AppAbout } from './report';
 import { downloadUrl, resolveUrl, searchUrls, TIMEOUTS, type Timeouts } from './runner';
 import { Scheduler, type JobContext } from './scheduler';
 import { createThumbs } from './thumbs';
@@ -116,15 +131,25 @@ export interface DownloadsDeps {
    * sheet, so downloading one of these first asks in a native dialog (security.md §7).
    */
   outside: Set<string>;
+  /** The app's versions, for the debug report. */
+  about: () => AppAbout;
+  /** Puts the debug report on the clipboard (main's; the renderer never sees the text). */
+  copy: (text: string) => Promise<void>;
   lookup?: Lookup;
   timeouts?: Timeouts;
   /** Test builds only: the spacing between job starts against one site (ADR-114). */
   spacing?: { minMs: number; maxMs: number };
 }
 
+/** What a failed look-up left for its card's "Details" and debug report (ADR-148). */
+interface Trace extends JobLog {
+  code: string | null;
+}
+
 export interface Downloads {
   list(): { jobs: DownloadJob[]; queue: QueueState };
-  log(id: string): string[];
+  /** A job's log lines, or a failed look-up's by its link: what "Details" shows, redacted. */
+  log(of: { id: string } | { link: string }): string[];
   /** A setting changed: pause, offline mode, pacing or concurrency. */
   settingChanged(id: string): void;
   /** At quit: running jobs are killed with their process trees and resume at the next launch. */
@@ -176,6 +201,16 @@ const AUDIO = new Set(['.mp3', '.m4a', '.opus', '.ogg', '.flac', '.wav']);
 const IMAGE = new Set(['.jpg', '.jpeg', '.png', '.webp']);
 /** A chapter's file: `<id>.<section number, 3 digits>.<ext>` (ytdlp-runner.md §1). */
 const CHAPTER_FILE = /\.(\d{3})\.[a-z0-9]+$/i;
+
+/** A line of tool output for a job's or a look-up's log: redacted, cut short, the last kept. */
+function keepLine(lines: string[], line: string): void {
+  lines.push(redact(line).slice(0, 500));
+  if (lines.length > LOG_KEPT) lines.shift();
+}
+/** A yt-dlp run as the debug report shows it, redacted before it is kept (ADR-148). */
+const command = (args: readonly string[]): string[] => ['yt-dlp', ...args].map(redact);
+/** Failed look-ups kept for their cards' Details: the import sheet's limit, twice over. */
+const TRACES_KEPT = 2 * MAX_LINKS;
 
 /**
  * The audio files and the thumbnail yt-dlp left in staging. Its own printed paths are never used
@@ -312,9 +347,11 @@ export function createDownloads(deps: DownloadsDeps): Downloads {
       queued.set(b, (queued.get(b) ?? 0) + 1);
       retryAt.set(b, Math.max(retryAt.get(b) ?? 0, j.nextAttemptAt));
     }
+    // A paused site is listed with nothing queued too: a look-up card says when to try again.
     const buckets = new Set([
       ...queued.keys(),
       ...[...live.values()].map((j) => bucketOf(j.source)),
+      ...budget.paused(),
     ]);
     const perS = (hourly - burstOf(hourly)) / 3600;
     return {
@@ -445,6 +482,7 @@ export function createDownloads(deps: DownloadsDeps): Downloads {
     if (!SLOW_DOWN.has(e.code)) return;
     budget.backoff(bucketOf(source));
     interrupt(bucketOf(source));
+    if (!stopped) deps.publishQueue(queueState()); // when it resumes, for the UI
   }
 
   /**
@@ -488,9 +526,10 @@ export function createDownloads(deps: DownloadsDeps): Downloads {
   /**
    * Resolves a link for its preview card (phase-2 §2.5). A link from outside or dropped on the
    * window is only shown until the user confirms it here in a native dialog (ADR-107, ADR-131);
-   * then the same checks as a download, one token from the site's budget and one yt-dlp run.
+   * then the same checks as a download, one token from the site's budget and one yt-dlp run,
+   * whose command and output go into `trace`.
    */
-  async function lookUp(raw: string, dropped: boolean): Promise<Result<void>> {
+  async function lookUp(raw: string, dropped: boolean, trace: JobLog): Promise<Result<void>> {
     const link = raw.trim();
     const screened = screenUrl(link, allowLocal());
     if (!screened.ok) return screened;
@@ -519,10 +558,22 @@ export function createDownloads(deps: DownloadsDeps): Downloads {
       if (!allowed.ok) return allowed;
       await cleaned;
       await mkdir(dir, { recursive: true });
+      const args = resolveArgs(
+        { deno: tools.value.deno, cacheDir: join(userData, 'cache', 'yt-dlp') },
+        href,
+      );
+      trace.commands.push(command(args));
       const r = await resolveUrl(
         tools.value.ytdlp,
-        resolveArgs({ deno: tools.value.deno, cacheDir: join(userData, 'cache', 'yt-dlp') }, href),
-        { cwd: dir, env: toolEnv({ userData, tmpDir: dir, toolDirs: [] }), signal: abort.signal },
+        args,
+        {
+          cwd: dir,
+          env: toolEnv({ userData, tmpDir: dir, toolDirs: [] }),
+          signal: abort.signal,
+          onLog: (line) => {
+            keepLine(trace.lines, line);
+          },
+        },
         timeouts,
       );
       if (!r.ok) {
@@ -987,10 +1038,10 @@ export function createDownloads(deps: DownloadsDeps): Downloads {
     };
     const bucket = bucketOf(job.source);
     const url = job.url;
-    const lines: string[] = [];
+    // What "Details" and the debug report show: this run's tool output and commands (ADR-148).
+    const trace: JobLog = { lines: [], commands: [] };
     const keep = (line: string): void => {
-      lines.push(redact(line).slice(0, 500));
-      if (lines.length > LOG_KEPT) lines.shift();
+      keepLine(trace.lines, line);
     };
     // yt-dlp's own requests bypass the HTTP client: each run is one row with its site's host,
     // and one token from the site's budget.
@@ -1085,7 +1136,9 @@ export function createDownloads(deps: DownloadsDeps): Downloads {
       };
 
       await nextRun();
-      const resolved = await resolveUrl(tools.value.ytdlp, resolveArgs(o, url), ctx, timeouts);
+      const resolveWith = resolveArgs(o, url);
+      trace.commands.push(command(resolveWith));
+      const resolved = await resolveUrl(tools.value.ytdlp, resolveWith, ctx, timeouts);
       if (!resolved.ok) {
         end(resolved.error);
         return;
@@ -1149,6 +1202,7 @@ export function createDownloads(deps: DownloadsDeps): Downloads {
         },
         url,
       );
+      trace.commands.push(command(args));
       const done = await downloadUrl(
         tools.value.ytdlp,
         args,
@@ -1325,7 +1379,7 @@ export function createDownloads(deps: DownloadsDeps): Downloads {
       );
     } finally {
       live.delete(id);
-      if (!stopped) store.setLog(id, lines);
+      if (!stopped) store.setLog(id, trace);
       await rm(staging, { recursive: true, force: true }).catch(() => undefined);
     }
   }
@@ -1349,8 +1403,23 @@ export function createDownloads(deps: DownloadsDeps): Downloads {
   });
   // One lookup at a time too: each may ask, and each is a yt-dlp run against a site.
   let lookups: Promise<unknown> = Promise.resolve();
+  /** Failed look-ups by link, newest last: their cards' Details and debug reports (ADR-148). */
+  const traces = new Map<string, Trace>();
   onMainCommand('import.lookUp', ({ url, dropped }) => {
-    const next = lookups.then(() => lookUp(url, dropped === true));
+    const next = lookups.then(async () => {
+      const trace: JobLog = { lines: [], commands: [] };
+      const r = await lookUp(url, dropped === true, trace);
+      const link = url.trim();
+      traces.delete(link);
+      if (!r.ok && r.error.code !== 'DECLINED') {
+        traces.set(link, { ...trace, code: r.error.code });
+        for (const old of traces.keys()) {
+          if (traces.size <= TRACES_KEPT) break;
+          traces.delete(old);
+        }
+      }
+      return r;
+    });
     lookups = next.catch(() => undefined);
     return next;
   });
@@ -1376,8 +1445,12 @@ export function createDownloads(deps: DownloadsDeps): Downloads {
     const job = store.get(id);
     if (!job || !canRetry(job.status) || scheduler.has(id))
       return err('DOWNLOAD_NOT_RETRYABLE', 'error.download.notRetryable');
-    // Retrying one that asked (a duplicate, a long or large item) is the answer "Download anyway".
-    const answered = job.status === 'needs_review' || job.status === 'skipped_duplicate';
+    // Retrying one that asked (a duplicate, a long or large item) is the answer "Download anyway";
+    // one over the size cap is "Raise the limit and retry" (ytdlp-runner.md §6, ADR-113).
+    const answered =
+      job.status === 'needs_review' ||
+      job.status === 'skipped_duplicate' ||
+      job.error?.code === 'TOO_LARGE';
     emit([
       store.requeue(id, {
         keep: false,
@@ -1406,6 +1479,30 @@ export function createDownloads(deps: DownloadsDeps): Downloads {
     scheduler.pump();
     return ok(undefined);
   });
+  // A failed download's or look-up's debug report, on the clipboard (phase-2 §2.7, ADR-148).
+  onMainCommand('downloads.copyReport', async (of) => {
+    const job = 'id' in of ? store.get(of.id) : undefined;
+    const trace = 'link' in of ? traces.get(of.link.trim()) : undefined;
+    if (!job && !trace) return err('REPORT_UNKNOWN', 'error.download.reportUnknown');
+    const url = job?.url ?? ('link' in of ? of.link.trim() : '');
+    const text = debugReport({
+      app: deps.about(),
+      tools: (await deps.tools.status()).tools,
+      subject: {
+        kind: job ? 'download' : 'look-up',
+        url,
+        site: job?.source ?? siteOf(url),
+        status: job?.status ?? 'failed',
+        error: job ? (job.error?.code ?? null) : (trace?.code ?? null),
+        attempts: job?.attempts ?? null,
+      },
+      ...(job ? store.log(job.id) : (trace ?? { lines: [], commands: [] })),
+      now: Date.now(),
+    });
+    await deps.copy(text);
+    deps.notify({ level: 'info', messageKey: 'notice.download.reportCopied' });
+    return ok(undefined);
+  });
 
   scheduler.pump();
 
@@ -1414,7 +1511,7 @@ export function createDownloads(deps: DownloadsDeps): Downloads {
       jobs: store.all().map((j) => forUi(live.get(j.id) ?? j)),
       queue: queueState(),
     }),
-    log: (id) => store.log(id),
+    log: (of) => ('id' in of ? store.log(of.id).lines : (traces.get(of.link.trim())?.lines ?? [])),
     settingChanged(id) {
       if (stopped) return;
       if (id === 'downloads.paused' || id === 'network.offline') {

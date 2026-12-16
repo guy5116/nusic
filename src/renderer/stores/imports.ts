@@ -13,8 +13,8 @@ export interface Card {
   /** Typed or pasted in the sheet; from a deep link or the command line; dropped on the window. */
   from: 'typed' | 'outside' | 'dropped';
   preview: Preview | null;
-  /** Why the lookup failed (an i18n key). */
-  error: string | null;
+  /** Why the lookup failed: its code (which picks the fixes) and its message key. */
+  error: { code: string; messageKey: string } | null;
   /** A playlist's entries to download, by URL. */
   picked: ReadonlySet<string>;
 }
@@ -70,7 +70,7 @@ export async function lookUp(link: string): Promise<string | null> {
   patch(link, () =>
     r.error.code === 'DECLINED'
       ? { state: 'waiting' }
-      : { state: 'failed', error: r.error.messageKey },
+      : { state: 'failed', error: { code: r.error.code, messageKey: r.error.messageKey } },
   );
   return r.error.code;
 }

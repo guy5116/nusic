@@ -147,6 +147,21 @@ describe('the job store', () => {
     expect(jobs.get(a?.id ?? '')).toMatchObject({ attempts: 0, error: null, status: 'queued' });
   });
 
+  it('leaves out of "Retry all failed" what retrying cannot help (ADR-145)', () => {
+    const { jobs } = open();
+    const [a, b] = jobs.add(urls(2));
+    jobs.set(a?.id ?? '', {
+      status: 'failed',
+      error: { code: 'GEO_BLOCKED', messageKey: 'error.download.geoBlocked' },
+    });
+    jobs.set(b?.id ?? '', {
+      status: 'failed',
+      error: { code: 'HTTP_403', messageKey: 'error.download.http403' },
+    });
+    expect(jobs.retryFailed().map((j) => j.url)).toEqual([b?.url]);
+    expect(jobs.get(a?.id ?? '')?.status).toBe('failed');
+  });
+
   it('at launch requeues work caught mid-flight, fails work caught filing, and trims history', () => {
     const { jobs } = open();
     const added = jobs.add(urls(5));
@@ -175,12 +190,23 @@ describe('the job store', () => {
     const [a] = jobs.add(urls(1));
     jobs.set(a?.id ?? '', { status: 'teleporting' as never });
     expect(jobs.get(a?.id ?? '')?.status).toBe('failed');
-    jobs.setLog(
-      a?.id ?? '',
-      Array.from({ length: 50 }, (_, i) => `line ${String(i)}`),
-    );
-    expect(jobs.log(a?.id ?? '')).toHaveLength(LOG_KEPT);
-    expect(jobs.log(a?.id ?? '').at(-1)).toBe('line 49');
-    expect(jobs.log('nope')).toEqual([]);
+    jobs.setLog(a?.id ?? '', {
+      lines: Array.from({ length: LOG_KEPT + 50 }, (_, i) => `line ${String(i)}`),
+      commands: [['yt-dlp', '-J', '--', 'https://archive.org/details/x']],
+    });
+    const log = jobs.log(a?.id ?? '');
+    expect(log.lines).toHaveLength(LOG_KEPT);
+    expect(log.lines.at(-1)).toBe(`line ${String(LOG_KEPT + 49)}`);
+    expect(log.commands).toEqual([['yt-dlp', '-J', '--', 'https://archive.org/details/x']]);
+    expect(jobs.log('nope')).toEqual({ lines: [], commands: [] });
+  });
+
+  it('reads a log written before 2.7, which held its lines alone', () => {
+    const { jobs, sqlite } = open();
+    const [a] = jobs.add(urls(1));
+    sqlite
+      .prepare('UPDATE download_jobs SET log_tail = ? WHERE id = ?')
+      .run(JSON.stringify(['ERROR: old']), a?.id ?? '');
+    expect(jobs.log(a?.id ?? '')).toEqual({ lines: ['ERROR: old'], commands: [] });
   });
 });

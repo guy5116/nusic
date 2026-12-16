@@ -210,6 +210,13 @@
   background: var(--surface-1);
 }
 
+.fixes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: calc(var(--space-unit) * 2);
+  margin-top: calc(var(--space-unit) * 2);
+}
+
 .job {
   margin: calc(var(--space-unit) * 4) 0;
 }

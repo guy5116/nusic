@@ -13,8 +13,12 @@ export type DownloadFormat = (typeof DOWNLOAD_FORMATS)[number];
 export const MP3_QUALITIES = ['v0', 'v2', '320'] as const;
 export type Mp3Quality = (typeof MP3_QUALITIES)[number];
 
-/** Log lines kept per job for the history's excerpt. */
-export const LOG_KEPT = 20;
+/** Log lines kept per job: its Details, and the debug report's last lines (phase-2 §2.7). */
+export const LOG_KEPT = 200;
+
+/** YouTube and YouTube Music share one rate budget (services.md). */
+export const bucketOf = (source: string): string =>
+  source === 'youtube-music' ? 'youtube' : source;
 
 /** The stages a job works through, in order. */
 export const WORK_STAGES = [
@@ -94,13 +98,46 @@ export const canCancel = (s: JobStatus): boolean =>
 export const canRetry = (s: JobStatus): boolean =>
   s === 'failed' || s === 'canceled' || s === 'needs_review' || s === 'skipped_duplicate';
 
-/** Failures a newer yt-dlp may fix (ytdlp-runner.md §6): only these offer an update. */
-export const UPDATE_HELPS: ReadonlySet<string> = new Set([
-  'JS_RUNTIME',
-  'PO_TOKEN',
-  'HTTP_403',
-  'NO_FORMAT',
-  'YT_BOT_CHECK',
-  'DOWNLOAD_FAILED',
-  'NOTHING_DOWNLOADED',
-]);
+/**
+ * What can be done about a failure (ytdlp-runner.md §6, ADR-145). A button runs a registered
+ * command:
+ * - `retry`: downloads.retry (on a look-up card: look it up again);
+ * - `raiseLimit`: downloads.retry, which lifts the size limit for a TOO_LARGE job;
+ * - `update`: tools.update for yt-dlp;
+ * - `tools`, `diagnostics`, `folders`: nav.go to Download tools, Diagnostics or Library folders
+ *   (where storage lives until 6.6's settings page).
+ * Main applies two by itself, and the UI only says so: `wait` (the site is paused, and the job
+ * starts again when it resumes) and `skip` (retrying can't help, so "Retry all failed" leaves it).
+ */
+export type Fix =
+  'retry' | 'raiseLimit' | 'update' | 'tools' | 'diagnostics' | 'folders' | 'wait' | 'skip';
+
+const FIXES: Readonly<Record<string, readonly Fix[]>> = {
+  // ytdlp-runner.md §6, row by row.
+  YT_BOT_CHECK: ['wait', 'update'],
+  RATE_LIMITED: ['wait'],
+  JS_RUNTIME: ['diagnostics', 'update'],
+  PO_TOKEN: ['update'],
+  HTTP_403: ['update', 'retry'],
+  NO_FORMAT: ['update'], // and Open source, which every finished row has
+  UNAVAILABLE: ['skip'],
+  GEO_BLOCKED: ['skip'],
+  AGE_GATE: ['skip'], // cookies are not offered yet (ADR-147)
+  MEMBERS_ONLY: ['skip'],
+  LIVE: ['skip'],
+  TOO_LARGE: ['raiseLimit'],
+  OFFLINE: ['retry'],
+  FFMPEG_MISSING: ['tools'],
+  DISK_FULL: ['folders'],
+  TIMEOUT: ['retry'],
+  // Beyond the table.
+  NO_MANAGED_FOLDER: ['folders'],
+  DOWNLOAD_FAILED: ['retry', 'update'],
+  NOTHING_DOWNLOADED: ['retry', 'update'],
+};
+
+/** The fixes for an error code, in the order they are offered; a tool's own errors go to Tools. */
+export const fixesFor = (code: string): readonly Fix[] =>
+  FIXES[code] ?? (/^TOOLS?_/u.test(code) ? ['tools'] : []);
+/** A code that came from running a tool: a look-up card with one has a log behind "Details". */
+export const fromTool = (code: string): boolean => code in FIXES;

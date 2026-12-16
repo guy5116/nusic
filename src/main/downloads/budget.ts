@@ -12,9 +12,7 @@ export const SPACING = { minMs: 5_000, maxMs: 10_000 };
 /** The first pause after a bot check or 429, doubling up to the cap with each one in a row. */
 export const BACKOFF = { baseMs: 5 * 60_000, maxMs: 2 * HOUR };
 
-/** YouTube and YouTube Music share one budget (services.md). */
-export const bucketOf = (source: string): string =>
-  source === 'youtube-music' ? 'youtube' : source;
+export { bucketOf } from '../../shared/downloads';
 
 /** Five minutes' worth of the hourly limit, at least one request. */
 export const burstOf = (hourly: number): number => Math.max(1, Math.floor(hourly / 12));
@@ -118,6 +116,12 @@ export class RateBudget {
   resumeAt(key: string): number | null {
     const b = this.bucket(key);
     return b.resumeAt > this.now() ? b.resumeAt : null;
+  }
+
+  /** The sites paused after a backoff. */
+  paused(): string[] {
+    const now = this.now();
+    return [...this.buckets].filter(([, b]) => b.resumeAt > now).map(([key]) => key);
   }
 
   /** Tokens available now (may be fractional, or negative after a replay). */

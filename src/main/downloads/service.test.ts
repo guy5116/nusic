@@ -111,6 +111,8 @@ function setup(
   /** Playlists created for imports, and the tracks appended to each (the next ID is 7). */
   const lists: { name: string; tracks: number[] }[] = [];
   const rootsAsked: (number | null)[] = [];
+  /** Debug reports put on the clipboard. */
+  const copied: string[] = [];
   const transport: Transport = (req) => {
     requests.push(req.url);
     return o.transport ? o.transport(req) : Promise.reject(new Error('no network in tests'));
@@ -191,6 +193,20 @@ function setup(
     },
     publishQueue: (q) => queues.push(q),
     nav: (v) => views.push(v),
+    about: () => ({
+      name: 'Nusic',
+      version: '0.0.1',
+      flavor: 'dev',
+      electron: '45',
+      chrome: '144',
+      node: '24',
+      platform: process.platform,
+      arch: process.arch,
+    }),
+    copy: (text) => {
+      copied.push(text);
+      return Promise.resolve();
+    },
     outside,
     lookup: () => Promise.resolve(['207.241.224.2']),
     spacing: { minMs: 0, maxMs: 0 },
@@ -246,6 +262,7 @@ function setup(
     clips,
     lists,
     rootsAsked,
+    copied,
     start,
     lookUp,
     jobs,
@@ -254,6 +271,12 @@ function setup(
     statusOf,
   };
 }
+
+/** Each run of the fake yt-dlp: `<pid> <mode> <args…>`. */
+const runs = (userData: string): string[] => {
+  const file = join(userData, 'toolhome', 'fake-yt-dlp.log');
+  return existsSync(file) ? readFileSync(file, 'utf8').trim().split('\n') : [];
+};
 
 const files = (dir: string): string[] =>
   readdirSync(dir, { recursive: true, encoding: 'utf8' })
@@ -405,7 +428,7 @@ describe.skipIf(!ffmpegDir)('downloads service', () => {
       expect(s.rows).toHaveLength(1); // resolve only
       expect(readdirSync(s.root)).toEqual([]);
       if (name === 'unavailable')
-        expect(s.service.log(job?.id ?? '')).toEqual([
+        expect(s.service.log({ id: job?.id ?? '' })).toEqual([
           expect.stringContaining('HTTP Error 404: Not Found'),
         ]);
     },
@@ -525,6 +548,43 @@ describe.skipIf(!ffmpegDir)('downloads service', () => {
       ok: false,
       error: { code: 'DOWNLOAD_NOT_RETRYABLE' },
     });
+  });
+
+  it("a failed job's debug report has the versions, both commands and the log", async () => {
+    const s = setup();
+    await s.start(link('forbidden'));
+    const [job] = await s.settle();
+    expect(job?.error?.code).toBe('HTTP_403');
+    expect((await dispatch('downloads.copyReport', { id: job?.id ?? '' }, 'menu')).ok).toBe(true);
+    const report = s.copied.at(-1) ?? '';
+    expect(report).toMatch(/^Nusic debug report, \d{4}-/);
+    expect(report).toContain('  yt-dlp 2026.12.12');
+    expect(report).toContain('Download\n');
+    expect(report).toContain('  Status: failed, HTTP_403\n  Attempts: 1');
+    // The resolve, then the download, each as it ran.
+    const commands = report.split('\n').filter((l) => l.startsWith('  yt-dlp --'));
+    expect(commands).toHaveLength(2);
+    expect(commands[0]).toContain(' -J -- ');
+    expect(commands[1]).toContain(' --no-quiet -- ');
+    expect(report).toContain('HTTP Error 403: Forbidden');
+    expect(await dispatch('downloads.copyReport', { id: 'nope' }, 'menu')).toMatchObject({
+      ok: false,
+    });
+  });
+
+  it('"Raise the limit and retry": a job over the size cap retries with a larger one', async () => {
+    const s = setup();
+    await s.start(link('toolarge'));
+    const [job] = await s.settle();
+    expect(job?.error?.code).toBe('TOO_LARGE');
+    await dispatch('downloads.retry', { id: job?.id ?? '' }, 'menu');
+    await s.settle(() => s.only().attempts === 1 && s.only().status === 'failed');
+    const caps = runs(s.userData)
+      .map((l) => l.split(' '))
+      .filter((r) => r[1] === 'download')
+      .map((r) => Number(r[r.indexOf('--max-filesize') + 1]));
+    expect(caps).toHaveLength(2);
+    expect(caps[1]).toBeGreaterThan(caps[0] ?? Infinity); // half the free space, here
   });
 
   it('a bot check pauses the site and keeps its jobs queued; a stall is retried by itself', async () => {
@@ -671,10 +731,6 @@ describe.skipIf(!ffmpegDir)('downloads service', () => {
 
 // The import sheet's side in main (phase-2 §2.5): look-ups for preview cards, playlists, options.
 describe.skipIf(!ffmpegDir)('imports', () => {
-  const runs = (userData: string): string[] => {
-    const file = join(userData, 'toolhome', 'fake-yt-dlp.log');
-    return existsSync(file) ? readFileSync(file, 'utf8').trim().split('\n') : [];
-  };
   const MB_SEARCH = readFileSync(
     join(import.meta.dirname, '../../../tests/fixtures/musicbrainz/recording-maple-leaf-rag.json'),
   );
@@ -757,6 +813,30 @@ describe.skipIf(!ffmpegDir)('imports', () => {
     const again = await s.lookUp(link('song'));
     expect(again.ok || again.error.code).toBe('RATE_LIMITED');
     expect(runs(s.userData)).toHaveLength(before);
+    // With nothing queued, the paused site is still listed: a card says when to try again.
+    const site = s.queues.at(-1)?.sources.find((x) => x.bucket === 'internet-archive');
+    expect(site).toMatchObject({ queued: 0, running: 0 });
+    expect(site?.resumeAt).toBeGreaterThan(Date.now());
+  });
+
+  it("a failed look-up keeps its log and command for the card's Details and debug report", async () => {
+    const s = setup();
+    const url = link('unavailable');
+    expect((await s.lookUp(url)).ok).toBe(false);
+    expect(s.service.log({ link: url })).toEqual([expect.stringContaining('HTTP Error 404')]);
+    expect((await dispatch('downloads.copyReport', { link: url }, 'menu')).ok).toBe(true);
+    const report = s.copied.at(-1) ?? '';
+    expect(report).toContain('Look-up\n');
+    expect(report).toContain(`  Link: ${url}`);
+    expect(report).toContain('  Status: failed, UNAVAILABLE');
+    expect(report).toMatch(/\n {2}yt-dlp --ignore-config .* -J -- https:\/\/archive\.org/);
+    expect(report).toContain('HTTP Error 404: Not Found');
+    // A look-up that then works has nothing left to report.
+    expect((await s.lookUp(IA)).ok).toBe(true);
+    expect(await dispatch('downloads.copyReport', { link: IA }, 'menu')).toMatchObject({
+      ok: false,
+      error: { code: 'REPORT_UNKNOWN' },
+    });
   });
 
   it('asks natively before looking up a link from outside or dropped; no is "declined"', async () => {

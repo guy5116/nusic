@@ -145,6 +145,18 @@
   max-width: 50%;
 }
 
+.hint {
+  margin: 0;
+  color: var(--text-2);
+  font-size: var(--font-size-sm);
+}
+
+.dialogActions {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: calc(var(--space-unit) * 5);
+}
+
 .link {
   color: var(--accent);
   font-size: var(--font-size-sm);

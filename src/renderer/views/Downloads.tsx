@@ -4,7 +4,14 @@
 import { DotsSixVerticalIcon } from '@phosphor-icons/react';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { useMemo, useRef, useState, type DragEvent } from 'react';
-import { canCancel, isWorking, UPDATE_HELPS, type DownloadJob } from '../../shared/downloads';
+import {
+  bucketOf,
+  canCancel,
+  fixesFor,
+  isWorking,
+  type DownloadJob,
+  type Fix,
+} from '../../shared/downloads';
 import { t } from '../../shared/i18n';
 import { runCommand } from '../commands';
 import { useDownloads } from '../stores/downloads';
@@ -180,13 +187,15 @@ export function JobRow({
   announce?: boolean;
 }): React.JSX.Element {
   const [remember, setRemember] = useState(false);
-  const [log, setLog] = useState<string[] | null>(null);
   const working = isWorking(job.status);
-  const update =
-    job.source.startsWith('youtube') &&
-    job.status === 'failed' &&
-    job.error !== null &&
-    UPDATE_HELPS.has(job.error.code);
+  const retry =
+    job.status === 'failed' || job.status === 'canceled'
+      ? () => {
+          runCommand('downloads.retry', { id: job.id });
+        }
+      : null;
+  // A queued job's error is one main is already dealing with: it waits, or retries by itself.
+  const code = job.status === 'failed' || job.status === 'queued' ? (job.error?.code ?? '') : '';
   const lookalike = job.error?.code === 'LOOKALIKE';
   const answer = (anyway: boolean): void => {
     if (lookalike && remember) setSetting('downloads.lookalikes', anyway ? 'download' : 'skip');
@@ -201,11 +210,6 @@ export function JobRow({
       ? t('download.view.timeLeft', { time: duration(job.etaS) })
       : null,
   ].filter((x) => x !== null);
-  const showLog = (): void => {
-    void window.nusic.downloads.log({ id: job.id }).then((r) => {
-      setLog(r.ok ? r.value.lines : []);
-    });
-  };
 
   return (
     <div
@@ -246,6 +250,7 @@ export function JobRow({
             {t(job.error.messageKey)}
           </p>
         )}
+        <FixHint code={code} source={job.source} />
         {working && (
           <ProgressBar
             label={t('download.progress')}
@@ -290,25 +295,7 @@ export function JobRow({
             {t('download.skip')}
           </Button>
         )}
-        {(job.status === 'failed' || job.status === 'canceled') && (
-          <Button
-            onPress={() => {
-              runCommand('downloads.retry', { id: job.id });
-            }}
-          >
-            {t('download.retry')}
-          </Button>
-        )}
-        {/* A YouTube failure a newer yt-dlp may fix offers the update (phase-2 §2.1). */}
-        {update && (
-          <Button
-            onPress={() => {
-              runCommand('tools.update', { tool: 'yt-dlp' });
-            }}
-          >
-            {t('download.updateTool')}
-          </Button>
-        )}
+        <FixButtons code={code} retry={retry} />
         {queue && queue.first !== job.id && (
           <Button
             onPress={() => {
@@ -333,16 +320,123 @@ export function JobRow({
             <a className={styles.link} href={job.url} target="_blank" rel="noreferrer">
               {t('download.openSource')}
             </a>
-            <Button onPress={showLog}>{t('download.log')}</Button>
+            <Details of={{ id: job.id }} />
           </>
         )}
       </div>
+    </div>
+  );
+}
+
+/**
+ * The buttons that fix an error (phase-2 §2.7, ytdlp-runner.md §6), the table's first the main
+ * one; each runs a command. `retry` is what trying again means where it is shown (a download's
+ * retry, a card's new look-up), offered even when the table has nothing better; null where it
+ * can't be. A fix main applies by itself (wait, skip) is a hint instead (ADR-145).
+ */
+export function FixButtons({
+  code,
+  retry,
+  retryKey = 'download.retry',
+  away,
+}: {
+  code: string;
+  retry: (() => void) | null;
+  retryKey?: string;
+  /** After a button opened another view: the import sheet gets out of the way. */
+  away?: () => void;
+}): React.JSX.Element {
+  const go = (view: string) => (): void => {
+    runCommand('nav.go', { view });
+    away?.();
+  };
+  const press: Partial<Record<Fix, () => void>> = {
+    ...(retry ? { retry, raiseLimit: retry } : {}),
+    update: () => {
+      runCommand('tools.update', { tool: 'yt-dlp' });
+    },
+    tools: go('tools'),
+    diagnostics: go('diagnostics'),
+    folders: go('folders'),
+  };
+  const table = fixesFor(code);
+  const fixes = table.filter((f) => press[f]);
+  if (retry && !fixes.includes('retry') && !fixes.includes('raiseLimit')) fixes.push('retry');
+  return (
+    <>
+      {fixes.map((f, i) => (
+        <Button
+          key={f}
+          variant={i === 0 && table.includes(f) ? 'primary' : 'quiet'}
+          onPress={() => press[f]?.()}
+        >
+          {t(f === 'retry' ? retryKey : `download.fix.${f}`)}
+        </Button>
+      ))}
+    </>
+  );
+}
+
+/**
+ * What main does by itself about an error: waits out the site's pause, or leaves it be. On an
+ * import card nothing retries by itself, so it says when looking up again can work.
+ */
+export function FixHint({
+  code,
+  source,
+  card = false,
+  className = styles.hint,
+}: {
+  code: string;
+  source: string;
+  card?: boolean;
+  className?: string | undefined;
+}): React.JSX.Element | null {
+  const queue = useDownloads((s) => s.queue);
+  const fixes = fixesFor(code);
+  if (fixes.includes('wait')) {
+    const bucket = bucketOf(source);
+    const at = queue?.sources.find((s) => s.bucket === bucket)?.resumeAt;
+    if (at === undefined || at === null) return null;
+    return (
+      <p className={className} data-ui="fix-hint" data-state="wait">
+        {t(card ? 'import.card.waitHint' : 'download.fix.waitHint', {
+          site: t(`download.site.${bucket}`),
+          time: clock(at),
+        })}
+      </p>
+    );
+  }
+  return fixes.includes('skip') && !card ? (
+    <p className={className} data-ui="fix-hint" data-state="skip">
+      {t('download.fix.skipHint')}
+    </p>
+  ) : null;
+}
+
+/**
+ * "Details": the raw tool log, as text, and "Copy debug report", which main puts on the clipboard
+ * (phase-2 §2.7). For a job by its id, or a failed look-up by its link.
+ */
+export function Details({ of }: { of: { id: string } | { link: string } }): React.JSX.Element {
+  const [log, setLog] = useState<string[] | null>(null);
+  return (
+    <>
+      <Button
+        onPress={() => {
+          void window.nusic.downloads.log(of).then((r) => {
+            setLog(r.ok ? r.value.lines : []);
+          });
+        }}
+      >
+        {t('download.details')}
+      </Button>
       <Dialog
         isOpen={log !== null}
         onClose={() => {
           setLog(null);
         }}
-        title={t('download.log')}
+        title={t('download.details')}
         ui="download-log"
       >
         {log?.length ? (
@@ -350,7 +444,16 @@ export function JobRow({
         ) : (
           <p className={styles.empty}>{t('download.noLog')}</p>
         )}
+        <div className={styles.dialogActions}>
+          <Button
+            onPress={() => {
+              runCommand('downloads.copyReport', of);
+            }}
+          >
+            {t('download.copyReport')}
+          </Button>
+        </div>
       </Dialog>
-    </div>
+    </>
   );
 }

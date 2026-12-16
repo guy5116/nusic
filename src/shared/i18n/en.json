@@ -88,7 +88,8 @@
       "retryFailed": "Retry all failed downloads",
       "pause": "Pause downloads",
       "resume": "Resume downloads",
-      "move": "Move a download in the queue"
+      "move": "Move a download in the queue",
+      "copyReport": "Copy a download’s debug report"
     },
     "find": {
       "open": "Find music",
@@ -303,6 +304,8 @@
       },
       "looking": "Looking up…",
       "lookUp": "Look up",
+      "lookAgain": "Look up again",
+      "waitHint": "{{site}} asked {{app}} to slow down. Look it up again after {{time}}.",
       "remove": "Remove",
       "items_one": "{{count, number}} item",
       "items_other": "{{count, number}} items",
@@ -530,7 +533,8 @@
       "large": "This item is bigger than 1 GB.",
       "notRetryable": "That download can’t be retried now.",
       "notMovable": "Only waiting downloads can be moved.",
-      "pending": "That link is already downloading or waiting in the queue."
+      "pending": "That link is already downloading or waiting in the queue.",
+      "reportUnknown": "There’s nothing to report for that anymore."
     },
     "import": {
       "declined": "Not looked up yet."
@@ -592,7 +596,8 @@
     "download": {
       "needsTool": "Install {{name}} to download music.",
       "toolProblem": "{{name}} can’t be used right now. See Download tools.",
-      "diskFull": "Out of disk space. Downloads are paused until you resume them."
+      "diskFull": "Out of disk space. Downloads are paused until you resume them.",
+      "reportCopied": "Debug report copied. It has no home folder, cookies or tokens in it; read it before you share it."
     },
     "lyricsLater": "Lyrics arrive with lyrics support."
   },
@@ -1025,7 +1030,6 @@
     "progress": "Download progress",
     "cancel": "Cancel",
     "play": "Play",
-    "updateTool": "Update yt-dlp",
     "notice": {
       "title": "Before you download",
       "detail": "{{app}} downloads with yt-dlp from the sites you choose. Downloading from sites like YouTube may conflict with their terms or with copyright law, depending on the content and your country. Download only what you have the right to keep.\n\nMany recordings may be downloaded freely: public-domain and Creative Commons music on the Internet Archive, and tracks whose artists offer free downloads on Bandcamp and SoundCloud.\n\n{{app}} never removes copy protection, never downloads from streaming services such as Spotify, Apple Music, Tidal or Deezer, and never shares your files with anyone.",
@@ -1043,8 +1047,19 @@
     "moveTop": "Move to top",
     "drag": "Drag to change the order",
     "openSource": "Open source",
-    "log": "Log",
-    "noLog": "Nothing was logged for this download.",
+    "details": "Details",
+    "noLog": "Nothing was logged.",
+    "copyReport": "Copy debug report",
+    "fix": {
+      "retry": "Retry",
+      "raiseLimit": "Raise the limit and retry",
+      "update": "Update yt-dlp",
+      "tools": "Open Download tools",
+      "diagnostics": "Open Diagnostics",
+      "folders": "Open Library folders",
+      "waitHint": "{{app}} tries {{site}} again by itself at {{time}}.",
+      "skipHint": "Trying again won’t change this, so “Retry all failed” leaves it out."
+    },
     "all": "All downloads",
     "site": {
       "youtube": "YouTube",

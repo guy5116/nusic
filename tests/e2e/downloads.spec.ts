@@ -3,7 +3,7 @@
 // net.request is replaced so any attempt is recorded and fails, and DNS answers from a table.
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readdirSync, readFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test, type ElectronApplication, type Locator, type Page } from '@playwright/test';
 import { parseFile, type IAudioMetadata } from 'music-metadata';
@@ -16,6 +16,8 @@ interface Seen {
   requests: string[];
   dialogs: string[];
   lookups: string[];
+  /** What main put on the clipboard (the real one is left alone). */
+  copied: string[];
 }
 
 const IA = 'https://archive.org/details/musopen-chopin/Prelude+Op.+28+no.+14.mp3';
@@ -46,8 +48,12 @@ async function start(
     env: { NUSIC_TEST_SPACING_MS: '0', ...o.env },
     ...(o.args ? { args: o.args } : {}),
   });
-  await app.evaluate(({ app: a, dialog, net }, dir) => {
-    const seen: Seen = { requests: [], dialogs: [], lookups: [] };
+  await app.evaluate(({ app: a, clipboard, dialog, net }, dir) => {
+    const seen: Seen = { requests: [], dialogs: [], lookups: [], copied: [] };
+    clipboard.writeText = (text: string) => {
+      seen.copied.push(text);
+      return Promise.resolve();
+    };
     (globalThis as { seen?: Seen }).seen = seen;
     net.request = (opts) => {
       seen.requests.push(typeof opts === 'string' ? opts : String(opts.url));
@@ -520,9 +526,24 @@ test('a failed download can be retried, alone or with every other failure', asyn
   expect(await ui.evaluate(() => window.nusic.downloads.log({ id: '' }))).toMatchObject({
     ok: false,
   });
-  await row('Prelude 1').getByRole('button', { name: 'Log' }).click();
+  // Its fixes: a newer yt-dlp first, then Retry; the raw log behind Details (phase-2 §2.7).
+  await expect(row('Prelude 1').getByRole('button')).toHaveText([
+    'Update yt-dlp',
+    'Retry',
+    'Details',
+  ]);
+  await row('Prelude 1').getByRole('button', { name: 'Details' }).click();
   const dialog = ui.locator('[data-ui="download-log"]');
-  await expect(dialog).toContainText('HTTP Error 403: Forbidden');
+  await expect(dialog.locator('pre')).toHaveText(
+    'ERROR: unable to download video data: HTTP Error 403: Forbidden',
+  );
+  await dialog.getByRole('button', { name: 'Copy debug report' }).click();
+  await expect(ui.locator('[data-ui="notices"]')).toContainText('Debug report copied.');
+  const [report] = (await seen()).copied;
+  expect(report).toMatch(/^Nusic debug report, /);
+  expect(report).toContain('  Status: failed, HTTP_403');
+  expect(report).toContain(`--no-quiet -- ${link('flaky-1')}`);
+  expect(report).not.toContain(homedir());
   await ui.keyboard.press('Escape');
   await expect(dialog).toHaveCount(0);
 
@@ -531,6 +552,73 @@ test('a failed download can be retried, alone or with every other failure', asyn
   await ui.getByRole('button', { name: 'Retry all failed' }).click();
   await expect(row('Prelude 2')).toHaveAttribute('data-state', 'done', { timeout: 60_000 });
   expect(libraryFiles()).toHaveLength(2);
+});
+
+// Error fixes (phase-2 §2.7, ytdlp-runner.md §6): each failure offers what fixes it.
+
+test('a download that needs ffmpeg offers Download tools', async () => {
+  test.setTimeout(90_000);
+  await start();
+  await openDownloads();
+  await queue([link('noffmpeg')]);
+  const failed = row('Prelude'); // titled once resolved
+  await expect(failed).toHaveAttribute('data-state', 'failed', { timeout: 30_000 });
+  await expect(failed).toContainText('ffmpeg isn’t installed.');
+  await failed.getByRole('button', { name: 'Open Download tools' }).click();
+  await expect(ui.getByRole('heading', { level: 1 })).toHaveText('Download tools');
+});
+
+test('a bot check waits by itself and offers a newer yt-dlp', async () => {
+  test.setTimeout(90_000);
+  await start();
+  await openDownloads();
+  await queue([link('botcheck')]);
+  const waiting = row('Prelude');
+  await expect(waiting.locator('[data-ui="download-error"]')).toHaveText(
+    'YouTube is rate-limiting this network. Try again later.',
+    { timeout: 30_000 },
+  );
+  await expect(waiting).toHaveAttribute('data-state', 'queued');
+  await expect(waiting.locator('[data-ui="fix-hint"]')).toContainText(
+    'Nusic tries Internet Archive again by itself at',
+  );
+  expect((await seen()).requests).toEqual([]);
+  await waiting.getByRole('button', { name: 'Update yt-dlp' }).click();
+  // The update asks GitHub for the latest release (no network here: the request is recorded).
+  await expect
+    .poll(async () => (await seen()).requests)
+    .toEqual([expect.stringContaining('api.github.com/repos/yt-dlp/yt-dlp/releases')]);
+});
+
+test('a rate limit pauses the site: a look-up then fails at once and says when to retry', async () => {
+  test.setTimeout(90_000);
+  await start();
+  await openDownloads();
+  await queue([link('ratelimit')]);
+  await expect(row('Prelude').locator('[data-ui="download-error"]')).toHaveText(
+    'Too many requests for now. Try again later.',
+    { timeout: 30_000 },
+  );
+  const runs = fakeLog().length;
+  await lookUp(IA);
+  const c = card(IA);
+  await expect(c).toHaveAttribute('data-state', 'failed');
+  await expect(c.locator('[data-ui="fix-hint"]')).toContainText(
+    'Internet Archive asked Nusic to slow down. Look it up again after',
+  );
+  await expect(c.locator('[data-ui="import-fixes"]').getByRole('button')).toHaveText([
+    'Look up again',
+    'Details',
+  ]);
+  expect(fakeLog()).toHaveLength(runs); // refused before yt-dlp ran
+  await c.getByRole('button', { name: 'Details' }).click();
+  const dialog = ui.locator('[data-ui="download-log"]');
+  await expect(dialog).toContainText('Nothing was logged.');
+  await dialog.getByRole('button', { name: 'Copy debug report' }).click();
+  await expect.poll(async () => (await seen()).copied.length).toBe(1);
+  const [report] = (await seen()).copied;
+  expect(report).toContain('Look-up\n');
+  expect(report).toContain('  Status: failed, RATE_LIMITED');
 });
 
 // Import (phase-2 §2.5): links are looked up into preview cards first, and the sheet's options

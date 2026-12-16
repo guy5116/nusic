@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { ArtIdSchema, ArtResultSchema, CoverHashSchema, CoverResultSchema } from '../covers';
 import { DownloadJobSchema, LOG_KEPT, QueueStateSchema } from '../downloads';
 import { FindResultsSchema } from '../find';
-import { PreviewSchema } from '../import';
+import { PreviewSchema, URL_MAX } from '../import';
 import { DraftSchema, SESSIONS_LISTED, SessionRowSchema } from '../playlist-import';
 import {
   AlbumDetailSchema,
@@ -288,9 +288,12 @@ export const requests = {
     output: z.object({ jobs: z.array(DownloadJobSchema).max(10_000), queue: QueueStateSchema }),
     windows: ['ui'],
   },
-  /** A job's log excerpt, redacted (the history's "Log"). */
+  /** A job's log, or a failed look-up's by its link, redacted: what "Details" shows (§2.7). */
   'downloads.log': {
-    input: z.object({ id: z.string().min(1).max(100) }),
+    input: z.union([
+      z.object({ id: z.string().min(1).max(100) }),
+      z.object({ link: z.string().min(1).max(URL_MAX) }),
+    ]),
     output: z.object({ lines: z.array(z.string()).max(LOG_KEPT) }),
     windows: ['ui'],
   },

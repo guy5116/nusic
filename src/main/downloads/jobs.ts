@@ -7,6 +7,7 @@ import type Database from 'better-sqlite3';
 import { z } from 'zod';
 import {
   DOWNLOAD_FORMATS,
+  fixesFor,
   JOB_STATUSES,
   LOG_KEPT,
   MP3_QUALITIES,
@@ -109,7 +110,18 @@ const OptionsSchema = z.object({
 });
 const NO_OPTIONS = { format: 'mp3', mp3Quality: 'v0', choices: NO_CHOICES } as const;
 const TrackIdsSchema = z.array(z.number().int().positive());
-const LogSchema = z.array(z.string());
+/** What a job's run left for "Details" and the debug report: its log, and what it ran. */
+export interface JobLog {
+  lines: string[];
+  /** Each tool run as `[tool, ...args]`, redacted. */
+  commands: string[][];
+}
+const COMMANDS_KEPT = 10;
+// `log_tail` held the lines alone before 2.7.
+const LogSchema = z.union([
+  z.array(z.string()).transform((lines): JobLog => ({ lines, commands: [] })),
+  z.object({ lines: z.array(z.string()), commands: z.array(z.array(z.string())) }),
+]);
 const StatusSchema = z.enum(JOB_STATUSES);
 const StageSchema = z.enum(WORK_STAGES);
 
@@ -344,16 +356,21 @@ export class JobStore {
     });
   }
 
-  /** Every failed job back to the queue, in one transaction. */
+  /**
+   * Every failed job back to the queue, in one transaction; not one that retrying can't help
+   * (unavailable, blocked, members only: `skip`, ADR-145), which would only spend the budget.
+   */
   retryFailed(): JobRecord[] {
     return this.sqlite
       .transaction(() =>
-        (this.q.ofStatus.all('failed') as Row[]).map((r) =>
-          this.requeue(r.id, {
-            keep: false,
-            patch: { attempts: 0, nextAttemptAt: 0, error: null, stage: null },
-          }),
-        ),
+        (this.q.ofStatus.all('failed') as Row[])
+          .filter((r) => !fixesFor(r.error_code ?? '').includes('skip'))
+          .map((r) =>
+            this.requeue(r.id, {
+              keep: false,
+              patch: { attempts: 0, nextAttemptAt: 0, error: null, stage: null },
+            }),
+          ),
       )()
       .filter((j): j is JobRecord => j !== undefined);
   }
@@ -407,12 +424,17 @@ export class JobStore {
     })();
   }
 
-  log(id: string): string[] {
+  /** The job's last log lines and the tool commands its last run gave, redacted (ADR-148). */
+  log(id: string): JobLog {
     const r = this.q.log.get(id) as { log_tail: string | null } | undefined;
-    return json(LogSchema, r?.log_tail ?? null, []);
+    return json(LogSchema, r?.log_tail ?? null, { lines: [], commands: [] });
   }
 
-  setLog(id: string, lines: readonly string[]): void {
-    this.q.setLog.run(JSON.stringify(lines.slice(-LOG_KEPT)), id);
+  setLog(id: string, log: JobLog): void {
+    const kept = {
+      lines: log.lines.slice(-LOG_KEPT),
+      commands: log.commands.slice(-COMMANDS_KEPT),
+    };
+    this.q.setLog.run(JSON.stringify(kept), id);
   }
 }

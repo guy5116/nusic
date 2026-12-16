@@ -4,6 +4,7 @@ import { availableParallelism } from 'node:os';
 import { join } from 'node:path';
 import {
   app,
+  clipboard,
   dialog,
   MessageChannelMain,
   powerMonitor,
@@ -458,6 +459,15 @@ async function start(): Promise<void> {
     roots: () => roots.active().map((r) => r.path),
     staging: join(userData, 'staging'),
   });
+  const appInfo = () => ({
+    name: APP_NAME,
+    version: APP_VERSION,
+    electron: process.versions.electron,
+    chrome: process.versions.chrome,
+    node: process.versions.node,
+    platform: process.platform,
+    flavor: FLAVOR,
+  });
   const downloads = createDownloads({
     userData,
     toolsReady: new Promise<void>((resolve) => {
@@ -491,6 +501,8 @@ async function start(): Promise<void> {
       emit('downloads.queue', queue);
     },
     nav: (view) => void dispatch('nav.go', { view }, 'menu'),
+    about: () => ({ ...appInfo(), arch: process.arch }),
+    copy: (text) => clipboard.writeText(text),
     ...testSpacing(),
   });
   downloadsThumb = (id) => downloads.thumb(id);
@@ -538,16 +550,7 @@ async function start(): Promise<void> {
   });
 
   registerIpc({
-    'app.info': () =>
-      ok({
-        name: APP_NAME,
-        version: APP_VERSION,
-        electron: process.versions.electron,
-        chrome: process.versions.chrome,
-        node: process.versions.node,
-        platform: process.platform,
-        flavor: FLAVOR,
-      }),
+    'app.info': () => ok(appInfo()),
     'commands.dispatch': (input) => dispatch(input.id, input.args, input.origin),
     // Hidden settings hold paths and never cross to a renderer (ADR-032, ADR-095).
     'settings.getAll': () =>
@@ -566,7 +569,7 @@ async function start(): Promise<void> {
         : settings.reset(input.id),
     'tools.status': async () => ok(await tools.status()),
     'downloads.list': () => ok(downloads.list()),
-    'downloads.log': ({ id }) => ok({ lines: downloads.log(id) }),
+    'downloads.log': (of) => ok({ lines: downloads.log(of) }),
     'about.licenses': () => {
       const file = app.isPackaged
         ? join(process.resourcesPath, 'licenses/third-party.json')
@@ -582,15 +585,7 @@ async function start(): Promise<void> {
       const count = (table: string): number =>
         sqlite.prepare(`SELECT count(*) FROM ${table}`).pluck().get() as number;
       return ok({
-        versions: {
-          name: APP_NAME,
-          version: APP_VERSION,
-          electron: process.versions.electron,
-          chrome: process.versions.chrome,
-          node: process.versions.node,
-          platform: process.platform,
-          flavor: FLAVOR,
-        },
+        versions: appInfo(),
         secrets: { backend: secrets.backend, weak: secrets.weak },
         db: {
           schemaVersion: APP_SCHEMA_VERSION,

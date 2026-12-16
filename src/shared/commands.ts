@@ -600,6 +600,16 @@ export const commandList = [
     needsVisibleUi: false,
   }),
   defineCommand({
+    // A failed download's, or a failed look-up's (by its link), redacted debug report: main puts
+    // it on the clipboard and sends it nowhere (phase-2 §2.7, ADR-148).
+    id: 'downloads.copyReport',
+    titleKey: 'cmd.downloads.copyReport',
+    args: z.union([jobId, z.object({ link: z.string().min(1).max(URL_MAX) })]),
+    target: 'main',
+    when: 'always',
+    needsVisibleUi: false,
+  }),
+  defineCommand({
     id: 'window.show',
     titleKey: 'cmd.window.show',
     args: none,
