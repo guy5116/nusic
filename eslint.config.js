@@ -68,6 +68,8 @@ export default tseslint.config(
       'coverage/**',
       '.artifacts/**',
       'spikes/**',
+      // Agent worktrees are separate checkouts with their own lint runs.
+      '.claude/**',
       'tests/fixtures/generated/**',
       'node_modules/**',
     ],
