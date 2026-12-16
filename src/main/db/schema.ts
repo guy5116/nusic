@@ -1,6 +1,6 @@
 // Drizzle schema (docs/spec/data-model.md). FTS5 tables and their sync live in raw SQL
-// (migrations/0001_fts.sql and the repositories). Download and import tables arrive with
-// Phases 2 and 3 as new migrations.
+// (migrations/0001_fts.sql and the repositories). Import tables arrive with Phase 3 as new
+// migrations.
 import { sql } from 'drizzle-orm';
 import {
   blob,
@@ -331,3 +331,53 @@ export const netLog = sqliteTable('net_log', {
   /** Null when the exchange failed before a status arrived. */
   status: integer('status'),
 });
+
+/**
+ * Download jobs (phase-2 §2.3, data-model.md §Downloads): the persisted state machine. `status`
+ * is the state; `stage` the last working stage the job reached. `position` orders the queue;
+ * `title`, `artist`, `error_key` and `log_tail` are what the Downloads view shows (ADR-110).
+ */
+export const downloadJobs = sqliteTable(
+  'download_jobs',
+  {
+    id: text('id').primaryKey(),
+    parentId: text('parent_id'),
+    url: text('url').notNull(),
+    sourceKind: text('source_kind').notNull(),
+    status: text('status').notNull(),
+    stage: text('stage'),
+    progress: real('progress'),
+    speedBps: real('speed_bps'),
+    etaS: integer('eta_s'),
+    attempts: integer('attempts').notNull().default(0),
+    nextAttemptAt: integer('next_attempt_at').notNull().default(0),
+    errorCode: text('error_code'),
+    errorKey: text('error_key'),
+    errorDetail: text('error_detail'),
+    optionsJson: text('options_json').notNull().default('{}'),
+    resultTrackIdsJson: text('result_track_ids_json').notNull().default('[]'),
+    createdAt: integer('created_at').notNull(),
+    updatedAt: integer('updated_at').notNull(),
+    position: real('position').notNull(),
+    title: text('title'),
+    artist: text('artist'),
+    /** JSON array of the last redacted log lines: the history's log excerpt. */
+    logTail: text('log_tail'),
+  },
+  (t) => [
+    index('download_jobs_queue_idx').on(t.status, t.position),
+    index('download_jobs_updated_idx').on(t.updatedAt),
+  ],
+);
+
+/** "Don't download this again" (data-model.md §Downloads): the duplicate guard skips these. */
+export const excludedSources = sqliteTable(
+  'excluded_sources',
+  {
+    kind: text('kind').notNull(),
+    sourceId: text('source_id').notNull(),
+    reason: text('reason').notNull(),
+    at: integer('at').notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.kind, t.sourceId] })],
+);
