@@ -57,7 +57,9 @@ async function fsync(path: string): Promise<void> {
 async function claim(src: string, target: string): Promise<'claimed' | 'taken' | 'cross-device'> {
   try {
     await link(src, target);
-    await unlink(src);
+    // The file is in the library now. The staging copy goes with staging if this fails (a
+    // scanner holding it on Windows), so its error must not read as a failed link.
+    await unlink(src).catch(() => undefined);
     return 'claimed';
   } catch (e) {
     const c = code(e);
