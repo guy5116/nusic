@@ -146,6 +146,25 @@ test('a finished track advances to the next one in the queue', async () => {
   }
 });
 
+test('a file Chromium cannot decode is reported and skipped', async () => {
+  // The hostile set has a playlist disguised as an MP3; sorted, it is track 1, title-00.mp3 is 2.
+  const hostile = fixtureDir.replace(/audio$/, 'hostile');
+  const app = await launch({ env: { NUSIC_FIXTURE_DIR: hostile } });
+  try {
+    const ui = await uiWindow(app);
+    const engine = await engineWindow(app);
+    await run(ui, 'queue.playContext', {
+      source: { kind: 'tracks', name: '' },
+      trackIds: [1, 2],
+      index: 0,
+    });
+    await expect(ui.locator('[data-ui="notices"]')).toContainText('couldn’t play a track');
+    await expect.poll(async () => (await engineState(engine)).trackId).toBe(2);
+  } finally {
+    await app.close();
+  }
+});
+
 test('Up Next lists the queue with its context, and removes and reorders entries', async () => {
   const { app, ui } = await start();
   try {
