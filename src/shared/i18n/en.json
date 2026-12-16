@@ -157,6 +157,9 @@
     "library": "Library folders",
     "roots": "Folders",
     "watched": "Watched for changes",
+    "coversReady": "Covers",
+    "coversPending": "Covers waiting for thumbnails",
+    "coversFailed": "Covers that could not be shown",
     "periodicReason": {
       "network": "Checked every 15 minutes (network folder)",
       "limit": "Checked every 15 minutes (watch limit reached)"
