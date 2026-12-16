@@ -6,7 +6,9 @@ import { writeTags } from './tag-core';
 let queue = Promise.resolve();
 process.parentPort.on('message', (e) => {
   const job = e.data as TagJob;
-  queue = queue.then(async () => {
-    process.parentPort.postMessage({ id: job.id, error: await writeTags(job) });
-  });
+  queue = queue
+    .then(async () => {
+      process.parentPort.postMessage({ id: job.id, error: await writeTags(job) });
+    })
+    .catch(() => undefined); // never stall the writes behind it; main times this one out
 });
