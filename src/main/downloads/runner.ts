@@ -203,8 +203,11 @@ export async function searchUrls(
       return null;
     }
   });
-  if (pages.some((p) => p !== null)) return ok(pages);
-  return fail(code === 0 ? ENDINGS.overflow : mapToolError(errLines));
+  // One target answering doesn't excuse the other's bot check or 429: the site must pause.
+  const error = code === 0 ? ENDINGS.overflow : mapToolError(errLines);
+  if (pages.some((p) => p !== null) && !['YT_BOT_CHECK', 'RATE_LIMITED'].includes(error.code))
+    return ok(pages);
+  return fail(error);
 }
 
 export interface DownloadContext extends RunContext {

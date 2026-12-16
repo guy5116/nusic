@@ -98,6 +98,18 @@ test('Find music searches only when asked, songs first, each labelled', async ()
     () => (globalThis as unknown as { seen: { requests: string[] } }).seen,
   );
   expect(seen.requests.every((u) => u.startsWith('https://i.ytimg.com/'))).toBe(true);
+  // find.open with a query fills the field and leaves the searching to the user (ADR-140).
+  await ui.evaluate(() =>
+    window.nusic.commands.dispatch({
+      id: 'find.open',
+      args: { query: 'radiohead' },
+      origin: 'palette',
+    }),
+  );
+  await expect(field()).toHaveValue('radiohead');
+  await expect(field()).toBeFocused();
+  await ui.waitForTimeout(300);
+  expect(runs('search')).toHaveLength(1);
 });
 
 test('Download hands a result to the import sheet, which queues it', async () => {

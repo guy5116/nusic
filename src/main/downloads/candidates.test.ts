@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest';
 import {
   artTrackArtists,
   cleanQuery,
+  clipSection,
   findQueries,
   parseSearch,
   rank,
@@ -105,6 +106,15 @@ describe('a search', () => {
   });
 });
 
+it('a preview is 15 seconds from 0:30, or from the start under 45 seconds', () => {
+  expect([clipSection(370), clipSection(45), clipSection(44), clipSection(null)]).toEqual([
+    '*30-45',
+    '*30-45',
+    '*0-15',
+    '*30-45',
+  ]);
+});
+
 describe("an art track's artists", () => {
   it('are the whole segments between dots; a cut-off last one is left out', () => {
     expect(
@@ -131,6 +141,9 @@ describe("an art track's artists", () => {
       'Someone',
     ]);
     expect(artTrackArtists('Provided to YouTube by X Song', null)).toEqual([]);
+    // Cut before the first dot: the channel, unless it is "Release - Topic".
+    expect(artTrackArtists('Provided to YouTube by X Song', 'Queen - Topic')).toEqual(['Queen']);
+    expect(artTrackArtists('Provided to YouTube by X Song', 'Release - Topic')).toEqual([]);
   });
 });
 

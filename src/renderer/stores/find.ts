@@ -69,12 +69,13 @@ export function stopPreview(): void {
   void dispatch({ id: 'find.stopPreview', args: {}, origin: 'menu' });
 }
 
-// The preview deck says when a clip plays and when it stops; the stop of the clip before the
-// one being fetched is not this one's.
+// The preview deck says when a clip plays, stops or fails; the stop of the clip before the one
+// being fetched is not this one's.
 usePlayer.subscribe((s, before) => {
   const p = useFind.getState().preview;
-  if (!p || s.previewing === before.previewing) return;
-  if (s.previewing) useFind.setState({ preview: { ...p, playing: true } });
+  if (!p || s.preview === before.preview) return;
+  if (s.preview.failed) useFind.setState({ preview: null, error: 'find.previewFailed' });
+  else if (s.preview.playing) useFind.setState({ preview: { ...p, playing: true } });
   else if (p.playing) useFind.setState({ preview: null });
 });
 

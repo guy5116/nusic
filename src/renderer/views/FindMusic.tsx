@@ -124,6 +124,7 @@ function Result({ c }: { c: Candidate }): React.JSX.Element {
           {previewing ? <StopIcon weight="fill" /> : <PlayIcon weight="fill" />}
         </Button>
         <Button
+          data-ui="find-download"
           onPress={() => {
             download(c);
           }}

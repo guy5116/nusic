@@ -1040,6 +1040,20 @@ describe.skipIf(!ffmpegDir)('find music', () => {
     expect(s.found).toEqual([]);
   });
 
+  it('a 429 on one query pauses YouTube even though the other answered', async () => {
+    const s = setup();
+    expect(await search('nusic-partial')).toMatchObject({
+      ok: false,
+      error: { code: 'RATE_LIMITED' },
+    });
+    expect(await search('daft punk get lucky')).toMatchObject({
+      ok: false,
+      error: { code: 'RATE_LIMITED' },
+    });
+    expect(runs(s.userData, 'search')).toHaveLength(1);
+    expect(s.found).toEqual([]);
+  });
+
   it('previews only a video a search offered: 15 seconds, its own codec, no thumbnail', async () => {
     const s = setup({ deno: true });
     expect(await preview('4D7u5KF7SP8')).toMatchObject({
@@ -1072,11 +1086,23 @@ describe.skipIf(!ffmpegDir)('find music', () => {
     expect(s.service.clip('0'.repeat(32))).toBeNull();
   });
 
-  it('a preview asks the legal notice first; declined, nothing runs', async () => {
+  it('a preview asks the legal notice first, once for two presses; declined, nothing runs', async () => {
     const s = setup({ deno: true, accept: false });
     await search('daft punk get lucky');
-    expect(await preview('4D7u5KF7SP8')).toEqual({ ok: true, value: {} });
+    const both = await Promise.all([preview('4D7u5KF7SP8'), preview('5NV6Rdv1a3I')]);
+    expect(both.map((r) => r.ok)).toEqual([true, true]);
     expect(s.asked).toEqual(['Before you download']);
+    expect(runs(s.userData, 'download')).toEqual([]);
+  });
+
+  it('a preview is refused offline, running nothing', async () => {
+    const s = setup({ deno: true });
+    await search('daft punk get lucky');
+    s.settings.set('network.offline', true);
+    expect(await preview('4D7u5KF7SP8')).toMatchObject({
+      ok: false,
+      error: { code: 'NET_OFFLINE' },
+    });
     expect(runs(s.userData, 'download')).toEqual([]);
   });
 });

@@ -43,6 +43,10 @@ export const searchArgs = (
 /** Find music's two targets: art tracks first, then the plain query (phase-2 §2.6). */
 export const findQueries = (q: string): string[] => [`${q} ${HINT}`, q];
 
+/** A preview's 15 seconds (ADR-143): from 0:30, or from the start of a shorter video. */
+export const clipSection = (durationS: number | null): string =>
+  durationS !== null && durationS < 45 ? '*0-15' : '*30-45';
+
 const text = z.string().max(10_000);
 const meta = <T extends z.ZodType>(s: T) => s.nullish().catch(null);
 const EntrySchema = z.object({
@@ -85,15 +89,16 @@ const channelName = (c: string): string =>
  * <album> ℗ …`, newlines gone and cut short (matching.md §2.5). Every segment between two ` · `
  * is a whole artist; the last runs into the album or was cut. With no whole one, the channel
  * stands in when the last segment starts with it ("Release - Topic" names no one), else that
- * segment up to the ℗.
+ * segment up to the ℗. Cut before the first dot, only the channel is left.
  */
 export function artTrackArtists(description: string, channel: string | null): string[] {
   const parts = description.split(' · ').slice(1);
   const last = parts.pop();
-  if (last === undefined) return [];
-  if (parts.length > 0) return parts.map((p) => p.trim()).filter(Boolean);
   const own = channel ? channelName(channel) : '';
-  if (own && own !== 'Release' && normalize(last).startsWith(normalize(own))) return [own];
+  const named = own !== '' && own !== 'Release';
+  if (last === undefined) return named ? [own] : [];
+  if (parts.length > 0) return parts.map((p) => p.trim()).filter(Boolean);
+  if (named && normalize(last).startsWith(normalize(own))) return [own];
   const head = last
     .split(' ℗')[0]
     ?.replace(/\s*(?:\.\.\.|…)$/u, '')

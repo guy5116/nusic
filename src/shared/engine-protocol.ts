@@ -9,7 +9,12 @@ export type ToEngine = { type: 'viz.subscribe' } | { type: 'viz.unsubscribe' };
 /** Deck state: on every discrete change, and position at most every 200 ms while playing. */
 export const DeckMessageSchema = z.object({ type: z.literal('state'), state: DeckStateSchema });
 /** The preview deck started or stopped playing a clip (phase-2 §2.6). */
-export const PreviewMessageSchema = z.object({ type: z.literal('preview'), playing: z.boolean() });
+export const PreviewMessageSchema = z.object({
+  type: z.literal('preview'),
+  playing: z.boolean(),
+  /** The clip couldn't be played. */
+  failed: z.boolean(),
+});
 
 /** `window.nusicEngineDebug`: read-only hooks for E2E tests. */
 export interface EngineDebug {

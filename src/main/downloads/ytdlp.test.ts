@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { MAX_ENTRIES } from '../../shared/import';
 import { helpFlags, YTDLP_FLAGS } from '../tools/ytdlp-flags';
+import { clipSection, findQueries, searchArgs } from './candidates';
 import { downloadArgs, isLive, isPlaylist, parseLine, ResolveSchema, resolveArgs } from './ytdlp';
 
 const fixtures = join(import.meta.dirname, '../../../tests/fixtures');
@@ -34,6 +35,9 @@ describe('yt-dlp arguments (ytdlp-runner.md §1)', () => {
     downloadArgs({ ...opts, deno: '/d/deno' }, url),
     downloadArgs({ ...opts, format: 'original' }, url),
     downloadArgs({ ...opts, sponsorblock: true, splitChapters: true }, url),
+    // Find music (phase-2 §2.6): the candidate search and a preview clip.
+    searchArgs({ cacheDir: '/c' }, findQueries('q')),
+    downloadArgs({ ...opts, format: 'original', section: clipSection(null) }, url),
   ];
 
   it('cut SponsorBlock segments and split by chapters only when asked (phase-2 §2.5)', () => {
@@ -82,9 +86,12 @@ describe('yt-dlp arguments (ytdlp-runner.md §1)', () => {
 
   it('end with `--` and the URL, never load configs or plugins, and pick the JS runtime', () => {
     for (const args of lists) {
-      expect(args.slice(-2)).toEqual(['--', url]);
+      // The search has its two queries as targets; everything else, the URL.
+      const targets = args === lists[5] ? findQueries('q').map((q) => `ytsearch10:${q}`) : [url];
+      expect(args.slice(-targets.length - 1)).toEqual(['--', ...targets]);
       expect(args.slice(0, 2)).toEqual(['--ignore-config', '--no-plugin-dirs']);
     }
+    expect(lists[5]).toContain('--no-js-runtimes');
     expect(lists[1]).toContain('--no-js-runtimes');
     expect(lists[2]?.join(' ')).toContain('--js-runtimes deno:/d/deno');
     expect(lists[1]).not.toContain('--cookies-from-browser');

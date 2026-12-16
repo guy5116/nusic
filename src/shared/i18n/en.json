@@ -964,6 +964,7 @@
     "variant": "Other version",
     "preview": "Preview 15 seconds of {{title}}",
     "stop": "Stop the preview",
+    "previewFailed": "This preview couldn’t be played.",
     "download": "Download…"
   }
 }

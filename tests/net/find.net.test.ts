@@ -3,11 +3,11 @@
 // `[local]` criterion of phase 2 (ADR-144). Metadata only: no audio is fetched (rule 10).
 // NUSIC_RECORD_YTDLP=1 refreshes the fake yt-dlp's ok.search with the fields parseSearch reads
 // (ADR-100): never the raw output.
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { beforeAll, expect, it } from 'vitest';
+import { afterAll, beforeAll, expect, it } from 'vitest';
 import { findQueries, rank, searchArgs, splitPages } from '../../src/main/downloads/candidates';
 import { searchUrls } from '../../src/main/downloads/runner';
 import { createNetClient } from '../../src/main/net/client';
@@ -31,6 +31,11 @@ const manager = new ToolManager({
   display: (p) => p,
 });
 let exe = '';
+
+// The installed yt-dlp is about 100 MB: leave nothing behind.
+afterAll(() => {
+  rmSync(userData, { recursive: true, force: true });
+});
 
 beforeAll(async () => {
   await manager.start();

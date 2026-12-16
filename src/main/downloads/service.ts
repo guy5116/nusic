@@ -43,7 +43,7 @@ import { toolEnv } from '../tools/env';
 import type { ToolManager } from '../tools/manager';
 import { logger, redact } from '../util/logger';
 import { bucketOf, burstOf, HOUR, RateBudget, SPACING } from './budget';
-import { cleanQuery, findQueries, rank, searchArgs, splitPages } from './candidates';
+import { cleanQuery, clipSection, findQueries, rank, searchArgs, splitPages } from './candidates';
 import { fileInto } from './filing';
 import { forUi, JobStore, ulid, type JobChoices, type JobPatch, type JobRecord } from './jobs';
 import { trackInfo, type TrackInfo } from './metadata';
@@ -447,16 +447,27 @@ export function createDownloads(deps: DownloadsDeps): Downloads {
     interrupt(bucketOf(source));
   }
 
-  /** The one-time legal notice (ADR-104), before anything is downloaded. */
-  async function agreed(): Promise<boolean> {
-    if (settings.get('downloads.noticeAccepted')) return true;
-    const yes = await deps.ask({
-      message: t('download.notice.title'),
-      detail: t('download.notice.detail'),
-      yes: t('download.notice.agree'),
-    });
-    if (yes) await settings.set('downloads.noticeAccepted', true);
-    return yes;
+  /**
+   * The one-time legal notice (ADR-104), before anything is downloaded. Asked once at a time:
+   * a second press while it is open waits for the same answer.
+   */
+  let asking: Promise<boolean> | null = null;
+  function agreed(): Promise<boolean> {
+    if (settings.get('downloads.noticeAccepted')) return Promise.resolve(true);
+    asking ??= deps
+      .ask({
+        message: t('download.notice.title'),
+        detail: t('download.notice.detail'),
+        yes: t('download.notice.agree'),
+      })
+      .then(async (yes) => {
+        if (yes) await settings.set('downloads.noticeAccepted', true);
+        return yes;
+      })
+      .finally(() => {
+        asking = null;
+      });
+    return asking;
   }
 
   /**
@@ -594,7 +605,8 @@ export function createDownloads(deps: DownloadsDeps): Downloads {
       let candidates: Candidate[] = ranked.map((f) => ({
         id: f.id,
         title: f.title,
-        artists: f.artists.length > 0 ? f.artists.slice(0, 20) : f.channel ? [f.channel] : [],
+        // A video's artist is its channel; an art track's are its credits (ADR-141).
+        artists: f.artTrack || !f.channel ? f.artists.slice(0, 20) : [f.channel],
         durationS: f.durationS,
         kind: f.artTrack ? 'song' : 'video',
         variant: f.variant,
@@ -663,7 +675,7 @@ export function createDownloads(deps: DownloadsDeps): Downloads {
             format: 'original',
             mp3Quality: 'v0',
             // ytdlp-runner.md §1: 0:30–0:45, or the first 15 s of a song shorter than that.
-            section: durationS !== null && durationS < 45 ? '*0-15' : '*30-45',
+            section: clipSection(durationS),
           },
           watchUrl(id),
         ),

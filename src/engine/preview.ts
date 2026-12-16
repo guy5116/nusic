@@ -16,7 +16,7 @@ export interface PreviewDeck {
 export function createPreviewDeck(
   ctx: AudioContext,
   graph: Graph,
-  onPlaying: (playing: boolean) => void,
+  onPlaying: (playing: boolean, failed: boolean) => void,
 ): PreviewDeck {
   const element = new Audio();
   // Without this (and CORS on nusic-media) Web Audio hears silence.
@@ -27,12 +27,12 @@ export function createPreviewDeck(
   };
   element.addEventListener('playing', () => {
     duck(true);
-    onPlaying(true);
+    onPlaying(true, false);
   });
   for (const type of ['pause', 'ended', 'error', 'emptied'] as const)
     element.addEventListener(type, () => {
       duck(false);
-      onPlaying(false);
+      onPlaying(false, type === 'error');
     });
   return {
     element,

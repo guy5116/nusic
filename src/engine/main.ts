@@ -46,8 +46,8 @@ function state(): DeckState {
 // UI: over the port, throttled for position.
 let ui: MessagePort | undefined;
 // Find music's clips (ADR-143): the UI hears when one plays and stops.
-const preview = createPreviewDeck(ctx, graph, (playing) => {
-  ui?.postMessage({ type: 'preview', playing } satisfies FromEngine);
+const preview = createPreviewDeck(ctx, graph, (playing, failed) => {
+  ui?.postMessage({ type: 'preview', playing, failed } satisfies FromEngine);
 });
 window.nusic.on('preview.load', ({ url }) => {
   preview.load(url);

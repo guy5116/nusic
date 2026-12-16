@@ -68,6 +68,9 @@ async function addLibrary(app: ElectronApplication, ui: Page, dir: string): Prom
   throw new Error('library scan did not finish within 60 s');
 }
 
+// --find installs the fake yt-dlp, which would replace a real profile's managed one.
+if (values.find !== undefined && values['user-data'])
+  throw new Error('--find makes its own profile; leave out --user-data');
 const userData =
   values['user-data'] ??
   (values.find === undefined ? undefined : mkdtempSync(join(tmpdir(), 'nusic-shot-')));
