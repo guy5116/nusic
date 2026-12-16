@@ -1,0 +1,274 @@
+# Architecture
+
+## 1. Process model
+
+```
+┌──────────────────────────────── Main process ────────────────────────────────┐
+│ lifecycle · windows · IPC router · command dispatcher · SQLite (sole writer)  │
+│ settings · secrets · nusic-app:// nusic-media:// protocols · net client       │
+│ tool manager · job scheduler · download manager · import + matcher · services │
+└───┬──────────────┬───────────────┬───────────────────┬──────────────┬────────┘
+    │ IPC          │ IPC           │ MessagePort       │ IPC          │ fork
+┌───▼──────┐  ┌────▼───────┐  ┌────▼──────────────┐ ┌──▼─────────┐ ┌──▼──────────────┐
+│ UI       │  │ Mini player│  │ Engine (hidden)   │ │ Tasks      │ │ utilityProcess  │
+│ renderer │  │ renderer   │  │ Web Audio graph,  │ │ (hidden,   │ │ scanner,        │
+│  └ viz   │◄─┼─ state + ──┼──┤ decks, EQ,        │ │ on demand) │ │ analyzer        │
+│ (iframe) │  │ audio data │  │ analysers         │ │ image work │ │                 │
+└──────────┘  └────────────┘  └───────────────────┘ └────────────┘ └─────────────────┘
+```
+
+| Process | Role | Trust |
+|---|---|---|
+| Main | Everything privileged. Never decodes untrusted media or images. | Full |
+| UI, mini player | React UI. Sandboxed, no Node, own preload. | Low |
+| Engine | Hidden window (`show: false`, `backgroundThrottling: false`, `autoplayPolicy: 'no-user-gesture-required'`). All audio lives here. | Low |
+| Tasks | Hidden sandboxed renderer created on demand and destroyed after 60 s idle. Decodes and resizes images (`createImageBitmap` + `OffscreenCanvas` in a Worker) and extracts palettes. | Low |
+| Utility: scanner | Walks folders, parses tags with music-metadata, returns batches. | Medium (no Electron APIs) |
+| Utility: analyzer | Drives ffmpeg for loudness, silence and waveform peaks. | Medium |
+| Viz frame | `nusic-viz://` iframe for Butterchurn. No preload, no IPC. | Untrusted |
+
+Rules:
+
+- Main is the only database writer. Workers return batches; main writes them in transactions.
+- better-sqlite3 is synchronous. No single query on main may exceed 16 ms at 50k tracks (assert in perf tests). Queries that can't meet that run on a read-only connection in a worker thread (WAL allows concurrent readers).
+- Renderers never receive a filesystem path they can open. They get IDs and `nusic-media://` URLs.
+
+## 2. Origins and dev mode
+
+```ts
+// src/main/security/origins.ts
+export const APP_ORIGIN = 'nusic-app://nusic';
+export function allowedOrigins(): ReadonlySet<string> {
+  const set = new Set([APP_ORIGIN]);
+  if (!app.isPackaged && process.env.ELECTRON_RENDERER_URL) {
+    set.add(new URL(process.env.ELECTRON_RENDERER_URL).origin); // Vite dev server
+  }
+  return set;
+}
+```
+
+Every origin check uses `allowedOrigins()`: the IPC sender check, the `nusic-media://` CORS header, and navigation guards. Nothing compares against a hardcoded origin string. Packaged builds never include the dev origin (tested).
+
+## 3. Protocols
+
+Register schemes before `app.ready`.
+
+| Scheme | Privileges | Serves |
+|---|---|---|
+| `nusic-app` | standard, secure, supportFetchAPI | The built renderer bundles, each with its window's CSP header (see security.md) |
+| `nusic-media` | standard, secure, stream, supportFetchAPI, corsEnabled | `track/<id>` audio, `art/<hash>/<size>` thumbnails, `thumb/<sha256>` cached remote thumbnails, `preview/<token>` preview clips |
+| `nusic-viz` | standard, secure | The visualizer frame (Phase 7) |
+
+`nusic-media` handler:
+
+1. Resolve the ID to a database row, then to an absolute path. `realpath` it and assert it is inside a registered root (or the app cache for `art`, `thumb`, `preview`). Unknown IDs and escapes return 404.
+2. Implement HTTP Range by hand: parse `Range`, open `fs.createReadStream(path, { start, end })`, return 206 with `Content-Range`, `Accept-Ranges: bytes`, `Content-Length` and the right `Content-Type`. Do not rely on `net.fetch('file://…')` to honor Range (spike S3 confirms).
+3. CORS: if the request `Origin` is in `allowedOrigins()`, echo it in `Access-Control-Allow-Origin` and send `Vary: Origin`. The engine sets `crossOrigin = 'anonymous'` on media elements; without both halves a `MediaElementAudioSourceNode` outputs silence.
+
+Remote images (import previews, match candidates) are fetched by main's net client from allowlisted image hosts, capped at 5 MB, checked for image magic bytes, cached under `userData/cache/thumbs` (LRU, 200 MB), and served as `nusic-media://thumb/<sha256>`. Renderers never load remote URLs.
+
+## 4. IPC
+
+One typed contract in `src/shared/ipc/contract.ts`. Requests and events both have zod schemas.
+
+```ts
+export const requests = {
+  'library.query': {
+    input: z.object({
+      view: z.enum(['songs', 'albums', 'artists', 'genres']),
+      sort: SortSchema, filter: FilterSchema.optional(),
+      offset: z.number().int().min(0), limit: z.number().int().min(1).max(500),
+    }),
+    output: z.object({ rows: z.array(RowSchema), total: z.number().int() }),
+  },
+  'commands.dispatch': { input: DispatchSchema, output: DispatchResultSchema },
+} as const;
+
+export const events = {
+  'library.changed': z.object({ kinds: z.array(z.enum(['tracks', 'albums', 'artists', 'playlists'])) }),
+  'jobs.progress': JobProgressSchema,
+} as const;
+```
+
+- Each preload exposes `window.nusic.<domain>.<method>()` and `window.nusic.on(event, cb)` generated from the contract. Never expose `ipcRenderer`.
+- Main, for every request: check `event.senderFrame` is the main frame of a known window and its origin is in `allowedOrigins()` → `zod.parse(input)` → handler → sanitized `Result`. Errors carry a code and message key, never a stack or an outside path.
+- Each window type has its own allowlist of channels (the engine and tasks windows get a handful).
+- Engine ↔ UI use a `MessageChannelMain` pair brokered by main. In sandboxed preloads the port arrives in `ipcRenderer.on(…, e => e.ports)` and is handed to the page with `window.postMessage`; `contextBridge` cannot carry ports.
+
+## 5. Command registry
+
+```ts
+defineCommand({
+  id: 'playback.toggle',
+  titleKey: 'cmd.playback.toggle',
+  args: z.object({}),
+  target: 'engine',            // 'main' | 'engine' | 'ui'
+  when: 'always',              // context expression, see keybindings.md
+  needsVisibleUi: false,
+});
+```
+
+- Metadata (id, title, args, target, `when`) lives in `src/shared/commands.ts`. The handler is registered in the owning process.
+- **Main is the dispatcher.** `commands.dispatch(id, args, origin)` validates args, checks the origin's allowlist, then runs the handler locally or forwards it to the engine or UI.
+- If a `ui` command arrives while the UI window is closed and `needsVisibleUi` is true, main creates or shows the window first, then forwards. Otherwise it is dropped with a logged reason.
+- Origins and what they may dispatch:
+
+| Origin | Allowed commands |
+|---|---|
+| `palette`, `keybinding`, `menu`, `tray` | All |
+| `mpris`, `smtc` | `playback.*`, `queue.next/previous`, `player.seek/volume/shuffle/repeat` |
+| `cli` | `playback.*`, `queue.*`, `library.play`, `import.openSheet`, `window.show` |
+| `deeplink` | `import.openSheet` only (opens a confirmation; see security.md) |
+| `remote` | `playback.*`, `queue.add/next/previous`, `library.search`; guests only `party.request` |
+
+## 6. Settings registry
+
+```ts
+defineSetting({
+  id: 'playback.crossfadeSeconds',
+  schema: z.number().min(0).max(12), default: 0,
+  scope: 'profile', category: 'playback',
+  labelKey: 'set.crossfade.label', descriptionKey: 'set.crossfade.desc',
+});
+```
+
+| Scope | Stored in | Meaning |
+|---|---|---|
+| `app` | `userData/settings.json` | This machine: window state, tool paths, network, integrations |
+| `profile` | `userData/profiles/<name>.json` | Theme, layout, EQ, playback behavior. Switchable as a bundle (Phase 6) |
+| `library` | `meta` table in the library database | Travels with a portable library: naming template, grouping rules |
+| `device` | `device_profiles` table | Per audio output device: EQ preset, volume cap |
+
+Files are written atomically and carry a schema version with migrations. Secrets never go in settings; they live in a `safeStorage`-encrypted file. The settings UI, search, reset-to-default and import/export are generated from this registry.
+
+## 7. Audio engine
+
+Graph (built in Phase 1 with pass-through placeholders so later phases only add nodes):
+
+```
+deck A ─┐
+deck B ─┼─► mix ─► normalization gain ─► EQ chain ─► balance / mono ─► master gain
+preview ┘                                                        │
+                                   destination ◄─ safety limiter ◄┘
+                                        ▲
+              analysers (mix freq, left time, right time) tap after the limiter
+```
+
+```ts
+interface Deck {
+  readonly kind: 'element' | 'buffer';
+  readonly output: AudioNode;
+  load(trackId: number, opts?: { startAt?: number }): Promise<void>;
+  play(when?: number): void;      // `when` is on the AudioContext clock; only BufferDeck is sample-accurate
+  pause(): void;
+  seek(seconds: number): void;
+  readonly position: number;
+  readonly duration: number;
+  onEnded(cb: () => void): void;
+}
+```
+
+- **MediaElementDeck:** `<audio>` → `MediaElementAudioSourceNode`. Streams, starts fast, supports pitch-preserving speed. Its timing is not on the audio clock.
+- **BufferDeck:** `fetch` + `decodeAudioData` → `AudioBufferSourceNode`. Sample-accurate start. Costs memory: seconds × sample rate × channels × 4 bytes (a 5-minute stereo track at 48 kHz is about 115 MB).
+
+Rules that follow from this:
+
+- A gapless boundary needs **both** tracks on BufferDecks, scheduled on the audio clock (`next.start(prevStart + prevDuration)`). How the first track of a run gets onto a BufferDeck is decided by spike S2 (ADR-008): hand off from the element after a background decode, decode first, or streaming decode with WebCodecs and an AudioWorklet.
+- Decoded buffers are capped (default 300 MB, a setting). Over the cap, fall back to element-to-element handoff with a short crossfade.
+- Speed other than 1× with pitch preservation forces the MediaElementDeck and disables gapless for that session.
+- Volume uses a perceptual curve (gain = v³). No instant jump larger than 6 dB.
+- The preview deck (review-queue and Find-music clips) ducks the main mix; it never enters the queue.
+
+**Analysis data.** While any visualizer is subscribed, the engine posts frames over the port at ≤ 60 Hz: `{ t, freq: Uint8Array(1024), timeL: Uint8Array(1024), timeR: Uint8Array(1024) }`. Renderers interpolate to the display rate. No subscriber, no frames.
+
+**OS media controls.** Linux MPRIS and Windows SMTC behavior is decided by spike S1 (ADR-007): Chromium's built-in MediaSession integration, or Nusic's own MPRIS service over D-Bus in main. Either way the control surface dispatches commands with origin `mpris` / `smtc`, and must keep working during buffer-only playback.
+
+## 8. Queue model
+
+State (owned by main, mirrored to the engine and UI):
+
+| Field | Meaning |
+|---|---|
+| `context` | Where playback came from (album, playlist, search, a view with its sort and filter) plus a frozen array of track IDs captured at play time |
+| `order` | The play order over the context: identity, or a shuffled permutation |
+| `index` | Position in `order` |
+| `manual` | User-queued tracks. "Play next" inserts at the front; "Add to queue" appends |
+| `history` | Stack of played tracks |
+| `shuffle`, `repeat` | `repeat` is off / all / one |
+
+Behavior:
+
+- **Activating a track in a list** (double-click or Enter) sets `context` to that list as displayed and starts at that track. `manual` is kept (setting: clear it instead).
+- **Next track:** head of `manual` if any, otherwise the next item in `order`.
+- **Shuffle on:** Fisher–Yates over the context items after the current one; the current track stays. **Shuffle off:** restore original order, continuing after the current track's original position.
+- **Repeat all** with shuffle reshuffles each cycle and never plays the same track twice in a row. **Repeat one** repeats until the user presses next.
+- **Previous:** more than 3 s in, restart the track; otherwise pop `history`.
+- **Up Next panel** shows `manual` first, then upcoming `order`. Reordering or removing there edits those arrays directly.
+- **End of context** with repeat off: stop and keep the last track loaded, paused at 0.
+- **Persistence:** save state on every change and the position every 5 s. On launch restore everything, always **paused**.
+- A track removed from the library is dropped from `manual` and `order`; if it is playing, finish it.
+
+## 9. Jobs
+
+Long work (scans, analysis, downloads, imports, syncs) runs through one scheduler in main: persisted jobs, priorities, per-kind concurrency, pause and resume, and progress events. Downloads add a state machine and a rate budget (phase-2-downloads.md, ytdlp-runner.md). The analyzer prioritizes the playing track and the queue, then recently added, then the rest.
+
+## 10. Failure and recovery
+
+| Failure | Response |
+|---|---|
+| Engine `render-process-gone` | Recreate it, restore queue and position. If it was playing, resume once. A second crash within 60 s stays paused and notifies the user |
+| UI crash | Reload the window. Playback is unaffected |
+| Utility process dies | Restart with backoff and requeue the batch. A file in flight during two crashes is marked `scan_error` and skipped |
+| Tasks window dies | Recreate on next request; the image in flight is marked failed and falls back to a placeholder |
+| `quick_check` fails at startup | Move the database aside, restore the newest backup, rescan to reconcile, tell the user what was restored |
+| Uncaught exception in main | Log (redacted), show a native dialog, attempt a clean shutdown |
+| Three launch crashes in a row | Offer safe mode (default theme, no custom CSS, integrations off) |
+
+Crash dumps stay local and are off by default. There is no crash reporter upload.
+
+## 11. Text, languages and accessibility
+
+- **Fonts.** Bundled: Fraunces (display), Instrument Sans (UI), JetBrains Mono (numbers), Atkinson Hyperlegible Next (accessibility option). All OFL; ship their license texts. Every font stack ends with script fallbacks (`"Noto Sans CJK JP"`, `"Noto Sans CJK KR"`, `"Noto Sans CJK SC"`, `"Noto Sans Arabic"`, `system-ui`) so non-Latin titles never render as boxes. No font CDNs.
+- **Search.** Two FTS5 indexes over the same text: `unicode61 remove_diacritics 2` with prefix indexes for fast word-prefix search, and `trigram` for substring matches and scripts without spaces. Use trigram when the query contains CJK or is at least 3 characters and the prefix index returns nothing.
+- **Sorting.** `sort_key` columns hold NFKD-normalized, diacritic-stripped, lowercased text with an optional leading-article strip. Tag-provided sort names win. Non-Latin text sorts after Latin by code point.
+- **Accessibility baseline (all phases).** Every control reachable by keyboard with a visible focus ring. React Aria Components supply ARIA semantics; virtualized collections expose row counts and indexes. Track changes announce through a polite live region. Text contrast meets WCAG AA in built-in themes. `prefers-reduced-motion` is honored.
+
+## 12. Repository layout
+
+```
+nusic/
+├─ CLAUDE.md
+├─ .claude/agents/phase-reviewer.md
+├─ docs/            STATUS.md · DECISIONS.md · THEMING.md · spec/
+├─ electron.vite.config.ts · electron-builder.yml · package.json
+├─ spikes/                    # throwaway spike code (0.6); never imported by src/
+├─ src/
+│  ├─ main/
+│  │  ├─ index.ts             # lifecycle, single-instance lock, argv → commands
+│  │  ├─ windows/             # ui, engine, mini, tasks
+│  │  ├─ ipc/                 # router + per-domain handlers
+│  │  ├─ commands/            # dispatcher + main-target handlers
+│  │  ├─ security/            # origins, csp, permissions, navigation guards, protocols
+│  │  ├─ db/                  # drizzle schema, migrations, repositories, backups
+│  │  ├─ library/             # scan orchestration, watcher, missing-file logic
+│  │  ├─ player/              # queue state, session persistence, media controls
+│  │  ├─ downloads/           # scheduler, state machine, runner, pipeline steps
+│  │  ├─ import/              # source adapters, sessions, matcher
+│  │  ├─ tags/                # TagWriter interface + implementation (ADR-009)
+│  │  ├─ tools/               # managed binaries: install, verify, update, rollback
+│  │  ├─ net/                 # the only HTTP client: allowlist, timeouts, activity log
+│  │  ├─ services/            # musicbrainz, coverart, lrclib, scrobblers, discord
+│  │  ├─ remote/              # LAN remote server (Phase 5)
+│  │  └─ util/                # paths, sanitize, logger, result types
+│  ├─ utility/                # scanner.ts, analyzer.ts
+│  ├─ preload/                # ui.ts, engine.ts, tasks.ts (separate, minimal)
+│  ├─ engine/                 # audio engine, no React
+│  ├─ tasks/                  # image worker page
+│  ├─ renderer/               # React UI: app/ views/ components/ stores/ theme/ i18n/
+│  ├─ viz/                    # sandboxed visualizer page (Phase 7)
+│  ├─ remote-web/             # LAN remote page (Phase 5)
+│  └─ shared/                 # constants, ipc contract, commands, settings, schemas, types
+├─ resources/                 # fonts/ icons/ themes/ licenses/
+├─ scripts/                   # gen-fixtures, gen-library, shot, golden, fuses-check
+└─ tests/                     # e2e/ fixtures/ (generated audio, hostile inputs, matching golden set)
+```

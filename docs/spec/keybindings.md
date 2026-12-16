@@ -1,0 +1,61 @@
+# Keybindings
+
+All bindings are remappable. Each binding is `{ key, command, args?, when }`.
+
+## 1. `when` contexts
+
+A binding fires only when its `when` expression is true. Expressions combine context keys with `&&`, `||` and `!`.
+
+| Key | True when |
+|---|---|
+| `textInput` | Focus is in a text field, search box or editor |
+| `listFocus` | A track list, grid or queue has focus |
+| `hasSelection` | One or more items are selected |
+| `stage` | The Stage view is open |
+| `vim` | Vim mode is enabled |
+| `modalOpen` | A dialog or sheet is open |
+
+Defaults: single-letter and Space bindings require `!textInput && !modalOpen`. Arrow and Ctrl+arrow bindings require `!textInput`. The palette (Ctrl+K) works everywhere.
+
+## 2. Defaults
+
+| Action | Keys | When |
+|---|---|---|
+| Play / pause | Space | `!textInput && !modalOpen` |
+| Seek −/+ 5 s (30 s with Shift) | ← / → | `!textInput && !listFocus` |
+| Previous / next track | Ctrl+← / Ctrl+→ | `!textInput` |
+| Volume down / up | Ctrl+↓ / Ctrl+↑ | `!textInput` |
+| Mute | M | `!textInput && !modalOpen` |
+| Command palette | Ctrl+K | always |
+| Search | Ctrl+F, or `/` | `/` needs `!textInput` |
+| Import | Ctrl+I | always |
+| Find music | Ctrl+Shift+F | always |
+| Play next (selection) | Shift+Q | `listFocus && hasSelection` |
+| Add to queue (selection) | Q | `listFocus && hasSelection` |
+| Love current track | Ctrl+L | always |
+| Toggle queue panel | Ctrl+Shift+Q | always |
+| Toggle lyrics panel | Ctrl+Shift+L | always |
+| Shuffle | S | `!textInput && !modalOpen` |
+| Cycle repeat | R | `!textInput && !modalOpen` |
+| Stage view | F11 | always |
+| Settings | Ctrl+, | always |
+| Undo | Ctrl+Z | `!textInput` |
+| Remove from queue | Delete | `listFocus && hasSelection` |
+
+## 3. Vim mode (optional)
+
+Active when `vim && listFocus && !textInput`.
+
+| Keys | Action |
+|---|---|
+| `j` / `k` | Move down / up |
+| `gg` / `G` | First / last row |
+| `/` | Search |
+| `dd` | Remove from queue |
+| `Enter` | Activate |
+
+## 4. Rules
+
+- The settings screen detects conflicts within the same `when` scope.
+- Chords (for example `g g`) time out after 800 ms.
+- Global (system-wide) shortcuts are separate and opt-in; see platform-notes.md for Wayland limits.

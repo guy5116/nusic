@@ -1,0 +1,85 @@
+# Phase 4 — Listening experience and library tools
+
+**Goal:** playback quality and library management on par with the best desktop players, with a nicer face.
+
+Read with: architecture.md §7, data-model.md, security.md §8, ADR-008 and ADR-009.
+
+## 4.1 Engine v2: gapless and crossfade
+
+- Implement the gapless strategy chosen in ADR-008. Fixed rules regardless of strategy (architecture.md §7): both sides of a gapless boundary are scheduled on the audio clock; decoded buffers respect the memory cap; over the cap, fall back to a short crossfade handoff.
+- A **gapless run** is consecutive tracks of the same album in order (setting: always attempt).
+- Trim encoder delay and padding from LAME/iTunSMPB information only if spike S2 showed Chromium does not already do it.
+- **Crossfade** 0–12 s, equal-power. Album-aware: off between consecutive tracks of one album.
+- **Skip silence** at track boundaries uses the analyzer's offsets at playback time only; files are untouched.
+- OS media controls keep working during buffer playback (ADR-007).
+
+## 4.2 Loudness and analysis pipeline
+
+- One ffmpeg pass per track produces everything: EBU R128 integrated loudness and true peak, leading and trailing silence, and waveform peaks. Never three separate decodes.
+- Scheduling: the playing track and the queue first, then recently added, then the backlog. Worker count defaults to half the cores, pauses on battery, and is adjustable. Progress shows in Diagnostics. A large library takes hours; that is expected and resumable.
+- Every ffmpeg call follows security.md threat 5.
+- **Normalization:** off, track, album, or auto (album when an album plays in order). Target LUFS is a setting (default −14). Gain formula in data-model.md. Peak protection prevents clipping when gain is positive.
+
+## 4.3 EQ and output
+
+- 10-band graphic EQ (31 Hz–16 kHz) with presets; a parametric mode; AutoEQ `ParametricEQ.txt` import.
+- Auto-preamp = −(largest positive band gain). The safety limiter stays on.
+- Output device picker using the permission allowlist from ADR-011.
+- Per-device profiles (`device_profiles`): EQ preset and volume cap switch when the selected or default device changes. Device identity on Linux can be coarse; if two devices can't be told apart, fall back to manual switching and say so.
+- Balance and mono downmix.
+
+## 4.4 Extras and unsupported formats
+
+- Sleep timer (end of track, or N minutes with a fade), A–B loop, resume position for tracks over 20 minutes.
+- Playback speed 0.5–2× with pitch preservation. This forces the MediaElementDeck and disables gapless while active.
+- Hearing protection from security.md §8.
+- **Fallback playback** for formats Chromium can't decode (ALAC, WMA, APE, WavPack, AIFF): transcode with ffmpeg on first play into an app cache (lossless sources → FLAC, lossy → Opus), LRU-capped at 2 GB by default. Originals are untouched. Needs ffmpeg installed; otherwise the track stays listed as unsupported with an explanation.
+
+## 4.5 Smart playlists, ratings, history
+
+- Rule builder: field, operator, value; nested AND/OR; limit and sort; live updating. Rules are JSON compiled to **parameterized** SQL.
+- Built-ins: Recently Added, Most Played, Never Played, Rediscover (loved, not played in 6 months), Heavy Rotation (last 30 days).
+- Ratings (0–5), Loved, play and skip counts, full history. Write an ADR defining "play" and "skip" precisely (suggested: a play counts after 30 s or half the track; a skip is leaving before 30 s after at least 2 s).
+
+## 4.6 Metadata editor and auto-tag
+
+- Single and bulk edits with a diff preview, "apply to whole album", case fixer, tags from filename, filename from tags.
+- Writes go through `TagWriter`: atomic, preserving frames Nusic doesn't understand, recorded in the undo log with the previous tag block.
+- Editing tags on watched-root files is an explicit action and says which files will change.
+- **Auto-tag** (opt-in): MusicBrainz lookup; AcoustID fingerprints through fpcalc for unknown files. Always proposed as a diff. Release choice follows the rule in phase-2-downloads.md §2.4.
+
+## 4.7 Lyrics
+
+- Sources in order: embedded (USLT/SYLT or the format's equivalent), sidecar `.lrc`, LRCLIB (opt-in).
+- Fetched lyrics are cached in the app cache. Writing `.lrc` files next to the music is a separate setting, off by default for watched roots.
+- Basic synced view now; styling comes in Phase 7.
+- **Tap-to-sync editor** for creating `.lrc` files by tapping along.
+- **Lyrics search:** index lyrics in `lyrics_fts`; a `lyrics:` filter and a "Lyrics" group in search results.
+
+## 4.8 Library Doctor
+
+Each check produces a list and a previewed, undoable batch fix:
+
+- Missing files; exact duplicates (`audio_hash`); likely duplicates (fingerprint, or fuzzy tags plus duration)
+- Missing or low-resolution art
+- Inconsistent album artists that split one album
+- Suspicious bitrate: a file tagged high-bitrate whose spectrum cuts off low is likely a transcode (show an ffmpeg spectrogram)
+- Clipping; untagged files
+
+## 4.9 Stats and scrobbling
+
+- Local-only dashboard: top tracks, artists and albums by period, listening time, streaks, an hour-of-day heatmap. Imported history is included and labeled.
+- Scrobbling (opt-in) to ListenBrainz (token) and Last.fm (the user's own key and secret), with `scrobble_queue` for offline use. Standard rules: tracks over 30 s; scrobble at half the track or 4 minutes.
+- Deletion wording everywhere: "Remove from library" (database only) versus "Delete file" (OS trash, confirmation, undo toast, optional "don't download again").
+
+## Exit criteria
+
+- [ ] `[auto]` A generated continuous sine split across two files plays through a gapless boundary with a measured gap under 5 ms (rendered through an `OfflineAudioContext` or an analyser tap; testing.md §4).
+- [ ] `[auto]` A +12 dB EQ boost never clips at the output (auto-preamp plus limiter, measured).
+- [ ] `[auto]` Decoded-buffer memory stays under the cap across a 20-track album run.
+- [ ] `[auto]` One analysis pass yields loudness, silence offsets and peaks; a hostile playlist-as-audio fixture is rejected before ffmpeg runs.
+- [ ] `[auto]` Smart playlists update when play counts change; rule compilation is parameterized (injection fixture).
+- [ ] `[auto]` A forced kill during a tag write never corrupts the file (fault injection); undo restores the previous tags byte-for-byte.
+- [ ] `[auto]` Speed ≠ 1× switches to the element deck and back without losing position.
+- [ ] `[local]` Analysis of the 20,000-track fixture runs in the background without breaking the idle-CPU budget for playback; throughput recorded.
+- [ ] `[manual]` Listening check: no audible gap on a real gapless album; crossfade and normalization sound right; device switching applies the right EQ.

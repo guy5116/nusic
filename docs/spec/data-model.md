@@ -1,0 +1,155 @@
+# Data model
+
+SQLite with `journal_mode=WAL` and `foreign_keys=ON`. Drizzle owns ordinary tables and migrations; FTS5 virtual tables and triggers are raw SQL inside migrations.
+
+Conventions:
+
+- `id` is `INTEGER PRIMARY KEY` unless noted. Jobs and sessions use ULID text IDs.
+- Timestamps are integer epoch milliseconds, UTC.
+- Paths are stored relative to their root with `/` separators.
+- `_json` columns hold zod-validated JSON.
+
+## Core library
+
+```
+meta(key PK, value)
+  -- schema_version, min_app_version, library_uuid, plus `library`-scope settings
+
+library_roots(id, path, mode 'managed'|'watched'|'portable', added_at)
+
+artists(id, name, name_norm UNIQUE, sort_key, mb_artist_id)
+
+albums(id, title, title_norm, album_artist_id → artists, year, is_compilation,
+       mb_release_id, mb_release_group_id, cover_hash, disc_total,
+       rg_album_gain, rg_album_peak, identity_key UNIQUE, added_at)
+
+tracks(id, root_id → library_roots, rel_path, size, mtime_ms,
+       audio_hash,                      -- lazily computed, audio frames only
+       duration_ms, container, codec, bitrate, sample_rate, channels,
+       title, sort_key, album_id → albums, track_no, track_total, disc_no,
+       year, genres_json, explicit, isrc, mb_recording_id,
+       rg_track_gain, rg_track_peak, lufs, true_peak,
+       silence_start_ms, silence_end_ms, enc_delay, enc_padding,
+       cover_hash, has_lyrics, has_synced_lyrics,
+       rating, loved, play_count, skip_count, last_played_at,
+       added_at, missing_since, scan_error,
+       UNIQUE(root_id, rel_path))
+
+track_artists(track_id → tracks ON DELETE CASCADE, artist_id → artists,
+              role 'primary'|'featured'|'remixer', position,
+              PRIMARY KEY(track_id, artist_id, role))
+
+track_sources(track_id → tracks ON DELETE CASCADE, kind, source_id, url,
+              import_item_id, match_score, tool_version, downloaded_at,
+              UNIQUE(kind, source_id))
+
+covers(hash PK, mime, width, height, bytes)      -- original image stored by content hash on disk;
+                                                 -- thumbnails 64/256/1024 px (WebP) made by the tasks window
+waveforms(track_id PK → tracks ON DELETE CASCADE, peaks BLOB, version)
+```
+
+Rules:
+
+- **Album identity.** `identity_key` = normalized album artist (or `various artists` when `is_compilation`, or the primary track artist when no album artist tag exists) + normalized album title + `mb_release_group_id` when known. Users can split or merge albums; overrides are stored in `album_overrides(track_id, album_id)` and win over the computed key.
+- **Artists.** Split `feat.`, `ft.`, `&`, `,` and `;` in artist tags into `track_artists` rows, honoring a small exceptions list for names that contain those characters (maintained in `src/main/library/artist-exceptions.ts`). The first artist is `primary`.
+- **`audio_hash`** covers audio frames only (skip ID3v2, ID3v1, APE and Vorbis comment blocks), so a tag edit does not change it. It is used for exact-duplicate detection and to recognize moved files.
+- **Loudness.** If ReplayGain tags exist, store them. Otherwise the analyzer fills `lufs` and `true_peak`. Playback gain = target LUFS − measured LUFS, where measured = −18 − `rg_track_gain` when only ReplayGain is known.
+- **Missing files** get `missing_since`; rows are removed only when the user confirms.
+
+## Search
+
+```
+tracks_fts      FTS5(title, artists, album, genres, content='' , tokenize='unicode61 remove_diacritics 2', prefix='2 3 4')
+tracks_tri      FTS5(title, artists, album, tokenize='trigram')
+names_fts       FTS5(kind UNINDEXED, ref_id UNINDEXED, name, tokenize='unicode61 remove_diacritics 2', prefix='2 3 4')
+lyrics_fts      FTS5(track_id UNINDEXED, text, tokenize='unicode61 remove_diacritics 2')    -- Phase 4.7
+```
+
+Kept in sync by repository code in the same transaction as the base-table write. `names_fts` indexes artist and album names for grouped results.
+
+## Playlists
+
+```
+playlists(id, name, kind 'manual'|'smart'|'linked', rules_json, link_json, created_at, updated_at)
+
+playlist_items(id, playlist_id → playlists ON DELETE CASCADE,
+               track_id → tracks ON DELETE SET NULL,
+               ghost_json,              -- title/artists/album/duration for unmatched or removed tracks
+               ghost_reason 'unmatched'|'removed'|'excluded'|NULL,
+               position REAL)
+
+playlist_snapshots(id, playlist_id → playlists ON DELETE CASCADE, items_json, reason, at)
+```
+
+- Items have their own `id`, so the same track can appear twice and each occurrence is addressable.
+- `position` is fractional. When neighbors are closer than 1e-6, rebalance the whole playlist to integers in one transaction.
+- Tracks are deleted only through `LibraryRepo.removeTrack()`, which first copies display metadata into `ghost_json` (reason `removed`) on every playlist item that points at the track. Playlists never silently shrink.
+
+## Listening data
+
+```
+plays(id, track_id → tracks ON DELETE SET NULL, track_snapshot_json,
+      started_at, ms_listened, completed, skipped, output_device,
+      source 'local'|'import:spotify'|'import:lastfm'|'import:listenbrainz')
+
+scrobble_queue(id, service, payload_json, attempts, next_attempt_at, created_at)
+```
+
+`track_snapshot_json` (title, artists, album) keeps stats meaningful after a track is removed, and lets imported history attach to a track that arrives later.
+
+## Downloads and imports
+
+```
+download_jobs(id TEXT PK, parent_id, url, source_kind, status, stage, progress,
+              speed_bps, eta_s, attempts, next_attempt_at, error_code, error_detail,
+              options_json, result_track_ids_json, created_at, updated_at)
+
+import_sessions(id TEXT PK, source_kind, source_ref, name, status, created_at)
+
+import_items(id, session_id → import_sessions ON DELETE CASCADE, position, raw_json,
+             norm_title, norm_artists, album, duration_ms, isrc,
+             status 'pending'|'owned'|'auto'|'review'|'not_found'|'skipped'|'done',
+             chosen_candidate_id, track_id)
+
+match_candidates(id, import_item_id → import_items ON DELETE CASCADE, url, title, channel,
+                 album, duration_ms, result_type, score, explain_json)
+
+match_cache(query_norm PK, results_json, fetched_at)           -- 30-day TTL
+channel_trust(channel_id PK, name, accepted, rejected, updated_at)
+
+excluded_sources(kind, source_id, reason, at, PRIMARY KEY(kind, source_id))
+  -- "don't download this again": checked by the duplicate guard and by linked-playlist sync
+
+subscriptions(id, kind, source_ref, playlist_id → playlists, schedule, auto_download,
+              last_checked_at, state_json)
+```
+
+When the user deletes a downloaded track and ticks "don't download again" (pre-ticked when the track came from a linked playlist), its sources move to `excluded_sources` and matching playlist items become ghosts with reason `excluded`.
+
+## Devices, remote, housekeeping
+
+```
+eq_presets(id, name, kind 'graphic'|'parametric', bands_json, preamp_db, builtin)
+device_profiles(device_key PK, label, eq_preset_id → eq_presets, volume_cap, last_seen_at)
+remote_devices(id, name, role 'owner'|'guest', token_hash, created_at, last_seen_at, revoked_at)
+net_log(id, at, host, purpose, bytes_out, bytes_in, status)     -- ring buffer, newest 5,000 rows
+undo_log(id, kind, payload_json, blob_ref, created_at, expires_at)
+album_overrides(track_id PK → tracks ON DELETE CASCADE, album_id → albums)
+```
+
+## Undo
+
+| Kind | Payload | Undo does |
+|---|---|---|
+| `tag_edit` | track IDs + reference to the previous tag block bytes saved under `userData/undo/` | Rewrites the old tags atomically |
+| `file_move` | old and new relative paths | Moves files back |
+| `playlist_edit` | snapshot ID | Restores the snapshot |
+| `library_remove` | full row JSON | Reinserts rows and un-ghosts playlist items |
+| `trash` | original path | Not automatic: shows where the file went in the OS trash |
+
+Entries persist across restarts and expire after 30 days or 500 entries, whichever comes first.
+
+## Backups and versions
+
+- Daily copy through the SQLite backup API; keep seven.
+- On open, compare `meta.schema_version` and `meta.min_app_version` with the running app. A newer schema than the app understands is refused with a clear message, never opened and never downgraded. This matters for portable libraries shared between installs.

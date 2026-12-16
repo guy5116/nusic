@@ -1,0 +1,39 @@
+# Dependencies
+node_modules/
+
+# Build output
+out/
+dist/
+release/
+*.tsbuildinfo
+
+# Generated artifacts (screenshots, test output, perf runs)
+.artifacts/
+coverage/
+test-results/
+playwright-report/
+blob-report/
+
+# Generated fixtures: audio and libraries are never committed (CLAUDE.md rule 10).
+# The matcher golden set under tests/fixtures/golden/ IS committed.
+tests/fixtures/generated/
+
+# Spike scratch output (spike code itself is committed)
+spikes/**/out/
+
+# Logs and local env
+*.log
+npm-debug.log*
+.env
+.env.*
+
+# Editors and OS
+.vscode/*
+!.vscode/extensions.json
+.idea/
+.DS_Store
+Thumbs.db
+
+# Claude Code local settings (shared agents under .claude/agents are committed)
+.claude/settings.local.json
+.claude/worktrees/

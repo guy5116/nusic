@@ -1,0 +1,37 @@
+# External services and hosts
+
+Every host Nusic or its tools contact is listed here, in the net client's allowlist, and in Network Activity. Adding a host means updating all three.
+
+## 1. Services
+
+| Service | Hosts | Used for | Auth | Politeness | Default |
+|---|---|---|---|---|---|
+| yt-dlp → YouTube, YouTube Music | `youtube.com`, `music.youtube.com`, `googlevideo.com` and related | Downloads, candidate search | None (cookies opt-in per job) | Shared budget of 240 requests/hour; job starts 5–10 s apart; backoff | When the user imports or searches |
+| yt-dlp → SoundCloud, Bandcamp, Internet Archive | Their own domains | Downloads | None | Own budget per source | When the user imports |
+| SponsorBlock (via yt-dlp) | `sponsor.ajay.app` | Trimming non-music sections | None; sends a hash prefix of the video ID | One call per video | Asked in onboarding; off until answered |
+| Remote thumbnails | `i.ytimg.com`, `lh3.googleusercontent.com`, `i1.sndcdn.com`, `f4.bcbits.com`, `archive.org` | Preview cards, candidates, fallback cover art | None | 5 MB cap, cached | With imports and search |
+| Spotify Web API | `accounts.spotify.com`, `api.spotify.com` | Playlist and library metadata | The user's own Client ID, PKCE | `Retry-After`, caching | Off until connected |
+| MusicBrainz | `musicbrainz.org` | Tag enrichment, ISRC and alias lookup | None | ≤ 1 request/s, identifying User-Agent | Asked in onboarding |
+| Cover Art Archive | `coverartarchive.org`, `archive.org` | Album art | None | Cache permanently | With MusicBrainz |
+| LRCLIB | `lrclib.net` | Lyrics | None | Identifying User-Agent, cache | Asked in onboarding |
+| AcoustID | `api.acoustid.org` | Identifying untagged files | Application key | ≤ 3 requests/s | Off |
+| ListenBrainz | `api.listenbrainz.org` | Scrobbling, playlists, history import | User token | Batching, offline queue | Off |
+| Last.fm | `ws.audioscrobbler.com` | Scrobbling, loved tracks, history import | The user's own key and secret | Standard scrobble rules | Off |
+| Deezer | `api.deezer.com` | Public playlist metadata | None | Caching | On use |
+| GitHub | `github.com`, `api.github.com`, `objects.githubusercontent.com` | Tool downloads, tool and app update checks | None | At most daily | Tools: on consent. Updates: notify only |
+| ffmpeg builds (Windows) | The chosen build host (see phase-2-downloads.md §2.1) | ffmpeg download | None | On install or update | On consent |
+| Discord | Local IPC only | Rich Presence | Public application ID | — | Off |
+
+Confirm exact hostnames when implementing each integration; tools may contact additional CDN hosts of the same service.
+
+## 2. Credentials policy
+
+- **Never shipped:** anything with a secret, any cookie, any shared Spotify client ID, the Last.fm API secret.
+- **May be shipped in constants:** public client identifiers that a service intends applications to embed, namely the Discord application ID and the AcoustID application key. Record each in DECISIONS.md.
+- **User-supplied and stored in `safeStorage`:** Spotify Client ID and tokens, ListenBrainz token, Last.fm key, secret and session.
+
+## 3. Terms to keep in mind
+
+- Spotify's entry tier is for personal, non-commercial use, requires the developer to have Premium, and limits authorized users per app. If Nusic is ever sold, Spotify import must move to a permitted tier or rely on the file adapters.
+- MusicBrainz, LRCLIB and AcoustID ask for an identifying User-Agent: `Nusic/<version> (+<repo-url>)`.
+- Downloading may conflict with a site's terms depending on content and country; the first-run notice says so (CLAUDE.md hard rules).

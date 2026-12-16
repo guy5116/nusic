@@ -1,0 +1,88 @@
+# Decisions
+
+Short ADRs: context → decision → consequences. Add new ones at the bottom. When a decision changes a spec file, update that file in the same commit.
+
+## ADR-001 — Audio lives in a hidden engine window
+
+**Context.** Playback must survive UI reloads, close-to-tray and the mini player.
+**Decision.** A hidden, sandboxed window owns the Web Audio graph. UI windows talk to it over a brokered MessagePort.
+**Consequences.** Cross-window messaging and a second renderer's memory. `src/engine` has no UI dependencies, so it could be mounted inside the UI window if this proves painful.
+
+## ADR-002 — External tools are managed, not bundled
+
+**Context.** yt-dlp must update on YouTube's schedule, independent of app releases; ffmpeg builds carry license obligations; installers should stay small.
+**Decision.** Nusic installs yt-dlp, ffmpeg and Deno on consent, verifies them, and can update or roll them back. System-provided copies are accepted under the ownership rule in security.md §3.
+**Consequences.** A first-run install step; a tool manager to maintain.
+
+## ADR-003 — Deno is the default JavaScript runtime for yt-dlp
+
+**Context.** YouTube downloads need an external JavaScript runtime. Electron's own binary cannot serve as Node because the `RunAsNode` fuse is off.
+**Decision.** Manage Deno (yt-dlp's default). A system Deno or Node may be selected instead.
+**Consequences.** A large extra download, disclosed at consent.
+
+## ADR-004 — Nusic owns final file paths
+
+**Context.** Titles and tags are attacker-controlled input.
+**Decision.** yt-dlp writes only ID-based names (main file, thumbnails and chapter files) into a per-job staging directory. Nusic tags, names and files the result.
+**Consequences.** No metadata-derived path ever reaches an external tool. Chapter titles must come from resolve data.
+
+## ADR-005 — Themes are data
+
+**Decision.** JSON, images, and CSS without `@import`. Never JavaScript. Security prompts cannot be restyled.
+**Consequences.** No scripted themes; a possible extension API is a separate, sandboxed matter (Phase 8).
+
+## ADR-006 — The UI is served from `nusic-app://`, not `file://`
+
+**Decision.** A custom standard scheme gives a real origin for CSP and CORS and avoids `file://` privileges.
+**Consequences.** All origin checks go through `allowedOrigins()`, which also admits the Vite origin in development only.
+
+## ADR-007 — OS media controls · _to be decided by spike S1_
+
+Options: Chromium's MediaSession integration, or Nusic's own MPRIS service over D-Bus (and whether a silent media element is needed to hold the session during buffer playback).
+
+## ADR-008 — Gapless strategy · _to be decided by spike S2_
+
+Options: element start with crossfade handoff to a decoded buffer; decode first; WebCodecs + AudioWorklet streaming. Fixed constraints are in architecture.md §7.
+
+## ADR-009 — Tag writer · _to be decided by spike S5_
+
+Candidates: `node-taglib-sharp`, `taglib-wasm`; fallback of letting yt-dlp embed tags for downloads only. Must cover MP3, M4A, Opus, Ogg Vorbis and FLAC with cover art, preserve unknown frames, and write atomically. Also settles the default ID3 version.
+
+## ADR-010 — Large-list component · _to be decided by spike S6_
+
+Preferred: React Aria Components `Table` + `Virtualizer`. Fallback: `@tanstack/react-virtual` with hand-built semantics.
+
+## ADR-011 — Permission allowlist · _to be decided by spike S7_
+
+The smallest per-window set that allows listing output devices, `setSinkId`, and the installed-font picker.
+
+## ADR-012 — Candidate search and yt-dlp binary flavor · _to be decided by spike S4_
+
+How YouTube Music candidates are fetched, which fields are available without a per-candidate request, and whether Nusic manages the one-file or the unpacked yt-dlp build.
+
+## ADR-013 — Per-window Content Security Policy
+
+**Context.** One policy for all windows either blocks the engine from fetching audio for decoding or gives the UI more than it needs.
+**Decision.** Each window type gets its own policy (security.md §2). Only the engine may `fetch` from `nusic-media:`; only the viz frame may use `'unsafe-eval'`.
+
+## ADR-014 — Two build flavors
+
+**Context.** Playwright attaches through the Node inspector, which the hardened release build disables.
+**Decision.** A `release` flavor with full fuses and an `e2e` flavor that differs only in that fuse and is never published. Release builds get a smoke test instead.
+
+## ADR-015 — Untrusted images are decoded only in sandboxed renderers
+
+**Decision.** Cover art and remote thumbnails are stored and served as bytes by main and decoded by the tasks window or the UI. `nativeImage` is not used on untrusted input.
+
+## ADR-016 — React Aria Components for UI primitives
+
+**Context.** The Songs view needs a virtualized, keyboard-navigable, multi-select, drag-and-drop table with accessible semantics.
+**Decision.** Use React Aria Components for primitives and collections, styled with tokens. Confirmed or replaced by spike S6.
+
+## ADR-017 — Spec layout
+
+**Decision.** CLAUDE.md stays short and points to `docs/spec/` files that are read on demand, not imported, so sessions load only what they need.
+
+## ADR-018 — Media protocol and seek accuracy · _to be decided by spike S3_
+
+Confirms manual Range handling and CORS for `nusic-media://` under Web Audio, and records the achievable seek accuracy per format (used by Phase 1's exit criteria).

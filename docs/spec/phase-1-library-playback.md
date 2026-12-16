@@ -1,0 +1,67 @@
+# Phase 1 — Local library and core playback
+
+**Goal:** a usable, good-looking local player.
+
+Read with: architecture.md (§7 engine, §8 queue, §11 text), data-model.md, keybindings.md.
+
+## 1.1 Library roots and scanner
+
+- Add and remove library folders. Modes: `watched` (existing folders Nusic indexes but never reorganizes) and `managed` (where downloads go and Nusic organizes files; default `~/Music/Nusic`).
+- Roots may not overlap or nest. Compare by `realpath`. Follow symlinks inside a root only when the target stays inside it; detect loops.
+- Scanner (utility process): walk → filter by extension and magic bytes → parse tags with music-metadata → batches of 500 to main.
+  - Pass 1 reads tags and technical info only (`skipCovers`), so the library becomes browsable fast.
+  - Pass 2 extracts embedded cover bytes (1.2).
+- Incremental rescans compare `(size, mtime_ms)` with a 2-second tolerance (some filesystems round timestamps).
+- Populate `artists`, `albums`, `track_artists` per data-model.md (album identity, artist splitting, sort keys).
+- Watcher (chokidar) on watched roots, debounced. On network mounts or when the OS watch limit is hit, fall back to a periodic rescan and say so in Diagnostics.
+- Moves and renames: a vanished file and a new file with the same size and duration (and, when computed, `audio_hash`) are the same track; keep its stats and playlist membership.
+- Missing files get `missing_since` and stay until the user confirms removal. Unplugging a drive must not wipe stats.
+- Unsupported or corrupt files appear in a "Couldn't import" list with a reason. Nothing is dropped silently.
+
+## 1.2 Covers and imaging
+
+- Cover bytes from tags (or `cover.*`, `folder.*`, `front.*` next to the files) are stored untouched by content hash. Main and the scanner never decode them.
+- The tasks window decodes each new cover once and produces 64, 256 and 1024 px WebP thumbnails, served as `nusic-media://art/<hash>/<size>`.
+- Limits: 20 MB per image, 10,000 px per side. Over the limit or undecodable → placeholder.
+
+## 1.3 Browse views and search
+
+- Songs: virtualized table (ADR-010) with sortable, resizable, reorderable, hideable columns; state persisted.
+- Albums (art grid with a size slider), Album detail, Artists, Artist detail (albums plus top tracks by local plays), Genres, Folders (tree), Recently Added.
+- Search: instant, grouped into tracks, albums and artists; `artist:`, `album:`, `year:`, `genre:` filters. Uses both FTS indexes as described in architecture.md §11.
+- Context menus everywhere, multi-select with Shift and Ctrl, drag tracks to the queue or a playlist.
+
+## 1.4 Engine v1 and queue
+
+- One MediaElementDeck through the full graph skeleton (architecture.md §7).
+- Play, pause, stop, seek, previous, next; volume with the perceptual curve; mute.
+- The queue model exactly as specified in architecture.md §8, including shuffle, repeat and the manual queue.
+- Up Next panel: reorder, remove, clear, "save as playlist", and a label showing the context.
+- Formats: what Chromium decodes (MP3, AAC/M4A, Opus, Vorbis, FLAC, WAV). Other formats list as unsupported until 4.4 adds a fallback.
+
+## 1.5 Now playing, session restore, OS media controls
+
+- Now-playing bar: art, clickable title and artist, progress with hover time, elapsed/remaining toggle, volume, queue and lyrics toggles.
+- Session restore per architecture.md §8: always paused.
+- OS media controls as decided in ADR-007: metadata, artwork, play/pause/next/previous, seek and position on Linux (MPRIS) and Windows (SMTC).
+- A polite live region announces track changes.
+
+## 1.6 Manual playlists
+
+- Create, rename, delete, duplicate. Add by drag-and-drop or context menu. Reorder. The same track may appear more than once.
+- Export M3U8 with paths relative to the playlist file.
+- Snapshots on destructive edits so undo works.
+
+## Exit criteria
+
+- [ ] `[auto]` The 2,000-track CI fixture completes scan pass 1 within the testing.md budget; rescanning an unchanged library touches no rows.
+- [ ] `[auto]` Search returns in ≤ 50 ms on the 50,000-track fixture, including a CJK substring query and a diacritic-insensitive query.
+- [ ] `[auto]` Queue model tests cover: activate-in-list, play next versus add to queue, shuffle on and off restoring order, repeat-all reshuffle, previous at < 3 s and > 3 s, removal of a queued track.
+- [ ] `[auto]` Seek lands within the per-format accuracy set by spike S3.
+- [ ] `[auto]` Session restore never auto-plays.
+- [ ] `[auto]` Removing a library root or marking files missing preserves play counts; a moved file keeps its stats.
+- [ ] `[auto]` An oversized or corrupt cover yields a placeholder and never reaches main's decoders.
+- [ ] `[local]` `npm run gen:library -- --tracks 20000`: cold start and scroll budgets from testing.md are met; numbers recorded in STATUS.md.
+- [ ] `[local]` Screenshots of every view reviewed.
+- [ ] `[manual]` Linux: media keys and `playerctl` control playback and show correct metadata. Windows: the media overlay shows title, artist and art.
+- [ ] `[manual]` Unplugging and reconnecting a library drive marks tracks missing, then restores them.
