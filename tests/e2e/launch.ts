@@ -1,0 +1,52 @@
+// Shared launcher for E2E tests and `npm run shot`.
+// NUSIC_E2E_TARGET=packaged runs the packaged e2e flavor; otherwise the unpackaged build in out/.
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { _electron as electron, type ElectronApplication, type Page } from '@playwright/test';
+import { APP_SLUG } from '../../src/shared/constants';
+
+const repo = join(import.meta.dirname, '../..');
+
+export interface LaunchOptions {
+  userData?: string;
+  args?: string[];
+  env?: Record<string, string>;
+}
+
+export async function launch(opts: LaunchOptions = {}): Promise<ElectronApplication> {
+  const userData = opts.userData ?? mkdtempSync(join(tmpdir(), 'nusic-e2e-'));
+  const env = { ...process.env, NUSIC_USER_DATA: userData, ...opts.env } as Record<string, string>;
+  delete env.ELECTRON_RENDERER_URL;
+  delete env.ELECTRON_RUN_AS_NODE;
+  if (process.env.NUSIC_E2E_TARGET === 'packaged') {
+    const exe =
+      process.platform === 'win32'
+        ? join(repo, 'release/e2e/win-unpacked/Nusic.exe')
+        : join(repo, `release/e2e/linux-unpacked/${APP_SLUG}`);
+    return electron.launch({ executablePath: exe, args: opts.args ?? [], env });
+  }
+  return electron.launch({ args: [join(repo, 'out/main/index.js'), ...(opts.args ?? [])], env });
+}
+
+/** Resolves the window whose URL matches `part` (`/renderer/`, `/engine/`, `/tasks/`). */
+export async function windowByUrl(
+  app: ElectronApplication,
+  part: string,
+  timeout = 15_000,
+): Promise<Page> {
+  const deadline = Date.now() + timeout;
+  for (;;) {
+    const found = app.windows().find((w) => w.url().includes(part));
+    if (found) {
+      await found.waitForLoadState('domcontentloaded');
+      return found;
+    }
+    if (Date.now() > deadline) throw new Error(`no window matching ${part}`);
+    await new Promise((r) => setTimeout(r, 100));
+  }
+}
+
+export const uiWindow = (app: ElectronApplication): Promise<Page> => windowByUrl(app, '/renderer/');
+export const engineWindow = (app: ElectronApplication): Promise<Page> =>
+  windowByUrl(app, '/engine/');

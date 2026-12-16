@@ -1,0 +1,51 @@
+// npm run fuses:check — asserts the fuse matrix (security.md §2) on every built flavor present.
+import { existsSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { FuseState, FuseV1Options, getCurrentFuseWire } from '@electron/fuses';
+import { APP_NAME, APP_SLUG } from '../src/shared/constants';
+import { electronBinary, fuseMatrix } from './fuses.mjs';
+
+let failures = 0;
+let checked = 0;
+for (const flavor of ['release', 'e2e'] as const) {
+  const dir = join(import.meta.dirname, '../release', flavor);
+  if (!existsSync(dir)) continue;
+  for (const unpacked of readdirSync(dir).filter((d) => d.endsWith('-unpacked'))) {
+    const platform = unpacked.startsWith('win')
+      ? 'win32'
+      : unpacked.startsWith('mac')
+        ? 'darwin'
+        : 'linux';
+    const bin = electronBinary(join(dir, unpacked), platform, APP_NAME, APP_SLUG);
+    const wire = await getCurrentFuseWire(bin);
+    const expected = fuseMatrix[flavor];
+    const options = Object.values(FuseV1Options).filter(
+      (v): v is FuseV1Options => typeof v === 'number',
+    );
+    for (const opt of options) {
+      const want = expected[opt];
+      if (want === undefined) continue;
+      const state = wire[opt];
+      const name = FuseV1Options[opt];
+      if (state !== FuseState.ENABLE && state !== FuseState.DISABLE) {
+        failures++;
+        console.error(`✗ ${flavor}/${unpacked}: fuse ${name} not set explicitly`);
+        continue;
+      }
+      const got = state === FuseState.ENABLE;
+      if (got !== want) {
+        failures++;
+        console.error(
+          `✗ ${flavor}/${unpacked}: ${name} is ${got ? 'on' : 'off'}, expected ${want ? 'on' : 'off'}`,
+        );
+      }
+    }
+    checked++;
+    console.log(`✓ checked ${flavor}/${unpacked}`);
+  }
+}
+if (checked === 0) {
+  console.error('fuses:check: no packaged builds found under release/. Run npm run package first.');
+  process.exit(1);
+}
+process.exit(failures ? 1 : 0);
