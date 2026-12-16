@@ -404,6 +404,27 @@ test('a failed download can be retried, alone or with every other failure', asyn
   await expect.poll(states, { timeout: 30_000 }).toEqual(['failed', 'failed']);
   await expect(row('Prelude 1')).toContainText('The site refused the download.');
 
+  // The history's log excerpt, over IPC and in its dialog.
+  const listed = await ui.evaluate(() => window.nusic.downloads.list({}));
+  if (!listed.ok) throw new Error(listed.error.code);
+  expect(listed.value.jobs.map((j) => [j.title, j.status, j.error?.code])).toEqual([
+    ['Prelude 1', 'failed', 'HTTP_403'],
+    ['Prelude 2', 'failed', 'HTTP_403'],
+  ]);
+  const id = listed.value.jobs[0]?.id ?? '';
+  expect(await ui.evaluate((jobId) => window.nusic.downloads.log({ id: jobId }), id)).toEqual({
+    ok: true,
+    value: { lines: ['ERROR: unable to download video data: HTTP Error 403: Forbidden'] },
+  });
+  expect(await ui.evaluate(() => window.nusic.downloads.log({ id: '' }))).toMatchObject({
+    ok: false,
+  });
+  await row('Prelude 1').getByRole('button', { name: 'Log' }).click();
+  const dialog = ui.locator('[data-ui="download-log"]');
+  await expect(dialog).toContainText('HTTP Error 403: Forbidden');
+  await ui.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+
   await row('Prelude 1').getByRole('button', { name: 'Retry' }).click();
   await expect(row('Prelude 1')).toHaveAttribute('data-state', 'done', { timeout: 60_000 });
   await ui.getByRole('button', { name: 'Retry all failed' }).click();
