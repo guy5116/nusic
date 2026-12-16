@@ -9,7 +9,7 @@ _Last updated: 2026-12-16_
   - 1.1 (scanner), 1.2 (covers), 1.3 (views and search), 1.4 (engine and queue) and 1.5 (now playing and OS controls) are done and passed their phase reviews.
   - Next: 1.6 (playlists).
   - Milestones ran in parallel where they don't depend on each other.
-  - The memory budget is missed (see Blockers); an investigation is running.
+  - The memory budget is met at steady state and missed in the first ~30 s at 20k tracks (ADR-051, see Blockers).
 - **Phase 2 foundations** (pulled forward under rule 2, no features): the net client, import-URL screening and the tool-integrity core are being built on `m2-foundations`.
 
 ## Decisions for the maintainer
@@ -132,7 +132,6 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
 
 - Merge 1.3, then 1.5, into main once CI is green on `m1.3-browse-search` and on `m1.5-now-playing` (which already contains 1.3).
 - Phase 2 foundations on `m2-foundations` (ADR-080–089): `src/main/net`, import-URL screening, and the tool-integrity core with ADR-029's manifest timing.
-- Memory investigation: why main uses about 210 MB PSS with an empty library, and what brings the total under 450 MB.
 
 ## Next up
 
@@ -155,7 +154,12 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
 
 - ADR-010: `@tanstack/react-virtual` (MIT, plus `@tanstack/virtual-core`) is a new dependency for the virtualized tables. It's installed and used by 1.3 pending your approval (rule 8). To undo, revert 1.3's `build(deps)` commit.
 - ADR-010 / testing.md §8, scrolling at 144 Hz. In the real Songs view at 50k rows, wheel, fling and slow scroll stay under 6.9 ms at the 99th percentile, with a few isolated 20–32 ms frames. Scrollbar jumps (median 9.4 ms) and 25-rows-per-frame sweeps (median 7.3 ms) miss. The budget is unchanged; relaxing it to a 99th-percentile target is your call.
-- testing.md §8, memory: **missed.** All processes, 20k tracks, playing: 482–489 MB PSS against 450 MB. An empty library is already at 456 MB, about 210 MB of it in main; 1.3 adds about 40 MB in the UI. Being investigated (`scripts/perf-browse.ts memory`).
+- testing.md §8, memory (ADR-050, ADR-051): all processes, 20k tracks, playing.
+  - Steady (60 s): 359 MB PSS. Settled (~10 s): 478–482 MB, against 450 MB.
+  - The early excess is transient garbage from chokidar's first per-file walk, which V8 frees after about 30 s.
+  - ADR-050 (applied) bundles drizzle-orm into main. That cut the empty library from about 450 to 338 MB settled.
+  - Your call (ADR-051): read the budget at steady state, switch the watcher to per-directory watches (est. ~420 MB settled), or raise the budget. Mini player plus tasks window open adds about 75 MB, so ~500 MB is realistic for every window.
+  - Bare Electron 45 with one window measures 223 MB.
 - 1.3 choices to confirm:
   - **ADR-060:** untagged tracks sort first under Artist. Most players sort them last.
   - **ADR-066:** in a focused list, type-ahead takes letter keys before the global S, R and M bindings, until 5.2's keymap.
@@ -197,6 +201,6 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
   - search at 50k tracks 1.1–19 ms per query set, slowest single query 9.6 ms (budget 16 ms);
   - cold start at 20k tracks, median 1,049 ms (budget 1.5 s);
   - keypress to paint at most 7.6 ms;
-  - memory 482–489 MB PSS (budget 450 MB, missed).
+  - memory at 20k: 359 MB steady, 478–482 MB settled (budget 450 MB; ADR-051). Empty library: 321–334 MB steady, 338 MB settled.
 - S6, Songs table at 50k rows: first paint 0.06 s; sort 31–66 ms; input 2–22 ms; memory at 20k tracks 307 MB (budget 450 MB).
 - Matcher golden set: precision …, coverage …
