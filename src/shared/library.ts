@@ -66,6 +66,8 @@ export const ListSourceSchema = z.discriminatedUnion('kind', [
       .max(4096)
       .refine((d) => d === '' || (d.endsWith('/') && !d.startsWith('/'))),
   }),
+  /** A playlist's tracks in its order; items whose track is gone are left out. */
+  z.object({ kind: z.literal('playlist'), id }),
 ]);
 export type ListSource = z.output<typeof ListSourceSchema>;
 
@@ -142,3 +144,35 @@ export const FolderRootSchema = z.object({
   dirs: z.array(z.object({ dir: z.string(), count: int })),
 });
 export type FolderRoot = z.output<typeof FolderRootSchema>;
+
+// Manual playlists (phase-1 §1.6). Items have their own IDs, so a track can be in a playlist more
+// than once and each occurrence is addressable (data-model.md §Playlists).
+
+export const PLAYLIST_NAME_MAX = 200;
+/** Trimmed, one line, not empty. */
+export const PlaylistNameSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(PLAYLIST_NAME_MAX)
+  .regex(/^[^\p{Cc}]*$/u);
+
+export const PlaylistRowSchema = z.object({ id, name: z.string(), count: int });
+export type PlaylistRow = z.output<typeof PlaylistRowSchema>;
+
+export const PlaylistDetailSchema = PlaylistRowSchema.extend({
+  durationMs: int,
+  /** The first item's cover with thumbnails ready, for the header; null for the placeholder. */
+  art: z.string().nullable(),
+  /** Item IDs in playlist order, and each item's track (null: no longer in the library). */
+  itemIds: z.array(id),
+  trackIds: z.array(id.nullable()),
+});
+export type PlaylistDetail = z.output<typeof PlaylistDetailSchema>;
+
+/** Where dropped or moved items go: before or after an item. */
+export const ItemTargetSchema = z.object({
+  itemId: id,
+  position: z.enum(['before', 'after']),
+});
+export type ItemTarget = z.output<typeof ItemTargetSchema>;

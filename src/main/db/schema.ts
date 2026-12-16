@@ -241,6 +241,8 @@ export const playlists = sqliteTable('playlists', {
   linkJson: text('link_json'),
   createdAt: integer('created_at').notNull().default(now),
   updatedAt: integer('updated_at').notNull().default(now),
+  /** Order in the sidebar (ADR-075). */
+  position: real('position').notNull().default(0),
 });
 
 export const playlistItems = sqliteTable(
@@ -269,6 +271,16 @@ export const playlistSnapshots = sqliteTable('playlist_snapshots', {
   itemsJson: text('items_json').notNull(),
   reason: text('reason').notNull(),
   at: integer('at').notNull().default(now),
+});
+
+/** Undo entries (data-model.md §Undo): newest first, 30 days or 500 entries. */
+export const undoLog = sqliteTable('undo_log', {
+  id: integer('id').primaryKey(),
+  kind: text('kind').notNull(),
+  payloadJson: text('payload_json').notNull(),
+  blobRef: text('blob_ref'),
+  createdAt: integer('created_at').notNull(),
+  expiresAt: integer('expires_at').notNull(),
 });
 
 export const plays = sqliteTable(

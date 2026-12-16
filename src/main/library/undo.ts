@@ -1,0 +1,87 @@
+// The undo log (data-model.md §Undo): newest entry first, kept 30 days or 500 entries, whichever
+// comes first, across restarts. Payloads are zod-validated JSON. Milestone 1.6 writes the
+// playlist kinds; tag edits, file moves and library removals join with their milestones.
+import type Database from 'better-sqlite3';
+import { z } from 'zod';
+
+export const UNDO_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+export const UNDO_MAX = 500;
+
+/** One playlist item as snapshots and undo payloads store it. */
+export const SnapItemSchema = z.tuple([
+  z.number().int().positive().nullable(), // track_id
+  z.string().nullable(), // ghost_json
+  z.enum(['unmatched', 'removed', 'excluded']).nullable(), // ghost_reason
+]);
+export const SnapItemsSchema = z.array(SnapItemSchema);
+export type SnapItem = z.output<typeof SnapItemSchema>;
+
+/** A deleted playlist, whole, so undo can put it back (ADR-076). */
+export const DeletedPlaylistSchema = z.object({
+  id: z.number().int().positive(),
+  name: z.string(),
+  kind: z.enum(['manual', 'smart', 'linked']),
+  rulesJson: z.string().nullable(),
+  linkJson: z.string().nullable(),
+  createdAt: z.number().int(),
+  position: z.number(),
+  items: SnapItemsSchema,
+});
+export type DeletedPlaylist = z.output<typeof DeletedPlaylistSchema>;
+
+export const UndoEntrySchema = z.discriminatedUnion('kind', [
+  /** Items of a playlist before an edit: restoring the snapshot reverts it. */
+  z.object({
+    kind: z.literal('playlist_edit'),
+    payload: z.object({ snapshotId: z.number().int().positive() }),
+  }),
+  z.object({ kind: z.literal('playlist_delete'), payload: DeletedPlaylistSchema }),
+]);
+export type UndoEntry = z.output<typeof UndoEntrySchema>;
+
+export class UndoLog {
+  private readonly s;
+
+  constructor(
+    db: Database.Database,
+    private readonly now: () => number,
+  ) {
+    const p = (sql: string): Database.Statement => db.prepare(sql);
+    this.s = {
+      insert: p(`INSERT INTO undo_log (kind, payload_json, created_at, expires_at)
+        VALUES (?, ?, ?, ?)`),
+      prune: p(`DELETE FROM undo_log WHERE expires_at <= ?
+        OR id NOT IN (SELECT id FROM undo_log ORDER BY id DESC LIMIT ${String(UNDO_MAX)})`),
+      // Snapshots live as long as an entry points at them.
+      orphans: p(`DELETE FROM playlist_snapshots WHERE id NOT IN (
+        SELECT payload_json ->> '$.snapshotId' FROM undo_log WHERE kind = 'playlist_edit')`),
+      newest: p(`SELECT id, kind, payload_json AS json FROM undo_log WHERE expires_at > ?
+        ORDER BY id DESC LIMIT 1`),
+      drop: p('DELETE FROM undo_log WHERE id = ?'),
+    };
+  }
+
+  /** Call inside the transaction that makes the change. */
+  push(e: UndoEntry): void {
+    const at = this.now();
+    this.s.insert.run(e.kind, JSON.stringify(e.payload), at, at + UNDO_TTL_MS);
+    this.s.prune.run(at);
+    this.s.orphans.run();
+  }
+
+  /** Takes the newest live entry off the log; `invalid` when its payload doesn't parse. */
+  pop(): UndoEntry | 'invalid' | null {
+    const row = this.s.newest.get(this.now()) as
+      { id: number; kind: string; json: string } | undefined;
+    if (!row) return null;
+    this.s.drop.run(row.id);
+    let payload: unknown;
+    try {
+      payload = JSON.parse(row.json);
+    } catch {
+      return 'invalid';
+    }
+    const parsed = UndoEntrySchema.safeParse({ kind: row.kind, payload });
+    return parsed.success ? parsed.data : 'invalid';
+  }
+}
