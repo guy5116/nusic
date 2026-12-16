@@ -1,0 +1,44 @@
+// Failure handling for the paths that exist so far (architecture.md §10).
+import { app, dialog, type BrowserWindow } from 'electron';
+import { t } from '../shared/i18n';
+import { logger } from './util/logger';
+
+const log = logger('recovery');
+
+/** Engine crash: recreate it. Two crashes within 60 s stay paused and tell the user. */
+export function watchEngine(create: () => BrowserWindow, onSecondCrash: () => void): void {
+  let lastCrash = 0;
+  const attach = (win: BrowserWindow): void => {
+    win.webContents.on('render-process-gone', (_e, details) => {
+      if (details.reason === 'clean-exit') return;
+      const now = Date.now();
+      const repeated = now - lastCrash < 60_000;
+      lastCrash = now;
+      log.error('engine process gone', details.reason, repeated ? '(repeated)' : '');
+      if (!win.isDestroyed()) win.destroy();
+      attach(create());
+      if (repeated) onSecondCrash();
+    });
+  };
+  attach(create());
+}
+
+/** UI crash: reload the window; playback lives in the engine and is unaffected. */
+export function watchUi(win: BrowserWindow): void {
+  win.webContents.on('render-process-gone', (_e, details) => {
+    if (details.reason === 'clean-exit' || win.isDestroyed()) return;
+    log.error('ui process gone', details.reason);
+    win.webContents.reload();
+  });
+}
+
+/** Uncaught exception in main: log (redacted), tell the user, shut down cleanly. */
+export function installFatalHandlers(): void {
+  const fatal = (e: unknown): void => {
+    log.error('uncaught in main', e);
+    if (app.isReady()) dialog.showErrorBox(t('dialog.fatal.title'), t('dialog.fatal.message'));
+    app.quit();
+  };
+  process.on('uncaughtException', fatal);
+  process.on('unhandledRejection', fatal);
+}

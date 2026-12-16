@@ -1,9 +1,12 @@
 // Lifecycle, single-instance lock, argv → commands (architecture.md §1, §5).
+import { statSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   app,
+  dialog,
   MessageChannelMain,
   protocol,
+  safeStorage,
   session,
   type BrowserWindow,
   type Session,
@@ -18,21 +21,34 @@ import {
   SCHEME_VIZ,
 } from '../shared/constants';
 import { DEV_STYLE_NONCE } from '../shared/dev';
-import { EVENT_CHANNEL, PORT_CHANNEL } from '../shared/ipc/contract';
+import { t } from '../shared/i18n';
+import { EVENT_CHANNEL, PORT_CHANNEL, type EventPayload } from '../shared/ipc/contract';
 import { ok } from '../shared/result';
 import type { WindowKind } from '../shared/windows';
 import { parseArgv, type CliAction } from './cli';
 import { dispatch, onMainCommand, setDispatchTransport } from './commands/dispatcher';
+import {
+  APP_SCHEMA_VERSION,
+  backupDaily,
+  listBackups,
+  MIN_APP_VERSION,
+  openDatabase,
+  type Opened,
+} from './db/database';
 import { fixtureResolver } from './dev-fixtures';
-import { FLAVOR } from './flavor';
+import { APP_VERSION, FLAVOR } from './flavor';
 import { emit, registerIpc } from './ipc/router';
 import { createAppProtocolHandler } from './security/app-protocol';
 import { cspFor, kindForPath } from './security/csp';
 import { installNavigationGuards, installPermissionHandlers } from './security/guards';
 import { createMediaProtocolHandler, type MediaResolver } from './security/media-protocol';
 import { allowedOrigins, devServerUrl } from './security/origins';
-import { jsonFileBackend, memoryBackend, SettingsStore } from './settings/store';
-import { logger } from './util/logger';
+import { installFatalHandlers, watchEngine, watchUi } from './recovery';
+import { linuxPasswordStore, SecretStore } from './secrets';
+import { deviceSettingsBackend, librarySettingsBackend } from './settings/db-backends';
+import { jsonFileBackend, SettingsStore } from './settings/store';
+import { rotatingFileSink } from './util/log-file';
+import { addLogSink, logger } from './util/logger';
 import { createEngineWindow, createUiWindow } from './windows/create';
 import { getWindow } from './windows/registry';
 
@@ -59,12 +75,23 @@ protocol.registerSchemesAsPrivileged([
 app.enableSandbox();
 app.setName(APP_NAME);
 if (process.platform === 'win32') app.setAppUserModelId(APP_ID);
+if (process.platform === 'linux') {
+  // Bare compositors otherwise get basic_text "encryption" (platform-notes.md §Secrets, ADR-024).
+  const store = linuxPasswordStore(process.env, app.commandLine.hasSwitch('password-store'));
+  if (store) app.commandLine.appendSwitch('password-store', store);
+}
+addLogSink(rotatingFileSink(join(app.getPath('userData'), 'logs')));
+installFatalHandlers();
 
 const smokeTest = process.argv.includes('--smoke-test');
 const ready = new Set<WindowKind>();
 const pending: Record<'ui' | 'engine', { id: string; args: unknown }[]> = { ui: [], engine: [] };
 let settings: SettingsStore;
+let secrets: SecretStore;
+let database: Opened;
 let quitting = false;
+const notices: EventPayload<'app.notice'>[] = [];
+const DEVICE_KEY = 'default'; // the engine reports real output devices from 4.3
 
 if (!app.requestSingleInstanceLock()) {
   app.quit();
@@ -85,6 +112,7 @@ if (!app.requestSingleInstanceLock()) {
 }
 
 async function start(): Promise<void> {
+  log.info(`starting ${APP_NAME} ${APP_VERSION} (${FLAVOR})`);
   installNavigationGuards();
   installPermissionHandlers(session.defaultSession);
   const dev = devServerUrl();
@@ -98,12 +126,65 @@ async function start(): Promise<void> {
   }
 
   const userData = app.getPath('userData');
+  const dbFile = join(userData, 'library.sqlite');
+  const backupsDir = join(userData, 'backups');
+  const opened = openDatabase({
+    file: dbFile,
+    migrationsDir: app.isPackaged
+      ? join(process.resourcesPath, 'migrations')
+      : join(import.meta.dirname, '../../src/main/db/migrations'),
+    backupsDir,
+    appVersion: APP_VERSION,
+  });
+  if (!opened.ok) {
+    dialog.showErrorBox(
+      t(opened.error.code === 'DB_TOO_NEW' ? 'dialog.dbTooNew.title' : 'dialog.fatal.title'),
+      t(opened.error.messageKey),
+    );
+    app.exit(1);
+    return;
+  }
+  database = opened.value;
+  log.info('database open');
+  const { sqlite, recovery } = database;
+  if (recovery) {
+    notify(
+      recovery.restoredFrom
+        ? {
+            level: 'warning',
+            messageKey: 'notice.db.restored',
+            params: { date: /(\d{4}-\d{2}-\d{2})/.exec(recovery.restoredFrom)?.[1] ?? '' },
+          }
+        : { level: 'warning', messageKey: 'notice.db.reset' },
+    );
+  }
+  app.on('will-quit', () => {
+    sqlite.close();
+  });
+  const backup = (): void => {
+    backupDaily(sqlite, backupsDir).catch((e: unknown) => {
+      log.warn('daily backup failed', e);
+    });
+  };
+  backup();
+  setInterval(backup, 6 * 60 * 60 * 1000).unref();
+
+  secrets = new SecretStore(join(userData, 'secrets.bin'), {
+    isAvailable: () => safeStorage.isAsyncEncryptionAvailable(),
+    encrypt: (plain) => safeStorage.encryptStringAsync(plain),
+    decrypt: (cipher) => safeStorage.decryptStringAsync(cipher),
+    backend: () =>
+      process.platform === 'linux' ? safeStorage.getSelectedStorageBackend() : process.platform,
+  });
+  if (secrets.weak)
+    log.warn('secret storage backend is basic_text; secrets would only be obfuscated');
+
   settings = new SettingsStore(
     {
       app: jsonFileBackend(join(userData, 'settings.json')),
       profile: jsonFileBackend(join(userData, 'profiles', 'Default.json')),
-      library: memoryBackend(),
-      device: memoryBackend(),
+      library: librarySettingsBackend(sqlite),
+      device: deviceSettingsBackend(sqlite, DEVICE_KEY),
     },
     (id, value) => {
       emit('settings.changed', { id, value });
@@ -115,7 +196,7 @@ async function start(): Promise<void> {
     'app.info': () =>
       ok({
         name: APP_NAME,
-        version: app.getVersion(),
+        version: APP_VERSION,
         electron: process.versions.electron,
         chrome: process.versions.chrome,
         node: process.versions.node,
@@ -126,6 +207,32 @@ async function start(): Promise<void> {
     'settings.getAll': () => ok(settings.getAll()),
     'settings.set': (input) => settings.set(input.id, input.value),
     'settings.reset': (input) => settings.reset(input.id),
+    'diagnostics.get': () => {
+      const count = (table: string): number =>
+        sqlite.prepare(`SELECT count(*) FROM ${table}`).pluck().get() as number;
+      return ok({
+        versions: {
+          name: APP_NAME,
+          version: APP_VERSION,
+          electron: process.versions.electron,
+          chrome: process.versions.chrome,
+          node: process.versions.node,
+          platform: process.platform,
+          flavor: FLAVOR,
+        },
+        secrets: { backend: secrets.backend, weak: secrets.weak },
+        db: {
+          schemaVersion: APP_SCHEMA_VERSION,
+          minAppVersion: MIN_APP_VERSION,
+          tracks: count('tracks'),
+          albums: count('albums'),
+          artists: count('artists'),
+          sizeBytes: statSync(dbFile).size,
+          journalMode: String(sqlite.pragma('journal_mode', { simple: true })),
+          backups: listBackups(backupsDir).length,
+        },
+      });
+    },
   });
 
   setDispatchTransport({ forward, showUi });
@@ -152,8 +259,18 @@ async function start(): Promise<void> {
     }, 30_000).unref();
   }
 
-  track('engine', createEngineWindow());
+  watchEngine(
+    () => {
+      const engine = createEngineWindow();
+      track('engine', engine);
+      return engine;
+    },
+    () => {
+      notify({ level: 'error', messageKey: 'notice.engine.crashed' });
+    },
+  );
   openUi();
+  log.info('windows created');
   await whenReady('ui');
   await runActions(parseArgv(process.argv));
 }
@@ -161,6 +278,7 @@ async function start(): Promise<void> {
 function openUi(): BrowserWindow {
   const ui = createUiWindow(settings.get('window.titlebar'));
   track('ui', ui);
+  watchUi(ui);
   ui.on('closed', () => {
     // Close-to-tray arrives in Phase 5; until then closing the main window quits.
     if (!quitting) app.quit();
@@ -174,6 +292,7 @@ function track(kind: 'ui' | 'engine', win: BrowserWindow): void {
   wc.on('did-finish-load', () => {
     ready.add(kind);
     for (const c of pending[kind].splice(0)) wc.send(EVENT_CHANNEL, 'commands.run', c);
+    if (kind === 'ui') for (const n of notices.splice(0)) wc.send(EVENT_CHANNEL, 'app.notice', n);
     brokerEnginePort();
     if (smokeTest && ready.has('ui') && ready.has('engine')) {
       process.stdout.write(`${READY_SENTINEL}\n`);
@@ -195,6 +314,12 @@ function brokerEnginePort(): void {
   const { port1, port2 } = new MessageChannelMain();
   engine.webContents.postMessage(PORT_CHANNEL, { peer: 'ui' }, [port1]);
   ui.webContents.postMessage(PORT_CHANNEL, { peer: 'engine' }, [port2]);
+}
+
+/** Shows a notice in the UI now, or as soon as it has loaded. */
+function notify(n: EventPayload<'app.notice'>): void {
+  if (ready.has('ui')) emit('app.notice', n);
+  else notices.push(n);
 }
 
 function forward(target: 'engine' | 'ui', id: string, args: unknown): boolean {

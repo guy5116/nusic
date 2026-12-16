@@ -1,12 +1,18 @@
+import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { defineConfig } from 'electron-vite';
 import { DEV_STYLE_NONCE } from './src/shared/dev';
 
 const r = (p: string): string => resolve(import.meta.dirname, p);
+const { version } = JSON.parse(readFileSync(r('package.json'), 'utf8')) as { version: string };
 
 export default defineConfig(({ command }) => ({
   main: {
-    define: { __NUSIC_FLAVOR__: JSON.stringify(process.env.NUSIC_FLAVOR ?? 'dev') },
+    define: {
+      __NUSIC_FLAVOR__: JSON.stringify(process.env.NUSIC_FLAVOR ?? 'dev'),
+      // app.getVersion() is unreliable when unpackaged; the version comes from package.json.
+      __NUSIC_VERSION__: JSON.stringify(version),
+    },
     build: {
       rolldownOptions: {
         input: {

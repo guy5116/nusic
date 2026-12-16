@@ -28,6 +28,27 @@ export const AppInfoSchema = z.object({
   flavor: z.enum(['dev', 'release', 'e2e']),
 });
 
+export const DiagnosticsSchema = z.object({
+  versions: AppInfoSchema,
+  secrets: z.object({ backend: z.string(), weak: z.boolean() }),
+  db: z.object({
+    schemaVersion: z.number().int(),
+    minAppVersion: z.string(),
+    tracks: z.number().int(),
+    albums: z.number().int(),
+    artists: z.number().int(),
+    sizeBytes: z.number().int(),
+    journalMode: z.string(),
+    backups: z.number().int(),
+  }),
+});
+
+export const NoticeSchema = z.object({
+  level: z.enum(['info', 'warning', 'error']),
+  messageKey: z.string(),
+  params: z.record(z.string(), z.string()).optional(),
+});
+
 export const requests = {
   'app.info': { input: empty, output: AppInfoSchema, windows: ['ui', 'mini'] },
   'commands.dispatch': {
@@ -42,6 +63,7 @@ export const requests = {
   },
   'settings.set': { input: z.object({ id, value: z.unknown() }), output: empty, windows: ['ui'] },
   'settings.reset': { input: z.object({ id }), output: empty, windows: ['ui'] },
+  'diagnostics.get': { input: empty, output: DiagnosticsSchema, windows: ['ui'] },
 } as const satisfies Record<string, RequestDef>;
 
 export const events = {
@@ -54,6 +76,7 @@ export const events = {
     payload: z.object({ id, value: z.unknown() }),
     windows: ['ui', 'mini', 'engine'],
   },
+  'app.notice': { payload: NoticeSchema, windows: ['ui'] },
 } as const satisfies Record<string, EventDef>;
 
 export type Requests = typeof requests;

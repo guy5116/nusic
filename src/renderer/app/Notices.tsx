@@ -1,0 +1,32 @@
+import { t } from '../../shared/i18n';
+import { useNotices } from '../stores/notices';
+import styles from './Notices.module.css';
+
+export function Notices(): React.JSX.Element {
+  const items = useNotices((s) => s.items);
+  const dismiss = useNotices((s) => s.dismiss);
+  return (
+    <section className={styles.region} aria-live="polite" data-ui="notices">
+      {items.map((n) => (
+        <div
+          key={n.id}
+          className={styles.notice}
+          data-state={n.level}
+          role={n.level === 'error' ? 'alert' : 'status'}
+        >
+          <p className={styles.text}>{t(n.messageKey, n.params ?? {})}</p>
+          <button
+            type="button"
+            className={styles.close}
+            onClick={() => {
+              dismiss(n.id);
+            }}
+            aria-label={t('import.sheet.cancel')}
+          >
+            ×
+          </button>
+        </div>
+      ))}
+    </section>
+  );
+}

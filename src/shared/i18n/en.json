@@ -1,18 +1,48 @@
 {
   "cmd": {
-    "playback": { "toggle": "Play / pause", "playTrack": "Play track" },
-    "window": { "show": "Show window", "minimize": "Minimize", "toggleMaximize": "Maximize / restore", "close": "Close window" },
-    "app": { "quit": "Quit" },
-    "import": { "openSheet": "Import…" },
-    "nav": { "go": "Go to view" }
+    "playback": {
+      "toggle": "Play / pause",
+      "playTrack": "Play track"
+    },
+    "window": {
+      "show": "Show window",
+      "minimize": "Minimize",
+      "toggleMaximize": "Maximize / restore",
+      "close": "Close window"
+    },
+    "app": {
+      "quit": "Quit"
+    },
+    "import": {
+      "openSheet": "Import…"
+    },
+    "nav": {
+      "go": "Go to view"
+    }
   },
   "set": {
-    "titlebar": { "label": "Title bar", "desc": "Custom title bar, the system's own, or none for tiling window managers." },
-    "crossfade": { "label": "Crossfade", "desc": "Seconds of overlap between tracks. Off between tracks of the same album." },
-    "namingTemplate": { "label": "File naming", "desc": "How downloaded files are named inside the managed folder." },
-    "volumeCap": { "label": "Volume limit", "desc": "Maximum volume for this output device." }
+    "titlebar": {
+      "label": "Title bar",
+      "desc": "Custom title bar, the system's own, or none for tiling window managers."
+    },
+    "crossfade": {
+      "label": "Crossfade",
+      "desc": "Seconds of overlap between tracks. Off between tracks of the same album."
+    },
+    "namingTemplate": {
+      "label": "File naming",
+      "desc": "How downloaded files are named inside the managed folder."
+    },
+    "volumeCap": {
+      "label": "Volume limit",
+      "desc": "Maximum volume for this output device."
+    }
   },
-  "titlebar": { "minimize": "Minimize", "maximize": "Maximize", "close": "Close" },
+  "titlebar": {
+    "minimize": "Minimize",
+    "maximize": "Maximize",
+    "close": "Close"
+  },
   "import": {
     "sheet": {
       "title": "Import",
@@ -24,7 +54,10 @@
   },
   "error": {
     "internal": "Something went wrong.",
-    "ipc": { "forbidden": "That request is not allowed here.", "invalid": "That request was malformed." },
+    "ipc": {
+      "forbidden": "That request is not allowed here.",
+      "invalid": "That request was malformed."
+    },
     "cmd": {
       "unknown": "Unknown command.",
       "forbidden": "That command is not allowed from here.",
@@ -32,8 +65,66 @@
       "invalidArgs": "That command received invalid input.",
       "noHandler": "That command is not available yet."
     },
-    "engine": { "unavailable": "The audio engine is not running." },
-    "ui": { "unavailable": "The window is not open." },
-    "setting": { "unknown": "Unknown setting.", "invalid": "That value is not allowed for this setting." }
+    "engine": {
+      "unavailable": "The audio engine is not running."
+    },
+    "ui": {
+      "unavailable": "The window is not open."
+    },
+    "setting": {
+      "unknown": "Unknown setting.",
+      "invalid": "That value is not allowed for this setting."
+    },
+    "db": {
+      "tooNew": "This library was created by a newer version of Nusic. Update Nusic to open it.",
+      "openFailed": "The library database could not be opened."
+    },
+    "secrets": {
+      "unavailable": "Secure storage is not available on this system."
+    }
+  },
+  "notice": {
+    "db": {
+      "restored": "The library database was damaged. Nusic restored the backup from {{date}}; changes after that may need a rescan.",
+      "reset": "The library database was damaged and no backup was found. Nusic started a new one; your files are untouched."
+    },
+    "engine": {
+      "crashed": "The audio engine stopped unexpectedly twice. Playback is paused."
+    }
+  },
+  "dialog": {
+    "fatal": {
+      "title": "Nusic ran into a problem",
+      "message": "Nusic needs to close. Details are in the log file."
+    },
+    "dbTooNew": {
+      "title": "Newer library"
+    }
+  },
+  "nav": {
+    "diagnostics": "Diagnostics",
+    "home": "Home"
+  },
+  "diagnostics": {
+    "title": "Diagnostics",
+    "versions": "Versions",
+    "app": "Nusic",
+    "electron": "Electron",
+    "chrome": "Chromium",
+    "node": "Node",
+    "platform": "Platform",
+    "flavor": "Build",
+    "storage": "Storage",
+    "secretsBackend": "Secret storage",
+    "secretsWeak": "Secrets are only obfuscated on this desktop. Install a Secret Service provider (GNOME Keyring or KWallet) to protect them.",
+    "database": "Library database",
+    "schema": "Schema version",
+    "minApp": "Opens with Nusic",
+    "tracks": "Tracks",
+    "albums": "Albums",
+    "artists": "Artists",
+    "size": "Size",
+    "journal": "Journal mode",
+    "backups": "Backups kept"
   }
 }

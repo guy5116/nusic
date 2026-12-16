@@ -9,6 +9,9 @@ export default defineConfig({
     pool: 'forks',
     testTimeout: 20_000,
   },
-  define: { __NUSIC_FLAVOR__: JSON.stringify('dev') },
+  define: {
+    __NUSIC_FLAVOR__: JSON.stringify('dev'),
+    __NUSIC_VERSION__: JSON.stringify('0.0.0-test'),
+  },
   oxc: { jsx: { runtime: 'automatic' } },
 });
