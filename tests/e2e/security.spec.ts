@@ -151,10 +151,12 @@ test('a packaged build ignores the dev origin', async () => {
   }
 });
 
-test('the engine lists labeled outputs, never microphones, and getUserMedia fails (ADR-011)', async () => {
+test('the engine never sees microphones, and the media permission is denied (ADR-011)', async () => {
   const engine = await engineWindow(app);
   const result = await engine.evaluate(async () => {
     const devices = await navigator.mediaDevices.enumerateDevices();
+    // Answered by the permission check handler, with or without a microphone attached.
+    const mic = await navigator.permissions.query({ name: 'microphone' });
     let gum = 'resolved';
     try {
       const s = await navigator.mediaDevices.getUserMedia({ audio: true });
@@ -166,10 +168,12 @@ test('the engine lists labeled outputs, never microphones, and getUserMedia fail
     }
     return {
       labeledInputs: devices.filter((d) => d.kind === 'audioinput' && d.label !== '').length,
+      mic: mic.state,
       gum,
     };
   });
   expect(result.labeledInputs).toBe(0);
+  expect(result.mic).toBe('denied');
   // NotFoundError on machines with no microphone (CI); either way it never resolves.
   expect(['NotAllowedError', 'NotFoundError']).toContain(result.gum);
 });

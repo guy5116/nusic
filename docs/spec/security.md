@@ -7,11 +7,11 @@ These rules are not negotiable. If one blocks a task, record a blocker in `docs/
 | # | Threat | Example | Controls |
 |---|---|---|---|
 | 1 | Hostile metadata → renderer XSS | Title `<img src=x onerror=…>` | React text rendering only; lint bans `dangerouslySetInnerHTML` and `innerHTML`; lyrics and descriptions are plain text; strict CSP; sandboxed renderers |
-| 2 | Argument injection into tools | URL `--exec=…` | `spawn` with arg arrays, `shell: false`; URLs parsed with `new URL`, http(s) only; `--` before the URL; `--ignore-config`; `--no-plugin-dirs`; options are typed toggles, never free text |
+| 2 | Argument injection into tools | URL `--exec=…` | `spawn` with arg arrays, `shell: false`; URLs parsed with `new URL`, http(s) only; the one non-URL target is candidate search's `ytsearch10:<query>`, a fixed prefix after `--` with the query sanitized per ytdlp-runner.md §1; `--` before every target; `--ignore-config`; `--no-plugin-dirs`; options are typed toggles, never free text |
 | 3 | Path traversal, filename spoofing | `../../.bashrc`, `CON.mp3`, RTL override | Nusic builds every path (naming.md); yt-dlp writes ID-based names only, including chapter and thumbnail files; realpath containment |
 | 4 | Malicious media or image files | Crafted tags, crafted PNG | Tags parsed and written in utility processes; images decoded only in sandboxed renderers (tasks window), never `nativeImage` in main; audio decoded by Chromium's sandbox |
 | 5 | ffmpeg protocol abuse | A playlist file posing as audio makes ffmpeg read local files or call the network | Magic-byte check before analysis; every ffmpeg/ffprobe call passes `-nostdin -protocol_whitelist file,pipe` and an explicit input format where known |
-| 6 | Tampered managed binaries | Compromised mirror | HTTPS from pinned hosts; checksum and, where published, signature verification; recorded hash rechecked at launch for app-managed binaries; rollback |
+| 6 | Tampered managed binaries | Compromised mirror | HTTPS from pinned hosts; checksum and, where published, signature verification; recorded hash rechecked at launch for app-managed binaries; a managed tool tree (unpacked yt-dlp) verified in full against its manifest (every file's size and hash, no extra files) before the tool's first spawn in each session (ADR-029); rollback |
 | 7 | npm supply chain | Malicious postinstall | Lockfile; `npm ci --ignore-scripts` plus explicit installs; `npm audit signatures`; few dependencies |
 | 8 | Renderer compromise → filesystem | Exploited renderer reads `~/.ssh` | `contextIsolation`, `sandbox`, no Node; narrow validated IPC; `nusic-media://` serves only known files inside roots |
 | 9 | SSRF and local-network probing | Import URL `http://192.168.1.1/…`, or a deep link that makes Nusic fetch | Import URLs resolving to loopback, private, link-local or CGNAT addresses are refused unless "allow local network sources" is on; deep links and clipboard never trigger network I/O before the user confirms |
@@ -89,7 +89,7 @@ Flipped with `@electron/fuses` in electron-builder's `afterPack`. `npm run fuses
 - Scrubbed environment (ytdlp-runner.md §2): app-owned home and config directories so user configs and plugins never load; no secrets; tool update checks disabled.
 - `cwd` is the job's staging directory.
 - Stage-aware timeouts and process-tree kill on cancel (POSIX: own process group, signal `-pid`; Windows: `taskkill /T /F`).
-- **Integrity:** binaries Nusic installed are pinned by SHA-256 and refused if the hash changes unexpectedly. System-provided binaries (for example from pacman) are not hash-pinned; accept them only if the file and its directory are not writable by the current user, and record their version.
+- **Integrity:** binaries Nusic installed are pinned by SHA-256 and refused if the hash changes unexpectedly. A tool installed as a tree (the unpacked yt-dlp build, ADR-012) is pinned by a manifest of every file's relative path, size and SHA-256. Before the tool's first spawn in each app session, the whole tree is verified off the main thread: every listed file matches, and no unlisted file exists. A mismatch refuses to run the tool and offers a reinstall (ADR-029). System-provided binaries (for example from pacman) are not hash-pinned; accept them only if the file and its directory are not writable by the current user, and record their version.
 
 ## 4. Network policy
 
@@ -126,7 +126,7 @@ Flipped with `@electron/fuses` in electron-builder's `afterPack`. `npm run fuses
 
 ## 8. Safety beyond security
 
-- **Data:** watched-root files are never modified without an explicit action. Tag writes run in the tagger utility and are atomic. The tagger resolves symlinks, refuses files the user can't write, copies the file to a `.nusic-tmp-<uuid>-<name>` sibling (a reflink where the filesystem supports it), edits the copy, fsyncs it, renames it over the original and fsyncs the folder. On Windows, a target that is busy is retried for up to 2 s, then the error is reported. Sidecar files such as `.lrc` are written next to user files only if the user enabled that; otherwise they live in the app cache.
+- **Data:** watched-root files are never modified without an explicit action. Tag writes run in the tagger utility and are atomic. The tagger resolves symlinks, re-asserts that the real path is inside a registered library root (or, for a download, its job's staging directory), refuses files the user can't write, copies the file to a `.nusic-tmp-<uuid>-<name>` sibling (a reflink where the filesystem supports it), edits the copy, fsyncs it, renames it over the original and fsyncs the folder. On Windows, a target that is busy is retried for up to 2 s, then the error is reported. Sidecar files such as `.lrc` are written next to user files only if the user enabled that; otherwise they live in the app cache.
 - **Hearing:** an always-on safety limiter; EQ auto-preamp; volume ramps; restore paused; capped restore volume when the output device changes; optional maximum volume and listening-time reminders.
 - **Photosensitivity:** nothing flashes faster than 3 Hz; a calm-visuals option; reduced motion honored everywhere.
 - **Accounts:** an hourly request budget; clear warnings before cookies are used; "disconnect and wipe tokens" for every integration.

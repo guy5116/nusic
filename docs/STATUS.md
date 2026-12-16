@@ -4,7 +4,7 @@ _Last updated: 2026-12-16_
 
 ## Current position
 
-- **Phase 0:** 0.1–0.6 done. All seven spikes are merged into the spec (ADR-007–012, 018); a fresh-eyes review of 0.6 is running. The Phase 0 **gate** (packaged builds launching on your machines) is still open.
+- **Phase 0:** 0.1–0.6 done. All seven spikes are merged into the spec (ADR-007–012, 018), and the 0.6 review passed; its findings are fixed. The Phase 0 **gate** (packaged builds launching on your machines) is still open.
 - **Phase 1:**
   - 1.1 (scanner), 1.2 (covers) and 1.4 (engine and queue) are done and passed their phase reviews. 1.4 needed two rounds.
   - 1.3 (views and search) is in progress on `m1.3-browse-search`.
@@ -105,7 +105,6 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
 
 ## In progress (exact next step)
 
-- 0.6: a phase review of the spike merges is running; fix or log its findings.
 - 1.3 views and search: an agent is building it on `m1.3-browse-search`, branched from 1.4. Its tables follow S6's rules: px-only widths, no React Aria hooks in rows, one drag item of track IDs, selection keyed by ID. When it's done: merge main, verify, review, merge.
 
 ## Next up
@@ -121,6 +120,9 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
 | 0.1–0.5 | **gate** Packaged release builds launch on your Linux (Wayland) and Windows machines | `npm run package`, then run the AppImage / NSIS installer |
 | 0.5 | Confirm the `APP_ID` owner (decision #1) | Edit `APP_OWNER` in `src/shared/constants.ts` if `guy5116` is wrong |
 | 0.6 | Windows media overlay (SMTC) shows title, artist and art (S1) | Procedure in `spikes/s1/README.md` |
+| 0.6 | A physical media-key press on Hyprland controls playback (ADR-007) | Press play/pause and next on the keyboard |
+| 0.6 | On Windows, the permission spike shows labeled outputs, working `setSinkId` and no microphone access (ADR-011) | `node_modules/.bin/electron spikes/s7/main.cjs`, see `spikes/s7/README.md` |
+| 1.3 | Screen-reader pass over the Songs view with Orca (Linux) and NVDA (Windows) (ADR-010) | Arrow through rows, sort a column, select with Shift |
 | 1.1 | Unplugging and reconnecting a library drive marks tracks missing, then restores them | Add a folder on a USB drive, unplug it, plug it back |
 
 ## Blockers and questions
@@ -128,6 +130,9 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
 - ADR-010: `@tanstack/react-virtual` (MIT, plus `@tanstack/virtual-core`) is a new dependency for the virtualized tables. It's installed and used by 1.3 pending your approval (rule 8). To undo, revert 1.3's `build(deps)` commit.
 - ADR-010 / testing.md §8: about 6% of fling-scroll frames exceed 6.9 ms (144 Hz), and 1 in 2,153 exceeded 16.7 ms. The budget is unchanged; relaxing it is your call.
 - Decision #4 (MP3 V0 default): VBR MP3 seeks are approximate (ADR-018). Opus or M4A seek exactly, if that matters to you.
+- CLAUDE.md's stack table still says React Aria handles "virtualized tables" and doesn't list taglib-wasm. I left CLAUDE.md alone; update it if you approve the two dependencies (ADR-009, ADR-010).
+- ADR-029 (from the 0.6 review): the whole yt-dlp tree (about 150 files) is verified against its manifest before the first spawn in each session. The cost is hashing about 96 MB once per session, not yet measured; 2.1 measures it.
+- ADR-018: on MP3 libraries without Xing headers, `duration: true` counts every frame (about 8 ms per 4.5 MB), which may miss the ≥ 300 files/s pass-1 budget. The perf runs will measure it.
 - ADR-019: dev builds add a fixed style nonce to the CSP so Vite can inject styles. Please confirm this dev-only exception is acceptable.
 - ADR-009: taglib-wasm (MIT, one dependency) is the proposed tag writer. It's a new runtime dependency, so it needs your approval (rule 8). It isn't installed; 2.4 is the first milestone that needs it.
 - ADR-037: with `~/Music` watched, "Create the Nusic folder" is refused, because the default managed folder `~/Music/Nusic` would overlap a watched root. Should a managed folder be allowed inside a watched one?

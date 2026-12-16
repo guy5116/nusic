@@ -35,6 +35,12 @@ describe('isPermissionAllowed (deny by default)', () => {
     expect(isPermissionAllowed('ui', 'local-fonts', 'check', APP_ORIGIN)).toBe(true);
   });
 
+  it('never allows media, for any window, as a check or a request (ADR-011)', () => {
+    for (const kind of ['ui', 'engine', 'mini', 'tasks'] as const)
+      for (const mode of ['check', 'request'] as const)
+        expect(isPermissionAllowed(kind, 'media', mode, APP_ORIGIN)).toBe(false);
+  });
+
   it.each([
     ['ui', 'media', 'request', APP_ORIGIN],
     ['engine', 'media', 'request', APP_ORIGIN],

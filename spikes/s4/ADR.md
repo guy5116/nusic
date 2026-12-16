@@ -1,3 +1,5 @@
+> Draft from the spike. The accepted text is ADR-012 in docs/DECISIONS.md, which supersedes this file.
+
 ## ADR-012 — Candidate search and yt-dlp binary flavor
 
 **Context.** The matcher and Find music need each candidate's title, artist, duration and source type without a request per candidate. A full resolve costs 3–6 requests and 1.4–3.1 s, against a YouTube budget of 240 requests/hour. The spec planned YouTube Music search (`…/search?q=…#songs`, `--flat-playlist -J`) and left open whether Nusic manages yt-dlp's one-file or unpacked build. Spike S4 tested this with yt-dlp 2026.12.12 and Deno 2.9.9 on Linux, using 8 queries (`spikes/s4/README.md`).
