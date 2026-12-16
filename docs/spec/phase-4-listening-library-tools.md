@@ -24,7 +24,7 @@ Read with: architecture.md §7, data-model.md, security.md §8, ADR-008 and ADR-
 
 - 10-band graphic EQ (31 Hz–16 kHz) with presets; a parametric mode; AutoEQ `ParametricEQ.txt` import.
 - Auto-preamp = −(largest positive band gain). The safety limiter stays on.
-- Output device picker using the permission allowlist from ADR-011.
+- Output device picker. The engine lists `audiooutput` devices (the `speaker-selection` check from ADR-011 gives labels) and switches with `setSinkId`. It creates contexts with `new AudioContext({ sinkId })` and never issues a no-op `setSinkId('')` before a real id: on Chromium 156 that sequence reported the new id but played silence. Device profiles key on the device id, which is stable per profile, and fall back to the label.
 - Per-device profiles (`device_profiles`): EQ preset and volume cap switch when the selected or default device changes. Device identity on Linux can be coarse; if two devices can't be told apart, fall back to manual switching and say so.
 - Balance and mono downmix.
 
@@ -83,5 +83,7 @@ Each check produces a list and a previewed, undoable batch fix:
 - [ ] `[auto]` Smart playlists update when play counts change; rule compilation is parameterized (injection fixture).
 - [ ] `[auto]` A forced kill during a tag write never corrupts the file (fault injection); undo restores every previous tag value and picture exactly, leaves frames Nusic never wrote untouched, and leaves the audio packets unchanged (padding and text encodings may differ).
 - [ ] `[auto]` Speed ≠ 1× switches to the element deck and back without losing position.
+- [ ] `[auto]` In the engine, `enumerateDevices()` returns labeled `audiooutput` entries and no labeled `audioinput`, and `getUserMedia({ audio: true })` rejects with `NotAllowedError`.
 - [ ] `[local]` Analysis of the 20,000-track fixture runs in the background without breaking the idle-CPU budget for playback; throughput recorded.
 - [ ] `[manual]` Listening check: no audible gap on a real gapless album; crossfade and normalization sound right; device switching applies the right EQ.
+- [ ] `[manual]` Windows: the output picker lists devices by name and switching moves playback.

@@ -48,7 +48,7 @@ Read with: security.md §7, architecture.md §6 and §11, `docs/THEMING.md`.
 - Track list: columns, row density (compact, comfortable, spacious), zebra striping, per-row art, album-grouped mode.
 - Album grid: size, captions, hover actions, art shape.
 - **Window chrome:** custom titlebar, native, or none (for tiling compositors). Windows 11 Mica/Acrylic through `backgroundMaterial`; macOS vibrancy. On Linux, real transparency where the compositor supports it, otherwise in-app blur over art-derived backgrounds so the look is consistent.
-- **Fonts:** bundled pairings, or any installed font. The picker lists installed families through the permission granted in ADR-011, with a free-text fallback. Base size, UI scale, tabular-numerals toggle.
+- **Fonts:** bundled pairings, or any installed font. The picker lists installed families through `queryLocalFonts()` (the UI's `local-fonts` check, ADR-011; no user gesture needed), with a free-text fallback. Base size, UI scale, tabular-numerals toggle.
 - Icons: Phosphor weight from thin to duotone.
 - Motion: full, reduced, none (default follows the OS).
 
