@@ -29,18 +29,22 @@ export async function launch(opts: LaunchOptions = {}): Promise<ElectronApplicat
     env,
     chromiumSandbox: true,
   });
-  // The last lines the app wrote to stderr, for a window that never appears (CI logs need a
-  // login; an error message doesn't).
-  const tail: string[] = [];
+  // What the app wrote to stderr, for a window that never appears (CI logs need a login; an
+  // error message doesn't): every error line, and the last few lines.
+  const out = { errors: [] as string[], tail: [] as string[] };
   app.process().stderr?.on('data', (b: Buffer) => {
-    tail.push(...b.toString('utf8').split('\n').filter(Boolean));
-    tail.splice(0, Math.max(0, tail.length - 15));
+    for (const line of b.toString('utf8').split('\n').filter(Boolean)) {
+      if (/error|exception|fatal|uncaught|^\s*\w*Error\b/i.test(line) && out.errors.length < 20)
+        out.errors.push(line);
+      out.tail.push(line);
+    }
+    out.tail.splice(0, Math.max(0, out.tail.length - 8));
   });
-  stderrTails.set(app, tail);
+  stderrTails.set(app, out);
   return app;
 }
 
-const stderrTails = new WeakMap<ElectronApplication, string[]>();
+const stderrTails = new WeakMap<ElectronApplication, { errors: string[]; tail: string[] }>();
 
 /** The executable and arguments for the build under test, for tests that spawn it themselves. */
 export function appCommand(args: string[]): { exe: string; args: string[]; packaged: boolean } {
@@ -78,7 +82,8 @@ export async function windowByUrl(
       const exit = app.process().exitCode;
       throw new Error(
         `no window matching ${part}; windows: [${seen.join(', ')}]; exit code: ${String(exit)}; ` +
-          `stderr: ${(stderrTails.get(app) ?? []).join(' | ')}`,
+          `stderr errors: ${stderrTails.get(app)?.errors.join(' | ') ?? ''}; ` +
+          `stderr tail: ${stderrTails.get(app)?.tail.join(' | ') ?? ''}`,
       );
     }
     await new Promise((r) => setTimeout(r, 100));
