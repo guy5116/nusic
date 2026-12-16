@@ -44,6 +44,7 @@ const { values, positionals } = parseArgs({
      */
     'playlist-file': { type: 'boolean', default: false },
     start: { type: 'boolean', default: false },
+    /**
      * Selects the view's first n songs and opens the tag editor; a second PNG (`-preview`) shows
      * its preview after an UPPER CASE fix and a new album name.
      */
