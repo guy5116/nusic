@@ -6,11 +6,45 @@ This document is the public reference for theme authors. Treat everything listed
 
 ## Tokens
 
-List every CSS custom property with its purpose and default (generated from `tokens.css`).
+Defaults are the "Nightshift" theme in `src/renderer/theme/tokens.css`.
+
+| Token | Purpose | Default |
+|---|---|---|
+| `--surface-0` | App background (the grained base layer) | `oklch(0.17 0.01 60)` |
+| `--surface-1` | Raised panels: content sheet, right panel, dialogs | `oklch(0.21 0.012 60)` |
+| `--surface-2` | Hover, selected sidebar item, menus | `oklch(0.26 0.014 60)` |
+| `--surface-3` | Slider rails, focused menu item, disabled primary button | `oklch(0.31 0.016 60)` |
+| `--text-0` / `--text-1` / `--text-2` | Primary, secondary, muted text | `oklch(0.96/0.80/0.62 0.01 80)` |
+| `--accent` / `--accent-contrast` | The one accent and the text on it | amber / dark amber |
+| `--radius-1` / `-2` / `-3` / `--radius-art` | Controls, menus, panels, album art | `6px` / `10px` / `16px` / `8px` |
+| `--space-unit`, `--density` | Spacing base and density multiplier | `4px`, `1` |
+| `--titlebar-height`, `--sidebar-width`, `--panel-width`, `--bar-height`, `--bar-art-size` | Layout | `40px`, `232px`, `320px`, `84px`, `56px` |
+| `--grain-opacity` | Film grain on the base layer (`0` turns it off) | `0.05` |
+| `--font-ui`, `--font-display`, `--font-mono` | Instrument Sans, Fraunces, JetBrains Mono, each ending in CJK/Arabic fallbacks | |
+| `--dur-fast`, `--dur-med`, `--ease-out` | Motion | `120ms`, `220ms`, `cubic-bezier(0.2, 0.8, 0.2, 1)` |
 
 ## Selectors
 
-Structural elements carry `data-ui="<name>"` and, where useful, `data-state="<state>"`. List each name here as it is introduced (for example `sidebar`, `track-row`, `now-playing`).
+Structural elements carry `data-ui="<name>"` and, where useful, `data-state="<state>"`.
+
+| `data-ui` | Element | `data-state` |
+|---|---|---|
+| `app` | The whole window | |
+| `titlebar` | Custom title bar with window controls | |
+| `sidebar` | Left navigation | |
+| `sidebar-item` | A navigation link | `active`, `idle` |
+| `content` | The raised content sheet | |
+| `library-view` | A library view (Songs, Albums…) | |
+| `empty-state` | The message shown when a view has nothing in it | |
+| `right-panel` | The right-panel slot | `queue` |
+| `now-playing` | The now-playing bar | `idle` |
+| `now-playing-art` | Art in the now-playing bar | |
+| `import-sheet` | The import dialog | |
+| `notices` | The notice stack | notices use `info`, `warning`, `error` |
+| `diagnostics` | The Diagnostics page | |
+| `gallery` | The controls gallery (`#/gallery`) | |
+
+React Aria state attributes (`data-hovered`, `data-pressed`, `data-selected`, `data-focus-visible`, `data-disabled`) are present on controls and may be used too.
 
 ## Theme files
 

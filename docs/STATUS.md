@@ -4,7 +4,7 @@ _Last updated: 2026-12-15_
 
 ## Current position
 
-Phase 0 — Foundation, security baseline and spikes · milestones **0.1–0.3 code-complete**, next **0.4 Design foundation**
+Phase 0 — Foundation, security baseline and spikes · milestones **0.1–0.4 code-complete**, next **0.5 Security baseline and packaging**
 
 ## Decisions for the maintainer
 
@@ -33,13 +33,17 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
 - **0.3 Persistence:** better-sqlite3 + Drizzle migrations (`src/main/db/migrations`, shipped as `resources/migrations`), the full data-model schema plus FTS5 (contentless-delete word index, trigram index, names index), WAL, `quick_check` at startup with move-aside + restore of the newest good backup, daily `VACUUM INTO` backups (keep 7), `meta` with schema version, minimum app version and library UUID; a newer database is refused with a dialog. Library-scope settings live in `meta`, device-scope in `device_profiles` (device key `default` until 4.3). Secrets in one async-`safeStorage` file with key-rotation re-encryption; on bare compositors the libsecret switch is set before `ready` (ADR-024, verified on this Hyprland machine). Rotating log files (`userData/logs`, 5 MB × 3) behind the redacting logger, with a log-scan test. `#/diagnostics` shows versions, the secrets backend (warns on `basic_text`) and database facts, never paths. Failure handling: engine crash → recreated and re-brokered, second crash in 60 s → notice; UI crash → reload; uncaught exception → redacted log, native dialog, quit; database restore/reset → notice in the UI.
 - E2E now runs with the Chromium sandbox on (12 tests, unpackaged and packaged e2e flavor): settings in all four scopes survive a restart, Diagnostics renders, engine and UI renderer kills recover. Looked at `npm run shot -- diagnostics`.
 
+- **0.4 Design foundation:** bundled Instrument Sans, Fraunces (optical size) and JetBrains Mono via Fontsource (ADR-027), every stack ending in CJK/Arabic fallbacks; layout and grain tokens. App shell: sidebar (wordmark, app menu, library links, playlists section, Import), the content area as a raised sheet over a grained base, the right-panel slot (Up next, toggled by the new `view.toggleQueue` command), an idle now-playing bar, and the library empty state. React Aria Components wrapped with token styles in `src/renderer/ui/controls.tsx`: button (primary, quiet, icon, toggle), menu, dialog (the import sheet now uses it), slider, list; `#/gallery` shows them all. React Aria's inline style is pre-empted so the CSP stays strict (ADR-026). The title bar follows the `window.titlebar` setting. `docs/THEMING.md` lists tokens and `data-ui` selectors.
+- Fixed: main marked the UI "not ready" on in-page hash navigation, which queued every UI command forever after the first route change (new E2E test).
+- Looked at `npm run shot -- songs`, the open menu, the Up next panel with the import dialog, and `#/gallery`; no console errors.
+
 ## In progress (exact next step)
 
-- 0.4 Design foundation: start with bundled fonts and the token audit, then the app shell (sidebar, content, now-playing bar, right-panel slot).
+- 0.5 Security baseline and packaging: read its section in phase-0-foundation.md, then start with license notices into `resources/licenses` (including the three font OFL texts) and the About stub.
 
 ## Next up
 
-- 0.5 security and packaging (license notices, About stub), 0.6 spikes S1–S7, then the Phase 0 gate with the `phase-reviewer` subagent.
+- 0.6 spikes S1–S7, then the Phase 0 gate with the `phase-reviewer` subagent.
 
 ## Awaiting maintainer (`[manual]` checks)
 

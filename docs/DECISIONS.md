@@ -128,3 +128,15 @@ Confirms manual Range handling and CORS for `nusic-media://` under Web Audio, an
 **Context.** `app.getVersion()` falls back to Electron's own idea of the version when the app runs unpackaged from `out/main`, which made the stored minimum-app version look newer than the running app and refuse the database on the second dev launch.
 **Decision.** electron-vite defines `__NUSIC_VERSION__` from `package.json`; main uses `APP_VERSION` (`src/main/flavor.ts`) everywhere.
 **Consequences.** Dev, e2e and release builds all report the same version.
+
+## ADR-026 — React Aria's injected style is pre-empted, not allowed
+
+**Context.** `usePress` in React Aria prepends an inline `<style>` (a `touch-action` rule) to `<head>`; `style-src 'self'` blocks it and logs a CSP violation. A nonce would weaken the production CSP (security.md §2). Its other injected style (`usePreventScroll`) only runs on iOS.
+**Decision.** `src/renderer/index.html` carries `<meta id="react-aria-pressable-style">`; React Aria skips injection when an element with that id exists. `global.css` holds the same rule.
+**Consequences.** No CSP change and no console errors. Re-check on React Aria upgrades (grep for `createElement('style')`); the shell E2E would surface new violations as console errors in `npm run shot`.
+
+## ADR-027 — Fonts come from Fontsource packages
+
+**Context.** architecture.md requires bundled fonts and no font CDNs.
+**Decision.** `@fontsource-variable/{instrument-sans,fraunces,jetbrains-mono}` as devDependencies (justification: OFL variable WOFF2 files, bundled by Vite into the renderer and served from `nusic-app://` under `font-src 'self'`; no runtime code). Fraunces uses the optical-size axis. Atkinson Hyperlegible Next is added with the accessibility font option (6.6). License texts ship with the notices in 0.5.
+**Consequences.** 280 KB of fonts (10 WOFF2 subsets) in the renderer bundle; tokens list the `… Variable` family first and the plain name second, so theme packs can use either.
