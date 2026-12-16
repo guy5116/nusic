@@ -138,6 +138,7 @@ export function TrackTable({
   );
   const current = usePlayer((s) => s.queue.current);
   useLibrary((s) => s.rows); // re-render as rows arrive
+  const version = useLibrary((s) => s.version); // the cache empties when the library changes
   const [rowH] = useState(() => rowHeight());
   const descId = useId();
 
@@ -192,9 +193,11 @@ export function TrackTable({
   });
   const items = v.getVirtualItems();
   const visibleKey = items.map((it) => ids[it.index] ?? 0).join(',');
+  // Visible rows are fetched when they come into view, and again after the cache was emptied
+  // (a library change that leaves this list's ids as they were, such as new cover thumbnails).
   useEffect(() => {
     ensureRows(visibleKey === '' ? [] : visibleKey.split(',').map(Number));
-  }, [visibleKey]);
+  }, [visibleKey, version]);
 
   // Keyboard moves focus to the new row once it is mounted.
   const keyboard = useRef(false);

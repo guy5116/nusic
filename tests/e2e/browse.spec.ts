@@ -181,6 +181,21 @@ async function snapshot() {
   return r.value;
 }
 
+test('rows come back after a library change that leaves the list as it was', async () => {
+  await go('songs');
+  const title = ui
+    .getByRole('grid', { name: 'Songs' })
+    .locator('[data-index="0"] [role="rowheader"]');
+  await expect(title).not.toBeEmpty();
+  // What main sends when, say, new cover thumbnails change albums but no track.
+  await app.evaluate(({ webContents }) => {
+    for (const w of webContents.getAllWebContents())
+      w.send('nusic:event', 'library.changed', { kinds: ['albums'] });
+  });
+  await ui.waitForTimeout(300);
+  await expect(title).not.toBeEmpty();
+});
+
 test('rows play, queue and open menus through commands', async () => {
   await go('recent');
   const grid = ui.getByRole('grid', { name: 'Recently added' });
