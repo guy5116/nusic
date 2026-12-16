@@ -1353,11 +1353,11 @@ A look-up that meets a bot check or HTTP 429 pauses the site's bucket and sends 
 **Context.** 4.2 is adding loudness normalization in parallel, as "a small GainNode hook". The §7 graph has one `normalization` gain after the mix. During a crossfade, though, two tracks with different loudness sound at once.
 **Decision.**
 - Every deck has `trackGain → fade` before the mix.
-- `trackGain` is the per-track loudness stage. The transport's `level(deck, item)` sets it to 1 today; 4.2 sets it from the item's loudness. The handoff copies the element's `trackGain` to the buffer deck.
+- `trackGain` is the per-track loudness stage. The transport's `level(deck, item)` sets it from the item's `gainDb`, 4.2's normalization (ADR-237, as amended). The handoff's buffer deck takes the same item's gain.
 - `fade` belongs to the transport.
 - `graph.normalization` stays a whole-mix pass-through, kept for a later whole-mix stage or for removal.
 
-**Consequences.** 4.2's change is one line in `level()` plus loudness on `PlayItem`. architecture.md §7 shows the per-deck stages.
+**Consequences.** architecture.md §7 shows the per-deck stages. Rebased onto 4.2, the gain arrives on `PlayItem` (ADR-237).
 
 ## ADR-223 — Fallbacks: a 0.3 s crossfade, and a handoff window capped at ±3 s
 
@@ -1380,9 +1380,10 @@ A look-up that meets a bot check or HTTP 429 pauses the site's bucket and sends 
 
 **Context.**
 - Skip silence "uses the analyzer's offsets at playback time only". The analyzer is 4.2, built in parallel.
-- 4.2's schema comment defines the columns:
-  - `silence_start_ms` is where sound starts;
+- 4.2 defines the columns (ADR-232, and its schema comments), in milliseconds:
+  - `silence_start_ms` is where sound starts, 0 when there is no leading silence;
   - `silence_end_ms` is where the trailing silence starts, and is null when sound runs to the end.
+  - Both are null until the track is analyzed. A track silent throughout gets 0 and null.
 
 **Decision.**
 - `playback.skipSilence` is off by default. When on, main:
@@ -1393,7 +1394,8 @@ A look-up that meets a bot check or HTTP 429 pauses the site's bucket and sends 
 - The E2E injects offsets into `tracks` directly.
 
 **Consequences.**
-- Skip silence works as soon as 4.2 fills the columns.
+- Rebased onto 4.2, main reads the offsets from the columns through `playbackInfo()`, the one source. `player.analysis` no longer carries them (ADR-237, as amended).
+- A fade-out quieter than −60 dBFS counts as silence (ADR-232), so skip silence cuts it.
 - If 4.2 changes those semantics, `playbackInfo()` and `join.ts` follow.
 - Files are never touched.
 
@@ -1538,6 +1540,12 @@ The tests need fixtures and the engine's tap.
 **Context.** The graph already has a normalization `GainNode` after the mix (architecture.md, the engine graph). 4.1 is rewriting the engine in parallel, and its skip-silence needs the silence offsets.
 **Decision.** A new main → engine event, `player.analysis { trackId, gainDb, silenceStartMs, silenceEndMs }`, is sent before each `player.load` and again for the current track when `playback.normalization` or `playback.targetLufs` changes. The engine's only change is one listener that ramps the normalization gain (`setTargetAtTime`, the engine's ramp). The gain is not changed when an analysis lands mid-track: the volume would jump.
 **Consequences.** The first play of a track that isn't analyzed yet is at its ReplayGain gain or unity; the playing track is analyzed first, so the next play is normalized. With crossfade (4.1), both decks share the one gain stage, so the incoming track's gain applies at its load; 4.1 may move the gain per deck if that is audible. To flag to 4.1.
+**Amended when 4.1 was rebased onto 4.2.** One shared gain stage is wrong under 4.1's crossfade: during a fade both tracks pass through it, so the outgoing track jumped to the incoming one's gain. Now:
+- Each track's gain travels with the track. `PlayItem.gainDb` is in `player.load` and in each `Next` item, so a deck prepared for the next track, including a queued BufferDeck, has its gain before it sounds. The engine sets it on that deck's `trackGain` (ADR-222). `graph.normalization` stays at unity.
+- `player.analysis` is gone. Main computes the gain in one place, `trackGainDb()` with the resolved mode and target, inside the `playback` dependency. The silence offsets come from the same columns through `playbackInfo()` (ADR-224).
+- `player.next` also carries the playing track's `gainDb`. Main pins it at load, and at an `advanced` to what it told the engine, so an analysis landing mid-track still never moves the volume. A change to `playback.normalization` or `playback.targetLufs` re-reads it, and the engine ramps that deck. A gain change of the next track only updates the prepared decks; nothing is prepared again.
+- In auto mode, a change of queue source or shuffle reaches the next track's gain at once, and the playing track's at its next load.
+- Tested: `player.test.ts` (gains with load and next, pinning, a setting re-read) and `gapless.spec.ts` (a crossfade between tracks at −6 dB and +3 dB keeps each at its own level, and the fade's curves).
 
 ## ADR-238 — Normalization settings, and no settings page yet
 

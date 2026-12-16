@@ -159,7 +159,7 @@ deck ─► trackGain ─► fade ─┴─► mix ─► normalization gain ─
               analysers (mix freq, left time, right time) tap after the limiter
 ```
 
-Each deck carries two gain stages before the mix, because two tracks sound together during a crossfade: `trackGain` is per-track loudness (4.2's normalization sets it) and `fade` belongs to the transport (crossfades, the handoff ramp). `normalization` stays a whole-mix pass-through (ADR-222). The worklet tap is a side branch on the mix: it captures frames for the handoff and reports onsets to tests (ADR-221).
+Each deck carries two gain stages before the mix, because two tracks sound together during a crossfade: `trackGain` is the track's normalization gain and `fade` belongs to the transport (crossfades, the handoff ramp). `normalization` stays a whole-mix pass-through (ADR-222). Main computes each track's gain (phase-4 §4.2) and sends it with the track, as `gainDb` on the item in `player.load` and in `player.next`'s next item. `player.next` also carries the playing track's gain, which changes mid-track only with a normalization setting; the engine then ramps that deck (ADR-237). The worklet tap is a side branch on the mix: it captures frames for the handoff and reports onsets to tests (ADR-221).
 
 ```ts
 interface Deck {
@@ -180,7 +180,7 @@ interface Deck {
 
 Loading is not on the interface (ADR-225): a MediaElementDeck loads a URL and is reused, while a BufferDeck is built around a buffer the transport has already decoded and is dropped when its track leaves. The transport owns two element decks (the current and a spare preloaded with the next track) and at most two BufferDecks.
 
-**Joins (ADR-220).** Main decides how each track joins the next and sends it with `player.load` (`next`) and, when the queue or a setting changes, `player.next`: the next item, the join (`gapless`, `crossfade` or `cut`), the fade length and the skip-silence offsets (`outAt`, `inAt`). The engine joins on its own and reports `advanced`; main then moves the queue without reloading. A `gapless` join that cannot be made sample-exact (over the cap, no handoff, decode failed) becomes a 0.3 s equal-power crossfade (ADR-223).
+**Joins (ADR-220).** Main decides how each track joins the next and sends it with `player.load` (`next`) and, when the queue or a setting changes, `player.next`: the next item, the join (`gapless`, `crossfade` or `cut`), the fade length and the skip-silence offsets (`outAt`, `inAt`, in seconds, from the analyzer's `silence_start_ms` and `silence_end_ms`, ADR-224). The engine joins on its own and reports `advanced`; main then moves the queue without reloading. A `gapless` join that cannot be made sample-exact (over the cap, no handoff, decode failed) becomes a 0.3 s equal-power crossfade (ADR-223).
 
 - **MediaElementDeck:** `<audio>` → `MediaElementAudioSourceNode`. Streams, starts fast, supports pitch-preserving speed. Its timing is not on the audio clock.
 - **BufferDeck:** `fetch` + `decodeAudioData` → `AudioBufferSourceNode`. Sample-accurate start. `decodeAudioData` resamples to the context rate and already trims encoder delay and padding from MP3 (Xing/LAME), MP4 (edit list), Opus and Vorbis (ADR-008). Costs memory at the context rate: seconds × rate × channels × 4 bytes (23.0 MB per stereo minute at 48 kHz; a 5-minute track is 115 MB).
