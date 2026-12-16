@@ -17,12 +17,13 @@ _Last updated: 2026-12-16_
   - 2.3 (job system and rate budget) is done (ADR-110–116), and on main.
   - 2.4 (post-processing) is done, with its taglib-wasm tagger (ADR-120–129), and on main. Tags are written by the taglib-wasm tagger utility, and the tag round-trip criterion passes.
   - 2.5 (import UX) is done (ADR-130–139), and on main.
-  - 2.6 (Find music) is built (ADR-140–144). Next: 2.7, errors.
+  - 2.6 (Find music) is done (ADR-140–144), and on main.
+  - 2.7 (error UX and diagnostics) is built (ADR-145–149). Phase 2's milestones are all built.
 - **Phase 3:** 3.1 (import sessions and file adapters) is built (ADR-150–153).
 - **Phase 4:** 4.1 (gapless and crossfade, ADR-220–228) and 4.2 (analysis and normalization, ADR-230–238) are built, ahead of order.
 - **Phase 5:** 5.2 (palette and keybindings) is built (ADR-320–329), ahead of order.
 - **Phase 6:** 6.1 (theme engine) is done, and on main (ADR-380–388), ahead of order (ADR-388).
-- **Parallel tracks:** the maintainer allowed anything that speeds things up. 2.7 and 4.6 are being built; each merges only on green CI.
+- **Parallel tracks:** the maintainer allowed anything that speeds things up. 3.2 and 4.6 are being built; each merges only on green CI.
 
 ## Decisions for the maintainer
 
@@ -266,6 +267,14 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
   - **Fixed on the way:** type-to-find swallowed a Space pressed within 800 ms of a letter; it now ends at any other key or a click.
   - **Verified:** check passes (792 tests after the rebase), and the full E2E passes (82, 3 skipped), including the `[local]` keyboard walkthrough in `tests/e2e/keys.spec.ts`.
   - **Not verified:** Windows key handling (Meta counted as Ctrl, AltGr).
+- **2.7, error UX and diagnostics** (ADR-145–149).
+  - **Error table:** every row of ytdlp-runner.md §6 has a code, a message, its fixes and a fake yt-dlp scenario. Six were captured from yt-dlp 2026.12.06 and nine transcribed from yt-dlp's source. Downloads run with `--no-quiet`, so the size-cap and live-stream skips can be recognized (ADR-146).
+  - **Fix buttons:** failed rows and failed import cards offer Retry, "Raise the limit and retry", "Update yt-dlp" (ADR-145: for every site), or open Download tools, Diagnostics or Library folders. "Wait" and "Skip" are hints: main waits out a paused site itself, and "Retry all failed" leaves out skipped and size-capped jobs.
+  - **Details and Copy debug report (ADR-148):** Details shows the redacted log as text. Copy debug report has main build a redacted report (versions, the commands run, the last log lines) and put it on the clipboard. The renderer never sees it, nothing is sent anywhere, and it's English only. It's also in the palette for each failed download.
+  - **Redaction:** tokens, cookies, cookie files, auth headers, private URL queries, the home folder and your username in paths, tested with a hostile log. The phase review found it quadratic on long lines; it's linear now and timed in a test.
+  - **No cookies (ADR-147):** `--cookies-from-browser` isn't offered.
+  - **Verified:** 919 unit tests after the rebase; E2E downloads, tools and imports pass (26), and the full suite passed before the rebase (76). I read the screenshots of failed rows with fixes and of Details.
+  - **Not verified:** Windows redaction (case-insensitive home paths, other drives, 8.3 short names); the nine transcribed YouTube messages against live output.
 - **3.1, import sessions and file adapters** (ADR-150–153).
   - **Adapters:** CSV (column detection, plus a column screen), Spotify's account data export (`Playlist1.json`, `YourLibrary.json`; ADR-153), M3U/M3U8, XSPF, JSPF and "Artist - Title" text, pasted or from a file.
   - **Parser utility (ADR-150):** a new utility process reads each file, then exits. It has the same sandbox as the tagger and never gets Electron APIs. It caps size and rows; reads UTF-8, UTF-16 and Latin-1; refuses XML with a DTD or entities; and keeps formula cells as text. Files arrive only through the native open dialog.
@@ -334,11 +343,11 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
 
 ## In progress (exact next step)
 
-- Merge the stack `m4.2-analysis` → `m5.2-palette` → `m4.1-gapless` → `m3.1-import-sessions` into main once it's green on Ubuntu and Windows.
+- Merge the stack `m4.2-analysis` → `m5.2-palette` → `m4.1-gapless` → `m3.1-import-sessions` → `m2.7-errors` into main once it's green on Ubuntu and Windows.
 
 ## Next up
 
-- 2.7: errors. Then 3.2, the matcher.
+- 3.2, the matcher (being built), then 3.3, the review queue.
 - Phase 1's open items are your decisions, not gates (rule 3).
 
 ## Awaiting maintainer (`[manual]` checks)
@@ -389,6 +398,10 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
   - **Vim `d d`** can delete a sidebar playlist (after a confirm).
   - **ADR-327:** a generated Settings page until 6.6.
   - **ADR-329:** the lyrics key says lyrics are coming, until 4.7.
+- 2.7 choices to confirm:
+  - **ADR-147:** no cookies option. Should it come later, and in which milestone? security.md allows it off by default with a warning.
+  - **ADR-145:** "Update yt-dlp" is offered for every site's errors, not only YouTube's.
+  - **ADR-148:** the debug report is English and copy-only (no save to file).
 - 3.1 choices to confirm:
   - **ADR-152:** the ±3 s length check applies only when both lengths are known.
   - **ADR-151:** import drafts live in memory and are lost on restart.
