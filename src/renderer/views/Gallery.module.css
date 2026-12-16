@@ -1,0 +1,31 @@
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--space-unit) * 8);
+  padding: calc(var(--space-unit) * 8) calc(var(--space-unit) * 10);
+}
+
+.title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 28px;
+  font-weight: 500;
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: calc(var(--space-unit) * 3);
+  align-items: center;
+}
+
+.sliders {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--space-unit) * 4);
+  max-width: 360px;
+}
+
+.list {
+  max-width: 280px;
+}

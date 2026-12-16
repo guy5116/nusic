@@ -18,6 +18,9 @@
     },
     "nav": {
       "go": "Go to view"
+    },
+    "view": {
+      "toggleQueue": "Show / hide Up Next"
     }
   },
   "set": {
@@ -102,8 +105,17 @@
     }
   },
   "nav": {
+    "label": "Library",
+    "songs": "Songs",
+    "albums": "Albums",
+    "artists": "Artists",
+    "recent": "Recently added",
+    "playlists": "Playlists",
+    "noPlaylists": "Playlists you make show up here.",
     "diagnostics": "Diagnostics",
-    "home": "Home"
+    "import": "Import…",
+    "menu": "Nusic menu",
+    "quit": "Quit"
   },
   "diagnostics": {
     "title": "Diagnostics",
@@ -126,5 +138,41 @@
     "size": "Size",
     "journal": "Journal mode",
     "backups": "Backups kept"
+  },
+  "empty": {
+    "library": {
+      "title": "Bring in your music",
+      "body": "Paste a link from YouTube, SoundCloud or Bandcamp, or a Spotify playlist. Nusic finds the tracks, tags them and files them in your library.",
+      "action": "Paste a link"
+    },
+    "queue": "Nothing queued. Songs you play line up here."
+  },
+  "player": {
+    "nothing": "Nothing playing",
+    "play": "Play",
+    "previous": "Previous",
+    "next": "Next",
+    "position": "Position",
+    "volume": "Volume",
+    "queue": "Up next"
+  },
+  "gallery": {
+    "title": "Controls",
+    "buttons": "Buttons",
+    "primary": "Save changes",
+    "quiet": "Cancel",
+    "disabled": "Unavailable",
+    "sliders": "Sliders",
+    "menu": "Menu",
+    "dialog": "Dialog",
+    "openDialog": "Open dialog",
+    "dialogBody": "Dialogs trap focus and close with Escape.",
+    "close": "Close",
+    "list": "List",
+    "items": {
+      "warm": "Warm dark",
+      "light": "Daylight",
+      "contrast": "High contrast"
+    }
   }
 }

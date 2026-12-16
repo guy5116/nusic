@@ -1,0 +1,39 @@
+.view {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  padding: calc(var(--space-unit) * 8) calc(var(--space-unit) * 10) calc(var(--space-unit) * 12);
+}
+
+.heading {
+  margin: 0;
+  color: var(--text-1);
+  font-family: var(--font-display);
+  font-size: 28px;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+}
+
+/* Anchored low and left, like the credits on a record sleeve. */
+.empty {
+  max-width: 34em;
+  margin-top: auto;
+}
+
+.title {
+  margin: 0 0 calc(var(--space-unit) * 4);
+  font-family: var(--font-display);
+  font-size: clamp(40px, 6vw, 72px);
+  font-weight: 400;
+  line-height: 1;
+  letter-spacing: -0.025em;
+  text-wrap: balance;
+}
+
+.body {
+  max-width: 52ch;
+  margin: 0 0 calc(var(--space-unit) * 6);
+  color: var(--text-1);
+  font-size: 15px;
+  line-height: 1.55;
+}

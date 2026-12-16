@@ -4,6 +4,8 @@ interface UiState {
   importSheet: { open: boolean; url: string | undefined };
   openImport: (url: string | undefined) => void;
   closeImport: () => void;
+  queueOpen: boolean;
+  toggleQueue: () => void;
 }
 
 export const useUi = create<UiState>()((set) => ({
@@ -13,5 +15,9 @@ export const useUi = create<UiState>()((set) => ({
   },
   closeImport: () => {
     set({ importSheet: { open: false, url: undefined } });
+  },
+  queueOpen: false,
+  toggleQueue: () => {
+    set((s) => ({ queueOpen: !s.queueOpen }));
   },
 }));

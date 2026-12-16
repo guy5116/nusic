@@ -112,6 +112,14 @@ export const commandList = [
     when: 'always',
     needsVisibleUi: true,
   }),
+  defineCommand({
+    id: 'view.toggleQueue',
+    titleKey: 'cmd.view.toggleQueue',
+    args: none,
+    target: 'ui',
+    when: 'always',
+    needsVisibleUi: true,
+  }),
 ] as const;
 
 export type Command = (typeof commandList)[number];

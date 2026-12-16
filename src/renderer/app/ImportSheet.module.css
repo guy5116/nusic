@@ -1,29 +1,7 @@
-.backdrop {
-  position: fixed;
-  inset: 0;
-  display: grid;
-  place-items: center;
-  background: color-mix(in oklch, var(--surface-0) 70%, transparent);
-}
-
-.sheet {
-  width: min(560px, 90vw);
-  padding: calc(var(--space-unit) * 6);
-  border-radius: var(--radius-3);
-  background: var(--surface-1);
-  box-shadow: 0 24px 64px color-mix(in oklch, var(--surface-0) 80%, transparent);
-}
-
-.title {
-  margin: 0 0 calc(var(--space-unit) * 4);
-  font-family: var(--font-display);
-  font-weight: 500;
-}
-
 .label {
   margin: 0;
   color: var(--text-2);
-  font-size: 12px;
+  font-size: 13px;
 }
 
 .url {
@@ -33,16 +11,12 @@
   user-select: text;
 }
 
-.notice {
-  color: var(--text-1);
+.hint {
+  margin: var(--space-unit) 0 calc(var(--space-unit) * 4);
+  color: var(--text-2);
 }
 
-.button {
-  padding: calc(var(--space-unit) * 2) calc(var(--space-unit) * 4);
-  border: 0;
-  border-radius: var(--radius-1);
-  background: var(--accent);
-  color: var(--accent-contrast);
-  font: inherit;
-  font-weight: 600;
+.notice {
+  margin: 0 0 calc(var(--space-unit) * 6);
+  color: var(--text-1);
 }

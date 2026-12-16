@@ -1,0 +1,30 @@
+.panel {
+  grid-area: panel;
+  width: var(--panel-width);
+  margin-left: calc(var(--space-unit) * 2);
+  padding: calc(var(--space-unit) * 6);
+  overflow: auto;
+  border-radius: var(--radius-3);
+  background: var(--surface-1);
+  animation: enter var(--dur-med) var(--ease-out);
+}
+
+.title {
+  margin: 0 0 calc(var(--space-unit) * 3);
+  font-family: var(--font-display);
+  font-size: 22px;
+  font-weight: 500;
+}
+
+.empty {
+  max-width: 28ch;
+  margin: 0;
+  color: var(--text-2);
+}
+
+@keyframes enter {
+  from {
+    opacity: 0;
+    transform: translateX(8px);
+  }
+}

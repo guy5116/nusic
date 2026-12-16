@@ -1,7 +1,7 @@
 .bar {
   display: flex;
+  grid-area: top;
   align-items: center;
-  height: 36px;
   app-region: drag;
 }
 
@@ -18,7 +18,7 @@
   display: grid;
   place-items: center;
   width: 44px;
-  height: 36px;
+  height: var(--titlebar-height);
   border: 0;
   background: transparent;
   color: var(--text-1);
