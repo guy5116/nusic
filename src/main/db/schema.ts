@@ -1,0 +1,252 @@
+// Drizzle schema (docs/spec/data-model.md). FTS5 tables and their sync live in raw SQL
+// (migrations/0001_fts.sql and the repositories). Download and import tables arrive with
+// Phases 2 and 3 as new migrations.
+import { sql } from 'drizzle-orm';
+import {
+  blob,
+  index,
+  integer,
+  primaryKey,
+  real,
+  sqliteTable,
+  text,
+  uniqueIndex,
+} from 'drizzle-orm/sqlite-core';
+
+const now = sql`(CAST(unixepoch('subsec') * 1000 AS INTEGER))`;
+
+export const meta = sqliteTable('meta', {
+  key: text('key').primaryKey(),
+  value: text('value').notNull(),
+});
+
+export const libraryRoots = sqliteTable('library_roots', {
+  id: integer('id').primaryKey(),
+  path: text('path').notNull().unique(),
+  mode: text('mode', { enum: ['managed', 'watched', 'portable'] }).notNull(),
+  addedAt: integer('added_at').notNull().default(now),
+});
+
+export const artists = sqliteTable('artists', {
+  id: integer('id').primaryKey(),
+  name: text('name').notNull(),
+  nameNorm: text('name_norm').notNull().unique(),
+  sortKey: text('sort_key').notNull(),
+  mbArtistId: text('mb_artist_id'),
+});
+
+export const albums = sqliteTable(
+  'albums',
+  {
+    id: integer('id').primaryKey(),
+    title: text('title').notNull(),
+    titleNorm: text('title_norm').notNull(),
+    albumArtistId: integer('album_artist_id').references(() => artists.id),
+    year: integer('year'),
+    isCompilation: integer('is_compilation', { mode: 'boolean' }).notNull().default(false),
+    mbReleaseId: text('mb_release_id'),
+    mbReleaseGroupId: text('mb_release_group_id'),
+    coverHash: text('cover_hash'),
+    discTotal: integer('disc_total'),
+    rgAlbumGain: real('rg_album_gain'),
+    rgAlbumPeak: real('rg_album_peak'),
+    identityKey: text('identity_key').notNull().unique(),
+    addedAt: integer('added_at').notNull().default(now),
+  },
+  (t) => [index('albums_artist_idx').on(t.albumArtistId)],
+);
+
+export const tracks = sqliteTable(
+  'tracks',
+  {
+    id: integer('id').primaryKey(),
+    rootId: integer('root_id')
+      .notNull()
+      .references(() => libraryRoots.id),
+    relPath: text('rel_path').notNull(),
+    size: integer('size').notNull(),
+    mtimeMs: integer('mtime_ms').notNull(),
+    audioHash: text('audio_hash'),
+    durationMs: integer('duration_ms'),
+    container: text('container'),
+    codec: text('codec'),
+    bitrate: integer('bitrate'),
+    sampleRate: integer('sample_rate'),
+    channels: integer('channels'),
+    title: text('title').notNull(),
+    sortKey: text('sort_key').notNull(),
+    albumId: integer('album_id').references(() => albums.id),
+    trackNo: integer('track_no'),
+    trackTotal: integer('track_total'),
+    discNo: integer('disc_no'),
+    year: integer('year'),
+    genresJson: text('genres_json').notNull().default('[]'),
+    explicit: integer('explicit', { mode: 'boolean' }).notNull().default(false),
+    isrc: text('isrc'),
+    mbRecordingId: text('mb_recording_id'),
+    rgTrackGain: real('rg_track_gain'),
+    rgTrackPeak: real('rg_track_peak'),
+    lufs: real('lufs'),
+    truePeak: real('true_peak'),
+    silenceStartMs: integer('silence_start_ms'),
+    silenceEndMs: integer('silence_end_ms'),
+    encDelay: integer('enc_delay'),
+    encPadding: integer('enc_padding'),
+    coverHash: text('cover_hash'),
+    hasLyrics: integer('has_lyrics', { mode: 'boolean' }).notNull().default(false),
+    hasSyncedLyrics: integer('has_synced_lyrics', { mode: 'boolean' }).notNull().default(false),
+    rating: integer('rating'),
+    loved: integer('loved', { mode: 'boolean' }).notNull().default(false),
+    playCount: integer('play_count').notNull().default(0),
+    skipCount: integer('skip_count').notNull().default(0),
+    lastPlayedAt: integer('last_played_at'),
+    addedAt: integer('added_at').notNull().default(now),
+    missingSince: integer('missing_since'),
+    scanError: text('scan_error'),
+  },
+  (t) => [
+    uniqueIndex('tracks_root_path_uq').on(t.rootId, t.relPath),
+    index('tracks_album_idx').on(t.albumId),
+    index('tracks_sort_idx').on(t.sortKey),
+    index('tracks_added_idx').on(t.addedAt),
+    index('tracks_size_duration_idx').on(t.size, t.durationMs),
+  ],
+);
+
+export const trackArtists = sqliteTable(
+  'track_artists',
+  {
+    trackId: integer('track_id')
+      .notNull()
+      .references(() => tracks.id, { onDelete: 'cascade' }),
+    artistId: integer('artist_id')
+      .notNull()
+      .references(() => artists.id),
+    role: text('role', { enum: ['primary', 'featured', 'remixer'] }).notNull(),
+    position: integer('position').notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.trackId, t.artistId, t.role] }),
+    index('track_artists_artist_idx').on(t.artistId),
+  ],
+);
+
+export const trackSources = sqliteTable(
+  'track_sources',
+  {
+    trackId: integer('track_id')
+      .notNull()
+      .references(() => tracks.id, { onDelete: 'cascade' }),
+    kind: text('kind').notNull(),
+    sourceId: text('source_id').notNull(),
+    url: text('url'),
+    importItemId: integer('import_item_id'),
+    matchScore: real('match_score'),
+    toolVersion: text('tool_version'),
+    downloadedAt: integer('downloaded_at'),
+  },
+  (t) => [
+    uniqueIndex('track_sources_kind_source_uq').on(t.kind, t.sourceId),
+    index('track_sources_track_idx').on(t.trackId),
+  ],
+);
+
+export const covers = sqliteTable('covers', {
+  hash: text('hash').primaryKey(),
+  mime: text('mime').notNull(),
+  width: integer('width'),
+  height: integer('height'),
+  bytes: integer('bytes').notNull(),
+});
+
+export const waveforms = sqliteTable('waveforms', {
+  trackId: integer('track_id')
+    .primaryKey()
+    .references(() => tracks.id, { onDelete: 'cascade' }),
+  peaks: blob('peaks', { mode: 'buffer' }).notNull(),
+  version: integer('version').notNull(),
+});
+
+export const albumOverrides = sqliteTable('album_overrides', {
+  trackId: integer('track_id')
+    .primaryKey()
+    .references(() => tracks.id, { onDelete: 'cascade' }),
+  albumId: integer('album_id')
+    .notNull()
+    .references(() => albums.id),
+});
+
+export const playlists = sqliteTable('playlists', {
+  id: integer('id').primaryKey(),
+  name: text('name').notNull(),
+  kind: text('kind', { enum: ['manual', 'smart', 'linked'] }).notNull(),
+  rulesJson: text('rules_json'),
+  linkJson: text('link_json'),
+  createdAt: integer('created_at').notNull().default(now),
+  updatedAt: integer('updated_at').notNull().default(now),
+});
+
+export const playlistItems = sqliteTable(
+  'playlist_items',
+  {
+    id: integer('id').primaryKey(),
+    playlistId: integer('playlist_id')
+      .notNull()
+      .references(() => playlists.id, { onDelete: 'cascade' }),
+    trackId: integer('track_id').references(() => tracks.id, { onDelete: 'set null' }),
+    ghostJson: text('ghost_json'),
+    ghostReason: text('ghost_reason', { enum: ['unmatched', 'removed', 'excluded'] }),
+    position: real('position').notNull(),
+  },
+  (t) => [
+    index('playlist_items_order_idx').on(t.playlistId, t.position),
+    index('playlist_items_track_idx').on(t.trackId),
+  ],
+);
+
+export const playlistSnapshots = sqliteTable('playlist_snapshots', {
+  id: integer('id').primaryKey(),
+  playlistId: integer('playlist_id')
+    .notNull()
+    .references(() => playlists.id, { onDelete: 'cascade' }),
+  itemsJson: text('items_json').notNull(),
+  reason: text('reason').notNull(),
+  at: integer('at').notNull().default(now),
+});
+
+export const plays = sqliteTable(
+  'plays',
+  {
+    id: integer('id').primaryKey(),
+    trackId: integer('track_id').references(() => tracks.id, { onDelete: 'set null' }),
+    trackSnapshotJson: text('track_snapshot_json').notNull(),
+    startedAt: integer('started_at').notNull(),
+    msListened: integer('ms_listened').notNull(),
+    completed: integer('completed', { mode: 'boolean' }).notNull(),
+    skipped: integer('skipped', { mode: 'boolean' }).notNull(),
+    outputDevice: text('output_device'),
+    source: text('source', {
+      enum: ['local', 'import:spotify', 'import:lastfm', 'import:listenbrainz'],
+    })
+      .notNull()
+      .default('local'),
+  },
+  (t) => [index('plays_track_idx').on(t.trackId), index('plays_started_idx').on(t.startedAt)],
+);
+
+export const eqPresets = sqliteTable('eq_presets', {
+  id: integer('id').primaryKey(),
+  name: text('name').notNull(),
+  kind: text('kind', { enum: ['graphic', 'parametric'] }).notNull(),
+  bandsJson: text('bands_json').notNull(),
+  preampDb: real('preamp_db').notNull().default(0),
+  builtin: integer('builtin', { mode: 'boolean' }).notNull().default(false),
+});
+
+export const deviceProfiles = sqliteTable('device_profiles', {
+  deviceKey: text('device_key').primaryKey(),
+  label: text('label'),
+  eqPresetId: integer('eq_preset_id').references(() => eqPresets.id, { onDelete: 'set null' }),
+  volumeCap: real('volume_cap'),
+  lastSeenAt: integer('last_seen_at'),
+});
