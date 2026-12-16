@@ -1,4 +1,4 @@
-import { mkdtempSync, readdirSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import Database from 'better-sqlite3';
@@ -65,6 +65,29 @@ describe('openDatabase', () => {
       again.value.sqlite.prepare("SELECT value FROM meta WHERE key = 'library_uuid'").pluck().get(),
     ).toBe(meta.library_uuid);
     again.value.sqlite.close();
+  });
+
+  it('upgrades a library made by the previous migration, keeping its rows', () => {
+    const { dir, opts } = setup();
+    const prev = join(dir, 'previous');
+    cpSync(migrationsDir, prev, { recursive: true });
+    const journalFile = join(prev, 'meta', '_journal.json');
+    const journal = JSON.parse(readFileSync(journalFile, 'utf8')) as { entries: unknown[] };
+    journal.entries.pop();
+    writeFileSync(journalFile, JSON.stringify(journal));
+    const old = openDatabase({ ...opts, migrationsDir: prev });
+    if (!old.ok) throw new Error(old.error.code);
+    old.value.sqlite.prepare("INSERT INTO playlists (name, kind) VALUES (?, 'manual')").run('Kept');
+    old.value.sqlite.close();
+    const r = openDatabase(opts);
+    if (!r.ok) throw new Error(r.error.code);
+    const { sqlite } = r.value;
+    expect(sqlite.prepare('SELECT name FROM playlists').pluck().all()).toEqual(['Kept']);
+    expect(sqlite.prepare('SELECT count(*) FROM __drizzle_migrations').pluck().get()).toBe(
+      APP_SCHEMA_VERSION,
+    );
+    expect(sqlite.pragma('foreign_key_check')).toEqual([]);
+    sqlite.close();
   });
 
   it('refuses a database whose schema or minimum app version is newer than this build', () => {

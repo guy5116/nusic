@@ -1,6 +1,6 @@
 // Drizzle schema (docs/spec/data-model.md). FTS5 tables and their sync live in raw SQL
-// (migrations/0001_fts.sql and the repositories). Import tables arrive with Phase 3 as new
-// migrations.
+// (migrations/0001_fts.sql and the repositories). The matcher's tables (match_candidates,
+// match_cache, channel_trust) arrive with 3.2 and 3.3.
 import { sql } from 'drizzle-orm';
 import {
   blob,
@@ -392,4 +392,47 @@ export const excludedSources = sqliteTable(
     at: integer('at').notNull(),
   },
   (t) => [primaryKey({ columns: [t.kind, t.sourceId] })],
+);
+
+/**
+ * Playlist imports (phase-3 §3.1, data-model.md §Downloads and imports): one session per playlist
+ * read from a file or a pasted list. `status` is `matching`, `done` or `canceled`; `playlist_id`
+ * is the local playlist it fills, null once the user deletes it (ADR-151).
+ */
+export const importSessions = sqliteTable('import_sessions', {
+  id: text('id').primaryKey(),
+  sourceKind: text('source_kind').notNull(),
+  sourceRef: text('source_ref').notNull(),
+  name: text('name').notNull(),
+  status: text('status').notNull(),
+  createdAt: integer('created_at').notNull(),
+  playlistId: integer('playlist_id').references(() => playlists.id, { onDelete: 'set null' }),
+});
+
+/** One entry of an imported playlist, in its order. `raw_json` is what the file said (ADR-151). */
+export const importItems = sqliteTable(
+  'import_items',
+  {
+    id: integer('id').primaryKey(),
+    sessionId: text('session_id')
+      .notNull()
+      .references(() => importSessions.id, { onDelete: 'cascade' }),
+    position: integer('position').notNull(),
+    rawJson: text('raw_json').notNull(),
+    normTitle: text('norm_title').notNull(),
+    /** JSON array of normalized artist names. */
+    normArtists: text('norm_artists').notNull(),
+    album: text('album'),
+    durationMs: integer('duration_ms'),
+    isrc: text('isrc'),
+    status: text('status', {
+      enum: ['pending', 'owned', 'auto', 'review', 'not_found', 'skipped', 'done'],
+    })
+      .notNull()
+      .default('pending'),
+    chosenCandidateId: integer('chosen_candidate_id'),
+    trackId: integer('track_id').references(() => tracks.id, { onDelete: 'set null' }),
+  },
+  // Resume reads a session's pending items in order; the view counts them by status.
+  (t) => [index('import_items_session_idx').on(t.sessionId, t.status, t.position)],
 );
