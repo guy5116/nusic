@@ -349,8 +349,11 @@ test('Up Next lists the queue with its context, and removes and reorders entries
 
     // Keyboard drag and drop: from the "Sea" row, ArrowRight reaches its drag button.
     await context.getByRole('row', { name: 'Sea' }).click();
-    for (const key of ['ArrowRight', 'Enter', 'ArrowUp', 'ArrowUp', 'Enter'])
-      await ui.keyboard.press(key);
+    await ui.keyboard.press('ArrowRight');
+    await ui.keyboard.press('Enter');
+    // React Aria starts the keyboard drag session asynchronously; wait for its drop targets.
+    await expect(panel.locator('[aria-label^="Insert"]').first()).toBeAttached();
+    for (const key of ['ArrowUp', 'ArrowUp', 'Enter']) await ui.keyboard.press(key);
     await expect(context.getByRole('row')).toHaveText(['SeaY', 'BeeX']);
 
     // The row button removes one entry; Clear empties Up Next.
