@@ -208,6 +208,7 @@ export const settingList = [
   }),
   defineSetting({
     // Lets import URLs reach loopback and private addresses (security.md threat 9, ADR-082).
+    // Main-only until a native confirmation can turn it on (security.md §7, ADR-327).
     id: 'network.allowLocalSources',
     schema: z.boolean(),
     default: false,
@@ -215,6 +216,7 @@ export const settingList = [
     category: 'network',
     labelKey: 'set.allowLocalSources.label',
     descriptionKey: 'set.allowLocalSources.desc',
+    hidden: true,
   }),
   defineSetting({
     // yt-dlp's release channel (phase-2 §2.1).
