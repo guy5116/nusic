@@ -1,0 +1,88 @@
+import { describe, expect, it } from 'vitest';
+import { commandList, originAllows, type CommandOrigin } from '../../shared/commands';
+import { dispatch, onMainCommand, setDispatchTransport } from './dispatcher';
+
+const forwarded: { target: string; id: string; args: unknown }[] = [];
+let uiOpen = false;
+setDispatchTransport({
+  forward: (target, id, args) => {
+    if (target === 'ui' && !uiOpen) return false;
+    forwarded.push({ target, id, args });
+    return true;
+  },
+  showUi: () => {
+    uiOpen = true;
+    return Promise.resolve(true);
+  },
+});
+
+describe('dispatch', () => {
+  it('runs main handlers with validated args', async () => {
+    let ran = false;
+    onMainCommand('window.show', () => {
+      ran = true;
+    });
+    expect((await dispatch('window.show', {}, 'cli')).ok).toBe(true);
+    expect(ran).toBe(true);
+  });
+
+  it('forwards engine commands and rejects invalid args', async () => {
+    expect((await dispatch('playback.playTrack', { trackId: 3 }, 'palette')).ok).toBe(true);
+    expect(forwarded.at(-1)).toEqual({
+      target: 'engine',
+      id: 'playback.playTrack',
+      args: { trackId: 3 },
+    });
+    const bad = await dispatch('playback.playTrack', { trackId: '../x' }, 'palette');
+    expect(bad).toMatchObject({ ok: false, error: { code: 'CMD_INVALID_ARGS' } });
+  });
+
+  it('opens the UI for ui commands that need it', async () => {
+    uiOpen = false;
+    expect((await dispatch('import.openSheet', { url: 'https://x' }, 'deeplink', 0)).ok).toBe(true);
+    expect(uiOpen).toBe(true);
+  });
+
+  it('enforces origin allowlists', async () => {
+    for (const id of ['window.close', 'app.quit', 'playback.toggle', 'nav.go']) {
+      expect(await dispatch(id, {}, 'deeplink', 100_000)).toMatchObject({
+        ok: false,
+        error: { code: 'CMD_FORBIDDEN' },
+      });
+    }
+    expect(await dispatch('app.quit', {}, 'remote')).toMatchObject({
+      ok: false,
+      error: { code: 'CMD_FORBIDDEN' },
+    });
+    expect(await dispatch('app.quit', {}, 'mpris')).toMatchObject({
+      ok: false,
+      error: { code: 'CMD_FORBIDDEN' },
+    });
+  });
+
+  it('rate limits deep links', async () => {
+    const t = 1_000_000;
+    const results = await Promise.all(
+      [0, 1, 2, 3].map((i) => dispatch('import.openSheet', {}, 'deeplink', t + i)),
+    );
+    expect(results.map((r) => r.ok)).toEqual([true, true, true, false]);
+  });
+
+  it('refuses unknown commands', async () => {
+    expect(await dispatch('shell.exec', {}, 'palette')).toMatchObject({
+      ok: false,
+      error: { code: 'CMD_UNKNOWN' },
+    });
+  });
+});
+
+describe('originAllows', () => {
+  it('limits deeplink to import.openSheet and guests to party.request', () => {
+    for (const c of commandList) {
+      expect(originAllows('deeplink', c.id)).toBe(c.id === 'import.openSheet');
+      expect(originAllows('guest', c.id)).toBe(false);
+    }
+    const all: CommandOrigin[] = ['palette', 'keybinding', 'menu', 'tray'];
+    for (const o of all) expect(originAllows(o, 'app.quit')).toBe(true);
+  });
+});

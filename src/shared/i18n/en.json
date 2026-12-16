@@ -1,0 +1,39 @@
+{
+  "cmd": {
+    "playback": { "toggle": "Play / pause", "playTrack": "Play track" },
+    "window": { "show": "Show window", "minimize": "Minimize", "toggleMaximize": "Maximize / restore", "close": "Close window" },
+    "app": { "quit": "Quit" },
+    "import": { "openSheet": "Import…" },
+    "nav": { "go": "Go to view" }
+  },
+  "set": {
+    "titlebar": { "label": "Title bar", "desc": "Custom title bar, the system's own, or none for tiling window managers." },
+    "crossfade": { "label": "Crossfade", "desc": "Seconds of overlap between tracks. Off between tracks of the same album." },
+    "namingTemplate": { "label": "File naming", "desc": "How downloaded files are named inside the managed folder." },
+    "volumeCap": { "label": "Volume limit", "desc": "Maximum volume for this output device." }
+  },
+  "titlebar": { "minimize": "Minimize", "maximize": "Maximize", "close": "Close" },
+  "import": {
+    "sheet": {
+      "title": "Import",
+      "source": "Link",
+      "none": "Paste a link to import.",
+      "notice": "Nothing has been contacted yet. Importing arrives in a later version.",
+      "cancel": "Close"
+    }
+  },
+  "error": {
+    "internal": "Something went wrong.",
+    "ipc": { "forbidden": "That request is not allowed here.", "invalid": "That request was malformed." },
+    "cmd": {
+      "unknown": "Unknown command.",
+      "forbidden": "That command is not allowed from here.",
+      "rateLimited": "Too many requests. Try again shortly.",
+      "invalidArgs": "That command received invalid input.",
+      "noHandler": "That command is not available yet."
+    },
+    "engine": { "unavailable": "The audio engine is not running." },
+    "ui": { "unavailable": "The window is not open." },
+    "setting": { "unknown": "Unknown setting.", "invalid": "That value is not allowed for this setting." }
+  }
+}

@@ -1,2 +1,3 @@
-// Minimal preload; the generated API arrives in milestone 0.2.
-export {};
+import { exposeApi } from './expose';
+
+exposeApi('engine', { enginePort: true });

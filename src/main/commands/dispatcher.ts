@@ -1,0 +1,91 @@
+// Main is the command dispatcher (architecture.md §5): validate args, check the origin's
+// allowlist, then run locally or forward to the engine or UI.
+import {
+  commandById,
+  originAllows,
+  type CommandArgs,
+  type CommandId,
+  type CommandOrigin,
+} from '../../shared/commands';
+import { err, ok, type Result } from '../../shared/result';
+import { logger } from '../util/logger';
+
+const log = logger('commands');
+
+type MainHandler = (args: unknown) => unknown;
+const mainHandlers = new Map<string, MainHandler>();
+
+export function onMainCommand<Id extends CommandId>(
+  id: Id,
+  /** May return a Result; a failed Result is passed back to the caller. */
+  handler: (args: CommandArgs<Id>) => unknown,
+): void {
+  mainHandlers.set(id, handler as MainHandler);
+}
+
+export interface DispatchTransport {
+  /** Sends a command to a renderer; false when that window does not exist. */
+  forward(target: 'engine' | 'ui', id: string, args: unknown): boolean;
+  /** Creates or shows the UI window and resolves once it can receive commands. */
+  showUi(): Promise<boolean>;
+}
+
+let transport: DispatchTransport | undefined;
+export function setDispatchTransport(t: DispatchTransport): void {
+  transport = t;
+}
+
+// Deep links are rate limited (security.md threat 10): at most 3 in any 10 s window.
+const deeplinkTimes: number[] = [];
+function deeplinkAllowed(now: number): boolean {
+  while (deeplinkTimes.length && now - (deeplinkTimes[0] ?? 0) > 10_000) deeplinkTimes.shift();
+  if (deeplinkTimes.length >= 3) return false;
+  deeplinkTimes.push(now);
+  return true;
+}
+
+function isFailure(r: unknown): r is Result<never> & { ok: false } {
+  return typeof r === 'object' && r !== null && 'ok' in r && r.ok === false;
+}
+
+export async function dispatch(
+  id: string,
+  args: unknown,
+  origin: CommandOrigin,
+  now = Date.now(),
+): Promise<Result<Record<string, never>>> {
+  const def = commandById.get(id);
+  if (!def) return err('CMD_UNKNOWN', 'error.cmd.unknown');
+  if (!originAllows(origin, id)) {
+    log.warn('origin not allowed', origin, id);
+    return err('CMD_FORBIDDEN', 'error.cmd.forbidden');
+  }
+  if (origin === 'deeplink' && !deeplinkAllowed(now))
+    return err('CMD_RATE_LIMITED', 'error.cmd.rateLimited');
+  const parsed = def.args.safeParse(args ?? {});
+  if (!parsed.success) return err('CMD_INVALID_ARGS', 'error.cmd.invalidArgs');
+
+  switch (def.target) {
+    case 'main': {
+      const handler = mainHandlers.get(id);
+      if (!handler) return err('CMD_NO_HANDLER', 'error.cmd.noHandler');
+      const r: unknown = await handler(parsed.data);
+      return isFailure(r) ? r : ok({});
+    }
+    case 'engine':
+      return transport?.forward('engine', id, parsed.data)
+        ? ok({})
+        : err('ENGINE_UNAVAILABLE', 'error.engine.unavailable');
+    case 'ui': {
+      if (transport?.forward('ui', id, parsed.data)) return ok({});
+      if (
+        def.needsVisibleUi &&
+        (await transport?.showUi()) &&
+        transport?.forward('ui', id, parsed.data)
+      )
+        return ok({});
+      log.info('dropped ui command without a window', id);
+      return err('UI_UNAVAILABLE', 'error.ui.unavailable');
+    }
+  }
+}

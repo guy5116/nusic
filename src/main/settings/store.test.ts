@@ -1,0 +1,84 @@
+import { mkdtempSync, readFileSync, writeFileSync, readdirSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { jsonFileBackend, memoryBackend, SettingsStore } from './store';
+
+const fresh = (dir = mkdtempSync(join(tmpdir(), 'nusic-settings-'))) => ({
+  dir,
+  store: new SettingsStore({
+    app: jsonFileBackend(join(dir, 'settings.json')),
+    profile: jsonFileBackend(join(dir, 'profiles', 'Default.json')),
+    library: memoryBackend(),
+    device: memoryBackend(),
+  }),
+});
+
+describe('SettingsStore', () => {
+  it('returns defaults, persists valid values per scope, and reloads them', async () => {
+    const { dir, store } = fresh();
+    await store.load();
+    expect(store.get('window.titlebar')).toBe('custom');
+    expect((await store.set('window.titlebar', 'none')).ok).toBe(true);
+    expect((await store.set('playback.crossfadeSeconds', 4)).ok).toBe(true);
+    const file = JSON.parse(readFileSync(join(dir, 'settings.json'), 'utf8')) as {
+      schemaVersion: number;
+      values: Record<string, unknown>;
+    };
+    expect(file).toEqual({ schemaVersion: 1, values: { 'window.titlebar': 'none' } });
+    const again = fresh(dir).store;
+    await again.load();
+    expect(again.get('window.titlebar')).toBe('none');
+    expect(again.get('playback.crossfadeSeconds')).toBe(4);
+  });
+
+  it('rejects invalid values and unknown ids', async () => {
+    const { store } = fresh();
+    await store.load();
+    expect(await store.set('playback.crossfadeSeconds', 99)).toMatchObject({
+      ok: false,
+      error: { code: 'SETTING_INVALID' },
+    });
+    expect(await store.set('nope', 1)).toMatchObject({
+      ok: false,
+      error: { code: 'SETTING_UNKNOWN' },
+    });
+  });
+
+  it('resets to the default', async () => {
+    const { store } = fresh();
+    await store.load();
+    await store.set('playback.crossfadeSeconds', 3);
+    await store.reset('playback.crossfadeSeconds');
+    expect(store.get('playback.crossfadeSeconds')).toBe(0);
+  });
+
+  it('moves a corrupt or newer-version file aside and falls back to defaults', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'nusic-settings-'));
+    writeFileSync(join(dir, 'settings.json'), '{ not json');
+    const { store } = fresh(dir);
+    await store.load();
+    expect(store.get('window.titlebar')).toBe('custom');
+    expect(readdirSync(dir).some((f) => f.startsWith('settings.json.unreadable-'))).toBe(true);
+
+    const dir2 = mkdtempSync(join(tmpdir(), 'nusic-settings-'));
+    writeFileSync(
+      join(dir2, 'settings.json'),
+      JSON.stringify({ schemaVersion: 99, values: { 'window.titlebar': 'none' } }),
+    );
+    const s2 = fresh(dir2).store;
+    await s2.load();
+    expect(s2.get('window.titlebar')).toBe('custom');
+  });
+
+  it('ignores stored values that no longer validate', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'nusic-settings-'));
+    writeFileSync(
+      join(dir, 'settings.json'),
+      JSON.stringify({ schemaVersion: 1, values: { 'window.titlebar': 'sideways' } }),
+    );
+    const { store } = fresh(dir);
+    await store.load();
+    expect(store.get('window.titlebar')).toBe('custom');
+  });
+});

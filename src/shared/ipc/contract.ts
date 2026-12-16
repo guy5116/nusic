@@ -1,0 +1,95 @@
+// The one typed IPC contract (architecture.md §4). Preload APIs are generated from it, and main
+// validates every request against it. `windows` is each channel's per-window allowlist.
+import { z } from 'zod';
+import type { Result } from '../result';
+import type { WindowKind } from '../windows';
+
+interface RequestDef {
+  readonly input: z.ZodType;
+  readonly output: z.ZodType;
+  readonly windows: readonly WindowKind[];
+}
+
+interface EventDef {
+  readonly payload: z.ZodType;
+  readonly windows: readonly WindowKind[];
+}
+
+const empty = z.object({});
+const id = z.string().min(1).max(100);
+
+export const AppInfoSchema = z.object({
+  name: z.string(),
+  version: z.string(),
+  electron: z.string(),
+  chrome: z.string(),
+  node: z.string(),
+  platform: z.string(),
+  flavor: z.enum(['dev', 'release', 'e2e']),
+});
+
+export const requests = {
+  'app.info': { input: empty, output: AppInfoSchema, windows: ['ui', 'mini'] },
+  'commands.dispatch': {
+    input: z.object({ id, args: z.unknown(), origin: z.enum(['palette', 'keybinding', 'menu']) }),
+    output: empty,
+    windows: ['ui', 'mini'],
+  },
+  'settings.getAll': {
+    input: empty,
+    output: z.record(z.string(), z.unknown()),
+    windows: ['ui', 'mini', 'engine'],
+  },
+  'settings.set': { input: z.object({ id, value: z.unknown() }), output: empty, windows: ['ui'] },
+  'settings.reset': { input: z.object({ id }), output: empty, windows: ['ui'] },
+} as const satisfies Record<string, RequestDef>;
+
+export const events = {
+  /** A command for the receiving window to execute (main is the dispatcher). */
+  'commands.run': {
+    payload: z.object({ id, args: z.unknown() }),
+    windows: ['ui', 'mini', 'engine'],
+  },
+  'settings.changed': {
+    payload: z.object({ id, value: z.unknown() }),
+    windows: ['ui', 'mini', 'engine'],
+  },
+} as const satisfies Record<string, EventDef>;
+
+export type Requests = typeof requests;
+export type RequestChannel = keyof Requests;
+export type RequestInput<C extends RequestChannel> = z.input<Requests[C]['input']>;
+export type RequestOutput<C extends RequestChannel> = z.output<Requests[C]['output']>;
+
+export type Events = typeof events;
+export type EventName = keyof Events;
+export type EventPayload<E extends EventName> = z.output<Events[E]['payload']>;
+
+type DomainOf<C> = C extends `${infer D}.${string}` ? D : never;
+type MethodOf<C, D extends string> = C extends `${D}.${infer M}` ? M : never;
+
+/** The `window.nusic` API every preload exposes (filtered per window at runtime). */
+export type NusicApi = {
+  [D in DomainOf<RequestChannel>]: {
+    [C in RequestChannel as MethodOf<C, D>]: (
+      input: RequestInput<C>,
+    ) => Promise<Result<RequestOutput<C>>>;
+  };
+} & {
+  on<E extends EventName>(event: E, cb: (payload: EventPayload<E>) => void): () => void;
+};
+
+/** IPC channel names used on the wire. */
+export const EVENT_CHANNEL = 'nusic:event';
+export const PORT_CHANNEL = 'nusic:engine-port';
+export { PORT_MESSAGE_TYPE as PORT_MESSAGE } from '../engine-protocol';
+
+export function channelsFor(kind: WindowKind): { requests: RequestChannel[]; events: EventName[] } {
+  const allowed = (w: readonly WindowKind[]): boolean => w.includes(kind);
+  return {
+    requests: (Object.keys(requests) as RequestChannel[]).filter((c) =>
+      allowed(requests[c].windows),
+    ),
+    events: (Object.keys(events) as EventName[]).filter((e) => allowed(events[e].windows)),
+  };
+}
