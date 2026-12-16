@@ -28,7 +28,13 @@ const same = (a: EventPayload<'app.notice'>, b: EventPayload<'app.notice'>): boo
 export function showNotice(n: EventPayload<'app.notice'>): void {
   if (useNotices.getState().items.some((m) => same(m, n))) return;
   const id = next++;
-  useNotices.setState((s) => ({ items: [...s.items, { ...n, id }].slice(-MAX_SHOWN) }));
+  useNotices.setState((s) => {
+    // After an undo, an older notice's Undo would revert something else: it goes.
+    const kept = n.messageKey.startsWith('notice.undo.')
+      ? s.items.map(({ undo: _, ...m }) => m)
+      : s.items;
+    return { items: [...kept, { ...n, id }].slice(-MAX_SHOWN) };
+  });
   if (n.level === 'info') {
     setTimeout(() => {
       useNotices.getState().dismiss(id);

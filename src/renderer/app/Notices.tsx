@@ -6,6 +6,8 @@ import styles from './Notices.module.css';
 export function Notices(): React.JSX.Element {
   const items = useNotices((s) => s.items);
   const dismiss = useNotices((s) => s.dismiss);
+  // Only the newest change can be undone from its notice.
+  const undoable = items.findLast((n) => n.undo !== undefined)?.id;
   return (
     <section className={styles.region} aria-live="polite" data-ui="notices">
       {items.map((n) => (
@@ -16,7 +18,7 @@ export function Notices(): React.JSX.Element {
           role={n.level === 'error' ? 'alert' : 'status'}
         >
           <p className={styles.text}>{t(n.messageKey, n.params ?? {})}</p>
-          {n.undo !== undefined && (
+          {n.id === undoable && (
             <button
               type="button"
               className={styles.undo}

@@ -260,6 +260,9 @@ describe('PlaylistRepo', () => {
     db.prepare('DELETE FROM tracks WHERE id = ?').run(t(1));
     expect(trackOrder(repo, p)).toEqual([t(0), null, t(2)]);
     expect(new Browse(db).list({ kind: 'playlist', id: p })).toEqual([t(0), t(2)]);
+    db.prepare('UPDATE tracks SET missing_since = 1 WHERE id = ?').run(t(2));
+    expect(new Browse(db).list({ kind: 'playlist', id: p })).toEqual([t(0)]);
+    db.prepare('UPDATE tracks SET missing_since = NULL WHERE id = ?').run(t(2));
     const rows = repo.exportRows(p);
     expect(rows.map((r) => r.root)).toEqual([ROOT, null, ROOT]);
     // A snapshot taken now restores the ghost as a ghost.

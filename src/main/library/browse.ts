@@ -135,9 +135,10 @@ export class Browse {
             );
       }
       case 'playlist':
+        // Played as a context: tracks that are gone or missing are left out, as elsewhere.
         return this.ids(
-          `SELECT track_id FROM playlist_items WHERE playlist_id = ? AND track_id IS NOT NULL
-           ORDER BY position, id`,
+          `SELECT i.track_id FROM playlist_items i JOIN tracks t ON t.id = i.track_id
+           WHERE i.playlist_id = ? AND t.missing_since IS NULL ORDER BY i.position, i.id`,
           source.id,
         );
     }

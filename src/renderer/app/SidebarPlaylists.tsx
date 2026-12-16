@@ -191,6 +191,11 @@ export function SidebarPlaylists({ current }: { current: number | null }): React
         data-ui="sidebar-playlists"
         hidden={list.length === 0}
         onKeyDown={onKeyDown}
+        // Keys act on the playlist that has focus, however it got there.
+        onFocus={(e) => {
+          const p = list[Number((e.target as HTMLElement).dataset.index)];
+          if (p && p.id !== focusId) setFocusId(p.id);
+        }}
         onDragStart={(e) => {
           const row = (e.target as HTMLElement).closest<HTMLElement>('[data-index]');
           const p = list[Number(row?.dataset.index)];
