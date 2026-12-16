@@ -174,10 +174,18 @@ export function LibraryFolders(): React.JSX.Element {
           <>
             <p className={styles.body}>{t('library.folders.issuesBody')}</p>
             <Virtualizer layout={ListLayout} layoutOptions={{ rowSize: 36 }}>
-              <List aria-labelledby="issues-heading" items={issues.rows}>
+              <List aria-labelledby="issues-heading" items={issues.rows} dependencies={[roots]}>
                 {(row) => (
                   <ListItem id={`${String(row.rootId)}:${row.path}`} textValue={row.path}>
-                    <span className={styles.issuePath}>{row.path}</span>
+                    <span className={styles.issuePath}>
+                      {/* With several folders, say which one the file is in. */}
+                      {roots && roots.roots.length > 1 && (
+                        <span className={styles.issueRoot}>
+                          {roots.roots.find((r) => r.id === row.rootId)?.name}
+                        </span>
+                      )}
+                      {row.path}
+                    </span>
                     <span className={styles.issueReason}>{t(`library.issue.${row.reason}`)}</span>
                   </ListItem>
                 )}

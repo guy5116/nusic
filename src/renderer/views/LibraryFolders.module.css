@@ -172,6 +172,15 @@
   white-space: nowrap;
 }
 
+.issueRoot {
+  margin-right: calc(var(--space-unit) * 2);
+  color: var(--text-2);
+}
+
+.issueRoot::after {
+  content: ' /';
+}
+
 .issueReason {
   color: var(--text-2);
   font-size: 13px;
