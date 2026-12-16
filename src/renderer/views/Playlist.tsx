@@ -39,6 +39,7 @@ export function PlaylistPage({ id }: { id: number }): React.JSX.Element | null {
   if (p === undefined) return null;
   if (p === null) return <Missing />;
   const source = context('playlist', p.name);
+  const missing = ids.filter((track) => track === 0).length;
   return (
     <div className={styles.view} data-ui="playlist-view">
       <header className={styles.hero}>
@@ -49,6 +50,7 @@ export function PlaylistPage({ id }: { id: number }): React.JSX.Element | null {
           <p className={styles.meta}>
             {t('browse.songs', { count: p.count })}
             {p.durationMs > 0 && ` · ${minutes(p.durationMs)}`}
+            {missing > 0 && ` · ${t('playlist.missing', { count: missing })}`}
           </p>
           <div className={styles.actions}>
             <PlayButton ids={ids.filter((track) => track > 0)} source={source} />
@@ -67,7 +69,14 @@ export function PlaylistPage({ id }: { id: number }): React.JSX.Element | null {
       {ids.length === 0 ? (
         <EmptyDrop add={edit.add} />
       ) : (
-        <TrackTable ids={ids} keys={p.itemIds} edit={edit} label={p.name} source={source} />
+        <TrackTable
+          ids={ids}
+          ghosts={p.ghosts}
+          keys={p.itemIds}
+          edit={edit}
+          label={p.name}
+          source={source}
+        />
       )}
     </div>
   );

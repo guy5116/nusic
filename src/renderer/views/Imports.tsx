@@ -1,0 +1,302 @@
+// Import playlists (phase-3 §3.1): a playlist file or a pasted list becomes a draft in main; the
+// user picks which playlists to keep, or a CSV's columns, and confirms. Each becomes a playlist
+// that fills in as its entries are matched against the library (ADR-151). Nothing in a file is
+// opened or fetched (security.md threat 19).
+import { FileArrowUpIcon } from '@phosphor-icons/react';
+import { useCallback, useEffect, useState } from 'react';
+import { Link } from 'wouter';
+import { i18n, t } from '../../shared/i18n';
+import { PLAYLIST_NAME_MAX } from '../../shared/library';
+import {
+  CSV_FIELDS,
+  PASTE_MAX,
+  type CsvField,
+  type CsvMapping,
+  type Draft,
+  type SessionRow,
+} from '../../shared/playlist-import';
+import { runCommand } from '../commands';
+import { Button, Checkbox, Select, TextAreaField, TextField } from '../ui/controls';
+import styles from './Imports.module.css';
+
+const dateFormat = new Intl.DateTimeFormat(i18n.language, {
+  dateStyle: 'medium',
+  timeStyle: 'short',
+});
+
+export function Imports(): React.JSX.Element {
+  const [sessions, setSessions] = useState<SessionRow[]>([]);
+  const [draft, setDraft] = useState<Draft | null>(null);
+  const [text, setText] = useState('');
+  const refresh = useCallback(() => {
+    void window.nusic.imports.list({}).then((r) => {
+      if (!r.ok) return;
+      setSessions(r.value.sessions);
+      setDraft(r.value.draft);
+    });
+  }, []);
+  useEffect(() => {
+    refresh();
+    const offs = [
+      window.nusic.on('imports.draft', (p) => {
+        setDraft(p.draft);
+      }),
+      window.nusic.on('imports.changed', refresh),
+    ];
+    return () => {
+      for (const off of offs) off();
+    };
+  }, [refresh]);
+
+  return (
+    <div className={styles.page} data-ui="imports-view" data-state={draft ? 'draft' : 'idle'}>
+      <header className={styles.head}>
+        <h1 className={styles.title}>{t('import.files.title')}</h1>
+        <p className={styles.body}>{t('import.files.body')}</p>
+      </header>
+
+      {draft ? (
+        <DraftPanel key={draft.token} draft={draft} />
+      ) : (
+        <section className={styles.sources}>
+          <Button
+            variant="primary"
+            onPress={() => {
+              runCommand('import.chooseFile', {});
+            }}
+          >
+            <FileArrowUpIcon />
+            {t('import.files.choose')}
+          </Button>
+          <form
+            className={styles.paste}
+            onSubmit={(e) => {
+              e.preventDefault();
+              runCommand('import.pasteList', { text });
+              setText('');
+            }}
+          >
+            <TextAreaField
+              label={t('import.files.paste')}
+              placeholder={t('import.files.pastePlaceholder')}
+              value={text}
+              onChange={setText}
+              maxLength={PASTE_MAX}
+              rows={5}
+              data-ui="import-paste"
+            />
+            <Button type="submit" isDisabled={text.trim() === ''}>
+              {t('import.files.read')}
+            </Button>
+          </form>
+        </section>
+      )}
+
+      <section className={styles.history} aria-labelledby="imports-history">
+        <h2 id="imports-history" className={styles.heading}>
+          {t('import.files.history')}
+        </h2>
+        {sessions.length === 0 ? (
+          <p className={styles.body}>{t('import.files.noHistory')}</p>
+        ) : (
+          <ul className={styles.sessions}>
+            {sessions.map((s) => (
+              <SessionItem key={s.id} session={s} />
+            ))}
+          </ul>
+        )}
+      </section>
+    </div>
+  );
+}
+
+function SessionItem({ session: s }: { session: SessionRow }): React.JSX.Element {
+  const status =
+    s.status === 'canceled'
+      ? t('import.files.canceled')
+      : s.status === 'matching'
+        ? t('import.files.matching', { done: s.total - s.pending, total: s.total })
+        : t('import.files.summary', { owned: s.owned, missing: s.missing });
+  return (
+    <li className={styles.session} data-ui="import-session" data-state={s.status}>
+      <div className={styles.sessionText}>
+        <span className={styles.sessionName}>{s.name}</span>
+        <span className={styles.sessionMeta}>
+          {[
+            t(`import.files.format.${s.format}`),
+            s.source || t('import.files.pastedSource'),
+            dateFormat.format(s.createdAt),
+          ].join(' · ')}
+        </span>
+        <span className={styles.sessionStatus} role="status">
+          {t('import.files.songs', { count: s.total })} · {status}
+        </span>
+      </div>
+      {s.playlistId !== null && (
+        <Link href={`/playlist/${String(s.playlistId)}`} className={styles.open ?? ''}>
+          {t('import.files.open')}
+        </Link>
+      )}
+    </li>
+  );
+}
+
+function DraftPanel({ draft }: { draft: Draft }): React.JSX.Element {
+  const [picked, setPicked] = useState(() => new Set(draft.lists.map((_, i) => i)));
+  const [name, setName] = useState(draft.lists[0]?.name ?? '');
+  const [mapping, setMapping] = useState<CsvMapping | null>(draft.csv?.mapping ?? null);
+  const single = draft.lists.length === 1;
+  const ready = draft.csv ? mapping !== null : picked.size > 0;
+
+  const start = (): void => {
+    runCommand('import.start', {
+      token: draft.token,
+      ...(single
+        ? name.trim()
+          ? { name: name.trim() }
+          : {}
+        : { lists: [...picked].sort((a, b) => a - b) }),
+      ...(mapping ? { mapping } : {}),
+    });
+  };
+
+  return (
+    <section className={styles.draft} data-ui="import-draft" aria-labelledby="import-draft">
+      <h2 id="import-draft" className={styles.heading}>
+        {t('import.files.draft')}
+        <span className={styles.badge}>{t(`import.files.format.${draft.format}`)}</span>
+      </h2>
+      <p className={styles.source}>{draft.source || t('import.files.pastedSource')}</p>
+
+      {single ? (
+        <div className={styles.single}>
+          <TextField
+            label={t('import.files.name')}
+            value={name}
+            onChange={setName}
+            maxLength={PLAYLIST_NAME_MAX}
+          />
+          <ListCounts list={draft.lists[0]} />
+        </div>
+      ) : (
+        <fieldset className={styles.lists}>
+          <legend className={styles.legend}>{t('import.files.lists')}</legend>
+          {draft.lists.map((l, i) => (
+            <div key={i} className={styles.listRow}>
+              <Checkbox
+                isSelected={picked.has(i)}
+                onChange={(on) => {
+                  const next = new Set(picked);
+                  if (on) next.add(i);
+                  else next.delete(i);
+                  setPicked(next);
+                }}
+              >
+                {l.name}
+              </Checkbox>
+              <ListCounts list={l} />
+            </div>
+          ))}
+        </fieldset>
+      )}
+
+      {draft.csv && <Columns csv={draft.csv} mapping={mapping} setMapping={setMapping} />}
+
+      <div className={styles.actions}>
+        <Button variant="primary" isDisabled={!ready} onPress={start}>
+          {single ? t('import.files.start') : t('import.files.startMany', { count: picked.size })}
+        </Button>
+        <Button
+          onPress={() => {
+            runCommand('import.discard', {});
+          }}
+        >
+          {t('import.files.discard')}
+        </Button>
+      </div>
+    </section>
+  );
+}
+
+function ListCounts({ list }: { list: Draft['lists'][number] | undefined }): React.JSX.Element {
+  return (
+    <span className={styles.counts}>
+      {t('import.files.songs', { count: list?.count ?? 0 })}
+      {list && list.skipped > 0 && (
+        <span className={styles.skipped}>{t('import.files.skipped', { count: list.skipped })}</span>
+      )}
+    </span>
+  );
+}
+
+const NONE = 'none';
+
+/** The column screen: which column holds what, over the file's first rows. */
+function Columns({
+  csv,
+  mapping,
+  setMapping,
+}: {
+  csv: NonNullable<Draft['csv']>;
+  mapping: CsvMapping | null;
+  setMapping: (m: CsvMapping) => void;
+}): React.JSX.Element {
+  const header = csv.header.map((h, i) => h || t('import.files.unnamed', { n: i + 1 }));
+  const options = header.map((h, i) => ({ value: String(i), label: h }));
+  const pick = (field: CsvField, value: string): void => {
+    const col = value === NONE ? null : Number(value);
+    const base = mapping ?? { title: 0, artist: null, album: null, duration: null, isrc: null };
+    if (field === 'title') {
+      if (col !== null) setMapping({ ...base, title: col });
+    } else setMapping({ ...base, [field]: col });
+  };
+  return (
+    <div className={styles.columns} data-ui="import-columns">
+      <h3 className={styles.subheading}>{t('import.files.columns')}</h3>
+      <p className={styles.hint}>{t('import.files.columnsHint')}</p>
+      <div className={styles.selects}>
+        {CSV_FIELDS.map((f) => {
+          const col = mapping?.[f] ?? null;
+          return (
+            <Select
+              key={f}
+              ui={`import-column-${f}`}
+              label={t(`import.files.column.${f}`)}
+              value={col === null ? NONE : String(col)}
+              options={
+                f === 'title' && mapping !== null
+                  ? options
+                  : [{ value: NONE, label: t('import.files.none') }, ...options]
+              }
+              onChange={(v) => {
+                pick(f, v);
+              }}
+            />
+          );
+        })}
+      </div>
+      <div className={styles.sampleBox}>
+        <table className={styles.sample} aria-label={t('import.files.sample')}>
+          <thead>
+            <tr>
+              {header.map((h, i) => (
+                <th key={i} scope="col">
+                  {h}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {csv.sample.map((row, r) => (
+              <tr key={r}>
+                {header.map((_, i) => (
+                  <td key={i}>{row[i] ?? ''}</td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}

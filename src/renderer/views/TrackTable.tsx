@@ -6,7 +6,7 @@
 // track twice. Columns sort, resize, reorder and hide; their state is the `layout.trackColumns`
 // setting. Rows are fetched by ID for what is on screen (ADR-060). A playlist's table also
 // reorders by drag and Alt+↑/↓, removes with Delete, and takes tracks dropped on it (ADR-076).
-import { SpeakerHighIcon } from '@phosphor-icons/react';
+import { CircleDashedIcon, SpeakerHighIcon } from '@phosphor-icons/react';
 import { defaultRangeExtractor, useVirtualizer } from '@tanstack/react-virtual';
 import {
   memo,
@@ -32,6 +32,7 @@ import {
   type TrackColumns,
   type TrackRow,
 } from '../../shared/library';
+import type { Ghost } from '../../shared/library';
 import type { ContextSource } from '../../shared/player';
 import { formatTime } from '../app/NowPlayingBar';
 import { ensureRows, rowOf, useLibrary } from '../stores/library';
@@ -97,6 +98,15 @@ const ghost: TrackRow = {
   addedAt: 0,
 };
 
+/** An imported entry the library doesn't have, shown as the file described it. */
+const ghostRow = (g: Ghost): TrackRow => ({
+  ...ghost,
+  title: g.title,
+  artist: g.artists.join(', '),
+  album: g.album ?? '',
+  durationMs: g.durationMs,
+});
+
 function cellText(r: TrackRow, c: ColumnId): string {
   switch (c) {
     case 'title':
@@ -152,6 +162,8 @@ export interface TableEdit {
 export interface TrackTableProps {
   /** One track per row; 0 for a playlist item whose track is gone. */
   ids: readonly number[];
+  /** What a row without a track was, by index: an imported song the library lacks (phase-3 §3.1). */
+  ghosts?: readonly (Ghost | null)[];
   /** Row identities when a track can appear twice (a playlist's item IDs); else `ids`. */
   keys?: readonly number[];
   /** Makes the rows a playlist's: reorderable, removable, a drop target. */
@@ -168,6 +180,7 @@ export interface TrackTableProps {
 
 export function TrackTable({
   ids,
+  ghosts,
   keys,
   edit,
   label,
@@ -187,6 +200,7 @@ export function TrackTable({
   useLibrary((s) => s.rows); // re-render as rows arrive
   const version = useLibrary((s) => s.version); // the cache empties when the library changes
   const [rowH] = useState(() => rowHeight());
+  const ghostRows = useMemo(() => ghosts?.map((g) => (g ? ghostRow(g) : ghost)), [ghosts]);
   const descId = useId();
 
   const [sel, setSel] = useState<Selection>(noSelection);
@@ -599,7 +613,8 @@ export function TrackTable({
                 key={key}
                 index={it.index}
                 top={it.start - margin}
-                row={id > 0 ? rowOf(id) : ghost}
+                row={id > 0 ? rowOf(id) : (ghostRows?.[it.index] ?? ghost)}
+                missing={id === 0}
                 columns={columns}
                 selected={sel.keys.has(key)}
                 focused={focus === it.index}
@@ -631,6 +646,8 @@ interface RowProps {
   selected: boolean;
   focused: boolean;
   current: boolean;
+  /** No track: the row shows what the playlist remembers of it. */
+  missing: boolean;
   /** A drop line above or below the row while rows are dragged over it. */
   drop: 'before' | 'after' | null;
 }
@@ -643,6 +660,7 @@ const Row = memo(function Row({
   selected,
   focused,
   current,
+  missing,
   drop,
 }: RowProps): React.JSX.Element {
   return (
@@ -657,7 +675,7 @@ const Row = memo(function Row({
       data-state={selected ? 'selected' : 'idle'}
       data-current={current || undefined}
       data-drop={drop ?? undefined}
-      data-missing={row === ghost || undefined}
+      data-missing={missing || undefined}
       className={cls('row', 'grid')}
       style={{ transform: `translateY(${String(top)}px)` }}
     >
@@ -670,6 +688,9 @@ const Row = memo(function Row({
         >
           {c === 'title' && current && (
             <SpeakerHighIcon className={cls('playing')} aria-label={t('table.playing')} />
+          )}
+          {c === 'title' && missing && row !== ghost && (
+            <CircleDashedIcon className={cls('playing')} aria-label={t('playlist.ghost')} />
           )}
           {row ? cellText(row, c) : ''}
         </div>

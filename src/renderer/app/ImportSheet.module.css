@@ -231,3 +231,8 @@
   font-size: var(--font-size-sm);
   text-underline-offset: 3px;
 }
+
+/* "Import a playlist file…" sits next to "All downloads", on the right. */
+.all + .all {
+  margin-left: calc(var(--space-unit) * 4);
+}

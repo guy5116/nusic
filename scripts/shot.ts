@@ -1,9 +1,10 @@
 // npm run shot -- <view>... [--theme <id>] [--scheme light|dark] [--size 1440x900]
 //   [--library <dir> | --no-library]
 //   [--play <trackId>] [--search <query>] [--playlists <n>] [--find <query>] [--palette <query>]
+//   [--playlist-file [--start]]
 // Launches the app with the generated library (testing.md §7), opens each view and writes PNGs to
 // .artifacts/shots/. The library defaults to tests/fixtures/generated/library-2000 when present.
-import { existsSync, mkdirSync, mkdtempSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
@@ -37,6 +38,12 @@ const { values, positionals } = parseArgs({
     find: { type: 'string' },
     /** Opens the command palette and types this into it ('' for none). */
     palette: { type: 'string' },
+    /**
+     * Reads a CSV of library songs and made-up ones into an import draft (the `imports` view shows
+     * it); with --start, imports it (`playlist/1` shows its ghost rows).
+     */
+    'playlist-file': { type: 'boolean', default: false },
+    start: { type: 'boolean', default: false },
   },
 });
 const views = positionals.length > 0 ? positionals : ['shell'];
@@ -116,6 +123,54 @@ try {
         origin: 'menu',
       });
     }, i);
+  }
+  if (values['playlist-file']) {
+    const rows = await page.evaluate(async () => {
+      const sort = { by: 'title', desc: false } as const;
+      const r = await window.nusic.library.list({ source: { kind: 'all', sort } });
+      const got = await window.nusic.library.rows({ ids: r.ok ? r.value.ids.slice(200, 260) : [] });
+      return got.ok ? got.value.rows.filter((x) => x.artist).slice(0, 10) : [];
+    });
+    const made = [
+      { title: 'Paper Lantern', artist: 'Nobody Known', album: 'Unreleased' },
+      { title: 'Velvet Orbit', artist: 'Low Tide', album: 'Dunes' },
+      { title: 'Golden Harbor (Live)', artist: 'Kite Club', album: '' },
+    ];
+    const songs = [
+      ...rows.slice(0, 3),
+      made[0],
+      ...rows.slice(3, 7),
+      made[1],
+      made[2],
+      ...rows.slice(7),
+    ];
+    const q = (v: string): string => `"${v.replaceAll('"', '""')}"`;
+    const csv = [
+      'Track Name,Artist Name(s),Album Name',
+      ...songs.map((x) => (x ? [x.title, x.artist, x.album].map(q).join(',') : '')),
+    ].join('\r\n');
+    const file = join(mkdtempSync(join(tmpdir(), 'nusic-shot-')), 'Road Trip.csv');
+    writeFileSync(file, csv);
+    await app.evaluate(({ dialog }, f) => {
+      dialog.showOpenDialog = () => Promise.resolve({ canceled: false, filePaths: [f] });
+    }, file);
+    await page.evaluate(() =>
+      window.nusic.commands.dispatch({ id: 'import.chooseFile', args: {}, origin: 'menu' }),
+    );
+    if (values.start) {
+      const listed = await page.evaluate(() => window.nusic.imports.list({}));
+      const token = listed.ok ? listed.value.draft?.token : undefined;
+      await page.evaluate(
+        (t) =>
+          window.nusic.commands.dispatch({
+            id: 'import.start',
+            args: { token: t },
+            origin: 'menu',
+          }),
+        token,
+      );
+      await page.waitForTimeout(500);
+    }
   }
   if (values.search !== undefined) {
     await page.evaluate(

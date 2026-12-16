@@ -23,6 +23,7 @@ import {
 import { Diagnostics } from '../views/Diagnostics';
 import { FIND_INPUT, FindMusic } from '../views/FindMusic';
 import { FolderTree } from '../views/FolderTree';
+import { Imports } from '../views/Imports';
 import { Gallery } from '../views/Gallery';
 import { LibraryFolders } from '../views/LibraryFolders';
 import { PlaylistPage } from '../views/Playlist';
@@ -179,6 +180,7 @@ function Content(): React.JSX.Element {
           <Route path="/tools" component={Tools} />
           <Route path="/downloads" component={Downloads} />
           <Route path="/find" component={FindMusic} />
+          <Route path="/imports" component={Imports} />
           <Route path="/about" component={About} />
           <Route path="/settings">
             <Settings />

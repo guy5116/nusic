@@ -261,6 +261,9 @@ function ImportBody({ close }: { close: () => void }): React.JSX.Element {
         <Link href="/downloads" className={styles.all ?? ''} onClick={close}>
           {t('download.all')}
         </Link>
+        <Link href="/imports" className={styles.all ?? ''} onClick={close}>
+          {t('import.files.fromSheet')}
+        </Link>
       </div>
     </>
   );
