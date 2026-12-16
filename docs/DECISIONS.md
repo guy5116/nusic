@@ -1269,7 +1269,7 @@ A look-up that meets a bot check or HTTP 429 pauses the site's bucket and sends 
 - New tokens replace literals that had the same value, so no pixel changed:
   - states: `--success`, `--warning`, `--danger`;
   - interaction: `--focus-ring`, `--selection`, `--scrollbar-thumb`;
-  - depth: `--hairline`, `--sheet-edge`, `--shadow-1`…`-3`, `--scrim`, `--blur-1`, `--blur-2`, `--art-shadow`;
+  - depth: `--hairline`, `--sheet-edge`, `--shadow-1`…`-3`, `--art-shadow`, and two translucency levels with a blur each: `--surface-float` (menus) with `--blur-1`, `--scrim` (dialogs) with `--blur-2`;
   - type: `--font-weight-regular`/`-medium`/`-strong`, `--tracking`, `--line-height`, `--numerals`.
 - Nightshift's warning and danger stay the accent, as before.
 - Tracking is one multiplier (`calc(-0.01em * var(--tracking))`), not named steps: the UI uses six different letter-spacings, and a multiplier keeps each while letting Terminal turn them all off.
@@ -1316,7 +1316,7 @@ A look-up that meets a bot check or HTTP 429 pauses the site's bucket and sends 
 - **The themes:**
   - **Paper:** warm paper and ink, a vermilion accent, small radii, shadows drawn from the ink.
   - **Terminal:** JetBrains Mono everywhere, ANSI green, yellow, red and cyan on near-black, square corners, 1px boxes from `--sheet-edge`, `--hairline` and `--shadow-1`, no tracking or grain, short linear motion.
-  - **Vapor:** violet surfaces, a hot-pink accent, a cyan focus ring, a glowing art shadow and a blurred dialog backdrop.
+  - **Vapor:** violet surfaces, a hot-pink accent, a cyan focus ring, a glowing art shadow, frosted menus (`--surface-float` at 80% over a 16px blur) and a blurred dialog backdrop.
   - **Oxide:** black surfaces, near-white text, a rust accent and heavier weights; every pair passes 7:1.
 - **Follow System** is a theme file whose light variant extends Paper and whose dark variant extends Nightshift. It follows `prefers-color-scheme`.
 - **Time of day** is the `appearance.timeOfDay` setting (`{ on, light: "HH:MM", dark: "HH:MM" }`, off by default; the window may cross midnight). When on, it decides the variant of any theme that has both. It is checked every minute.
@@ -1330,19 +1330,21 @@ A look-up that meets a bot check or HTTP 429 pauses the site's bucket and sends 
   - `--text-0` and `--text-1` on all four surfaces;
   - `--text-2` and `--accent` (used as text) on surfaces 0–2;
   - `--accent-contrast` on `--accent`;
-  - `--text-0` on `--selection` over surfaces 0 and 1;
+  - `--text-0`, `--text-1`, `--text-2` and `--accent` on `--selection` over surfaces 0 and 1 (a selected row keeps its text colors; the playing row is accent-colored and usually selected too);
+  - `--text-0` and `--text-2` on `--surface-float` (menus) over surfaces 0 and 1;
   - as UI marks (WCAG 1.4.11): `--focus-ring`, `--danger`, `--warning` and `--success` on surfaces 0–2.
 - Surface 3 carries only slider rails, switch tracks, the focused menu item and disabled controls, so muted text there would be disabled text, which WCAG exempts.
 - **Minimums:** AA is 4.5:1 for text and 3:1 for marks. AAA is 7:1 for everything, so Oxide is held to more than WCAG asks. Oxide is also checked with every text token on every surface.
-- **Nightshift's gap:** its muted text on surface 2 is **4.28:1**, below AA. That pair is hovered rows, menus and chips. Raising `--text-2` from L 0.62 to about 0.645 fixes it, but changes Nightshift. The test lists this pair as the one known gap and fails on any other.
-**Consequences.** For the maintainer: approve the `--text-2` change, or keep the gap. Every other built-in theme passes AA on every pair, and Oxide passes AAA.
+- **Nightshift's gaps:** its muted text is **4.28:1** on surface 2 (hovered rows, menus, chips) and **3.5–3.9:1** on a selected row (the Up Next artist line, missing tracks). Both are below AA. Raising `--text-2` from L 0.62 to 0.685 fixes all of them, but changes Nightshift. The test lists exactly these pairs as known gaps and fails on any other.
+- The selected-row pairs moved three themes: Paper's selection went from 12% to 10% of the accent, Terminal's `--text-2` from L 0.68 to 0.72, and Oxide's selection from 30% to 16% (its accent on a selected row was 5.65:1).
+**Consequences.** For the maintainer: approve the `--text-2` change (L 0.685), or keep the gaps. Every other built-in theme passes AA on every pair, and Oxide passes AAA.
 
 ## ADR-385 — Switching: a setting, a command, a menu, and no reload
 
 **Context.** §6.1: a theme switches live and is a setting. CLAUDE.md: every action is a command. The settings UI (6.6) and the palette (5.2) don't exist yet.
 **Decision.**
 - **The setting:** `appearance.theme` (profile scope) holds a theme ID, default `nightshift`. It is a string, not an enum, so 6.2's user themes fit; an ID that names no theme shows Nightshift.
-- **The command:** `view.setTheme` (target main) sets it.
+- **The command:** `view.setTheme` (target main) sets it, and refuses an ID that names no theme.
 - **The menu:** the app menu gets a **Theme** submenu of `menuitemradio` items that dispatch the command.
 - **The renderer (`src/renderer/theme/engine.ts`):**
   - It adopts one constructable stylesheet after `tokens.css` and rewrites it when the theme, the variant or the system scheme changes. The sheet holds `color-scheme` and the theme's tokens.
@@ -1373,7 +1375,14 @@ A look-up that meets a bot check or HTTP 429 pauses the site's bucket and sends 
 **Context.** The exit criterion asks for visual snapshot tests of every built-in theme on the main views, with Linux CI as the reference renderer. Agents never push, so they can't run CI. This machine renders on Wayland with a GPU and has no Xvfb; CI renders under Xvfb in software, so baselines recorded here would not match there.
 **Decision.**
 - `tests/e2e/themes.spec.ts` compares Songs and Albums for each of the six themes (Follow System under an emulated light scheme) at 1280×800, with `toHaveScreenshot` and `maxDiffPixelRatio: 0.002`, on Linux only.
-- While any baseline is missing, the test skips unless Playwright runs with `--update-snapshots`.
+- While no baseline exists, the test skips unless Playwright runs with `--update-snapshots`. Once any exists, a missing one fails the test.
 - A new `snapshots` input on the CI workflow's manual dispatch records the baselines on Ubuntu and uploads them as the `theme-snapshots` artifact, to be committed in `tests/e2e/themes.spec.ts-snapshots/`.
 - Here, recording and then comparing passed, so the views render stably. Those local baselines were deleted, not committed.
 **Consequences.** The criterion stays unticked until the maintainer runs the workflow with `snapshots` and commits the PNGs. After that, a theme change that moves pixels fails CI until the baselines are recorded again the same way.
+
+## ADR-388 — Milestone 6.1 was built ahead of 2.5–5.7
+
+**Context.** CLAUDE.md rule 2 says milestones are worked in order and features may not be pulled forward. Milestone 6.1 was built on `m2.4-postprocess`, while 2.5 through 5.7 are still open.
+**Decision.** The coordinating session assigned 6.1 out of order, branched from `m2.4-postprocess`. Nothing in 6.1 depends on 2.5–5.7. The parts that would (theme packs, the settings UI, profiles, the palette) stay in their own milestones (ADR-386). Until 5.2 and 6.6 exist, the app menu's Theme submenu is the way to pick a theme.
+**Consequences.** For the maintainer: confirm the reordering. Later milestones that restyle UI must use the 6.1 tokens (Stylelint already bans raw colors). They also need to extend `CONTRAST_PAIRS` when they draw text on a new background.
+

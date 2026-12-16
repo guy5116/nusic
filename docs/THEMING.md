@@ -23,6 +23,7 @@ Defaults are the "Nightshift" theme in `src/renderer/theme/tokens.css`. A theme 
 | `--hairline` | The 1px ring around menus, dialogs and album art | `--text-0` at 6% | yes |
 | `--sheet-edge` | The content sheet's edge (a `box-shadow`) | a 1px top highlight | yes |
 | `--shadow-1` / `-2` / `-3` | Elevation: notices, menus, dialogs (a `box-shadow` each; use `0 0 transparent` for none, since menus and dialogs add the hairline in front) | soft dark shadows | yes |
+| `--surface-float` | Menus and popovers; give it an alpha (with `--blur-1`) for frosted menus, as Vapor does | `var(--surface-2)` | yes |
 | `--scrim` | Behind dialogs | `--surface-0` at 70% | yes |
 | `--blur-1` / `--blur-2` | `backdrop-filter` behind menus and dialogs | `none` | yes |
 | `--art-placeholder-bg` / `--art-placeholder-fg` | Album art placeholder (no cover, not ready yet, or unreadable) and its note icon | `var(--surface-2)` / `var(--text-2)` | yes |
@@ -127,7 +128,7 @@ Built-in themes: **Nightshift** (the default; it sets no tokens, so it is exactl
 
 ### Contrast
 
-`checkContrast` (in `theme.ts`) checks the pairs the UI draws: primary and secondary text on every surface; muted and accent-colored text on the base, panels and hover; text on the accent and on a selected row; the focus ring and state colors as UI marks. AA asks 4.5:1 of text and 3:1 of marks; AAA asks 7:1 of both. Every built-in theme passes AA (Nightshift has one recorded gap, ADR-384) and Oxide passes AAA. The palette generator (`palette.ts`) builds a passing set from one to three seed colors.
+`checkContrast` (in `theme.ts`) checks the pairs the UI draws: primary and secondary text on every surface; muted and accent-colored text on the base, panels and hover; text on the accent; every text color on a selected row, and primary and muted text in a menu, each over the base and over a panel (translucent colors are blended onto what is under them); the focus ring and state colors as UI marks. AA asks 4.5:1 of text and 3:1 of marks; AAA asks 7:1 of both. Every built-in theme passes AA except Nightshift's muted text on hover, menus and selected rows (recorded gaps, ADR-384), and Oxide passes AAA. The palette generator (`palette.ts`) builds a passing set from one to three seed colors.
 
 ## What themes cannot do
 
