@@ -123,6 +123,22 @@ test('IPC rejects malformed payloads and channels outside the window allowlist',
     window.nusic.player.upNext({ section: 'upcoming', offset: 0, limit: 501 }),
   );
   expect(wideWindow).toMatchObject({ ok: false, error: { code: 'IPC_INVALID' } });
+  // Browse channels (1.3): bounded windows, well-formed folders and queries.
+  const rejected = await ui.evaluate(async () => {
+    const lib = window.nusic.library;
+    const bad = [
+      await lib.rows({ ids: Array.from({ length: 501 }, (_, i) => i + 1) }),
+      await lib.list({ source: { kind: 'folder', rootId: 1, dir: '/etc/' } }),
+      await lib.list({ source: { kind: 'folder', rootId: 1, dir: 'Music' } }),
+      await lib.list({ source: { kind: 'all', sort: { by: 'path' as 'title', desc: false } } }),
+      await lib.search({ query: 'x'.repeat(501) }),
+      await lib.find({ ids: [1], by: 'title', text: '' }),
+      await lib.find({ ids: [1], by: 'genre' as 'title', text: 'a' }),
+      await lib.album({ id: -1 }),
+    ];
+    return bad.map((r) => (r.ok ? 'ok' : r.error.code));
+  });
+  expect(rejected).toEqual(Array.from({ length: 8 }, () => 'IPC_INVALID'));
   const tooMany = await ui.evaluate(() =>
     window.nusic.library.trackSummaries({ ids: Array.from({ length: 501 }, (_, i) => i + 1) }),
   );
