@@ -449,6 +449,8 @@ Evidence: spikes/s3/README.md.
 
 ## ADR-041 — Queue model details the spec leaves open
 
+**Status.** The 100-row cap and the per-row drag button are superseded by ADR-063 (virtualized Up Next).
+
 **Context.** §8 does not define entry identity, previous across manual tracks, shuffle on activation, or what "clear" clears.
 **Decision.** Up Next keys are `m<uid>` (manual entries) and `c<context index>` (the frozen context), so duplicates are addressable and removed context tracks stay removed when shuffle is turned off (off sorts the remaining indexes). History holds `{trackId, ci}`; activating a new context detaches old entries. Previous re-queues the track it leaves (manual front, or moves the context cursor back), so previous then next is a round trip, except that tracks already queued by hand still play first. The track it returns to keeps its context position only if it sits right before the cursor; one from an earlier repeat-all cycle (reshuffled since) or moved since plays detached, like a manual track, so the round trip also holds across the reshuffle. Activating a list with shuffle on plays the chosen track, then a shuffle of all the others; turning shuffle on mid-play shuffles only what follows the current track (the spec's literal reading). "Clear" empties all of Up Next (manual and upcoming context); the playing track stays. History is capped at 500. Up Next renders at most 100 rows per section with an "and N more" line, so no list exceeds 200 rows before ADR-010 picks the virtualized list. Reorder is drag-and-drop within a section only; React Aria's keyboard drag starts from the row's drag button (ArrowRight from the row).
 **Consequences.** Every rule has a unit or property test in `queue.test.ts`. Revisit the 100-row cap with ADR-010.
@@ -472,3 +474,45 @@ Evidence: spikes/s3/README.md.
 **Context.** architecture.md §7 defines `Deck` with an async `load()` and `play(when?)` on the AudioContext clock, for two implementations. 1.4 has one deck, and an `<audio>` element can neither be scheduled on the audio clock nor usefully awaited (load errors arrive as `error` events).
 **Decision.** `src/engine/deck.ts` exports the concrete `MediaElementDeck` with a synchronous `load()`, `play()` without `when`, and an `unload()` the interface lacks; there is no `Deck` interface yet (one implementation). Failures reach main as `error` reports and audio flowing as `started` reports.
 **Consequences.** 4.1 (gapless and crossfade) introduces `BufferDeck`, extracts the `Deck` interface, and reconciles it with §7 (async load, `when`) or amends §7.
+
+## ADR-060 — Browse lists are ID arrays plus rows by ID, over covering sort indexes (milestone 1.3)
+
+**Context.** phase-1 §1.3 wants a virtualized Songs table over 50,000 tracks with any column sort, and a "windowed data API". ADR-010 keys selection, anchor and focus by track ID. An offset/limit window per scroll position would re-run the sort for every window and needs a second query to turn a Shift-range into IDs for play, queue and drag.
+**Decision.** Two channels. `library.list({source})` returns every present track ID of a list in order (`all` with a sort, `album`, `artist`, `genre`, `folder`); `library.rows({ids})` returns display rows for at most 500 IDs. The UI keeps a row cache by ID, batches the rows of the visible window into one request per microtask, and drops the cache on `library.changed`. Sorting happens in SQL: migration `0003_browse` denormalizes `artist_sort` and `album_sort` onto `tracks`, adds `albums.sort_key` and a virtual `dir` column, and replaces the old sort indexes with partial covering indexes (`WHERE missing_since IS NULL`), one per sortable column, so every Songs sort is an index-only scan. Missing tracks are left out of every browse list. Albums, artists and genres come whole (4,417 albums in the 50,000-track plan); the folder tree comes as folder paths with counts. Recently Added is the Songs list sorted by date added, descending.
+**Consequences.** On the 50,000-track plan a list query takes 0.1–7.5 ms and its ID array is about 300 KB of IPC. Play, queue and drag use the IDs the UI already has. A tag change that alters a sort key must update the denormalized columns (the repository does it in `applyBatch`). Tracks without an artist tag sort first under Artist (empty sort key); moving them last is a one-line change if the maintainer prefers.
+
+## ADR-061 — Search: word prefixes first, diacritic-insensitive substrings second (milestone 1.3)
+
+**Context.** architecture.md §11 names both FTS indexes and when to fall back to trigram. It does not say how filters combine with text, how results rank, how many come back, or how to match CJK terms shorter than a trigram. The `[auto]` criterion is ≤ 50 ms on 50,000 tracks including CJK and diacritics.
+**Decision.** `parseQuery` splits free text from `artist:`, `album:`, `genre:` (quoted or bare, prefix-matched as FTS column filters on the word index) and `year:` (a year or `from-to`, on the table). Free text matches word prefixes in `tracks_fts`; it switches to `tracks_tri` when the query has CJK, or when the prefixes find nothing and a term has three or more characters. The trigram index is rebuilt with `remove_diacritics 1`, so "cafe societe" finds "Café Société" both ways. CJK terms of one or two characters are below trigram length: they are matched with `instr` over the trigram table's text (exact, one scan). Tracks rank by bm25 of the index that matched, capped at 1,000 IDs (`SEARCH_TRACKS`, the UI says "showing the first 1,000 of N"); above 5,000 matches they come in ID order instead, since ranking costs per match. Albums and artists show 12 each, matched by the same text and filters.
+**Consequences.** Measured on the 50,000-track plan (`search.test.ts`): 1.2–19 ms per query, including "の夜" and a three-filter query. Typo tolerance is not attempted.
+
+## ADR-062 — Large-library tests feed the generator's plan straight to SQLite
+
+**Context.** testing.md §8 asks for search and list budgets on 50,000 tracks in CI. Writing 50,000 MP3s and scanning them takes minutes and gigabytes per run.
+**Decision.** `scripts/lib/library-plan.ts` holds the deterministic plan (albums, tracks, tags) that `gen:library` writes as files. Unit tests pass `planRecords(planLibrary(n))` to `LibraryRepo.applyBatch`, the same path the scanner's records take. The `[local]` start-up and scroll budgets still scan real generated files (`gen:library --out <scratch>`).
+**Consequences.** The 50,000-track search test builds its database in about 4 s. Parser behavior is covered by the scanner's own tests, not by the budget tests.
+
+## ADR-063 — Up Next is windowed and virtualized; reordering also has keys (supersedes part of ADR-041)
+
+**Context.** ADR-041 capped each Up Next section at 100 rows until ADR-010 picked a virtualized list. A context can hold 100,000 tracks (`CONTEXT_MAX`), and ADR-010 (S6) requires every drag action to have a keyboard route.
+**Decision.** The queue snapshot keeps its first 100 entries per section. `player.upNext({section, offset, limit ≤ 500})` returns any other window; the panel fetches blocks of 100 as they scroll in and refetches on `player.changed`. Each section is a hand-built ARIA grid (fixed row height from `--queue-row-height`, `aria-rowcount` the full section, focused row kept mounted). Rows are React-keyed by position so focus survives a block arriving. Alt+↑/↓ and the row menu (Move up, Move down) move the selection one place within its section through `queue.move`; Delete removes the selection. The whole panel is one React Aria drop target: queue rows dropped on a row go before or after it (by pointer half), and tracks dragged from any list (`application/x-nusic-track-ids`) are added to the queue.
+**Consequences.** No section is capped. Drag reorder stays within a section, as before. React Aria's per-row drag button from ADR-041 is gone (ADR-010: no React Aria hooks in rows).
+
+## ADR-064 — Album art goes through one component the covers milestone owns
+
+**Context.** 1.3's grids need art; covers (1.2) were built in parallel.
+**Decision.** Every browse view draws art with `ui/Art.tsx` (`hash`, `size`, `label`). In 1.3 it always renders the token-styled placeholder (`data-ui="art"`, `data-state="placeholder"`); `AlbumRow.art` is the cover hash column, `null` until covers exist.
+**Consequences.** Merging 1.2 replaces `Art.tsx` with its version; no view changes.
+
+## ADR-065 — Routes for the new views
+
+**Context.** The spec names the views but not their routes. `#/folders` is already the Library folders page (1.1).
+**Decision.** `#/songs`, `#/albums`, `#/album/:id`, `#/artists`, `#/artist/:id`, `#/genres`, `#/genre/:name`, `#/folder-tree`, `#/recent`, `#/search`. Genre names travel as base64url UTF-8, since a genre may contain `/`, `?` or `#`. Detail pages are keyed by their ID, so going from one album to another starts fresh (scroll, selection). A link to an album or artist that no longer exists shows a "missing" view. Only the Songs view sorts by header; the other lists keep their natural order (album: disc and track; artist: by album; genre: by artist then album; folder: by path).
+**Consequences.** The sidebar's "Folders" item opens `#/folder-tree`; the library-roots page stays reachable from the app menu and the empty-library view.
+
+## ADR-066 — Interim list keys until the keymap (5.2)
+
+**Context.** keybindings.md defines Ctrl+F and `/`, Q, Shift+Q and Delete with `when` contexts, but the remappable keymap arrives in 5.2. 1.3 needs the keys now.
+**Decision.** Each list handles its own keys while it has focus: arrows, Page Up/Down, Home/End (Ctrl+Home/End too), Shift to extend, Ctrl+Space to toggle, Ctrl+A, Escape, Enter to play, Shift+F10 or the Menu key for the row menu, Q and Shift+Q on the selection (Songs and other track lists), Delete on the selection (Up Next). Ctrl+F and `/` (outside text fields) are one window listener dispatching `nav.search`, which focuses the sidebar search field. Every key dispatches a registered command with origin `keybinding`. Type-ahead (jump to a row by typing) is not built.
+**Consequences.** 5.2 moves these into the keymap with the spec's `when` contexts and removes the listeners.
