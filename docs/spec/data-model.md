@@ -163,7 +163,7 @@ album_overrides(track_id PK → tracks ON DELETE CASCADE, album_id → albums)
 
 | Kind | Payload | Undo does |
 |---|---|---|
-| `tag_edit` | track IDs + the name of a snapshot of the previous tag values (changed properties, replaced pictures, an MP3's ID3v1 block) and paths, saved under `userData/undo/` (ADR-270) | Rewrites the old tags atomically and moves renamed files back |
+| `tag_edit` | track IDs + the name of a snapshot (JSON Lines, one line per file, appended as each file is written) of the previous tag values (changed properties, replaced pictures, an MP3's ID3v1 block) and paths, saved under `userData/undo/` (ADR-270) | Rewrites the old tags atomically and moves renamed files back |
 | `file_move` | track IDs + the name of a snapshot holding the old and new relative paths (ADR-270) | Moves files back |
 | `playlist_edit` | snapshot ID | Restores the snapshot |
 | `playlist_delete` | the playlist row and its items (ADR-076) | Reinserts the playlist, with its old ID when free |

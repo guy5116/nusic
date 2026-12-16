@@ -1643,11 +1643,14 @@ The tests need fixtures and the engine's tap.
 **Decision.**
 - **What a write returns.** The tagger diffs TagLib's property map before and after it applies the patch, in memory, and returns the old values of every key that changed (`[]` for one that was added). When the patch replaces pictures it returns the old ones too. For an MP3 it returns the raw 128-byte ID3v1 block, if any. It also returns the new size and mtime (ADR-127's deferred items).
 - **Undo** writes that snapshot back as a patch through the same `TagWriter`, then splices the saved ID3v1 bytes over the one TagLib leaves.
-- **Where it lives.** One JSON file per apply, `userData/undo/<uuid>.json` (binary as base64), written atomically before the entry is pushed. The entry's payload is `{ snapshot, trackIds }`; `blob_ref` stays unused, so no migration. Snapshot files no live entry names are deleted at launch, after each apply and after each undo, so pruning (30 days, 500 entries) takes them along.
+- **Where it lives.** One JSON Lines file per apply, `userData/undo/<uuid>.jsonl` (binary as base64), one line per file. The entry is pushed before the first write. Each file's line is appended and fsynced as soon as that file is written, so a crash or quit mid-batch keeps the undo of every file changed before it, and a torn last line is skipped. If a line can't be saved, the apply stops before changing more files. An apply that changed nothing takes its entry back.
+- The entry's payload is `{ snapshot, trackIds }`. `blob_ref` stays unused, so no migration.
+- Snapshot files that no live entry names are deleted at launch, after each apply and after each undo, so pruning (30 days, 500 entries) takes them along.
+- **Retry.** Undo pops its entry first, as every kind does. Files it can't put back now (busy, or their old name taken) go into a new entry, and the notice's Undo button tries them again.
 - **Kinds.** `tag_edit` when any tags were written (with or without renames), `file_move` when the apply only renamed files. Both undo through the same code, newest file first.
 - **One place undoes every kind.** `registerUndo` (`library/undo.ts`) pops the newest entry and hands it to its kind's handler; playlists keep their own. This was the ponytail note on the old handler.
 - Undo goes to where the library has the file now, so a rename since the edit is followed.
-**Consequences.** "Exactly" means TagLib's property values and the pictures, as the tests compare them; padding and text encodings may differ, as the criterion allows. Frames outside the property map are never touched by either write. An undo after another program changed the same fields puts back only the snapshot's keys. Tests: every format restores exactly, packets unchanged, an unknown ID3 frame and a FLAC APPLICATION block kept; an ID3v1 tag restored byte for byte; SIGKILL during a 13 MB write leaves the old file or the new one, byte for byte.
+**Consequences.** "Exactly" means TagLib's property values and the pictures, as the tests compare them; padding and text encodings may differ, as the criterion allows. An MP3 that had only an ID3v1 tag keeps the ID3v2 tag the edit added after undo, with the old values in it. Frames outside the property map are never touched by either write. An undo after another program changed the same fields puts back only the snapshot's keys. Tests: every format restores exactly, packets unchanged, an unknown ID3 frame and a FLAC APPLICATION block kept; an ID3v1 tag restored byte for byte; SIGKILL during a 13 MB write leaves the old file or the new one, byte for byte.
 
 ## ADR-271 — Writes to the user's files keep their ID3 versions; a lone number keeps its total
 
@@ -1665,7 +1668,8 @@ The tests need fixtures and the engine's tap.
 - Some shown values are the library's reading of the file (artists split on "feat." and "&" per ADR-034, an album artist taken from the artist). They are written only if the user changes them.
 - **Bulk.** A field shows its value when every song shares it, else "Multiple values". Typing into it sets that field on every song. The tools (case fixer, tags from file names, auto-tag) change each song's own values. "Whole album" adds every song of the selected songs' albums. One edit takes up to 2,000 songs, and the preview is virtualized.
 - **Preview.** Nothing is written until the preview lists every changed field and rename per file and Apply is pressed. Apply runs `tags.apply`, which the palette reaches through `list.editTags`. "Edit tags…" is in every song's menu.
-- **Confirmation.** If any file is in a watched or portable folder, main asks in a native dialog (security.md §7). The dialog names up to 10 files, then "…and N more". No means nothing is written. For managed folders, which Nusic files itself, the preview is the confirmation.
+- **Confirmation.** If any file is in a watched or portable folder, main asks in a native dialog (security.md §7). The dialog names up to 10 files, then "…and N more", because a native dialog can't scroll; the full list is in the preview. No means nothing is written. For managed folders, which Nusic files itself, the preview is the confirmation. To confirm with the maintainer.
+- **Commands.** Opening the editor (`list.editTags`) and applying (`tags.apply`) are commands. The tools inside the editor (case fixer, tags from file names, whole album, rename) change the form, like typing, and are not. Auto-tag's lookup returns data, so it is an IPC request like `tags.load`, since a command's result is empty. A key bound to `tags.apply` with edits in its args would skip the preview; only the user's own keymap can do that.
 - Covers are not edited in 4.6. The writer and undo support pictures; the editor sends none.
 - Applies and undos run one at a time.
 **Consequences.** Values the scanner could not read (an unreadable file) are not editable: those tracks are left out. WAV files can be renamed but not tagged, and the editor says so. A cover editor is a later addition.
@@ -1676,8 +1680,11 @@ The tests need fixtures and the engine's tap.
 **Decision.**
 - **Reindexing.** Each changed track's stored mtime is set to 0, so the next scan reads it again whatever the clock says, and its root is rescanned. This uses the same incremental scan as downloads and the watcher.
 - **Renames.** "Rename files to match their tags" proposes the path that `previewPath` gives under the naming settings, keeping the file's extension; the preview shows it. A case-only change is not offered.
-- Main accepts a rename only if every component is already sanitized, the extension is unchanged and the file is inside its root by realpath. It moves the file with `fileInto`: one folder at a time inside the root, never replacing a file (a taken name gets " (2)"). The row's `rel_path` is updated at once. Folders the move leaves empty are removed. Undo moves the file back the same way.
-- **Temp files.** The scanner's walk deletes a `.nusic-tmp-*` regular file older than an hour and still never lists one (phase-1 §1.1). Only Nusic makes these names.
+- Main accepts a rename only if every component is already sanitized, the extension is unchanged and the file is inside its root by realpath. It moves the file with `fileInto`: one folder at a time inside the root, never replacing a file (a taken name gets " (2)"). The row's `rel_path` is updated at once. Folders the move leaves empty are removed.
+- **Undo of a rename** puts the file back under exactly its old path, not re-sanitized, so names filing would change (`:`, `?`, double spaces, NFD) survive. Folders are made one at a time and realpath-checked inside the root. The name is claimed with filing's no-overwrite claim; if it is taken, the file stays and the undo can be retried (ADR-270).
+- A stale row still holding the path a file is moved to (its file is gone, since the name was free) becomes a missing track under `<path>#gone-<id>`, so it keeps its stats and playlist entries and the unique path index holds.
+- **Temp files.** The scanner's walk deletes a `.nusic-tmp-*` regular file older than an hour and still never lists one (phase-1 §1.1). Only Nusic makes these names. The tagger and filing touch a temp copy as they make it, because Windows keeps the source's mtime on a copy, which would make a write in progress look stale.
+- **Size and mtime.** The tagger returns them (ADR-127). The editor does not use them to skip its own watcher event: it reindexes by rescanning the root anyway, and the watcher's extra scan is incremental.
 **Consequences.** A renamed track keeps its ID, play counts and playlist entries. The undo of a rename recreates the folders it removed.
 
 ## ADR-274 — Auto-tag: opt-in, MusicBrainz through the downloads' client, always a proposal
@@ -1686,8 +1693,9 @@ The tests need fixtures and the engine's tap.
 **Decision.**
 - `tags.autoTag` (app scope, off by default) enables the editor's "Look up on MusicBrainz". When it is off, the button says why.
 - Main uses `enrich()` from the downloads' MusicBrainz module, one instance shared with downloads so the two keep one pace. The song's album is the group, so one album's songs land on one release.
+- The lookup uses the editor's current values, not the library's, so tags filled in from file names are looked up, and proposals are diffs against what the editor shows.
 - A lookup takes up to 100 songs (about 100 s). Its answers fill the editor's values and show in the preview. Nothing is written until Apply. Covers are not fetched.
-**Consequences.** Offline mode refuses the lookup. Larger selections look up their first 100 songs.
+**Consequences.** Offline mode refuses the lookup. Larger selections look up their first 100 songs. A lookup runs to its end even if the editor is closed (at most about 100 s), holding the MusicBrainz pace that downloads share.
 
 ## ADR-275 — AcoustID through ffmpeg's chromaprint muxer, and unavailable without a key
 

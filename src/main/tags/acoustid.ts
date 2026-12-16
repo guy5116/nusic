@@ -105,7 +105,7 @@ export function createAcoustid(deps: {
     if (!exe.ok) return 'no-ffmpeg';
     let has = muxer.get(exe.value);
     if (!has) {
-      has = ffmpeg(exe.value, ['-hide_banner', '-muxers'], tmpdir()).then(
+      has = ffmpeg(exe.value, ['-nostdin', '-hide_banner', '-muxers'], tmpdir()).then(
         (lines) => lines?.some((l) => /^\s*\S+\s+chromaprint\s/.test(l)) ?? false,
       );
       muxer.set(exe.value, has);
@@ -131,26 +131,37 @@ export function createAcoustid(deps: {
     const wait = Math.max(0, next - Date.now());
     next = Date.now() + wait + SPACING_MS;
     if (wait > 0) await new Promise((r) => setTimeout(r, wait));
-    const q = new URLSearchParams({
-      format: 'json',
-      client: key,
-      meta: 'recordings',
-      duration: String(Math.round(durationMs / 1000)),
-      fingerprint: fp,
-    });
-    const r = await deps.http.json(
-      { url: `https://api.acoustid.org/v2/lookup?${q.toString()}`, purpose: 'acoustid' },
-      LookupSchema,
-    );
-    if (!r.ok) return null;
-    const best = r.value.results
-      .filter((x) => x.score >= MIN_SCORE)
-      .flatMap((x) => x.recordings ?? [])
-      .find((x) => x.title && x.artists?.length);
-    return best
-      ? { title: best.title ?? '', artists: (best.artists ?? []).map((a) => a.name) }
-      : null;
+    return lookUp(deps.http, key, fp, durationMs);
   }
 
   return { status, identify };
+}
+
+/** The song AcoustID names for a fingerprint: its best recording scoring at least 0.8. */
+export async function lookUp(
+  http: Pick<NetClient, 'json'>,
+  key: string,
+  fingerprint: string,
+  durationMs: number,
+): Promise<{ title: string; artists: string[] } | null> {
+  const q = new URLSearchParams({
+    format: 'json',
+    client: key,
+    meta: 'recordings',
+    duration: String(Math.round(durationMs / 1000)),
+    fingerprint,
+  });
+  const r = await http.json(
+    { url: `https://api.acoustid.org/v2/lookup?${q.toString()}`, purpose: 'acoustid' },
+    LookupSchema,
+  );
+  if (!r.ok) return null;
+  const best = r.value.results
+    .filter((x) => x.score >= MIN_SCORE)
+    .toSorted((a, b) => b.score - a.score)
+    .flatMap((x) => x.recordings ?? [])
+    .find((x) => x.title && x.artists?.length);
+  return best
+    ? { title: best.title ?? '', artists: (best.artists ?? []).map((a) => a.name) }
+    : null;
 }

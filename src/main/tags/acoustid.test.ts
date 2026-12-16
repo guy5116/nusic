@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { ffmpegSync, testFfmpegDir } from '../../../tests/fixtures/fake-tools/install';
 import { err, ok } from '../../shared/result';
-import { createAcoustid, fingerprintArgs } from './acoustid';
+import { createAcoustid, fingerprintArgs, lookUp } from './acoustid';
 
 const ffmpegDir = testFfmpegDir();
 const exe = join(ffmpegDir ?? '', process.platform === 'win32' ? 'ffmpeg.exe' : 'ffmpeg');
@@ -49,5 +49,33 @@ describe('AcoustID', () => {
     expect(args.slice(0, 1)).toEqual(['-nostdin']);
     expect(args.join(' ')).toContain('-protocol_whitelist file,pipe -f flac -i /m/a.flac');
     expect(args.join(' ')).toContain('-f chromaprint -fp_format base64 -');
+  });
+});
+
+describe('the AcoustID lookup', () => {
+  it('asks with the key, the length and the fingerprint, and keeps a sure match only', async () => {
+    const answer = {
+      status: 'ok',
+      results: [
+        { score: 0.5, recordings: [{ title: 'Guess', artists: [{ name: 'X' }] }] },
+        { score: 0.93, recordings: [{ title: 'Song', artists: [{ name: 'A' }, { name: 'B' }] }] },
+      ],
+    };
+    const json = vi.fn((req: { url: string }, schema: { parse: (x: unknown) => unknown }) => {
+      expect(req.url).toMatch(/^https:\/\/api\.acoustid\.org\/v2\/lookup\?/);
+      const q = new URL(req.url).searchParams;
+      expect([q.get('client'), q.get('duration'), q.get('fingerprint')]).toEqual([
+        'k',
+        '181',
+        'AQAAfp',
+      ]);
+      return Promise.resolve(ok(schema.parse(answer)));
+    });
+    expect(await lookUp({ json } as never, 'k', 'AQAAfp', 180_600)).toEqual({
+      title: 'Song',
+      artists: ['A', 'B'],
+    });
+    answer.results = answer.results.slice(0, 1);
+    expect(await lookUp({ json } as never, 'k', 'AQAAfp', 180_600)).toBeNull();
   });
 });
