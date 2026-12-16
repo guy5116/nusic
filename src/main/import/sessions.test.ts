@@ -305,6 +305,16 @@ describe('other formats', () => {
     expect(sessionRows(s)).toMatchObject([{ owned: 2, missing: 0 }]);
   });
 
+  // Windows file names can't hold control characters.
+  it.skipIf(process.platform === 'win32')(
+    'names the playlist after the file, without its control characters',
+    async () => {
+      const s = setup();
+      const draft = await choose(s, 'Road\u0007 Trip\u001b.txt', textList(s.library.slice(0, 1)));
+      expect(draft).toMatchObject({ source: 'Road Trip.txt', lists: [{ name: 'Road Trip' }] });
+    },
+  );
+
   it('says why a file could not be read', async () => {
     const s = setup();
     s.pick(join(s.dir, 'nope.csv'));

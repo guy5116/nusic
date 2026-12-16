@@ -10,6 +10,7 @@ import { realpath, stat } from 'node:fs/promises';
 import { basename, dirname } from 'node:path';
 import type Database from 'better-sqlite3';
 import { t } from '../../shared/i18n';
+import { tagText } from '../../shared/sanitize';
 import type { EventPayload } from '../../shared/ipc/contract';
 import { PLAYLIST_NAME_MAX } from '../../shared/library';
 import {
@@ -99,7 +100,7 @@ export function createImports(deps: ImportsDeps): Imports {
 
   function draftOf(p: Parsed, source: string, folder: string | null): Pending {
     const token = randomBytes(16).toString('hex');
-    const stem = source.replace(/\.[^.]*$/u, '').trim() || t('import.pasted');
+    const stem = tagText(source.replace(/\.[^.]*$/u, '')) || t('import.pasted');
     const short = (s: string): string => s.slice(0, PLAYLIST_NAME_MAX - 12); // room for " 2"…
     if (p.format === 'csv') {
       const { header, rows, skipped } = p.table;
@@ -283,7 +284,8 @@ export function createImports(deps: ImportsDeps): Imports {
     if (!s?.isFile()) return fail('IMPORT_FILE_UNREADABLE', 'error.importFile.unreadable');
     if (s.size > FILE_MAX_BYTES) return fail('IMPORT_FILE_TOO_LARGE', 'error.importFile.tooLarge');
     const folder = await realpath(dirname(path)).catch(() => dirname(path));
-    return read({ path }, basename(path), folder);
+    // A file name may hold control characters; it names the playlist and the session.
+    return read({ path }, tagText(basename(path), 255), folder);
   });
   onMainCommand('import.pasteList', ({ text }) => read({ text }, '', null));
   onMainCommand('import.discard', () => {
