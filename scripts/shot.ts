@@ -22,6 +22,8 @@ const { values, positionals } = parseArgs({
     search: { type: 'string' },
     /** Makes this many playlists of library songs first (`playlist/1` shows the first). */
     playlists: { type: 'string' },
+    /** Opens the import sheet with this link in it ('' for an empty one). */
+    import: { type: 'string' },
   },
 });
 const views = positionals.length > 0 ? positionals : ['shell'];
@@ -97,6 +99,17 @@ try {
     await page.evaluate((v) => {
       window.location.hash = v === 'shell' ? '#/' : `#/${v}`;
     }, view);
+    if (values.import !== undefined) {
+      await page.evaluate(
+        (url) =>
+          window.nusic.commands.dispatch({
+            id: 'import.openSheet',
+            args: url ? { url } : {},
+            origin: 'palette',
+          }),
+        values.import,
+      );
+    }
     await page.waitForTimeout(800);
     const file = join(
       outDir,

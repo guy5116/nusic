@@ -105,6 +105,7 @@ export const ResolveSchema = z.object({
   _type: z.string().optional(),
   id: text,
   title: text.nullish(),
+  track: text.nullish(),
   duration: num.nullish(),
   is_live: z.boolean().nullish(),
   live_status: z.string().nullish(),

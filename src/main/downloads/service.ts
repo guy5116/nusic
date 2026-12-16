@@ -224,7 +224,8 @@ export function createDownloads(deps: DownloadsDeps): { stop(): void } {
         finish(fail('LIVE', 'error.download.live'));
         return;
       }
-      update(c, { stage: 'downloading', title: tagText(resolved.value.title ?? '') || null });
+      const { track, title } = resolved.value;
+      update(c, { stage: 'downloading', title: tagText(track ?? title ?? '') || null });
 
       const done = await downloadUrl(
         tools.ytdlp,
