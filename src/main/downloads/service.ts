@@ -1,8 +1,10 @@
-// Downloads (phase-2 §2.2–2.3): the checks before a link joins the queue, the persisted queue
-// (jobs.ts) that the scheduler (scheduler.ts) starts under the rate budget (budget.ts), and each
-// job's pipeline: resolve → guards → download → cover and tags (§2.4) → file by the naming
-// template → index. Nothing touches the library before the filing step's atomic move. Each run gets a fresh staging folder, removed whatever
-// happens; a job caught by a quit or a crash restarts at the next launch (JobStore.recover).
+// Downloads (phase-2 §2.2–2.5): looking a link up for the import sheet's preview, the checks
+// before a link (or a playlist's chosen entries) joins the queue, the persisted queue (jobs.ts)
+// that the scheduler (scheduler.ts) starts under the rate budget (budget.ts), and each job's
+// pipeline: resolve → guards → download → split by chapters → MusicBrainz, cover and tags (§2.4)
+// → file by the naming template → index → playlist. Nothing touches the library before the
+// filing step's atomic move. Each run gets a fresh staging folder, removed whatever happens; a
+// job caught by a quit or a crash restarts at the next launch (JobStore.recover).
 // Electron specifics (native dialogs, IPC events, navigation) are injected by src/main/index.ts.
 import { mkdir, readdir, readFile, rm, stat, statfs } from 'node:fs/promises';
 import { dirname, extname, join } from 'node:path';
@@ -17,17 +19,21 @@ import {
 } from '../../shared/downloads';
 import { COVER_MAX_BYTES, imageMime, type ArtResult } from '../../shared/covers';
 import { t } from '../../shared/i18n';
-import { DEFAULT_ALBUM_TEMPLATE, parseTemplate, renderTemplate } from '../../shared/naming';
+import type { ChosenOptions, Preview, PreviewEntry } from '../../shared/import';
+import { pathFor, templateFor } from '../../shared/naming';
+import { tagText } from '../../shared/sanitize';
 import type { EventPayload } from '../../shared/ipc/contract';
 import { err, ok, type AppError, type Result } from '../../shared/result';
 import type { SettingId, SettingValue } from '../../shared/settings';
 import { TOOL_NAMES } from '../../shared/tools';
 import { onMainCommand } from '../commands/dispatcher';
+import type { Root } from '../library/roots';
 import type { Library } from '../library/service';
 import { normalize } from '../library/text';
-import type { NetLogRow } from '../net/client';
-import { screenImportUrl, screenUrl, type Lookup } from '../net/screen';
-import { sourceOf } from '../net/services';
+import type { NetClient, NetLogRow } from '../net/client';
+import { screenImportUrl, screenUrl, type Lookup, type ScreenedUrl } from '../net/screen';
+import { sourceOf, type Source } from '../net/services';
+import type { MediaTarget } from '../security/media-protocol';
 import { taggable, type Picture, type Tags, type TagWriter } from '../tags/tag-writer';
 import type { ToolBinary } from '../tools/discover';
 import { toolEnv } from '../tools/env';
@@ -35,17 +41,22 @@ import type { ToolManager } from '../tools/manager';
 import { logger, redact } from '../util/logger';
 import { bucketOf, burstOf, HOUR, RateBudget, SPACING } from './budget';
 import { fileInto } from './filing';
-import { forUi, JobStore, type JobPatch, type JobRecord } from './jobs';
+import { forUi, JobStore, ulid, type JobChoices, type JobPatch, type JobRecord } from './jobs';
 import { trackInfo, type TrackInfo } from './metadata';
+import { createMusicBrainz } from './musicbrainz';
 import { downloadUrl, resolveUrl, TIMEOUTS, type Timeouts } from './runner';
 import { Scheduler, type JobContext } from './scheduler';
+import { createThumbs } from './thumbs';
 import {
   downloadArgs,
   isLive,
   isPlaylist,
   MAX_FILESIZE,
   resolveArgs,
+  SPONSORBLOCK_HOST,
+  type Chapter,
   type Done,
+  type Entry,
   type Resolved,
 } from './ytdlp';
 
@@ -57,7 +68,20 @@ export interface DownloadsDeps {
   toolsReady: Promise<void>;
   sqlite: Database.Database;
   tools: Pick<ToolManager, 'resolve' | 'status'>;
-  library: Pick<Library, 'managedRoot' | 'index'>;
+  library: {
+    /** The managed folder with this ID, else the first; undefined when there is none. */
+    managedRoot(id?: number | null): Root | undefined;
+    index: Library['index'];
+  };
+  /** Thumbnails, MusicBrainz and the Cover Art Archive (security.md §4). */
+  http: Pick<NetClient, 'json' | 'request'>;
+  /** Where a finished import's tracks go when it names a playlist. */
+  playlists: {
+    exists(id: number): boolean;
+    /** A new playlist with this name (or "name 2"…); its ID. */
+    create(name: string): number;
+    append(id: number, trackIds: number[]): void;
+  };
   settings: {
     get<Id extends SettingId>(id: Id): SettingValue<Id>;
     set(id: SettingId, value: unknown): Promise<Result<unknown>>;
@@ -73,6 +97,8 @@ export interface DownloadsDeps {
   notify: (n: EventPayload<'app.notice'>) => void;
   /** Jobs that changed: a new state, or progress. */
   publish: (jobs: DownloadJob[]) => void;
+  /** A link the import sheet asked about, resolved (and again with its thumbnail). */
+  previewed: (p: Preview) => void;
   /** The queue's pause, offline state or pacing changed. */
   publishQueue: (queue: QueueState) => void;
   /** Opens a view in the UI (Download tools, Library folders). */
@@ -95,6 +121,8 @@ export interface Downloads {
   settingChanged(id: string): void;
   /** At quit: running jobs are killed with their process trees and resume at the next launch. */
   stop(): void;
+  /** `nusic-media://thumb/<id>`: a preview card's cached thumbnail. */
+  thumb(id: string): MediaTarget | null;
 }
 
 interface Tools {
@@ -125,41 +153,63 @@ const MB = 1024 * 1024;
 
 const fail = (code: string, messageKey: string): AppError => ({ code, messageKey });
 const CANCELED = fail('CANCELED', 'error.download.canceled');
+/** The user said no in a native dialog: nothing ran, and the sheet keeps the link waiting. */
+const DECLINED: Result<never> = { ok: false, error: fail('DECLINED', 'error.import.declined') };
 const errno = (e: unknown): string | undefined => (e as NodeJS.ErrnoException | null)?.code;
 const youtube = (source: string): boolean => bucketOf(source) === 'youtube';
 
 /** What yt-dlp may leave in staging: the audio in each format it extracts to, and a thumbnail. */
 const AUDIO = new Set(['.mp3', '.m4a', '.opus', '.ogg', '.flac', '.wav']);
 const IMAGE = new Set(['.jpg', '.jpeg', '.png', '.webp']);
+/** A chapter's file: `<id>.<section number, 3 digits>.<ext>` (ytdlp-runner.md §1). */
+const CHAPTER_FILE = /\.(\d{3})\.[a-z0-9]+$/i;
 
 /**
- * The one audio file and the thumbnail yt-dlp left in staging. Its own printed paths are never
- * used (phase-2 §2.4 step 1); the tag writer checks the audio's first bytes before ffmpeg reads
- * it, and the tasks window the thumbnail's.
+ * The audio files and the thumbnail yt-dlp left in staging. Its own printed paths are never used
+ * (phase-2 §2.4 step 1); the tag writer checks the audio's first bytes before ffmpeg reads it,
+ * and the tasks window the thumbnail's.
  */
-async function staged(staging: string): Promise<{ audio: string | null; thumb: string | null }> {
+async function staged(staging: string): Promise<{ audio: string[]; thumb: string | null }> {
   const files = (await readdir(staging, { withFileTypes: true })).filter((e) => e.isFile());
   const of = (exts: Set<string>): string[] =>
-    files.filter((e) => exts.has(extname(e.name).toLowerCase())).map((e) => join(staging, e.name));
-  const audio = of(AUDIO);
-  return { audio: audio.length === 1 ? (audio[0] ?? null) : null, thumb: of(IMAGE)[0] ?? null };
+    files
+      .filter((e) => exts.has(extname(e.name).toLowerCase()))
+      .map((e) => join(staging, e.name))
+      .sort();
+  return { audio: of(AUDIO), thumb: of(IMAGE)[0] ?? null };
 }
 
-/** Folders and a file stem from the naming templates (naming.md §1). */
-function pathFor(info: TrackInfo, template: string): { dirs: string[]; stem: string } {
-  const t = parseTemplate(template) ?? parseTemplate(DEFAULT_ALBUM_TEMPLATE);
-  if (!t) throw new Error('the default naming template does not parse');
-  return renderTemplate(t, {
-    artist: info.artists[0] ?? null,
-    artists: info.artists.join(', '),
-    albumartist: info.albumArtists.join(', '),
-    album: info.album,
-    title: info.title,
-    track: info.track,
-    disc: info.disc,
-    year: info.year,
-    genre: info.genres[0] ?? null,
-  });
+/**
+ * The link yt-dlp should get for a playlist entry. Internet Archive entries link the raw file,
+ * which yt-dlp would read as a bare download without the item's tags; the item page for that
+ * file is what single links use too (ADR-132).
+ */
+function entryUrl(e: Entry, source: Source): string | null {
+  if (source === 'internet-archive' && e.id.includes('/'))
+    return `https://archive.org/details/${e.id.split('/').map(encodeURIComponent).join('/')}`;
+  return e.url ?? e.webpage_url ?? null;
+}
+
+/** One file to tag and file: the whole download, or one of its chapters. */
+interface Piece {
+  audio: string;
+  info: TrackInfo;
+  sourceId: string;
+  durationS: number | null;
+}
+
+/** A chapter's tags (§2.4 step 1): its title, numbered, on an album named after the video. */
+function chapterInfo(base: TrackInfo, c: Chapter, n: number, total: number): TrackInfo {
+  return {
+    ...base,
+    title: tagText(c.title ?? '') || `${base.title} ${String(n)}`,
+    album: base.album ?? base.title,
+    albumArtists: base.albumArtists.length > 0 ? base.albumArtists : base.artists.slice(0, 1),
+    track: n,
+    trackTotal: total,
+    disc: null,
+    discTotal: null,
+  };
 }
 
 export function createDownloads(deps: DownloadsDeps): Downloads {
@@ -169,6 +219,16 @@ export function createDownloads(deps: DownloadsDeps): Downloads {
   const spacing = deps.spacing ?? SPACING;
   const store = new JobStore(sqlite);
   store.recover();
+  const thumbs = createThumbs(deps.http, join(userData, 'cache', 'thumbs'));
+  // Covers are kept for good (services.md); MusicBrainz is spaced a second apart.
+  const musicbrainz = createMusicBrainz({
+    http: deps.http,
+    cacheDir: join(userData, 'cache', 'caa'),
+  });
+  /** "Other (experimental)" links the user confirmed in this session (ADR-131). */
+  const tried = new Set<string>();
+  /** Lookups in flight, stopped at quit. */
+  const looking = new Set<AbortController>();
   // Staging is cleaned at launch (security.md §8); recovered jobs start with fresh folders.
   const cleaned = rm(stagingRoot, { recursive: true, force: true }).catch(() => undefined);
   const budget = new RateBudget({ hourly: () => settings.get('downloads.hourlyLimit'), spacing });
@@ -196,6 +256,7 @@ export function createDownloads(deps: DownloadsDeps): Downloads {
     .all(Date.now() - HOUR) as { at: number; host: string }[];
   const perBucket = new Map<string, number[]>();
   for (const r of runs) {
+    if (r.host === SPONSORBLOCK_HOST) continue; // a run's SponsorBlock row, not a site's
     const b = bucketOf(sourceOf(r.host));
     perBucket.set(b, [...(perBucket.get(b) ?? []), r.at]);
   }
@@ -311,24 +372,171 @@ export function createDownloads(deps: DownloadsDeps): Downloads {
     });
   }
 
-  /** The checks before a link joins the queue. Declining the notice is not an error. */
-  async function start(raw: string): Promise<Result<void>> {
-    const allowLocal = settings.get('network.allowLocalSources');
-    const screened = screenUrl(raw, allowLocal);
+  const allowLocal = (): boolean => settings.get('network.allowLocalSources');
+  const dnsScreen = (raw: string): ReturnType<typeof screenImportUrl> =>
+    screenImportUrl(raw, {
+      allowLocal: allowLocal(),
+      offline: settings.get('network.offline'),
+      ...(deps.lookup ? { lookup: deps.lookup } : {}),
+    });
+  /** Already in the library: the item, or its first chapter. */
+  const known = (kind: string, id: string): boolean =>
+    q.known.get(kind, id) !== undefined || q.known.get(kind, `${id}#1`) !== undefined;
+
+  /**
+   * "Other (experimental)": a site that isn't a known extractor is confirmed per link in a native
+   * dialog, once a session (security.md §4, §7; ADR-131).
+   */
+  async function tryOther(s: ScreenedUrl): Promise<boolean> {
+    if (s.source !== 'other' || tried.has(s.href)) return true;
+    const yes = await deps.ask({
+      message: t('import.other.title'),
+      detail: t('import.other.detail', { host: s.host, url: s.href }),
+      yes: t('import.other.yes'),
+    });
+    if (yes) tried.add(s.href);
+    return yes;
+  }
+
+  /**
+   * Resolves a link for its preview card (phase-2 §2.5). A link from outside or dropped on the
+   * window is only shown until the user confirms it here in a native dialog (ADR-107, ADR-131);
+   * then the same checks as a download, one token from the site's budget and one yt-dlp run.
+   */
+  async function lookUp(raw: string, dropped: boolean): Promise<Result<void>> {
+    const link = raw.trim();
+    const screened = screenUrl(link, allowLocal());
     if (!screened.ok) return screened;
-    const { source } = screened.value;
-    // "Other (experimental)" sites need a per-URL confirmation, which arrives with 2.5 (ADR-105).
-    if (source === 'other') return err('IMPORT_URL_UNSUPPORTED', 'error.importUrl.unsupported');
+    const { href, host, source } = screened.value;
     if (settings.get('network.offline')) return err('NET_OFFLINE', 'error.net.offline');
-    if (deps.outside.has(raw)) {
+    if (dropped || deps.outside.has(link)) {
+      const sure = await deps.ask({
+        message: t('import.outside.title'),
+        detail: t('import.outside.detail', { url: href }),
+        yes: t('import.outside.yes'),
+      });
+      if (!sure) return DECLINED;
+      deps.outside.delete(link);
+    }
+    if (!(await tryOther(screened.value))) return DECLINED;
+    const tools = await findTools(youtube(source), true);
+    if (!tools.ok) return tools;
+    const checked = await dnsScreen(link);
+    if (!checked.ok) return checked;
+
+    const abort = new AbortController();
+    looking.add(abort);
+    const dir = join(stagingRoot, `lookup-${ulid()}`);
+    try {
+      const bucket = bucketOf(source);
+      while (!budget.take(bucket)) {
+        await new Promise((r) => setTimeout(r, budget.tokenWait(bucket)));
+        if (abort.signal.aborted) return err('CANCELED', 'error.download.canceled');
+      }
+      deps.record({
+        at: Date.now(),
+        host,
+        purpose: 'yt-dlp',
+        bytesOut: 0,
+        bytesIn: 0,
+        status: null,
+      });
+      await cleaned;
+      await mkdir(dir, { recursive: true });
+      const r = await resolveUrl(
+        tools.value.ytdlp,
+        resolveArgs({ deno: tools.value.deno, cacheDir: join(userData, 'cache', 'yt-dlp') }, href),
+        { cwd: dir, env: toolEnv({ userData, tmpDir: dir, toolDirs: [] }), signal: abort.signal },
+        timeouts,
+      );
+      if (!r.ok) return r;
+      if (isLive(r.value)) return err('LIVE', 'error.download.live');
+      const preview = previewOf(link, screened.value, r.value);
+      if (stopped) return ok(undefined);
+      deps.previewed(preview);
+      // The card shows now; its thumbnail follows if the site has one.
+      const art = r.value.thumbnail ?? r.value.thumbnails?.at(-1)?.url;
+      if (art)
+        void thumbs.cache(art).then((thumb) => {
+          if (thumb && !stopped) deps.previewed({ ...preview, thumb });
+        });
+      return ok(undefined);
+    } finally {
+      looking.delete(abort);
+      await rm(dir, { recursive: true, force: true }).catch(() => undefined);
+    }
+  }
+
+  /** The preview card for a resolved link; a playlist lists the entries Download may queue. */
+  function previewOf(link: string, s: ScreenedUrl, r: Resolved): Preview {
+    const playlist = isPlaylist(r);
+    const entries: PreviewEntry[] = [];
+    let skipped = 0;
+    for (const e of playlist ? (r.entries ?? []) : []) {
+      const url = entryUrl(e, s.source);
+      const es = url === null ? null : screenUrl(url, allowLocal());
+      // An entry on another unknown site would need its own confirmation: it is left out.
+      if (!es?.ok || (es.value.source === 'other' && es.value.host !== s.host)) {
+        skipped++;
+        continue;
+      }
+      entries.push({
+        url: es.value.href,
+        title: tagText(e.track ?? e.title ?? e.id) || e.id,
+        durationS: e.duration ?? null,
+        inLibrary: known(bucketOf(es.value.source), e.id),
+      });
+    }
+    return {
+      link,
+      url: s.href,
+      source: s.source,
+      experimental: s.source === 'other',
+      title: tagText(r.title ?? r.id) || r.id,
+      uploader: r.uploader ?? r.channel ?? null,
+      durationS: r.duration ?? null,
+      thumb: null,
+      tags: playlist ? null : trackInfo(r),
+      inLibrary: !playlist && known(bucketOf(s.source), r.id),
+      chapters: playlist ? 0 : (r.chapters?.length ?? 0),
+      entries,
+      count: playlist ? (r.playlist_count ?? entries.length + skipped) : null,
+      skipped,
+    };
+  }
+
+  /**
+   * The checks before a link, or the playlist entries chosen from its preview, join the queue
+   * with the import's options (phase-2 §2.5). Declining a dialog is not an error.
+   */
+  async function start(
+    raw: string,
+    entries: string[] | undefined,
+    chosen: ChosenOptions = {},
+  ): Promise<Result<void>> {
+    const link = raw.trim();
+    const screened = screenUrl(link, allowLocal());
+    if (!screened.ok) return screened;
+    if (settings.get('network.offline')) return err('NET_OFFLINE', 'error.net.offline');
+    if (deps.outside.has(link)) {
       const sure = await deps.ask({
         message: t('download.outside.title'),
         detail: t('download.outside.detail', { url: screened.value.href }),
         yes: t('download.outside.yes'),
       });
       if (!sure) return ok(undefined);
-      deps.outside.delete(raw);
+      deps.outside.delete(link);
     }
+    if (!(await tryOther(screened.value))) return ok(undefined);
+    // A playlist's entries on its own site or a known one; anything else was left out of the
+    // preview and is left out here too.
+    const items: ScreenedUrl[] = [];
+    for (const e of entries ?? [link]) {
+      const es = screenUrl(e, allowLocal());
+      if (es.ok && (es.value.source !== 'other' || es.value.host === screened.value.host))
+        items.push(es.value);
+    }
+    if (items.length === 0) return err('IMPORT_URL_INVALID', 'error.importUrl.invalid');
     if (!settings.get('downloads.noticeAccepted')) {
       const agreed = await deps.ask({
         message: t('download.notice.title'),
@@ -338,31 +546,63 @@ export function createDownloads(deps: DownloadsDeps): Downloads {
       if (!agreed) return ok(undefined);
       await settings.set('downloads.noticeAccepted', true);
     }
-    const tools = await findTools(youtube(source), true);
+    const tools = await findTools(
+      items.some((i) => youtube(i.source)),
+      true,
+    );
     if (!tools.ok) return tools;
-    if (!deps.library.managedRoot()) {
+    const rootId = chosen.rootId ?? settings.get('downloads.destination');
+    if (!deps.library.managedRoot(rootId)) {
       deps.nav('folders');
       return err('NO_MANAGED_FOLDER', 'error.download.noManagedFolder');
     }
-    // Resolving the name is the first network I/O, after every confirmation (security.md §4).
-    const checked = await screenImportUrl(raw, {
-      allowLocal,
-      offline: settings.get('network.offline'),
-      ...(deps.lookup ? { lookup: deps.lookup } : {}),
-    });
-    if (!checked.ok) return checked;
-    // The same link twice at once would download twice: the duplicate guard looks at the library.
-    if (q.pending.get(checked.value.href)) return err('DOWNLOAD_PENDING', 'error.download.pending');
-    // The format is fixed now: changing the setting later doesn't change queued jobs (ADR-121).
+    // Resolving names is the first network I/O, after every confirmation (security.md §4): once
+    // per host, and a host that resolves locally takes its entries with it.
+    const hosts = new Map<string, Awaited<ReturnType<typeof dnsScreen>>>();
+    const queued: ScreenedUrl[] = [];
+    for (const i of items) {
+      const checked = hosts.get(i.host) ?? (await dnsScreen(i.href));
+      hosts.set(i.host, checked);
+      if (!checked.ok) {
+        if (entries === undefined) return checked;
+        continue;
+      }
+      // The same link twice at once would download twice: the duplicate guard looks at the library.
+      if (!q.pending.get(i.href)) queued.push(i);
+    }
+    if (queued.length === 0) {
+      const refused = [...hosts.values()].find((h) => !h.ok);
+      return refused ?? err('DOWNLOAD_PENDING', 'error.download.pending');
+    }
+    const asked = chosen.playlist ?? null;
+    const playlistId =
+      asked === null
+        ? null
+        : 'id' in asked
+          ? deps.playlists.exists(asked.id)
+            ? asked.id
+            : null
+          : deps.playlists.create(asked.name);
+    // Every choice is fixed now: changing a setting later doesn't change queued jobs (ADR-121).
+    const choices: JobChoices = {
+      rootId,
+      template: chosen.template ?? null,
+      splitChapters: chosen.splitChapters ?? settings.get('downloads.splitChapters'),
+      musicbrainz: chosen.musicbrainz ?? settings.get('downloads.musicbrainz'),
+      sponsorblock: chosen.sponsorblock ?? settings.get('downloads.sponsorblock'),
+      playlistId,
+      group: entries === undefined ? null : screened.value.href,
+    };
     emit(
-      store.add([
-        {
-          url: checked.value.href,
-          source,
-          format: settings.get('downloads.format'),
-          mp3Quality: settings.get('downloads.mp3Quality'),
-        },
-      ]),
+      store.add(
+        queued.map((i) => ({
+          url: i.href,
+          source: i.source,
+          format: chosen.format ?? settings.get('downloads.format'),
+          mp3Quality: chosen.mp3Quality ?? settings.get('downloads.mp3Quality'),
+          choices,
+        })),
+      ),
     );
     scheduler.pump();
     return ok(undefined);
@@ -401,6 +641,7 @@ export function createDownloads(deps: DownloadsDeps): Downloads {
     job: JobRecord,
     r: Resolved,
     meta: TrackInfo,
+    sourceId: string,
   ): {
     status: 'skipped_duplicate' | 'needs_review';
     error: AppError;
@@ -409,13 +650,13 @@ export function createDownloads(deps: DownloadsDeps): Downloads {
     // "Download anyway" answered every question below.
     if (job.confirmed) return null;
     const kind = bucketOf(job.source); // YouTube Music items are YouTube videos: one ID space
-    if (q.excluded.get(kind, r.id))
+    if (q.excluded.get(kind, sourceId))
       return {
         status: 'skipped_duplicate',
         error: fail('EXCLUDED', 'error.download.excluded'),
         trackId: null,
       };
-    const known = q.known.get(kind, r.id) as { track_id: number } | undefined;
+    const known = q.known.get(kind, sourceId) as { track_id: number } | undefined;
     if (known)
       return {
         status: 'skipped_duplicate',
@@ -446,14 +687,14 @@ export function createDownloads(deps: DownloadsDeps): Downloads {
   }
 
   /**
-   * The cover from the thumbnail yt-dlp wrote, squared by the tasks window (§2.4 step 4). Any
-   * failure means no cover, never a failed download.
+   * A cover squared by the tasks window (§2.4 step 4): the thumbnail yt-dlp wrote, or the Cover
+   * Art Archive's front. Any failure means no cover, never a failed download.
    */
-  async function coverFrom(thumb: string | null): Promise<Picture | null> {
+  async function coverFrom(thumb: string | Uint8Array | null): Promise<Picture | null> {
     if (!thumb) return null;
     try {
-      if ((await stat(thumb)).size > COVER_MAX_BYTES) return null;
-      const bytes = await readFile(thumb);
+      if (typeof thumb === 'string' && (await stat(thumb)).size > COVER_MAX_BYTES) return null;
+      const bytes = typeof thumb === 'string' ? await readFile(thumb) : thumb;
       if (!imageMime(bytes)) return null;
       const r = await deps.squareArt(bytes);
       if (r.ok) return { data: r.bytes, mime: 'image/jpeg', width: r.side, height: r.side };
@@ -470,8 +711,8 @@ export function createDownloads(deps: DownloadsDeps): Downloads {
     artists: info.artists,
     album: info.album,
     albumArtists: info.albumArtists,
-    track: info.track ? { no: info.track, total: null } : null,
-    disc: info.disc ? { no: info.disc, total: null } : null,
+    track: info.track ? { no: info.track, total: info.trackTotal } : null,
+    disc: info.disc ? { no: info.disc, total: info.discTotal } : null,
     year: info.year,
     genres: info.genres,
     cover,
@@ -576,7 +817,7 @@ export function createDownloads(deps: DownloadsDeps): Downloads {
         end(tools.error);
         return;
       }
-      const root = deps.library.managedRoot();
+      const root = deps.library.managedRoot(job.choices.rootId);
       if (!root) {
         end(fail('NO_MANAGED_FOLDER', 'error.download.noManagedFolder'));
         return;
@@ -611,7 +852,17 @@ export function createDownloads(deps: DownloadsDeps): Downloads {
       }
       const meta = trackInfo(resolved.value);
       const named = { title: meta.title || null, artist: meta.artists.join(', ') || null };
-      const asked = guard(job, resolved.value, meta);
+      // Split only what has chapters to split by (§2.4 step 1); each gets `<id>#<n>` as its ID.
+      const chapters =
+        job.choices.splitChapters && (resolved.value.chapters?.length ?? 0) > 1
+          ? (resolved.value.chapters ?? [])
+          : null;
+      const asked = guard(
+        job,
+        resolved.value,
+        meta,
+        chapters ? `${resolved.value.id}#1` : resolved.value.id,
+      );
       if (asked) {
         end(asked.error, { ...named, status: asked.status, trackId: asked.trackId });
         return;
@@ -626,12 +877,25 @@ export function createDownloads(deps: DownloadsDeps): Downloads {
       save({ ...named, status: 'downloading', stage: 'downloading' });
 
       await nextRun();
+      // SponsorBlock knows YouTube videos only; yt-dlp asks it, so the row is written here.
+      const sponsorblock = job.choices.sponsorblock && youtube(job.source);
+      if (sponsorblock)
+        deps.record({
+          at: Date.now(),
+          host: SPONSORBLOCK_HOST,
+          purpose: 'yt-dlp',
+          bytesOut: 0,
+          bytesIn: 0,
+          status: null,
+        });
       const args = downloadArgs(
         // A larger item the user confirmed may take what the disk can spare (ADR-113).
         {
           ...o,
           format: job.format,
           mp3Quality: job.mp3Quality,
+          sponsorblock,
+          splitChapters: chapters !== null,
           ...(job.confirmed ? { maxFilesize: Math.max(MAX_FILESIZE, Math.floor(free / 2)) } : {}),
         },
         url,
@@ -663,66 +927,132 @@ export function createDownloads(deps: DownloadsDeps): Downloads {
 
       save({ ...idle, status: 'tagging', stage: 'tagging' });
       const files = await staged(staging);
-      const audio = files.audio;
-      if (!audio) {
-        end(fail('NOTHING_DOWNLOADED', 'error.download.nothing'));
-        return;
+      const base = trackInfo(done.value);
+      let pieces: Piece[];
+      if (chapters) {
+        // yt-dlp keeps the unsplit file beside the chapters; it is discarded with staging.
+        const parts = files.audio.filter((f) => CHAPTER_FILE.test(f));
+        if (parts.length !== chapters.length) {
+          end(fail('NOTHING_DOWNLOADED', 'error.download.nothing'));
+          return;
+        }
+        pieces = parts.map((audio, i) => {
+          const c = chapters[i] ?? { start_time: 0, end_time: 0, title: null };
+          return {
+            audio,
+            info: chapterInfo(base, c, i + 1, parts.length),
+            sourceId: `${done.value.id}#${String(i + 1)}`,
+            durationS: c.end_time - c.start_time,
+          };
+        });
+      } else {
+        const [audio] = files.audio;
+        if (!audio || files.audio.length !== 1) {
+          end(fail('NOTHING_DOWNLOADED', 'error.download.nothing'));
+          return;
+        }
+        pieces = [
+          {
+            audio,
+            info: base,
+            sourceId: done.value.id,
+            durationS: resolved.value.duration ?? done.value.duration ?? null,
+          },
+        ];
       }
-      const info = trackInfo(done.value);
       // Loudness analysis (§2.4 step 5) is 4.2's analyzer, which takes every track with no
       // measured loudness, newest first (ADR-124). Nothing to queue before it exists.
-      if (taggable(audio)) {
-        const cover = await coverFrom(files.thumb);
-        const media = (resolved.value.duration ?? done.value.duration ?? 3600) * 1000;
-        const tag = await deps.tagWriter.write(audio, tagsFor(info, done.value, url, cover), {
-          within: staging,
-          id3v2Version: settings.get('tags.id3v2Version'),
-          signal,
-          // Like a post-processor (ytdlp-runner.md §3): a large file takes a while to copy.
-          timeoutMs: Math.max(timeouts.ppMinMs, 1.5 * media),
-          onLog: keep,
-        });
+      let thumbCover: Promise<Picture | null> | undefined;
+      for (const piece of pieces) {
+        // MusicBrainz, when this import asked for it (§2.4 step 3): a video's chapters, or a
+        // playlist's tracks, stay on one release.
+        const found = job.choices.musicbrainz
+          ? await musicbrainz.enrich(piece.info, piece.durationS, chapters ? id : job.choices.group)
+          : null;
+        if (found) piece.info = found.info;
+        if (!taggable(piece.audio)) {
+          log.warn('a download in a format with no tag writer is filed untagged');
+          continue;
+        }
+        const front = found?.releaseId ? await musicbrainz.cover(found.releaseId) : null;
+        const cover =
+          (front && (await coverFrom(front))) ?? (await (thumbCover ??= coverFrom(files.thumb)));
+        const media = (piece.durationS ?? 3600) * 1000;
+        const tag = await deps.tagWriter.write(
+          piece.audio,
+          tagsFor(piece.info, done.value, url, cover),
+          {
+            within: staging,
+            id3v2Version: settings.get('tags.id3v2Version'),
+            signal,
+            // Like a post-processor (ytdlp-runner.md §3): a large file takes a while to copy.
+            timeoutMs: Math.max(timeouts.ppMinMs, 1.5 * media),
+            onLog: keep,
+          },
+        );
         if (!tag.ok) {
           end(tag.error);
           return;
         }
-      } else log.warn('a download in a format with no tag writer is filed untagged');
+      }
       if (signal.aborted) {
         end(CANCELED);
         return;
       }
 
-      // From here on the file goes into the library; a cancel no longer applies.
-      const artist = info.artists.join(', ');
-      save({ status: 'filing', stage: 'filing', title: info.title, artist: artist || null });
-      const where = pathFor(
-        info,
-        settings.get(info.album ? 'library.namingTemplate' : 'library.singlesTemplate'),
-      );
-      const ext = extname(audio).slice(1).toLowerCase();
-      const into = await fileInto(root.path, where.dirs, where.stem, ext, audio);
-      if (!into.ok) {
-        end(into.error);
-        return;
+      // From here on the files go into the library; a cancel no longer applies.
+      const first = pieces[0]?.info ?? base;
+      const artist = first.artists.join(', ');
+      save({
+        status: 'filing',
+        stage: 'filing',
+        title: chapters ? first.album : first.title,
+        artist: artist || null,
+      });
+      const filedAs: { rootId: number; rel: string; piece: Piece }[] = [];
+      for (const piece of pieces) {
+        const template =
+          job.choices.template ??
+          templateFor(
+            piece.info,
+            settings.get('library.namingTemplate'),
+            settings.get('library.singlesTemplate'),
+          );
+        const where = pathFor(piece.info, template);
+        const ext = extname(piece.audio).slice(1).toLowerCase();
+        const into = await fileInto(root.path, where.dirs, where.stem, ext, piece.audio);
+        if (!into.ok) {
+          end(into.error);
+          return;
+        }
+        filed = true;
+        filedAs.push({ rootId: root.id, rel: into.value.rel, piece });
       }
-      filed = true;
 
       save({ status: 'indexing', stage: 'indexing' });
-      const trackId = await deps.library.index(root.id, into.value.rel);
-      if (trackId === null) {
-        end(fail('INDEX_FAILED', 'error.download.index'));
-        return;
+      const trackIds: number[] = [];
+      for (const f of filedAs) {
+        const trackId = await deps.library.index(f.rootId, f.rel);
+        if (trackId === null) {
+          end(fail('INDEX_FAILED', 'error.download.index'));
+          return;
+        }
+        trackIds.push(trackId);
+        q.source.run(
+          trackId,
+          bucketOf(job.source),
+          f.piece.sourceId,
+          done.value.webpage_url ?? url,
+          tools.value.version,
+          Date.now(),
+        );
       }
-      q.source.run(
-        trackId,
-        bucketOf(job.source),
-        done.value.id,
-        done.value.webpage_url ?? url,
-        tools.value.version,
-        Date.now(),
-      );
-      save({ status: 'done', trackId, error: null });
-      log.info('downloaded and filed a track', job.source);
+      // ponytail: tracks join the playlist in the order their downloads finish, which can differ
+      // from the playlist's with two at once; keep the entry index with the job if that matters.
+      if (job.choices.playlistId !== null && deps.playlists.exists(job.choices.playlistId))
+        deps.playlists.append(job.choices.playlistId, trackIds);
+      save({ status: 'done', trackId: trackIds[0] ?? null, error: null });
+      log.info('downloaded and filed', pieces.length, 'track(s)', job.source);
     } catch (e) {
       // An abort while waiting for a token rejects with its reason.
       if (signal.aborted && !filed) {
@@ -757,9 +1087,16 @@ export function createDownloads(deps: DownloadsDeps): Downloads {
 
   // One start at a time: the confirmations are dialogs, and the notice is asked once.
   let starting: Promise<unknown> = Promise.resolve();
-  onMainCommand('downloads.start', ({ url }) => {
-    const next = starting.then(() => start(url));
+  onMainCommand('downloads.start', ({ url, entries, options }) => {
+    const next = starting.then(() => start(url, entries, options));
     starting = next.catch(() => undefined);
+    return next;
+  });
+  // One lookup at a time too: each may ask, and each is a yt-dlp run against a site.
+  let lookups: Promise<unknown> = Promise.resolve();
+  onMainCommand('import.lookUp', ({ url, dropped }) => {
+    const next = lookups.then(() => lookUp(url, dropped === true));
+    lookups = next.catch(() => undefined);
     return next;
   });
   onMainCommand('downloads.cancel', ({ id }) => {
@@ -825,6 +1162,8 @@ export function createDownloads(deps: DownloadsDeps): Downloads {
     stop() {
       stopped = true;
       scheduler.stop(QUIT);
+      for (const a of looking) a.abort();
     },
+    thumb: (id) => thumbs.resolve(id),
   };
 }

@@ -18,6 +18,7 @@ const NOISE = new Set([
   'audio',
   'audio only',
   'full audio',
+  'full album',
   'lyrics',
   'lyric',
   'lyric video',

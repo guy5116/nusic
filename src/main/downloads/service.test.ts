@@ -17,11 +17,12 @@ import { parseFile } from 'music-metadata';
 import { describe, expect, it, vi } from 'vitest';
 import { fakeTree, testFfmpegDir } from '../../../tests/fixtures/fake-tools/install';
 import type { DownloadJob, JobStatus, QueueState } from '../../shared/downloads';
+import type { ChosenOptions, Preview } from '../../shared/import';
 import { err, ok } from '../../shared/result';
 import type { ToolsStatus } from '../../shared/tools';
 import { dispatch } from '../commands/dispatcher';
 import { openDatabase } from '../db/database';
-import type { NetLogRow } from '../net/client';
+import { createNetClient, type NetLogRow, type Transport } from '../net/client';
 import type { ToolBinary } from '../tools/discover';
 import { defaultSettings } from '../../shared/settings';
 import { createFfmpegTagWriter } from '../tags/ffmpeg-tag-writer';
@@ -49,6 +50,8 @@ function setup(
     hourly?: number;
     /** The tasks window's crop fails: it can't start, or it answers `timeout`. */
     art?: 'reject' | 'timeout';
+    /** The HTTP client's transport; by default every request fails. */
+    transport?: Transport;
   } = {},
 ) {
   const dir = o.dir ?? mkdtempSync(join(tmpdir(), 'nusic-downloads-'));
@@ -99,6 +102,14 @@ function setup(
   const art: number[] = [];
   const outside = new Set<string>();
   const changed: ((id: string) => void)[] = [];
+  const requests: string[] = [];
+  const previews: Preview[] = [];
+  /** Playlists created for imports, and the tracks appended to each (the next ID is 7). */
+  const lists: { name: string; tracks: number[] }[] = [];
+  const transport: Transport = (req) => {
+    requests.push(req.url);
+    return o.transport ? o.transport(req) : Promise.reject(new Error('no network in tests'));
+  };
   const set = (id: string, value: unknown) => {
     settings.set(id, value);
     for (const f of changed) f(id);
@@ -128,6 +139,13 @@ function setup(
           tools: [{ binaries: [{ binary: 'yt-dlp', found: { version: '2026.12.12' } }] }],
         } as unknown as ToolsStatus),
     },
+    http: createNetClient({ transport, isOffline: () => false, sleep: () => Promise.resolve() }),
+    playlists: {
+      exists: (id) => lists[id - 7] !== undefined,
+      create: (name) => lists.push({ name, tracks: [] }) + 6,
+      append: (id, tracks) => lists[id - 7]?.tracks.push(...tracks),
+    },
+    previewed: (p) => previews.push(p),
     library: {
       managedRoot: () => (o.managed === false ? undefined : { id: 1, path: root, mode: 'managed' }),
       index: (rootId: number, rel: string) =>
@@ -167,7 +185,14 @@ function setup(
   changed.push((id) => {
     service.settingChanged(id);
   });
-  const start = (url: string) => dispatch('downloads.start', { url }, 'menu');
+  const start = (url: string, options?: ChosenOptions, entries?: string[]) =>
+    dispatch(
+      'downloads.start',
+      { url, ...(options ? { options } : {}), ...(entries ? { entries } : {}) },
+      'menu',
+    );
+  const lookUp = (url: string, dropped?: boolean) =>
+    dispatch('import.lookUp', { url, ...(dropped ? { dropped } : {}) }, 'menu');
   const jobs = (): DownloadJob[] => service.list().jobs;
   const only = (): DownloadJob => {
     const all = jobs();
@@ -201,7 +226,11 @@ function setup(
     views,
     art,
     outside,
+    requests,
+    previews,
+    lists,
     start,
+    lookUp,
     jobs,
     only,
     settle,
@@ -620,5 +649,240 @@ describe.skipIf(!ffmpegDir)('downloads service', () => {
       ok: false,
       error: { code: 'DOWNLOAD_NOT_MOVABLE' },
     });
+  });
+});
+
+// The import sheet's side in main (phase-2 §2.5): look-ups for preview cards, playlists, options.
+describe.skipIf(!ffmpegDir)('imports', () => {
+  const runs = (userData: string): string[] => {
+    const file = join(userData, 'toolhome', 'fake-yt-dlp.log');
+    return existsSync(file) ? readFileSync(file, 'utf8').trim().split('\n') : [];
+  };
+  const MB_SEARCH = readFileSync(
+    join(import.meta.dirname, '../../../tests/fixtures/musicbrainz/recording-maple-leaf-rag.json'),
+  );
+
+  it('looks a playlist up into a preview, with entries already in the library marked', async () => {
+    const s = setup();
+    expect(await s.lookUp(link('ia-chopin'))).toEqual({ ok: true, value: {} });
+    const [first] = s.previews;
+    expect(first).toMatchObject({
+      link: link('ia-chopin'),
+      url: link('ia-chopin'),
+      source: 'internet-archive',
+      experimental: false,
+      title: 'Musopen - The Complete Chopin Collection',
+      uploader: 'aaron@musopen.org',
+      tags: null,
+      count: 104,
+      skipped: 0,
+      thumb: null,
+    });
+    expect(first?.entries).toHaveLength(104);
+    // Internet Archive entries link the item page for their file, as single links do (ADR-132).
+    const prelude = first?.entries.find((e) => e.title === 'Prelude Op. 28 no. 14');
+    expect(prelude).toEqual({
+      url: 'https://archive.org/details/musopen-chopin/Prelude%20Op.%2028%20no.%2014.mp3',
+      title: 'Prelude Op. 28 no. 14',
+      durationS: null,
+      inLibrary: false,
+    });
+    expect(first?.entries.some((e) => e.inLibrary)).toBe(false);
+    // One yt-dlp run, in Network Activity and against the budget; nothing else.
+    expect(s.rows.map((r) => [r.host, r.purpose])).toEqual([['archive.org', 'yt-dlp']]);
+    expect(runs(s.userData).map((l) => l.split(' ')[1])).toEqual(['resolve']);
+    expect(s.jobs()).toEqual([]);
+
+    await s.start(prelude?.url ?? '');
+    expect((await s.settle())[0]?.status).toBe('done');
+    await s.lookUp(link('ia-chopin'));
+    const again = s.previews
+      .at(-1)
+      ?.entries.filter((e) => e.inLibrary)
+      .map((e) => e.title);
+    expect(again).toEqual(['Prelude Op. 28 no. 14']);
+    expect(readdirSync(join(s.userData, 'staging'))).toEqual([]);
+  });
+
+  it('queues the entries chosen, with the options chosen, into a new playlist', async () => {
+    const s = setup();
+    s.settings.set('downloads.concurrency', 1);
+    await s.lookUp(link('ia-chopin'));
+    const entries = s.previews[0]?.entries.slice(0, 2).map((e) => e.url) ?? [];
+    await s.start(
+      link('ia-chopin'),
+      { template: '{album|artist} - {title}.{ext}', playlist: { name: 'Chopin' } },
+      [...entries, 'https://example.com/elsewhere', 'file:///etc/passwd'],
+    );
+    expect(s.jobs().map((j) => j.url)).toEqual(entries);
+    const done = await s.settle();
+    // Every entry here replays the same capture: the second is the first again.
+    expect(done.map((j) => j.status)).toEqual(['done', 'skipped_duplicate']);
+    expect(files(s.root)).toEqual(['aaron@musopen.org - Prelude Op. 28 no. 14.mp3']);
+    expect(s.lists).toEqual([{ name: 'Chopin', tracks: [done[0]?.trackId] }]);
+    expect(s.asked).toEqual([]);
+  });
+
+  it('asks natively before looking up a link from outside or dropped; no is "declined"', async () => {
+    const s = setup({ accept: false });
+    s.outside.add(IA);
+    for (const [url, dropped] of [
+      [IA, false],
+      [link('song'), true],
+    ] as const) {
+      const r = await s.lookUp(url, dropped);
+      expect(r.ok || r.error.code).toBe('DECLINED');
+    }
+    expect(s.asked).toEqual(['Look up this link?', 'Look up this link?']);
+    expect([s.previews, s.rows, runs(s.userData)]).toEqual([[], [], []]);
+
+    // Confirmed once, the link isn't asked about again when it downloads.
+    const yes = setup();
+    yes.outside.add(IA);
+    await yes.lookUp(IA);
+    await yes.start(yes.previews[0]?.url ?? '');
+    expect((await yes.settle())[0]?.status).toBe('done');
+    expect(yes.asked).toEqual(['Look up this link?']);
+  });
+
+  it('"Other (experimental)" asks once per link; streaming services are refused outright', async () => {
+    const s = setup({ accept: false });
+    const other = 'https://music.example.org/nusic-song';
+    expect((await s.lookUp(other)).ok || 'declined').toBe('declined');
+    expect(s.asked).toEqual(['Try this site?']);
+    expect(runs(s.userData)).toEqual([]);
+
+    const yes = setup();
+    await yes.lookUp(other);
+    expect(yes.previews[0]).toMatchObject({ source: 'other', experimental: true });
+    await yes.start(yes.previews[0]?.url ?? '');
+    expect((await yes.settle())[0]?.status).toBe('done');
+    expect(yes.asked).toEqual(['Try this site?']);
+
+    for (const url of [
+      'https://open.spotify.com/track/abc',
+      'https://music.apple.com/us/album/1',
+    ]) {
+      for (const r of [await yes.lookUp(url), await yes.start(url)])
+        expect(r.ok || r.error.code).toBe('IMPORT_URL_STREAMING');
+    }
+  });
+
+  it('splits a video by its chapters into numbered album tracks, each its own source', async () => {
+    const s = setup();
+    await s.lookUp(link('chapters'));
+    expect(s.previews[0]).toMatchObject({ chapters: 3, tags: { title: 'Generated Suite' } });
+    await s.start(link('chapters'), { splitChapters: true });
+    const [job] = await s.settle();
+    expect(job).toMatchObject({ status: 'done', title: 'Generated Suite' });
+    expect(files(s.root)).toEqual(
+      ['01 - Opening.mp3', '02 - Middle Part.mp3', '03 - Finale.mp3'].map((f) =>
+        join('Nusic Test Band', 'Generated Suite', f),
+      ),
+    );
+    const m = await parseFile(
+      join(s.root, 'Nusic Test Band', 'Generated Suite', '02 - Middle Part.mp3'),
+    );
+    expect([m.common.title, m.common.album, m.common.trackNumber, m.common.trackTotal]).toEqual([
+      'Middle Part',
+      'Generated Suite',
+      2,
+      3,
+    ]);
+    expect(
+      s.sqlite.prepare('SELECT source_id FROM track_sources ORDER BY source_id').pluck().all(),
+    ).toEqual(['nusicChapters#1', 'nusicChapters#2', 'nusicChapters#3']);
+    const args = runs(s.userData).filter((l) => l.split(' ')[1] === 'download');
+    expect(args.at(-1)).toContain('--split-chapters');
+
+    // The same video again is a duplicate of its first chapter.
+    await s.start(link('chapters'), { splitChapters: true });
+    expect((await s.settle()).at(-1)?.status).toBe('skipped_duplicate');
+    await s.lookUp(link('chapters'));
+    expect(s.previews.at(-1)?.inLibrary).toBe(true);
+  });
+
+  it('without the option, a video with chapters stays one file', async () => {
+    const s = setup();
+    await s.start(link('chapters'));
+    expect((await s.settle())[0]?.status).toBe('done');
+    expect(files(s.root)).toEqual([join('Nusic Test Band', 'Singles', 'Generated Suite.mp3')]);
+  });
+
+  it('asks MusicBrainz and the Cover Art Archive only when the import says so', async () => {
+    const jpeg = readFileSync(
+      join(import.meta.dirname, '../../../tests/fixtures/generated/audio/cover.jpg'),
+    );
+    const transport: Transport = (req) => {
+      const host = new URL(req.url).hostname;
+      const reply = (status: number, body: Uint8Array, headers: Record<string, string> = {}) =>
+        Promise.resolve({
+          status,
+          headers,
+          body: (async function* () {
+            await Promise.resolve();
+            yield body;
+          })(),
+        });
+      if (host === 'musicbrainz.org') return reply(200, MB_SEARCH);
+      if (host === 'coverartarchive.org')
+        return reply(307, new Uint8Array(), { location: 'https://ia800.us.archive.org/x.jpg' });
+      return reply(200, jpeg);
+    };
+    const off = setup({ transport });
+    await off.start(link('maple'));
+    expect((await off.settle())[0]?.status).toBe('done');
+    expect(off.requests).toEqual([]);
+
+    const s = setup({ transport });
+    await s.lookUp(link('maple'));
+    // The preview's thumbnail came through the client and is served as nusic-media.
+    await waitFor(() => {
+      expect(s.previews.at(-1)?.thumb).toMatch(/^nusic-media:\/\/thumb\/[0-9a-f]{64}\/jpg$/);
+    });
+    const thumb = s.previews.at(-1)?.thumb?.replace('nusic-media://thumb/', '') ?? '';
+    expect(s.service.thumb(thumb)).not.toBeNull();
+    await s.start(link('maple'), { musicbrainz: true });
+    expect((await s.settle())[0]?.status).toBe('done');
+    expect(s.requests.map((u) => new URL(u).hostname)).toEqual([
+      'i.ytimg.com',
+      'musicbrainz.org',
+      'coverartarchive.org',
+      'ia800.us.archive.org',
+    ]);
+    const [file] = files(s.root);
+    expect(file).toBe(
+      join(
+        'Scott Joplin',
+        'The Entertainer - The Very Best of Scott Joplin',
+        '03 - Maple Leaf Rag.mp3',
+      ),
+    );
+    const m = await parseFile(join(s.root, file ?? ''));
+    expect([
+      m.common.trackNumber,
+      m.common.trackTotal,
+      m.common.discNumber,
+      m.common.discTotal,
+    ]).toEqual([3, 67, 1, 1]);
+    // The Cover Art Archive's front, squared by the tasks window (here: as it came).
+    expect(m.common.picture?.[0]?.data.byteLength).toBe(jpeg.byteLength);
+  });
+
+  it('cuts SponsorBlock segments only for YouTube, and logs the contact', async () => {
+    const s = setup({ deno: true });
+    s.settings.set('downloads.sponsorblock', true);
+    const last = (): string | undefined =>
+      runs(s.userData)
+        .filter((l) => l.split(' ')[1] === 'download')
+        .at(-1);
+    await s.start(link('song'));
+    await s.settle();
+    expect(last()).toContain('--no-sponsorblock');
+    s.sqlite.exec('DELETE FROM track_sources');
+    await s.start('https://www.youtube.com/watch?v=nusic-song');
+    expect((await s.settle()).map((j) => j.status)).toEqual(['done', 'done']);
+    expect(last()).toContain('--sponsorblock-remove music_offtopic');
+    expect(s.rows.filter((r) => r.host === 'sponsor.ajay.app')).toHaveLength(1);
   });
 });

@@ -1,5 +1,6 @@
 // Command registry metadata (architecture.md §5). Handlers live in the owning process.
 import { z } from 'zod';
+import { ChosenOptionsSchema, MAX_ENTRIES, URL_MAX } from './import';
 import { ItemTargetSchema, PlaylistNameSchema } from './library';
 import { CONTEXT_MAX, ContextSourceSchema, QueueKeySchema, RepeatSchema } from './player';
 import { ToolBinarySchema, ToolInstallSchema } from './tools';
@@ -398,11 +399,27 @@ export const commandList = [
   ...playlists,
   ...tools,
   defineCommand({
-    // Screens the URL, then resolves, downloads, tags and files it (phase-2 §2.2). Pressing
-    // Download in the import sheet is the confirmation security.md §4 asks for.
+    // Screens the URL, then queues it, or the playlist entries chosen from its preview, with the
+    // import's options; any left out are the settings' (phase-2 §2.2, §2.5). Pressing Download
+    // in the import sheet is the confirmation security.md §4 asks for.
     id: 'downloads.start',
     titleKey: 'cmd.downloads.start',
-    args: z.object({ url: z.string().min(1).max(4096) }),
+    args: z.object({
+      url: z.string().min(1).max(URL_MAX),
+      entries: z.array(z.string().min(1).max(URL_MAX)).min(1).max(MAX_ENTRIES).optional(),
+      options: ChosenOptionsSchema.optional(),
+    }),
+    target: 'main',
+    when: 'always',
+    needsVisibleUi: false,
+  }),
+  defineCommand({
+    // Screens and resolves a link into a preview card (phase-2 §2.5); the result arrives as an
+    // `import.previewed` event. A link from outside (deep link, command line) or `dropped` on
+    // the window is confirmed in a native dialog first (security.md §4, §7; ADR-131).
+    id: 'import.lookUp',
+    titleKey: 'cmd.import.lookUp',
+    args: z.object({ url: z.string().min(1).max(URL_MAX), dropped: z.boolean().optional() }),
     target: 'main',
     when: 'always',
     needsVisibleUi: false,
@@ -507,7 +524,7 @@ export const commandList = [
     id: 'import.openSheet',
     titleKey: 'cmd.import.openSheet',
     // Displayed only; never resolved or fetched until the user confirms (security.md §4).
-    args: z.object({ url: z.string().max(4096).optional() }),
+    args: z.object({ url: z.string().max(URL_MAX).optional() }),
     target: 'ui',
     when: 'always',
     needsVisibleUi: true,

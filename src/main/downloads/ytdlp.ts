@@ -4,6 +4,7 @@
 // used: the pipeline enumerates the staging folder itself (phase-2 §2.4 step 1).
 import { z } from 'zod';
 import type { DownloadFormat, Mp3Quality } from '../../shared/downloads';
+import { MAX_ENTRIES } from '../../shared/import';
 
 export interface CommonOptions {
   /** Managed Deno to solve YouTube's challenges, or null for no JavaScript runtime at all. */
@@ -23,6 +24,8 @@ export interface DownloadOptions extends CommonOptions {
 
 /** yt-dlp's own size cap per download (security.md §8); past it the user is asked (ADR-113). */
 export const MAX_FILESIZE = 1024 ** 3;
+/** yt-dlp asks SponsorBlock about a YouTube video when told to cut its segments (services.md). */
+export const SPONSORBLOCK_HOST = 'sponsor.ajay.app';
 
 // `--no-js-runtimes` alone keeps yt-dlp from looking up a `deno` on PATH that no rule vetted.
 const common = (o: CommonOptions): string[] => [
@@ -152,9 +155,6 @@ const int = z.number().int().nonnegative();
  * hundred and one genres) is dropped, never the whole line, so a finished download isn't lost.
  */
 const meta = <T extends z.ZodType>(s: T) => s.nullish().catch(null);
-
-/** The most playlist entries a preview lists (security.md threat 17). */
-export const MAX_ENTRIES = 5000;
 
 /** One item of a playlist: flat (YouTube: an ID, a link, a title) or full (Internet Archive). */
 const EntrySchema = z.object({

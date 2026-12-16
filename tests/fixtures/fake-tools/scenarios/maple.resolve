@@ -1,0 +1,4 @@
+# A public-domain recording MusicBrainz knows (Scott Joplin, 1899), with a thumbnail. Edited
+# from song.
+out {"_type": "video", "id": "nusicMaple01", "title": "Scott Joplin - Maple Leaf Rag", "duration": 190.0, "channel": "Nusic Test Band", "uploader": "Nusic Test Band", "webpage_url": "https://archive.org/details/nusic-maple", "thumbnail": "https://i.ytimg.com/vi/nusicMaple01/hqdefault.jpg", "extractor": "archive.org", "_version": {"version": "2026.12.12"}}
+exit 0

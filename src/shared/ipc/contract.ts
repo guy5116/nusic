@@ -3,6 +3,7 @@
 import { z } from 'zod';
 import { ArtIdSchema, ArtResultSchema, CoverHashSchema, CoverResultSchema } from '../covers';
 import { DownloadJobSchema, LOG_KEPT, QueueStateSchema } from '../downloads';
+import { PreviewSchema } from '../import';
 import {
   AlbumDetailSchema,
   AlbumRowSchema,
@@ -346,6 +347,8 @@ export const events = {
   },
   /** The queue's pause, offline state and pacing changed. */
   'downloads.queue': { payload: QueueStateSchema, windows: ['ui'] },
+  /** A link the import sheet asked about, resolved; again once its thumbnail is cached. */
+  'import.previewed': { payload: PreviewSchema, windows: ['ui'] },
 } as const satisfies Record<string, EventDef>;
 
 export type Requests = typeof requests;

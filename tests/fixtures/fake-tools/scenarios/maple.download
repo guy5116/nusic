@@ -1,0 +1,16 @@
+# A public-domain recording MusicBrainz knows (Scott Joplin, 1899). Edited from song.
+thumb nusicMaple01.jpg
+mp3 audio nusicMaple01.mp3
+original audio nusicMaple01.opus
+err NUSIC_PP {"status": "started", "postprocessor": "ThumbnailsConvertor", "_default_template": "ThumbnailsConvertor started"}
+err NUSIC_PP {"status": "finished", "postprocessor": "ThumbnailsConvertor", "_default_template": "ThumbnailsConvertor finished"}
+# The download takes a moment after the thumbnail; without it the two pipes race (ADR-101).
+sleep 0.2
+out NUSIC_PROGRESS {"status": "downloading", "downloaded_bytes": 1024, "total_bytes": 49000, "eta": 0, "speed": 100000.0}
+out NUSIC_PROGRESS {"status": "finished", "downloaded_bytes": 49000, "total_bytes": 49000, "speed": 100000.0}
+err NUSIC_PP {"status": "started", "postprocessor": "ExtractAudio"}
+err NUSIC_PP {"status": "finished", "postprocessor": "ExtractAudio"}
+err NUSIC_PP {"status": "started", "postprocessor": "MoveFiles"}
+err NUSIC_PP {"status": "finished", "postprocessor": "MoveFiles"}
+out NUSIC_DONE {"id": "nusicMaple01", "title": "Scott Joplin - Maple Leaf Rag", "duration": 190.0, "channel": "Nusic Test Band", "uploader": "Nusic Test Band", "webpage_url": "https://archive.org/details/nusic-maple"}
+exit 0

@@ -267,6 +267,57 @@ export const settingList = [
     descriptionKey: 'set.mp3Quality.desc',
   }),
   defineSetting({
+    // The managed folder downloads are filed in; null, or one no longer managed, is the first.
+    id: 'downloads.destination',
+    schema: z.number().int().positive().nullable(),
+    default: null,
+    scope: 'library',
+    category: 'downloads',
+    labelKey: 'set.destination.label',
+    descriptionKey: 'set.destination.desc',
+  }),
+  defineSetting({
+    // One file per chapter for a video that has chapters (phase-2 §2.4 step 1).
+    id: 'downloads.splitChapters',
+    schema: z.boolean(),
+    default: false,
+    scope: 'app',
+    category: 'downloads',
+    labelKey: 'set.splitChapters.label',
+    descriptionKey: 'set.splitChapters.desc',
+  }),
+  defineSetting({
+    // MusicBrainz tags and Cover Art Archive covers: opt-in (services.md, ADR-134).
+    id: 'downloads.musicbrainz',
+    schema: z.boolean(),
+    default: false,
+    scope: 'app',
+    category: 'downloads',
+    labelKey: 'set.musicbrainz.label',
+    descriptionKey: 'set.musicbrainz.desc',
+  }),
+  defineSetting({
+    // SponsorBlock cuts non-music sections of YouTube videos; off until the user turns it on
+    // (phase-2 §2.5, ADR-135).
+    id: 'downloads.sponsorblock',
+    schema: z.boolean(),
+    default: false,
+    scope: 'app',
+    category: 'downloads',
+    labelKey: 'set.sponsorblock.label',
+    descriptionKey: 'set.sponsorblock.desc',
+  }),
+  defineSetting({
+    // A playlist link's tracks also go into a new playlist named after it.
+    id: 'downloads.addToPlaylist',
+    schema: z.boolean(),
+    default: false,
+    scope: 'app',
+    category: 'downloads',
+    labelKey: 'set.addToPlaylist.label',
+    descriptionKey: 'set.addToPlaylist.desc',
+  }),
+  defineSetting({
     // The queue is paused (a command, or a full disk). Only main sets it, through the commands.
     id: 'downloads.paused',
     schema: z.boolean(),

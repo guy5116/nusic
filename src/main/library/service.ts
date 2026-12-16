@@ -41,8 +41,8 @@ export interface Library {
   roots(): RequestOutput<'library.roots'>;
   issues(offset: number, limit: number): RequestOutput<'library.issues'>;
   diagnostics(): RequestOutput<'diagnostics.get'>['library'];
-  /** Where downloads are filed: the first managed folder, if any (phase-2 §2.2). */
-  managedRoot(): Root | undefined;
+  /** Where downloads are filed: the managed folder `id`, else the first, if any (phase-2 §2.5). */
+  managedRoot(id?: number | null): Root | undefined;
   /** Scans `rootId` for a file just filed there; its track ID, or null if it did not index. */
   index(rootId: number, rel: string): Promise<number | null>;
 }
@@ -154,7 +154,10 @@ export function createLibrary(deps: LibraryDeps): Library {
       watcher.close();
     },
     resolveTrack: (id) => roots.resolveTrack(id),
-    managedRoot: () => roots.active().find((r) => r.mode === 'managed'),
+    managedRoot(id) {
+      const managed = roots.active().filter((r) => r.mode === 'managed');
+      return managed.find((r) => r.id === id) ?? managed[0];
+    },
     async index(rootId, rel) {
       await scanner.enqueue(rootId); // incremental: only the new file is parsed
       const row = sqlite

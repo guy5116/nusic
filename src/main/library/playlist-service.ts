@@ -33,6 +33,11 @@ export interface PlaylistDeps {
 export interface Playlists {
   list(): PlaylistRow[];
   get(id: number): PlaylistDetail | null;
+  exists(id: number): boolean;
+  /** For an import (phase-2 §2.5): a new empty playlist named `name`, or "name 2"…; its ID. */
+  create(name: string): number;
+  /** For an import: finished tracks go at the end. */
+  append(id: number, trackIds: number[]): void;
 }
 
 const unknown = (): Result<never> => err('PLAYLIST_UNKNOWN', 'error.playlist.unknown');
@@ -176,5 +181,14 @@ export function createPlaylists(deps: PlaylistDeps): Playlists {
   return {
     list: () => repo.list(),
     get: (id) => repo.get(id),
+    exists: (id) => repo.name(id) !== null,
+    create(name) {
+      const id = repo.create(freshName(name));
+      deps.onChanged();
+      return id;
+    },
+    append(id, trackIds) {
+      if (repo.add(id, trackIds) > 0) deps.onChanged();
+    },
   };
 }

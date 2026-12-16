@@ -1,16 +1,9 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { MAX_ENTRIES } from '../../shared/import';
 import { helpFlags, YTDLP_FLAGS } from '../tools/ytdlp-flags';
-import {
-  downloadArgs,
-  isLive,
-  isPlaylist,
-  MAX_ENTRIES,
-  parseLine,
-  ResolveSchema,
-  resolveArgs,
-} from './ytdlp';
+import { downloadArgs, isLive, isPlaylist, parseLine, ResolveSchema, resolveArgs } from './ytdlp';
 
 const fixtures = join(import.meta.dirname, '../../../tests/fixtures');
 const scenario = (name: string): string[] =>

@@ -56,7 +56,11 @@ import { netLogWriter } from './net/net-log';
 import { createAppProtocolHandler } from './security/app-protocol';
 import { cspFor, kindForPath } from './security/csp';
 import { installNavigationGuards, installPermissionHandlers } from './security/guards';
-import { createMediaProtocolHandler, type MediaResolver } from './security/media-protocol';
+import {
+  createMediaProtocolHandler,
+  type MediaResolver,
+  type MediaTarget,
+} from './security/media-protocol';
 import { allowedOrigins, devServerUrl } from './security/origins';
 import { mediaCommand, mediaOrigin } from './player/media-session';
 import { DeckMemoSchema, Player, registerPlayerCommands } from './player/player';
@@ -121,6 +125,8 @@ const notices: EventPayload<'app.notice'>[] = [];
 /** Links that arrived by deep link or command line; a download of one asks natively first. */
 const outsideUrls = new Set<string>();
 let downloadsSetting = (_id: string): void => undefined;
+/** Preview thumbnails for `nusic-media://thumb/…` (phase-2 §2.5), once downloads exist. */
+let downloadsThumb = (_id: string): MediaTarget | null => null;
 const DEVICE_KEY = 'default'; // the engine reports real output devices from 4.3
 
 if (!app.requestSingleInstanceLock()) {
@@ -372,6 +378,8 @@ async function start(): Promise<void> {
     sqlite,
     tools,
     library: lib,
+    http,
+    playlists,
     settings,
     ask: confirm,
     record: recordNet,
@@ -382,12 +390,16 @@ async function start(): Promise<void> {
     publish: (jobs) => {
       emit('downloads.changed', { jobs });
     },
+    previewed: (p) => {
+      emit('import.previewed', p);
+    },
     publishQueue: (queue) => {
       emit('downloads.queue', queue);
     },
     nav: (view) => void dispatch('nav.go', { view }, 'menu'),
     ...testSpacing(),
   });
+  downloadsThumb = (id) => downloads.thumb(id);
   downloadsSetting = (id) => {
     downloads.settingChanged(id);
   };
@@ -668,6 +680,7 @@ function mediaResolver(): MediaResolver {
   return (kind, id) => {
     if (kind === 'track') return tracks(kind, id);
     if (kind === 'art') return library?.resolveArt(id) ?? null;
+    if (kind === 'thumb') return downloadsThumb(id);
     return null;
   };
 }

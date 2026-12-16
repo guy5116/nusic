@@ -17,7 +17,8 @@
       "quit": "Quit"
     },
     "import": {
-      "openSheet": "Import…"
+      "openSheet": "Import…",
+      "lookUp": "Look up a link to import"
     },
     "nav": {
       "go": "Go to view",
@@ -76,7 +77,7 @@
       "clearPath": "Stop using a chosen tool program"
     },
     "downloads": {
-      "start": "Download a link",
+      "start": "Download a link or a playlist",
       "cancel": "Cancel a download",
       "retry": "Retry a download",
       "retryFailed": "Retry all failed downloads",
@@ -185,6 +186,26 @@
     "downloadsPaused": {
       "label": "Downloads paused",
       "desc": "Nothing starts until downloads are resumed."
+    },
+    "destination": {
+      "label": "Download into",
+      "desc": "The managed folder new downloads are filed in."
+    },
+    "splitChapters": {
+      "label": "Split by chapters",
+      "desc": "A video with chapters, such as a full album, becomes one track per chapter."
+    },
+    "musicbrainz": {
+      "label": "Look up tags on MusicBrainz",
+      "desc": "Asks musicbrainz.org for the song’s title, artists, album and track numbers, and the Cover Art Archive for its cover. Sends the title, artist and length."
+    },
+    "sponsorblock": {
+      "label": "Cut non-music sections (SponsorBlock)",
+      "desc": "Removes talk and other non-music parts of YouTube videos that SponsorBlock users have marked. Asks sponsor.ajay.app, sending the start of a hash of the video’s ID."
+    },
+    "addToPlaylist": {
+      "label": "Make a playlist for each playlist link",
+      "desc": "The tracks of an imported playlist also go into a new playlist named after it."
     }
   },
   "titlebar": {
@@ -209,6 +230,16 @@
       "320": "MP3 320 kbps",
       "original": "Original",
       "hint": "MP3 plays everywhere. Converting YouTube’s Opus or AAC to MP3 loses a little quality and takes more space; V2 is smaller, 320 kbps a constant rate. Original keeps the stream as it is."
+    },
+    "outside": {
+      "title": "Look up this link?",
+      "detail": "This link came from outside {{app}}:\n\n{{url}}\n\nLooking it up contacts that site.",
+      "yes": "Look up"
+    },
+    "other": {
+      "title": "Try this site?",
+      "detail": "{{host}} isn’t one of the sites {{app}} knows. yt-dlp may still read it, but this is experimental: the tags may be poor, and the site may not allow downloads.\n\n{{url}}",
+      "yes": "Try it"
     }
   },
   "error": {
@@ -281,7 +312,7 @@
       "credentials": "Links with a user name or password can't be imported.",
       "local": "That link points to this computer or your local network. Allow local network sources in Settings to import it.",
       "unresolved": "Couldn't find that site.",
-      "unsupported": "{{app}} can download from YouTube, YouTube Music, SoundCloud, Bandcamp and the Internet Archive for now."
+      "streaming": "{{app}} never downloads from streaming services such as Spotify, Apple Music, Tidal or Deezer."
     },
     "tool": {
       "notInstalled": "That tool isn't installed.",
@@ -337,6 +368,9 @@
       "notRetryable": "That download can’t be retried now.",
       "notMovable": "Only waiting downloads can be moved.",
       "pending": "That link is already downloading or waiting in the queue."
+    },
+    "import": {
+      "declined": "Not looked up yet."
     }
   },
   "notice": {
