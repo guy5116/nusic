@@ -2,6 +2,7 @@
 // NUSIC_E2E_TARGET=packaged runs the packaged e2e flavor; otherwise the unpackaged build in out/.
 import { mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
+import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { _electron as electron, type ElectronApplication, type Page } from '@playwright/test';
 import { APP_NAME, APP_SLUG } from '../../src/shared/constants';
@@ -20,29 +21,32 @@ export async function launch(opts: LaunchOptions = {}): Promise<ElectronApplicat
   delete inherited.ELECTRON_RENDERER_URL;
   delete inherited.ELECTRON_RUN_AS_NODE;
   const env = { ...inherited, NUSIC_USER_DATA: userData, ...opts.env };
+  const cmd = appCommand(opts.args ?? []);
+  // The Chromium sandbox stays on in tests (platform-notes.md §CI).
+  return electron.launch({
+    ...(cmd.packaged ? { executablePath: cmd.exe } : {}),
+    args: cmd.args,
+    env,
+    chromiumSandbox: true,
+  });
+}
+
+/** The executable and arguments for the build under test, for tests that spawn it themselves. */
+export function appCommand(args: string[]): { exe: string; args: string[]; packaged: boolean } {
   if (process.env.NUSIC_E2E_TARGET === 'packaged') {
     const exe =
       process.platform === 'win32'
         ? join(repo, `release/e2e/win-unpacked/${APP_NAME}.exe`)
         : join(repo, `release/e2e/linux-unpacked/${APP_SLUG}`);
-    return electron.launch({
-      executablePath: exe,
-      args: opts.args ?? [],
-      env,
-      chromiumSandbox: true,
-    });
+    return { exe, args, packaged: true };
   }
   // `npm run package` leaves a release build in out/, which ignores NUSIC_USER_DATA and would
   // write into the real profile. Refuse it.
   if (readFileSync(join(repo, 'out/main/index.js'), 'utf8').includes('FLAVOR = "release"')) {
     throw new Error('out/ holds a release build; run `npx electron-vite build` before E2E tests.');
   }
-  // The Chromium sandbox stays on in tests (platform-notes.md §CI).
-  return electron.launch({
-    args: [join(repo, 'out/main/index.js'), ...(opts.args ?? [])],
-    env,
-    chromiumSandbox: true,
-  });
+  const exe = createRequire(import.meta.url)('electron') as string;
+  return { exe, args: [join(repo, 'out/main/index.js'), ...args], packaged: false };
 }
 
 /** Resolves the window whose URL matches `part` (`/renderer/`, `/engine/`, `/tasks/`). */
