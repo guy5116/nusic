@@ -351,9 +351,18 @@ test('Up Next lists the queue with its context, and removes and reorders entries
     await context.getByRole('row', { name: 'Sea' }).click();
     await ui.keyboard.press('ArrowRight');
     await ui.keyboard.press('Enter');
-    // React Aria starts the keyboard drag session asynchronously; wait for its drop targets.
-    await expect(panel.locator('[aria-label^="Insert"]').first()).toBeAttached();
-    for (const key of ['ArrowUp', 'ArrowUp', 'Enter']) await ui.keyboard.press(key);
+    // React Aria starts the keyboard drag session and focuses a drop target asynchronously, so
+    // step by what has focus rather than by a fixed number of keys.
+    const focusedTarget = panel.locator('[aria-label^="Insert"]:focus');
+    await expect(focusedTarget).toHaveCount(1);
+    for (let i = 0; i < 6; i++) {
+      if ((await focusedTarget.getAttribute('aria-label'))?.includes('before Bee')) break;
+      const before = await focusedTarget.getAttribute('aria-label');
+      await ui.keyboard.press('ArrowUp');
+      await expect(focusedTarget).not.toHaveAttribute('aria-label', before ?? '');
+    }
+    await expect(focusedTarget).toHaveAttribute('aria-label', /before Bee/);
+    await ui.keyboard.press('Enter');
     await expect(context.getByRole('row')).toHaveText(['SeaY', 'BeeX']);
 
     // The row button removes one entry; Clear empties Up Next.
