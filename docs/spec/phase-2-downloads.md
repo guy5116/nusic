@@ -10,7 +10,7 @@ Read with: ytdlp-runner.md, naming.md, services.md, security.md (§3 child proce
 - **Sources:** yt-dlp and Deno from their GitHub releases. ffmpeg from the distro package on Linux (recommended there); on Windows prefer the yt-dlp project's FFmpeg-Builds, which carry fixes yt-dlp relies on, with gyan.dev release builds as the alternative. Use versioned release URLs, not rolling "latest" links that disappear.
 - **Verification:** published SHA-256 checksums for everything; yt-dlp's signed checksum file where the release provides one, against a public key pinned in the repo (adding an OpenPGP library needs approval; without it, checksum only, and say so in Diagnostics).
 - **Layout:** `userData/tools/<name>/<version>/` with an atomically switched `current` pointer. Keep the previous version for rollback.
-- **Integrity:** app-managed binaries are hash-pinned. System binaries follow the ownership rule in security.md §3 and are never hash-pinned, since system updates change them.
+- **Integrity:** app-managed binaries are hash-pinned; the unpacked yt-dlp tree by a per-file manifest verified before each session's first spawn (ADR-029). System binaries follow the ownership rule in security.md §3 and are never hash-pinned, since system updates change them.
 - yt-dlp channel: stable by default, nightly optional. Daily update check that notifies; auto-update is opt-in. Every YouTube-related error offers "Update yt-dlp".
 - **Consent:** first run explains each tool (purpose, size, source, license) and installs only on confirmation. Deno is the largest download; say so.
 - Diagnostics shows each tool's path, version, origin (managed or system) and health.
@@ -81,7 +81,7 @@ A search box inside Nusic for people who don't have a link.
 - [ ] `[auto]` The runner's argument list is validated against the pinned binary's `--help` (contract test).
 - [ ] `[auto]` Stage timeouts: a silent post-processing step shorter than its allowance is not killed; a stalled download is.
 - [ ] `[auto]` Rate budget: 500 queued YouTube jobs never exceed the configured hourly rate in a simulated clock test.
-- [ ] `[auto]` Tool manager installs, verifies, switches and rolls back; a tampered managed binary is refused; a changed system binary is accepted.
+- [ ] `[auto]` Tool manager installs, verifies, switches and rolls back; a tampered managed binary is refused, and so is a changed, missing or added file inside the managed yt-dlp tree; a changed system binary is accepted.
 - [ ] `[auto]` Tag round-trips pass on MP3, M4A, Opus, Ogg Vorbis and FLAC: every written value and the cover read back through music-metadata, a frame Nusic doesn't write survives, and the MD5 of the audio packets is unchanged (ADR-009).
 - [ ] `[local]` On Windows, the managed unpacked yt-dlp build starts and runs a search; its `--version` startup time is recorded in STATUS.md (ADR-012).
 - [ ] `[local]` `npm run test:net`: a YouTube Music album URL yields `Album Artist/Album/01 - Title.mp3` files with correct tags and square art; Find music returns sensible results for five queries.

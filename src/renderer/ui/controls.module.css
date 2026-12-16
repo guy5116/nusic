@@ -211,6 +211,24 @@
   background: var(--surface-3);
 }
 
+.menuItem[data-disabled] {
+  color: var(--text-2);
+}
+
+.menuSeparator {
+  height: 1px;
+  margin: var(--space-unit) calc(var(--space-unit) * 2);
+  background: var(--surface-3);
+}
+
+/* Where a context menu opens: the pointer, or the focused item (ContextMenu.tsx). */
+.menuAnchor {
+  position: fixed;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+}
+
 /* Dialog */
 .overlay {
   position: fixed;

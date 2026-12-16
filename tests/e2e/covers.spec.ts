@@ -71,8 +71,8 @@ async function coverCounts(ui: Page): Promise<{ ready: number; pending: number; 
   return r.value.library.covers;
 }
 
-async function albums(ui: Page): Promise<RequestOutput<'library.recentAlbums'>['albums']> {
-  const r = await ui.evaluate(() => window.nusic.library.recentAlbums({ limit: 50 }));
+async function albums(ui: Page): Promise<RequestOutput<'library.albums'>['albums']> {
+  const r = await ui.evaluate(() => window.nusic.library.albums({}));
   if (!r.ok) throw new Error(r.error.code);
   return r.value.albums;
 }
@@ -126,9 +126,9 @@ test('good covers get thumbnails; oversized and corrupt ones get the placeholder
       [800, 600],
     ]);
 
-    // The library view shows art for the two good albums and the placeholder for the rest.
+    // The Albums view shows art for the two good albums and the placeholder for the rest.
     await ui.evaluate(() => {
-      window.location.hash = '#/songs';
+      window.location.hash = '#/albums';
     });
     const tiles = ui.locator('[data-ui="album-tile"]');
     await expect(tiles).toHaveCount(6);

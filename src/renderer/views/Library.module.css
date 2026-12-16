@@ -1,19 +1,3 @@
-.view {
-  display: flex;
-  flex-direction: column;
-  height: 100%;
-  padding: calc(var(--space-unit) * 8) calc(var(--space-unit) * 10) calc(var(--space-unit) * 12);
-}
-
-.heading {
-  margin: 0;
-  color: var(--text-1);
-  font-family: var(--font-display);
-  font-size: 28px;
-  font-weight: 500;
-  letter-spacing: -0.01em;
-}
-
 /* Anchored low and left, like the credits on a record sleeve. */
 .empty {
   max-width: 34em;
@@ -42,53 +26,4 @@
   display: flex;
   flex-wrap: wrap;
   gap: calc(var(--space-unit) * 3);
-}
-
-/* Newest albums, art first. */
-.recent {
-  margin-top: calc(var(--space-unit) * 8);
-}
-
-.recentTitle {
-  margin: 0 0 calc(var(--space-unit) * 4);
-  color: var(--text-2);
-  font-size: 12px;
-  font-weight: 600;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-}
-
-.tiles {
-  display: grid;
-  grid-auto-columns: 152px;
-  grid-auto-flow: column;
-  gap: calc(var(--space-unit) * 5);
-  margin: 0;
-  padding: 0 0 calc(var(--space-unit) * 3);
-  overflow-x: auto;
-  list-style: none;
-}
-
-.tile {
-  min-width: 0;
-}
-
-.album,
-.artist {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.album {
-  margin: calc(var(--space-unit) * 3) 0 0;
-  color: var(--text-0);
-  font-family: var(--font-display);
-  font-size: 15px;
-}
-
-.artist {
-  margin: var(--space-unit) 0 0;
-  color: var(--text-2);
-  font-size: 13px;
 }

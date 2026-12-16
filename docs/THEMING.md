@@ -20,6 +20,7 @@ Defaults are the "Nightshift" theme in `src/renderer/theme/tokens.css`.
 | `--radius-1` / `-2` / `-3` / `--radius-art` | Controls, menus, panels, album art | `6px` / `10px` / `16px` / `8px` |
 | `--space-unit`, `--density` | Spacing base and density multiplier | `4px`, `1` |
 | `--titlebar-height`, `--sidebar-width`, `--panel-width`, `--bar-height`, `--bar-art-size` | Layout | `40px`, `232px`, `320px`, `84px`, `56px` |
+| `--row-height`, `--queue-row-height`, `--tree-row-height` | Row height of track lists, Up Next and the folder tree (lists are virtualized, so rows have one fixed height, read when the list mounts) | `36px`, `48px`, `32px`, each times `--density` |
 | `--grain-opacity` | Film grain on the base layer (`0` turns it off) | `0.05` |
 | `--font-ui`, `--font-display`, `--font-mono` | Instrument Sans, Fraunces, JetBrains Mono, each ending in CJK/Arabic fallbacks | |
 | `--dur-fast`, `--dur-med`, `--ease-out` | Motion | `120ms`, `220ms`, `cubic-bezier(0.2, 0.8, 0.2, 1)` |
@@ -35,19 +36,24 @@ Structural elements carry `data-ui="<name>"` and, where useful, `data-state="<st
 | `sidebar` | Left navigation | |
 | `sidebar-item` | A navigation link | `active`, `idle` |
 | `content` | The raised content sheet | |
-| `library-view` | A library view (Songs, Albums…) | |
+| `songs-view`, `recent-view`, `albums-view`, `album-view`, `artists-view`, `artist-view`, `genres-view`, `genre-view`, `folder-tree-view`, `search-view`, `missing-view` | A browse view (`missing-view`: a link to an album or artist that no longer exists) | |
 | `empty-state` | The message shown when a view has nothing in it | |
-| `library-summary` | The track count shown in library views until 1.3's lists | |
-| `recent-albums` | The newest albums strip in library views until 1.3's lists | |
-| `album-tile` | One album in that strip | |
+| `search-field` | The library search box in the sidebar | |
+| `track-table` | A track list (a grid) | |
+| `track-column` | A column header | `idle`, `sorted`, `dragging` |
+| `track-row` | A track in a list; `data-current` marks the playing track | `idle`, `selected` |
+| `album-tile`, `artist-tile`, `genre-tile` | A tile in a grid of albums, artists or genres | |
 | `art` | Album art, wherever it is shown | `ready`, `placeholder` |
+| `folder-tree` | The folder tree on the Folders view | |
+| `folder-tree-item` | A folder in it | `idle`, `selected` |
+| `context-menu` | A right-click or Shift+F10 menu | |
 | `library-folders` | The Library folders page (`#/folders`) | |
 | `library-root` | One library folder on that page | `idle`, `scanning`, `unavailable`, `failed` |
 | `scan-issues` | The "Couldn't import" list | |
-| `right-panel` | The right-panel slot | `queue` |
+| `right-panel` | The right-panel slot; `data-drop-target` while tracks are dragged over it | `queue` |
 | `queue-context` | "Playing from …" under the Up Next title | |
 | `queue-section` | An Up Next section | `now`, `manual` (Next in queue), `context` (Next from …) |
-| `queue-item` | A row in Up Next | `playing` on the now-playing row |
+| `queue-item` | A row in Up Next; `data-drop` is `before` or `after` while a drag hovers it | `playing` on the now-playing row, else `idle`, `selected` |
 | `now-playing` | The now-playing bar | `idle`, `playing`, `paused` |
 | `now-playing-art` | Art in the now-playing bar (holds an `art` element) | |
 | `now-playing-title`, `now-playing-artist` | Track title (a link to its album) and artists (each a link to the artist) in the bar | |

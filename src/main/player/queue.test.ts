@@ -17,6 +17,7 @@ import {
   setRepeat,
   setShuffle,
   snapshot,
+  upNext,
   type QueueState,
   type Rng,
 } from './queue';
@@ -358,6 +359,15 @@ describe('queue invariants (property)', () => {
           const view = snapshot(s, 1000);
           if (view.manualTotal !== s.manual.length) return false;
           if (view.upcomingTotal !== s.order.length - s.index - 1) return false;
+          // Windows of a section (as Up Next fetches them) reassemble it.
+          for (const section of ['manual', 'upcoming'] as const) {
+            const head = upNext(s, section, 0, 3);
+            const rest = upNext(s, section, 3, 1000);
+            const whole = section === 'manual' ? view.manual : view.upcoming;
+            if (JSON.stringify([...head.entries, ...rest.entries]) !== JSON.stringify(whole))
+              return false;
+            if (head.total !== whole.length) return false;
+          }
         }
         return true;
       }),

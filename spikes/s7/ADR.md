@@ -1,3 +1,5 @@
+> Draft from the spike. The accepted text is ADR-011 in docs/DECISIONS.md, which supersedes this file.
+
 ## ADR-011 — Permission allowlist
 
 **Context.** security.md §2 denies every permission by default and leaves the per-window allowlist to spike S7. The engine must list output devices with labels and call `setSinkId` for the output picker (phase 4.3). The UI must list installed fonts for the font picker (phase 6). The placeholder in `src/main/security/guards.ts` allowed the engine `media` + `speaker-selection` checks and a `speaker-selection` request, and allowed the UI `local-fonts` as both a check and a request. Spike S7 (`spikes/s7/`; Electron 45.7.0 / Chromium 156; Hyprland, PipeWire; 2 real outputs, 2 microphones) logged every permission event under different allowlists. Evidence:

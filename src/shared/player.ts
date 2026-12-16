@@ -9,7 +9,7 @@ const trackId = z.number().int().positive();
 export const ContextSourceSchema = z.union([
   z.object({ kind: z.literal('view'), name: z.enum(['songs', 'albums', 'artists', 'recent']) }),
   z.object({
-    kind: z.enum(['album', 'artist', 'playlist', 'search', 'tracks']),
+    kind: z.enum(['album', 'artist', 'playlist', 'search', 'tracks', 'genre', 'folder']),
     name: z.string().max(300),
   }),
 ]);
@@ -23,10 +23,10 @@ export const QueueKeySchema = z.string().regex(/^[mc]\d{1,9}$/);
 
 /** Largest context accepted when activating a list. */
 export const CONTEXT_MAX = 100_000;
-/** Up Next shows at most this many rows per section (ADR-041). */
+/** Entries per section in a queue snapshot; Up Next fetches the rest in windows (ADR-063). */
 export const UP_NEXT_LIMIT = 100;
 
-const entry = z.object({ key: QueueKeySchema, trackId });
+export const QueueEntrySchema = z.object({ key: QueueKeySchema, trackId });
 
 /** What the UI mirrors of main's queue. */
 export const QueueSnapshotSchema = z.object({
@@ -34,9 +34,9 @@ export const QueueSnapshotSchema = z.object({
   source: ContextSourceSchema.nullable(),
   shuffle: z.boolean(),
   repeat: RepeatSchema,
-  manual: z.array(entry),
+  manual: z.array(QueueEntrySchema),
   manualTotal: z.number().int().nonnegative(),
-  upcoming: z.array(entry),
+  upcoming: z.array(QueueEntrySchema),
   upcomingTotal: z.number().int().nonnegative(),
 });
 export type QueueSnapshot = z.output<typeof QueueSnapshotSchema>;

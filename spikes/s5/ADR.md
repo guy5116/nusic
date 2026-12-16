@@ -1,3 +1,5 @@
+> Draft from the spike. The accepted text is ADR-009 in docs/DECISIONS.md, which supersedes this file.
+
 ## ADR-009 — Tag writer
 
 **Context.** Nusic writes tags after a download (phase-2 §2.4) and in the metadata editor (phase-4 §4.6), on MP3, M4A, Opus, Ogg Vorbis and FLAC. A write must keep the cover and every frame Nusic doesn't understand, leave the audio untouched, and be atomic. Because writing means parsing untrusted bytes, it can't run in main (security.md §1 #4). Spike S5 (`spikes/s5/`; method and full tables in its README) tested `taglib-wasm` 2.7.2 (TagLib 2.3.2 compiled to WebAssembly) and `node-taglib-sharp` 6.0.3 (a TypeScript port of TagLib#). Each was run on Node 26 and on Electron 45's Node 24.23, and results were read back with music-metadata 13.6 and ffprobe. Findings:

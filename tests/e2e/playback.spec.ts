@@ -347,14 +347,18 @@ test('Up Next lists the queue with its context, and removes and reorders entries
     await ui.keyboard.press('Delete');
     await expect(manual).toHaveCount(0);
 
-    // Keyboard drag and drop: from the "Sea" row, ArrowRight reaches its drag button.
+    // Alt+Up moves the focused entry (the keyboard route for drag and drop), and focus follows it.
     await context.getByRole('row', { name: 'Sea' }).click();
-    await ui.keyboard.press('ArrowRight');
-    await ui.keyboard.press('Enter');
-    // React Aria starts the keyboard drag session asynchronously; wait for its drop targets.
-    await expect(panel.locator('[aria-label^="Insert"]').first()).toBeAttached();
-    for (const key of ['ArrowUp', 'ArrowUp', 'Enter']) await ui.keyboard.press(key);
+    await ui.keyboard.press('Alt+ArrowUp');
     await expect(context.getByRole('row')).toHaveText(['SeaY', 'BeeX']);
+    await expect(context.getByRole('row', { name: 'Sea' })).toBeFocused();
+    await expect(context.getByRole('row').first()).toHaveAttribute('aria-rowindex', '1');
+
+    // Dragging a row onto the lower half of another moves it after that row.
+    await context
+      .getByRole('row', { name: 'Sea' })
+      .dragTo(context.getByRole('row', { name: 'Bee' }), { targetPosition: { x: 40, y: 40 } });
+    await expect(context.getByRole('row')).toHaveText(['BeeX', 'SeaY']);
 
     // The row button removes one entry; Clear empties Up Next.
     await context.getByRole('row', { name: 'Bee' }).hover();
@@ -457,6 +461,8 @@ async function seekOffsets(
   engine: Page,
   file: string,
   target: number,
+  /** Seconds of audio to record after the seek. */
+  seconds = 2.3,
 ): Promise<{ offsets: number[]; ambiguous: number; played: number; margin: number }> {
   await playFresh(ui, engine, file);
   await run(ui, 'playback.pause', {});
@@ -474,17 +480,17 @@ async function seekOffsets(
     rec.on = true;
   });
   await run(ui, 'playback.play', {});
-  await engine.evaluate(async () => {
+  await engine.evaluate(async (want) => {
     const rec = (window as unknown as { seekRecorder: Recorder }).seekRecorder;
     const sr = window.nusicEngineDebug.tap().context.sampleRate;
-    const deadline = performance.now() + 6_000;
+    const deadline = performance.now() + 2_000 * want + 2_000;
     for (;;) {
       const played = rec.meta.filter((m) => !m[2]).length;
       const ended = played > 0 && window.nusicEngineDebug.state().paused;
-      if (played * 1024 >= 2.3 * sr || ended || performance.now() > deadline) break;
+      if (played * 1024 >= want * sr || ended || performance.now() > deadline) break;
       await new Promise((r) => setTimeout(r, 20));
     }
-  });
+  }, seconds);
   await run(ui, 'playback.pause', {});
   const { onsets, played } = await engine.evaluate(
     ([freqs, from]) => {
@@ -582,9 +588,10 @@ test('seeking lands within each format class’s bound (ADR-018)', async () => {
         let r = await seekOffsets(ui, engine, file, target);
         const spread = Math.max(...r.offsets) - Math.min(...r.offsets);
         if (spread > 0.001 || r.ambiguous > 0 || r.offsets.length < needed) {
-          // Probably a tap glitch: once more, again on a freshly loaded element.
+          // Probably a tap glitch (a slow runner can drop a recorder buffer): once more, on a
+          // freshly loaded element, recording a burst longer.
           await playFresh(ui, engine, seekFiles[n === 0 ? 1 : 0] ?? file);
-          r = await seekOffsets(ui, engine, file, target);
+          r = await seekOffsets(ui, engine, file, target, 3.3);
         }
         expect.soft(r.played, `${file} at ${String(target)} s plays`).toBeGreaterThan(0.2);
         if (SEEK_BOUND[file] !== null)

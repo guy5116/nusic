@@ -39,7 +39,6 @@ export interface Library {
   resolveTrack(id: string): MediaTarget | null;
   resolveArt(id: string): MediaTarget | null;
   roots(): RequestOutput<'library.roots'>;
-  recentAlbums(limit: number): RequestOutput<'library.recentAlbums'>;
   issues(offset: number, limit: number): RequestOutput<'library.issues'>;
   diagnostics(): RequestOutput<'diagnostics.get'>['library'];
 }
@@ -152,19 +151,6 @@ export function createLibrary(deps: LibraryDeps): Library {
     },
     resolveTrack: (id) => roots.resolveTrack(id),
     resolveArt: (id) => covers.resolve(id),
-    recentAlbums(limit) {
-      const rows = sqlite
-        .prepare(
-          `SELECT a.id, a.title, r.name AS artist, c.hash AS art FROM albums a
-           LEFT JOIN artists r ON r.id = a.album_artist_id
-           LEFT JOIN covers c ON c.hash = a.cover_hash AND c.state = 'ready'
-           WHERE EXISTS (SELECT 1 FROM tracks t
-             WHERE t.album_id = a.id AND t.missing_since IS NULL)
-           ORDER BY a.added_at DESC, a.id DESC LIMIT ?`,
-        )
-        .all(limit) as { id: number; title: string; artist: string | null; art: string | null }[];
-      return { albums: rows };
-    },
     roots() {
       const counts = new Map(
         (

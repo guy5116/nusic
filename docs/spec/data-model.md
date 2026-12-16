@@ -22,7 +22,8 @@ artists(id, name, name_norm UNIQUE, sort_key, mb_artist_id)
 
 albums(id, title, title_norm, album_artist_id → artists, year, is_compilation,
        mb_release_id, mb_release_group_id, cover_hash, disc_total,
-       rg_album_gain, rg_album_peak, identity_key UNIQUE, added_at)
+       rg_album_gain, rg_album_peak, identity_key UNIQUE, added_at,
+       sort_key)                        -- title without a leading article (ADR-060)
 
 tracks(id, root_id → library_roots, rel_path, size, mtime_ms,
        audio_hash,                      -- lazily computed, audio frames only
@@ -35,7 +36,11 @@ tracks(id, root_id → library_roots, rel_path, size, mtime_ms,
        has_lyrics, has_synced_lyrics,
        rating, loved, play_count, skip_count, last_played_at,
        added_at, missing_since, scan_error,
+       artist_sort, album_sort,         -- denormalized sort keys of the primary artist and album
+       dir GENERATED VIRTUAL,           -- rel_path's folder, ending in '/' (ADR-060)
        UNIQUE(root_id, rel_path))
+       -- one partial covering index per Songs sort (tracks_by_title, _artist, _album, _year,
+       -- _genre, _duration, _added, _plays) and tracks_by_dir, all WHERE missing_since IS NULL
 
 scan_issues(id, root_id → library_roots ON DELETE CASCADE, rel_path, size, mtime_ms,
             reason, at, UNIQUE(root_id, rel_path))
@@ -67,7 +72,7 @@ Rules:
 
 ```
 tracks_fts      FTS5(title, artists, album, genres, content='' , tokenize='unicode61 remove_diacritics 2', prefix='2 3 4')
-tracks_tri      FTS5(title, artists, album, tokenize='trigram')
+tracks_tri      FTS5(title, artists, album, tokenize='trigram remove_diacritics 1')   -- ADR-061
 names_fts       FTS5(kind UNINDEXED, ref_id UNINDEXED, name, tokenize='unicode61 remove_diacritics 2', prefix='2 3 4')
 lyrics_fts      FTS5(track_id UNINDEXED, text, tokenize='unicode61 remove_diacritics 2')    -- Phase 4.7
 ```

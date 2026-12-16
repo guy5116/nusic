@@ -115,7 +115,30 @@ test('IPC rejects malformed payloads and channels outside the window allowlist',
   expect(badReset.ok).toBe(false);
 
   // Player channels (1.4): the engine alone may report, the UI alone reads summaries.
-  expect(await ui.evaluate(() => Object.keys(window.nusic.player).sort())).toEqual(['snapshot']);
+  expect(await ui.evaluate(() => Object.keys(window.nusic.player).sort())).toEqual([
+    'snapshot',
+    'upNext',
+  ]);
+  const wideWindow = await ui.evaluate(() =>
+    window.nusic.player.upNext({ section: 'upcoming', offset: 0, limit: 501 }),
+  );
+  expect(wideWindow).toMatchObject({ ok: false, error: { code: 'IPC_INVALID' } });
+  // Browse channels (1.3): bounded windows, well-formed folders and queries.
+  const rejected = await ui.evaluate(async () => {
+    const lib = window.nusic.library;
+    const bad = [
+      await lib.rows({ ids: Array.from({ length: 501 }, (_, i) => i + 1) }),
+      await lib.list({ source: { kind: 'folder', rootId: 1, dir: '/etc/' } }),
+      await lib.list({ source: { kind: 'folder', rootId: 1, dir: 'Music' } }),
+      await lib.list({ source: { kind: 'all', sort: { by: 'path' as 'title', desc: false } } }),
+      await lib.search({ query: 'x'.repeat(501) }),
+      await lib.find({ ids: [1], by: 'title', text: '' }),
+      await lib.find({ ids: [1], by: 'genre' as 'title', text: 'a' }),
+      await lib.album({ id: -1 }),
+    ];
+    return bad.map((r) => (r.ok ? 'ok' : r.error.code));
+  });
+  expect(rejected).toEqual(Array.from({ length: 8 }, () => 'IPC_INVALID'));
   const tooMany = await ui.evaluate(() =>
     window.nusic.library.trackSummaries({ ids: Array.from({ length: 501 }, (_, i) => i + 1) }),
   );
@@ -159,10 +182,12 @@ test('a packaged build ignores the dev origin', async () => {
   }
 });
 
-test('the engine lists labeled outputs, never microphones, and getUserMedia fails (ADR-011)', async () => {
+test('the engine never sees microphones, and the media permission is denied (ADR-011)', async () => {
   const engine = await engineWindow(app);
   const result = await engine.evaluate(async () => {
     const devices = await navigator.mediaDevices.enumerateDevices();
+    // Answered by the permission check handler, with or without a microphone attached.
+    const mic = await navigator.permissions.query({ name: 'microphone' });
     let gum = 'resolved';
     try {
       const s = await navigator.mediaDevices.getUserMedia({ audio: true });
@@ -174,10 +199,12 @@ test('the engine lists labeled outputs, never microphones, and getUserMedia fail
     }
     return {
       labeledInputs: devices.filter((d) => d.kind === 'audioinput' && d.label !== '').length,
+      mic: mic.state,
       gum,
     };
   });
   expect(result.labeledInputs).toBe(0);
+  expect(result.mic).toBe('denied');
   // NotFoundError on machines with no microphone (CI); either way it never resolves.
   expect(['NotAllowedError', 'NotFoundError']).toContain(result.gum);
 });

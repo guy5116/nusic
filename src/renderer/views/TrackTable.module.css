@@ -1,0 +1,161 @@
+.table {
+  position: relative;
+  outline: none;
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: var(--cols);
+  column-gap: calc(var(--space-unit) * 4);
+  align-items: center;
+  padding: 0 calc(var(--space-unit) * 3);
+}
+
+/* The header sticks to the top of the content sheet while the rows scroll under it. */
+.header {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--surface-1);
+}
+
+.headerRow {
+  height: var(--row-height);
+  border-bottom: 1px solid var(--surface-3);
+}
+
+.column {
+  position: relative;
+  display: flex;
+  min-width: 0;
+  height: 100%;
+}
+
+.columnButton {
+  display: flex;
+  flex: 1;
+  gap: var(--space-unit);
+  align-items: center;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-2);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  cursor: default;
+}
+
+.numeric .columnButton {
+  justify-content: flex-end;
+}
+
+.columnButton:hover,
+.column[data-state='sorted'] .columnButton {
+  color: var(--text-0);
+}
+
+.column[data-state='dragging'] {
+  opacity: 0.5;
+}
+
+.columnName {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.arrow {
+  color: var(--accent);
+}
+
+.resizer {
+  position: absolute;
+  top: 20%;
+  right: calc(var(--space-unit) * -2 - 2px);
+  bottom: 20%;
+  z-index: 1;
+  width: 5px;
+  border-inline: 2px solid transparent;
+  background: var(--surface-3);
+  background-clip: content-box;
+  cursor: col-resize;
+  opacity: 0;
+  touch-action: none;
+}
+
+.headerRow:hover .resizer,
+.headerRow .resizer:focus-visible {
+  opacity: 1;
+}
+
+.headerRow .resizer:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.body {
+  position: relative;
+}
+
+.row {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: var(--row-height);
+  border-radius: var(--radius-1);
+  color: var(--text-1);
+  cursor: default;
+  outline: none;
+}
+
+.row:hover {
+  background: var(--surface-2);
+}
+
+.row[data-state='selected'] {
+  background: color-mix(in oklch, var(--accent) 16%, transparent);
+}
+
+.row:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.row[data-current] {
+  color: var(--accent);
+}
+
+.cell {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.row:not([data-current]) .cell[role='rowheader'] {
+  color: var(--text-0);
+}
+
+.numeric {
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+}
+
+.playing {
+  margin-right: calc(var(--space-unit) * 2);
+  vertical-align: -2px;
+}
+
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

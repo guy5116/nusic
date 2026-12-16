@@ -304,18 +304,40 @@ export function move(
 }
 
 /** What the UI shows: the playing track, then the manual queue, then the upcoming context. */
+/** A window of one Up Next section, and the section's length. */
+export function upNext(
+  s: QueueState,
+  section: 'manual' | 'upcoming',
+  offset: number,
+  limit: number,
+): { entries: QueueSnapshot['manual']; total: number } {
+  if (section === 'manual')
+    return {
+      entries: s.manual
+        .slice(offset, offset + limit)
+        .map((e) => ({ key: `m${String(e.uid)}`, trackId: e.trackId })),
+      total: s.manual.length,
+    };
+  const start = s.index + 1 + offset;
+  return {
+    entries: s.order
+      .slice(start, start + limit)
+      .map((ci) => ({ key: `c${String(ci)}`, trackId: s.tracks[ci] ?? 0 })),
+    total: Math.max(0, s.order.length - s.index - 1),
+  };
+}
+
 export function snapshot(s: QueueState, limit: number): QueueSnapshot {
-  const upcoming = s.order.slice(s.index + 1);
+  const manual = upNext(s, 'manual', 0, limit);
+  const upcoming = upNext(s, 'upcoming', 0, limit);
   return {
     current: s.current?.trackId ?? null,
     source: s.source,
     shuffle: s.shuffle,
     repeat: s.repeat,
-    manual: s.manual.slice(0, limit).map((e) => ({ key: `m${String(e.uid)}`, trackId: e.trackId })),
-    manualTotal: s.manual.length,
-    upcoming: upcoming
-      .slice(0, limit)
-      .map((ci) => ({ key: `c${String(ci)}`, trackId: s.tracks[ci] ?? 0 })),
-    upcomingTotal: upcoming.length,
+    manual: manual.entries,
+    manualTotal: manual.total,
+    upcoming: upcoming.entries,
+    upcomingTotal: upcoming.total,
   };
 }

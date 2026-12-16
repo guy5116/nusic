@@ -1,3 +1,5 @@
+> Draft from the spike. The accepted text is ADR-010 in docs/DECISIONS.md, which supersedes this file.
+
 ## ADR-010 — Large-list component
 
 **Context.** The Songs view (phase 1.3) needs a 50,000-row table with sortable, resizable, reorderable and hideable columns. It also needs Shift and Ctrl multi-select, dragging tracks to the queue or a playlist, and grid semantics that screen readers can use. testing.md §8 sets two budgets:

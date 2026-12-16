@@ -1,6 +1,6 @@
-// npm run shot -- <view> [--theme <name>] [--size 1440x900] [--library <dir> | --no-library]
-//   [--play <trackId>]
-// Launches the app with the generated library (testing.md §7), opens a view and writes PNGs to
+// npm run shot -- <view>... [--theme <name>] [--size 1440x900] [--library <dir> | --no-library]
+//   [--play <trackId>] [--search <query>]
+// Launches the app with the generated library (testing.md §7), opens each view and writes PNGs to
 // .artifacts/shots/. The library defaults to tests/fixtures/generated/library-2000 when present.
 import { existsSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
@@ -18,9 +18,11 @@ const { values, positionals } = parseArgs({
     'no-library': { type: 'boolean', default: false },
     /** Plays this library track first, so the now-playing bar has something to show. */
     play: { type: 'string' },
+    /** Typed into the search field first (the `search` view shows its results). */
+    search: { type: 'string' },
   },
 });
-const view = positionals[0] ?? 'shell';
+const views = positionals.length > 0 ? positionals : ['shell'];
 const [width, height] = values.size.split('x').map(Number);
 if (!width || !height) throw new Error('--size must look like 1440x900');
 
@@ -70,16 +72,25 @@ try {
       Number(values.play),
     );
   }
-  await page.evaluate((v) => {
-    window.location.hash = v === 'shell' ? '#/' : `#/${v}`;
-  }, view);
-  await page.waitForTimeout(800);
-  const file = join(
-    outDir,
-    `${view}${values.theme ? `-${values.theme}` : ''}-${String(width)}x${String(height)}.png`,
-  );
-  await page.screenshot({ path: file });
-  console.log(file);
+  if (values.search !== undefined) {
+    await page.evaluate(
+      (query) =>
+        window.nusic.commands.dispatch({ id: 'nav.search', args: { query }, origin: 'menu' }),
+      values.search,
+    );
+  }
+  for (const view of views) {
+    await page.evaluate((v) => {
+      window.location.hash = v === 'shell' ? '#/' : `#/${v}`;
+    }, view);
+    await page.waitForTimeout(800);
+    const file = join(
+      outDir,
+      `${view.replaceAll('/', '-')}${values.theme ? `-${values.theme}` : ''}-${String(width)}x${String(height)}.png`,
+    );
+    await page.screenshot({ path: file });
+    console.log(file);
+  }
 } finally {
   await app.close();
 }

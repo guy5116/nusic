@@ -38,6 +38,11 @@
   --bar-height: 84px;
   --bar-art-size: 56px;
 
+  /* Rows of track lists and Up Next: one fixed height per list, read when the list mounts. */
+  --row-height: calc(36px * var(--density));
+  --queue-row-height: calc(48px * var(--density));
+  --tree-row-height: calc(32px * var(--density));
+
   /* Texture: film grain on the base layer */
   --grain-opacity: 0.05;
 

@@ -69,7 +69,7 @@ Short ADRs: context → decision → consequences. Add new ones at the bottom. W
 - **Flags.** Phase 5 must not disable `HardwareMediaKeyHandling` to make `globalShortcut` media keys work, because doing so also removes MPRIS and SMTC.
 - **Revisit.** Revisit with an own MPRIS service (and disable Chromium's with `--disable-features=MediaSessionService`) only if MPRIS shuffle, loop or volume, or a stable bus name, become a real user need.
 - `[manual]` Windows SMTC was not testable here. The maintainer runs the procedure in `spikes/s1/README.md`: does the overlay show title, artist and art; do overlay buttons and hardware media keys reach the handlers; does the anchor hold through a pause; does the packaged build show "Nusic" with its icon (AUMID).
-- `[local]` A physical media-key press on the maintainer's Hyprland setup (`HOLD` mode of the harness).
+- `[manual]` A physical media-key press on the maintainer's Hyprland setup (`HOLD` mode of the harness).
 
 Evidence: spikes/s1/README.md.
 
@@ -85,7 +85,7 @@ Spike S2 measured three approaches on Electron 45.7.0 (Chrome 156) on Linux, usi
 The joins were measured on rendered and captured samples, by fitting the phase of a 441 Hz sine split at sample 132300 on both sides of the seam (`spikes/s2/README.md`). Findings:
 - **Chromium already trims.** `decodeAudioData` trims priming and padding from MP3 (Xing/Info + LAME tag, VBR and CBR), AAC in MP4 (edit list), Ogg Vorbis and Opus (pre-skip). Every file decoded to exactly 132300 frames, with the signal at frame 0, in 44.1 kHz and 48 kHz contexts. FLAC and WAV are exact too.
 - **Without metadata nothing is trimmed, by anyone.** An MP3 with no Xing/LAME tag decodes with lead 1105 and trail 227 (a 30.2 ms gap). An M4A with no edit list decodes with lead 1024 (23.2 ms). WebCodecs `AudioDecoder` never trims: lead 1105 and trail 227 even with a LAME tag present.
-- **(b) is gapless but slow to start.** Buffer to buffer with `next.start(prevStart + prev.duration)` gave **0 samples** gap for all seven metadata-bearing formats, at both rates, offline and live, with no click. Resampling each file separately leaves no seam. But a click must wait for the whole file to decode: 0.70–1.29 s per 5-minute track (270–430× realtime), so 1.0–1.6 s until audible. That fails the ≤ 700 ms target and grows with track length.
+- **(b) is gapless but slow to start.** Buffer to buffer with `next.start(prevStart + prev.duration)` gave **0 samples** gap for all seven metadata-bearing formats, at both rates, offline and live, with no click. Resampling each file separately leaves no seam. But a click must wait for the whole file to decode: 0.695–1.111 s per 5-minute track (270–430× realtime), so 1.0–1.6 s until audible. That fails the ≤ 700 ms target and grows with track length.
 - **(a) starts fast but needs alignment.** The element starts within one render burst. Its clock does not map onto the audio clock:
   - With `el.currentTime`, a mid-track handoff was 0.9–3.3 ms off.
   - Scheduling the next buffer at the element's predicted end overlapped by 2.0 ms and clicked.
@@ -116,9 +116,9 @@ The joins were measured on rendered and captured samples, by fitting the phase o
 - **Repetitive content.** On strictly periodic material, the correlation may lock one period off. That is inaudible, because the content is identical, and moves the position by under 20 ms.
 - **Download metadata matters.** Gapless depends on the files' gapless metadata, so the download pipeline must keep it: ffmpeg's default Xing/LAME header for MP3, and edit lists for M4A. An MP3 without a LAME/Xing header, or an M4A without an edit list, plays with a 23–30 ms gap. Library Doctor may later flag such files (not specified here).
 - **Unverified:** M4A files carrying only `iTunSMPB` and no edit list, and Windows. FFmpeg's demuxer is the same on every platform, so Windows trimming should match, but its output latency will differ.
-- **Device latency dominates "audible" start time on Linux.** PipeWire's Pulse server reports 230–260 ms output latency for every `latencyHint` (`interactive` saves about 40 ms over `playback`). No approach can beat that floor, so click → audio budgets are measured to the first frame rendered by the graph, with `outputLatency` recorded separately (testing.md §8).
+- **Device latency dominates "audible" start time on Linux.** PipeWire's Pulse server reports 230–260 ms output latency for the `playback`, `balanced` and `interactive` hints, and 350 ms for a numeric hint of 0.05 (`interactive` saves about 40 ms over `playback`). No approach can beat that floor, so click → audio budgets are measured to the first frame rendered by the graph, with `outputLatency` recorded separately (testing.md §8).
 - **Seeking.** A seek on a BufferDeck restarts the source at the new offset. A seek on the element before the handoff simply delays the handoff. Speed ≠ 1× still forces the element and disables gapless.
-- **Amended by ADR-018 (2026-12-15).** The ±20 ms window holds only for Exact-class tracks (WAV, FLAC, M4A, Opus) and for any track before its first seek. After a seek, `el.currentTime` can be off from the audio by up to 26 ms (CBR MP3), 0.5 s (Ogg Vorbis), about 1% of the duration (VBR MP3 with a Xing header; +1.37 s measured) or tens of seconds (MP3 without a Xing/VBRI header). After a seek on a Frame or Approximate track, the search window is widened by the class bound. After a seek on an Unbounded track, the handoff is skipped for that track and its boundary uses the crossfade fallback. Capture does not start right at a seek, because the first MP3 frame after one decodes to silence. A wider window costs proportionally more: about 0.6 G multiply-adds for ±3 s at 48 kHz, against 4 M for ±20 ms.
+- **Amended by ADR-018 (2026-12-15).** The ±20 ms window holds only for Exact-class tracks (WAV, FLAC, M4A, Opus) and for any track before its first seek. After a seek, `el.currentTime` can be off from the audio by up to 26 ms (CBR MP3), 0.5 s (Ogg Vorbis), about 1% of the duration (VBR MP3 with a Xing header; +1.37 s measured on one fixture, and more on files with quiet passages) or tens of seconds (MP3 without a Xing/VBRI header). After a seek on a Frame or Approximate track, the search window is widened by the class bound. After a seek on an Unbounded track, the handoff is skipped for that track and its boundary uses the crossfade fallback. Capture does not start right at a seek, because the first MP3 frame after one decodes to silence. A wider window costs proportionally more: about 0.6 G multiply-adds for ±3 s at 48 kHz, against 4 M for ±20 ms.
 
 Evidence: spikes/s2/README.md. `spikes/s2/page/analysis.mjs` is the seam-measurement method for the 4.1 tests.
 
@@ -129,7 +129,7 @@ Evidence: spikes/s2/README.md. `spikes/s2/page/analysis.mjs` is the seam-measure
 - **node-taglib-sharp** has these problems:
   - It joins MP4 multi-values into one `"A; B"` string, even though its own docs say otherwise.
   - When forced from ID3v2.4 to v2.3 it drops the year: TDRC is not converted.
-  - It takes 17–62 ms per small file, where taglib-wasm takes 4–11 ms (atomic write included).
+  - It takes 20.4–62.1 ms per small file, where taglib-wasm takes 4–11 ms (atomic write included).
   - It pulls in `uuid@8`, which has a moderate `npm audit` advisory, and `os-locale`, which it never calls but whose code spawns `locale` and `wmic`.
   - It is LGPL, has 17 open issues, and its last release before April 2026 was in December 2024.
 - **taglib-wasm**:
@@ -145,10 +145,11 @@ Evidence: spikes/s2/README.md. `spikes/s2/page/analysis.mjs` is the seam-measure
 - **Process.** It runs in a `tagger` utility process, never in main. The process starts on demand and closes after 60 s idle; init costs about 45 ms. Main resolves each track's path, then sends the path and the new values. The tagger returns the new size and mtime.
 - **Atomic write.**
   1. Resolve symlinks.
-  2. Refuse a file the user can't write.
-  3. Copy the file to `.nusic-tmp-<uuid>-<name>` in the same folder with `COPYFILE_FICLONE`: a reflink on btrfs, XFS or APFS, a plain copy elsewhere. The file mode is kept.
-  4. Edit the copy in place through taglib-wasm's path (WASI) mode.
-  5. fsync the copy, rename it over the original, then fsync the folder (POSIX).
+  2. Re-assert that the real path is inside a registered library root (or, for a download, its job's staging directory); refuse otherwise (security.md §1, threat 3).
+  3. Refuse a file the user can't write.
+  4. Copy the file to `.nusic-tmp-<uuid>-<name>` in the same folder with `COPYFILE_FICLONE`: a reflink on btrfs, XFS or APFS, a plain copy elsewhere. The file mode is kept.
+  5. Edit the copy in place through taglib-wasm's path (WASI) mode.
+  6. fsync the copy, rename it over the original, then fsync the folder (POSIX).
 
   On Windows, a rename that fails with EPERM or EBUSY is retried for up to 2 s.
 
@@ -207,7 +208,7 @@ Evidence at 50,000 rows and 5 columns unless noted (RAC → fallback):
 - **Memory, 20,000 rows, all processes:** 446 MB (655 MB with 10 columns) → 307 MB, against 287 MB for an empty window.
   - RAC builds a hidden React fiber, a fake DOM node and a collection node for every row and every cell before the first paint.
   - After the scroll tests, RAC's renderer process alone (PSS) reached 2.1 GB; all processes for the fallback came to 0.46 GB.
-- **Scrolling:** RAC fails the budget. The fallback misses 144 Hz, and misses 60 Hz by one fling frame:
+- **Scrolling:** RAC fails the budget. The fallback misses 144 Hz, and misses 60 Hz in a few fling, sweep and scrollbar-drag frames:
   - Slow scroll (16 px a frame): p95 20.9 ms with 520 of 1,500 frames over 16.7 ms → p95 6.8 ms with none over 16.7 ms.
   - The cause on the RAC side: `TableLayout` walks every row each time a new strip appears, from the top of the list. A windowing subclass brought RAC down to p95 8.3 ms. A sweep of 25 rows a frame still ran at p50 20 ms (fallback: 11 ms).
   - Two rules brought the fallback further: column tracks in px instead of `fr`/`minmax`, and no React Aria hook per row. With both, slow scroll is p99 5.9 ms with none over 16.7 ms, and four flings are p95 6.3–7.8 ms with 1 frame over 16.7 ms in 2,153.
@@ -250,11 +251,11 @@ Evidence at 50,000 rows and 5 columns unless noted (RAC → fallback):
   - context menus;
   - the sort state in the grid's `aria-describedby` (as React Aria does).
 - **The fallback does not meet the strict budget**, even with both rules applied:
-  - One frame went over 16.7 ms, in 2,153 fling frames. Slow scroll and wheel had none.
-  - Frames over 6.9 ms are 0.5% of slow scroll, 1.5% of wheel and 6% of fling frames.
-  - Scrollbar drags, where every row is new, take p50 11 ms.
+  - Over 16.7 ms (60 Hz): 1 of 2,153 fling frames, 8 of 2,000 frames of the 25-rows-a-frame sweep, and 3 of 299 scrollbar-drag frames. Slow scroll and wheel had none.
+  - Over 6.9 ms (144 Hz): 0.5% of slow-scroll, 1.5% of wheel, 6% of fling and 68% of sweep frames, and **every** scrollbar-drag frame (299 of 299; p50 10.6 ms), because each one renders all-new rows.
+  - Scrollbar drags count against the budget like every other mode (testing.md §8).
   - Without the rules, the as-built fallback had 28% of fling frames over 6.9 ms.
-  - Cost scales with the cells rendered: 10 columns is about 1.4× the frame work of 5. 1.3 applies the rules in the spec changes below and measures the real Songs view against §8.
+  - Cost scales with the cells rendered: 10 columns is about 1.2–1.35× the frame work of 5. 1.3 applies the rules in the spec changes below and measures the real Songs view against §8.
   - If the strict 144 Hz reading still fails after that, relaxing it to a p99 target is the maintainer's call. This ADR does not relax it.
 - **Anyone using RAC collections elsewhere** must follow four rules found in the spike:
   - Never let the selection become `'all'` while drag-and-drop is on.
@@ -387,18 +388,19 @@ Spike S3 (`spikes/s3/`) drove the built app (Electron 45.7.0, Chromium 156, Linu
 2. **Accuracy classes on the MediaElementDeck:**
    - **Exact:** WAV, FLAC, M4A/AAC, Opus. Within 0.2 ms, plus rare 2.7 ms slips.
    - **Frame:** CBR MP3. Within the encoder delay plus one frame (≤ 26 ms).
-   - **Approximate:** VBR MP3 with a Xing header, bounded by its TOC at about 1% of the duration. Also Ogg Vorbis, measured up to 0.5 s and dependent on history.
+   - **Approximate:** VBR MP3 with a Xing header, bounded by its TOC at about 1% of the duration. The 1% is extrapolated from one fixture: TOC entries are 1/256 of the file's bytes, so the error scales with the average and local bitrate and can exceed 1% on files with quiet passages. `spikes/s3/toc.ts` can compute a per-file bound. Also Ogg Vorbis, measured up to 0.5 s and dependent on history.
    - **Unbounded:** MP3 without a Xing/VBRI header. Neither `duration` nor the position after a seek can be trusted.
 3. **Library duration wins.** The scanner parses with `duration: true`. The deck's `duration`, the progress bar and MediaSession `setPositionState` use the library's `duration_ms` whenever it is known, never the element's estimate.
-4. **Precise positions for Approximate and Unbounded tracks come from decoded audio.** Once a track is on a BufferDeck (ADR-008), seeks and position come from the buffer, which is sample-exact. Until then, the position is approximate within the class bound. Nusic does not try to correct Chromium's estimate: the error depends on FFmpeg internals and on seek history.
+4. **Precise positions for Approximate and Unbounded tracks come from decoded audio.** Once a track is on a BufferDeck (ADR-008), seeks and position come from the buffer, which is sample-exact. Until then, the position is approximate within the class bound. ADR-008 hands off only within gapless runs, so outside them (single tracks, shuffle, mixed queues) an Approximate or Unbounded track stays on the element for the whole track. Nusic does not try to correct Chromium's estimate: the error depends on FFmpeg internals and on seek history.
 5. **Phase 1 tests the classes** (spec changes below), with a frequency-coded 180 s seek fixture instead of the 10 s identical clicks.
 
 **Consequences.**
 - No handler change is required. Two nits do not affect Chromium, which never sends these ranges:
   - An invalid range (`bytes=500-100`) or an unknown unit should be ignored and answered 200 (RFC 9110 §14.2), but the handler sends 416.
   - The range unit is case-insensitive, but the handler treats `Bytes=` as invalid (416).
-- **ADR-008's handoff window does not hold after a seek.** The ±20 ms window around `el.currentTime` misses CBR MP3 (+23 ms), Vorbis (up to 0.5 s) and VBR MP3 (up to 1.4 s, or tens of seconds without Xing). After a seek on those tracks, the search must cover the class bound, or the handoff must be skipped until the next track. At the handoff, the shown position jumps to the true one. Also, the first MP3 frame after a seek decodes to silence (bit reservoir), so capture should not start right at a seek.
-- **Features that rely on position inherit the error until the handoff:** synced lyrics (4.7), A–B loops, resume and MPRIS position. Downloads default to MP3 V0 (STATUS decision #4), which is VBR with Xing, so they fall in the Approximate class. Flagged for the maintainer.
+- **ADR-008's handoff window does not hold after a seek.** The ±20 ms window around `el.currentTime` misses CBR MP3 (+23 ms), Vorbis (up to 0.5 s) and VBR MP3 (up to 1.4 s, or tens of seconds without Xing). After a seek on those tracks, the search must cover the class bound, or the handoff must be skipped until the next track. At the handoff, the shown position jumps to the true one. Also, the first MP3 frame after a seek decodes to silence (bit reservoir), so capture should not start right at a seek. If a widened window still misses (for example an MP3 whose TOC error exceeds 1%), the handoff fails and the boundary uses the crossfade fallback, which is the safe outcome.
+- **Features that rely on position inherit the error until the handoff, and outside gapless runs for the whole track:** after a seek, synced lyrics (4.7), A–B loops, resume and MPRIS position can be off by up to the class bound. Downloads default to MP3 V0 (STATUS decision #4), which is VBR with Xing, so most downloaded tracks fall in the Approximate class, and in shuffle or mixed queues they never leave the element. Flagged for the maintainer.
+- **Scan cost of `duration: true`.** For an MP3 without a Xing/VBRI header, music-metadata counts every frame (about 8 ms per 4.5 MB). A library of old non-LAME rips may miss testing.md's ≥ 300 files/s pass-1 budget. This is a known risk, to be measured in the scanner perf runs.
 - **Doctor (4.8) gains a check:** "MP3 without a seek header", fixed by an explicit, previewed lossless remux.
 - **A Chromium update can change MP3 and Vorbis seeking.** The Phase 1 test pins the classes and will notice.
 - **The 10 s identical-click fixtures cannot show errors of 0.5 s or more** (they alias), and they are too short to expose TOC error. They are replaced.
@@ -465,6 +467,12 @@ Evidence: spikes/s3/README.md.
 **Decision.** Accept for now. None of these packages ship in the app. `tar` only extracts Electron headers and our own build output at package time; the esbuild issue needs its dev server, which drizzle-kit's `generate` never starts. The suggested "fixes" are downgrades (electron-builder 26.0.20, drizzle-kit 0.18.1) or a `tar` major electron-builder does not accept. `npm audit fix` applied the compatible updates.
 **Consequences.** Re-run at every milestone gate; revisit when electron-builder moves to `tar` 8.
 
+## ADR-029 — Managed tool trees are verified in full before use
+
+**Context.** ADR-012 makes the yt-dlp install a tree of about 150 files (96 MB) instead of one binary. A single hash pins one file, and the tree's manifest was re-checked only by Diagnostics' "verify", so a changed or added file inside the tree (a Python module, a shared library) would run with the next search or download.
+**Decision.** At install, the tool manager writes a manifest of every file in the tree: relative path, size and SHA-256. Before the tool's first spawn in each app session it verifies the whole tree against the manifest, off the main thread: every listed file is present with the same size and hash, and no unlisted file exists. On a mismatch Nusic refuses to run the tool, says why, and offers a reinstall. Diagnostics' "verify" runs the same check (security.md §3, ytdlp-runner.md §7).
+**Consequences.** The first search or download of a session waits for hashing about 96 MB (not yet measured). A file changed later in the same session is caught at the next session, like single binaries checked at launch. 2.1 must confirm that running the build writes nothing into its own tree (for example Python bytecode caches); if it does, set `PYTHONDONTWRITEBYTECODE=1` in `toolEnv()` or install the tree read-only, and never loosen the no-extra-files rule.
+
 ## ADR-030 — Removing a library root keeps its tracks (missing)
 
 **Context.** phase-1 §1.1: removing a root or unplugging a drive must not wipe play stats, and missing files stay until the user confirms removal (Doctor, 4.8). `tracks.root_id` is `NOT NULL`, so a root row cannot simply go.
@@ -521,6 +529,8 @@ Evidence: spikes/s3/README.md.
 **Consequences.** Play/pause never waits on main; main stays the single writer of queue state. `device.volumeCap` clamps the volume value itself, so the slider shows what is heard. A track that fails to load is skipped only if it was meant to be playing (never on a paused restore). One notice covers a run of failures, and playback gives up, paused, after three in a row in any repeat mode. Only a `started` report (the element's `playing` event, not `play`, which fires before a load fails) or a user command resets the count. A failed track loads again, under a fresh URL, when it is selected or played again. `Player.dropTracks` is ready for 1.1's library removal but not yet called.
 
 ## ADR-041 — Queue model details the spec leaves open
+
+**Status.** The 100-row cap and the per-row drag button are superseded by ADR-063 (virtualized Up Next).
 
 **Context.** §8 does not define entry identity, previous across manual tracks, shuffle on activation, or what "clear" clears.
 **Decision.** Up Next keys are `m<uid>` (manual entries) and `c<context index>` (the frozen context), so duplicates are addressable and removed context tracks stay removed when shuffle is turned off (off sorts the remaining indexes). History holds `{trackId, ci}`; activating a new context detaches old entries. Previous re-queues the track it leaves (manual front, or moves the context cursor back), so previous then next is a round trip, except that tracks already queued by hand still play first. The track it returns to keeps its context position only if it sits right before the cursor; one from an earlier repeat-all cycle (reshuffled since) or moved since plays detached, like a manual track, so the round trip also holds across the reshuffle. Activating a list with shuffle on plays the chosen track, then a shuffle of all the others; turning shuffle on mid-play shuffles only what follows the current track (the spec's literal reading). "Clear" empties all of Up Next (manual and upcoming context); the playing track stays. History is capped at 500. Up Next renders at most 100 rows per section with an "and N more" line, so no list exceeds 200 rows before ADR-010 picks the virtualized list. Reorder is drag-and-drop within a section only; React Aria's keyboard drag starts from the row's drag button (ArrowRight from the row).
@@ -583,9 +593,55 @@ Evidence: spikes/s3/README.md.
 
 ## ADR-058 — Covers in the UI before 1.3: a "Recently added" strip
 
+**Status.** The strip is replaced by the 1.3 browse views (ADR-064).
+
 **Context.** Covers should be visible in 1.2, but the browse views arrive in 1.3, and the UI did not list any tracks or albums.
 **Decision.** A new UI-only request, `library.recentAlbums`, returns the newest albums. Each carries its cover hash once the thumbnails are ready, otherwise null. The library views show them as a strip above the track count. A shared `Art` component renders `nusic-media://art/<hash>/<size>`, or a token-styled placeholder (`--art-placeholder-bg`, `--art-placeholder-fg`, `data-ui="art"`, `data-state="ready|placeholder"`) when there is no cover, it is not ready, or the image fails to load. Diagnostics reports covers by state, which the E2E tests use.
 **Consequences.** 1.3 replaces the strip with the real views and reuses `Art`. The now-playing bar and MediaSession artwork (1.5) can use the same thumbnails.
+
+## ADR-060 — Browse lists are ID arrays plus rows by ID, over covering sort indexes (milestone 1.3)
+
+**Context.** phase-1 §1.3 wants a virtualized Songs table over 50,000 tracks with any column sort, and a "windowed data API". ADR-010 keys selection, anchor and focus by track ID. An offset/limit window per scroll position would re-run the sort for every window and needs a second query to turn a Shift-range into IDs for play, queue and drag.
+**Decision.** Two channels. `library.list({source})` returns every present track ID of a list in order (`all` with a sort, `album`, `artist`, `genre`, `folder`); `library.rows({ids})` returns display rows for at most 500 IDs. The UI keeps a row cache by ID, batches the rows of the visible window into one request per microtask, and drops the cache on `library.changed`. Sorting happens in SQL: migration `0004_browse` denormalizes `artist_sort` and `album_sort` onto `tracks`, adds `albums.sort_key` and a virtual `dir` column, and replaces the old sort indexes with partial covering indexes (`WHERE missing_since IS NULL`), one per sortable column, so every Songs sort is an index-only scan. Missing tracks are left out of every browse list. Albums, artists and genres come whole (4,417 albums in the 50,000-track plan); the folder tree comes as folder paths with counts. Recently Added is the Songs list sorted by date added, descending.
+**Consequences.** On the 50,000-track plan a list query takes 0.1–7.5 ms and its ID array is about 300 KB of IPC. Play, queue and drag use the IDs the UI already has. A tag change that alters a sort key must update the denormalized columns (the repository does it in `applyBatch`). Tracks without an artist tag sort first under Artist (empty sort key); moving them last is a one-line change if the maintainer prefers.
+
+## ADR-061 — Search: word prefixes first, diacritic-insensitive substrings second (milestone 1.3)
+
+**Context.** architecture.md §11 names both FTS indexes and when to fall back to trigram. It does not say how filters combine with text, how results rank, how many come back, or how to match CJK terms shorter than a trigram. The `[auto]` criterion is ≤ 50 ms on 50,000 tracks including CJK and diacritics.
+**Decision.** `parseQuery` splits free text from `artist:`, `album:`, `genre:` (quoted or bare, prefix-matched as FTS column filters on the word index) and `year:` (a year or `from-to`, on the table). Free text matches word prefixes in `tracks_fts`; it switches to `tracks_tri` when the query has CJK, or when the prefixes find nothing and a term has three or more characters. The trigram index is rebuilt with `remove_diacritics 1`, so "cafe societe" finds "Café Société" both ways. CJK terms of one or two characters are below trigram length: they are matched with `instr` over FTS5's stored copy of the trigram text (`tracks_tri_content`, half the cost of reading through the virtual table: 9 ms instead of 17 ms at 50,000 tracks). Tracks rank by bm25 of the index that matched, capped at 1,000 IDs (`SEARCH_TRACKS`, the UI says "showing the first 1,000 of N"); above 5,000 matches they come in ID order instead, since ranking costs per match. Albums and artists show 12 each, matched by the same text and filters.
+**Consequences.** Measured on the 50,000-track plan (`search.test.ts`, median of five): 1.1–19 ms per search, including "の夜" and filters; the slowest single statement is under 10 ms, and the test asserts both budgets (50 ms a search, 16 ms a statement). A one-letter search runs about four statements, so main is busy for up to 19 ms in total; searches are not debounced. Typo tolerance is not attempted.
+
+## ADR-062 — Large-library tests feed the generator's plan straight to SQLite
+
+**Context.** testing.md §8 asks for search and list budgets on 50,000 tracks in CI. Writing 50,000 MP3s and scanning them takes minutes and gigabytes per run.
+**Decision.** `scripts/lib/library-plan.ts` holds the deterministic plan (albums, tracks, tags) that `gen:library` writes as files. Unit tests pass `planRecords(planLibrary(n))` to `LibraryRepo.applyBatch`, the same path the scanner's records take. The `[local]` start-up and scroll budgets still scan real generated files (`gen:library --out <scratch>`).
+**Consequences.** The 50,000-track search test builds its database in about 4 s. Parser behavior is covered by the scanner's own tests, not by the budget tests.
+
+## ADR-063 — Up Next is windowed and virtualized; reordering also has keys (supersedes part of ADR-041)
+
+**Context.** ADR-041 capped each Up Next section at 100 rows until ADR-010 picked a virtualized list. A context can hold 100,000 tracks (`CONTEXT_MAX`), and ADR-010 (S6) requires every drag action to have a keyboard route.
+**Decision.** The queue snapshot keeps its first 100 entries per section. `player.upNext({section, offset, limit ≤ 500})` returns any other window; the panel fetches blocks of 100 as they scroll in and refetches on `player.changed`. Each section is a hand-built ARIA grid (fixed row height from `--queue-row-height`, `aria-rowcount` the full section, focused row kept mounted). Rows are React-keyed by position so focus survives a block arriving. Alt+↑/↓ and the row menu (Move up, Move down) move the selection one place within its section through `queue.move`; Delete removes the selection. The whole panel is one React Aria drop target: queue rows dropped on a row go before or after it (by pointer half), and tracks dragged from any list (`application/x-nusic-track-ids`) are added to the queue.
+Up Next is its own grid component rather than the track table: its rows are queue entries keyed `m…`/`c…` (a track can be queued twice), fetched in blocks from main, and split into two sections. It follows the track table's rules (fixed height, delegated events, roving focus kept mounted, focus and range anchor kept by entry key) and keys (arrows, Page Up/Down, Home/End, Shift to extend, Ctrl+Space, Escape, Delete, Alt+↑/↓, Shift+F10). Ctrl+A is left out, since most of a long section is not loaded in the window; Enter does nothing until a "play this entry" command exists.
+**Consequences.** No section is capped. Drag reorder stays within a section, as before. React Aria's per-row drag button from ADR-041 is gone (ADR-010: no React Aria hooks in rows). Selection logic in Up Next has E2E coverage only.
+
+## ADR-064 — The browse views draw art with 1.2's `Art`, and replace the "Recently added" strip
+
+**Context.** 1.3's grids need art; covers (1.2) were built in parallel and showed them in a stopgap strip (ADR-058).
+**Decision.** Every browse view draws art with 1.2's `ui/Art.tsx` at thumbnail size 256, sized by CSS. `AlbumRow.art` (Albums, album and artist pages, search) is the album's cover hash once its thumbnails are ready (`covers.state = 'ready'`), else `null`, the same rule as ADR-058. The strip, its `library.recentAlbums` request and the "N songs in your library" summary are gone: the Recently added view replaces them.
+**Consequences.** The covers E2E reads `library.albums` and checks tiles on the Albums view. Track rows show no art; a per-row thumbnail can come with the Stage and density work if wanted.
+
+## ADR-065 — Routes for the new views
+
+**Context.** The spec names the views but not their routes. `#/folders` is already the Library folders page (1.1).
+**Decision.** `#/songs`, `#/albums`, `#/album/:id`, `#/artists`, `#/artist/:id`, `#/genres`, `#/genre/:name`, `#/folder-tree`, `#/recent`, `#/search`. Genre names travel as base64url UTF-8, since a genre may contain `/`, `?` or `#`. Detail pages are keyed by their ID, so going from one album to another starts fresh (scroll, selection). A link to an album or artist that no longer exists shows a "missing" view. Only the Songs view sorts by header; the other lists keep their natural order (album: disc and track; artist: by album; genre: by artist then album; folder: by path).
+**Consequences.** The sidebar's "Folders" item opens `#/folder-tree`; the library-roots page stays reachable from the app menu and the empty-library view.
+
+## ADR-066 — Interim list keys until the keymap (5.2)
+
+**Context.** keybindings.md defines Ctrl+F and `/`, Q, Shift+Q and Delete with `when` contexts, but the remappable keymap arrives in 5.2. 1.3 needs the keys now.
+**Decision.** Each list handles its own keys while it has focus: arrows, Page Up/Down, Home/End (Ctrl+Home/End too), Shift to extend, Ctrl+Space to toggle, Ctrl+A, Escape, Enter to play, Shift+F10 or the Menu key for the row menu, Q and Shift+Q on the selection (Songs and other track lists), Delete on the selection (Up Next). A track list is one tab stop: ↑ from the first row reaches the column headers, ←/→ and Home/End move between them, Shift+←/→ resizes, ↓ returns. Ctrl+F and `/` (outside text fields) are one window listener dispatching `nav.search`, which focuses the sidebar search field. Every key that acts dispatches a registered command with origin `keybinding`.
+Type-ahead: other printable keys add to a buffer that resets after 800 ms (the chord timeout) and jump to the first row, in list order, whose sort column starts with it (`library.find`: title, artist or album sort key, so "the" and accents are ignored as in the sort; lists without a text sort column match titles). Space, `/` and Q keep their bindings unless typing is under way; repeating a letter does not cycle through matches.
+**Consequences.** 5.2 moves these into the keymap with the spec's `when` contexts and removes the listeners. keybindings.md gives S, R, M and Space global single-letter bindings under `!textInput && !modalOpen`, which overlap type-ahead while a list has focus; 5.2 must decide which wins in `listFocus` (this ADR's reading: type-ahead, except Q, Space and `/`).
 
 ## ADR-070 — The lyrics toggle waits for lyrics (4.7)
 
@@ -616,7 +672,7 @@ Evidence: spikes/s3/README.md.
 - **Hover time.** Pointer position over the seek bar × the deck's duration, shown above the bar (`data-ui="now-playing-hover-time"`, `aria-hidden`: the slider already gives keyboard and screen-reader users the position).
 - **Length or time left.** The time right of the seek bar is a toggle button for the setting `layout.showRemainingTime` (profile scope, default off). Pressing it runs the command `view.toggleRemainingTime` (main flips the setting), so the palette and keybindings can reach it too (ADR-074). Time left carries the "≈" mark when the elapsed time does (ADR-046).
 - **Announcements.** The bar has its own polite live region (`data-ui="now-playing-announcer"`, visually hidden). It says "Now playing: <title> by <artists>" once per track the engine starts playing. A paused session restore stays quiet until Play, and pausing and resuming never repeats it.
-**Consequences.** The links work once 1.3 merges. Until then the catch-all route sends them to Songs.
+**Consequences.** The links open 1.3's album and artist pages (ADR-065).
 
 ## ADR-073 — The `[local]` MPRIS check emulates buffer-only playback
 

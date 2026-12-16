@@ -2,7 +2,7 @@
   "name": "nusic",
   "version": "0.0.1",
   "private": true,
-  "description": "Nusic \u2014 the new way to listen to music",
+  "description": "Nusic — the new way to listen to music",
   "main": "./out/main/index.js",
   "type": "module",
   "engines": {
@@ -24,6 +24,7 @@
     "@fontsource-variable/jetbrains-mono": "^5.3.1",
     "@phosphor-icons/react": "^2.1.10",
     "@playwright/test": "^1.66.0",
+    "@tanstack/react-virtual": "3.15.0",
     "@testing-library/dom": "^10.4.2",
     "@testing-library/react": "^16.3.3",
     "@types/better-sqlite3": "^9.6.0",

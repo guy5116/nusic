@@ -71,8 +71,13 @@ export const albums = sqliteTable(
     rgAlbumPeak: real('rg_album_peak'),
     identityKey: text('identity_key').notNull().unique(),
     addedAt: integer('added_at').notNull().default(now),
+    /** The title's sort key (articles stripped), for the album grid and the Songs table. */
+    sortKey: text('sort_key').notNull().default(''),
   },
-  (t) => [index('albums_artist_idx').on(t.albumArtistId)],
+  (t) => [
+    index('albums_artist_idx').on(t.albumArtistId),
+    index('albums_sort_idx').on(t.sortKey, t.id),
+  ],
 );
 
 export const tracks = sqliteTable(
@@ -124,14 +129,40 @@ export const tracks = sqliteTable(
     addedAt: integer('added_at').notNull().default(now),
     missingSince: integer('missing_since'),
     scanError: text('scan_error'),
+    /** Denormalized for the Songs table's sort indexes (ADR-060): the first credit's sort key. */
+    artistSort: text('artist_sort').notNull().default(''),
+    /** The album's sort key, denormalized like `artist_sort`. */
+    albumSort: text('album_sort').notNull().default(''),
+    /** Folder part of `rel_path` with a trailing `/` ('' at the root), for the Folders view. */
+    dir: text('dir').generatedAlwaysAs(sql`rtrim(rel_path, replace(rel_path, '/', ''))`, {
+      mode: 'virtual',
+    }),
   },
-  (t) => [
-    uniqueIndex('tracks_root_path_uq').on(t.rootId, t.relPath),
-    index('tracks_album_idx').on(t.albumId),
-    index('tracks_sort_idx').on(t.sortKey),
-    index('tracks_added_idx').on(t.addedAt),
-    index('tracks_size_duration_idx').on(t.size, t.durationMs),
-  ],
+  (t) => {
+    // Covering indexes over present tracks, one per Songs sort (ADR-060).
+    const present = sql`missing_since IS NULL`;
+    const albumOrder = [t.albumSort, t.albumId, t.discNo, t.trackNo, t.id] as const;
+    return [
+      uniqueIndex('tracks_root_path_uq').on(t.rootId, t.relPath),
+      index('tracks_album_idx').on(t.albumId),
+      index('tracks_size_duration_idx').on(t.size, t.durationMs),
+      index('tracks_by_title').on(t.sortKey, t.id).where(present),
+      index('tracks_by_artist')
+        .on(t.artistSort, ...albumOrder)
+        .where(present),
+      index('tracks_by_album')
+        .on(...albumOrder)
+        .where(present),
+      index('tracks_by_year')
+        .on(t.year, ...albumOrder)
+        .where(present),
+      index('tracks_by_genre').on(t.genresJson, t.id).where(present),
+      index('tracks_by_duration').on(t.durationMs, t.id).where(present),
+      index('tracks_by_added').on(t.addedAt, t.id).where(present),
+      index('tracks_by_plays').on(t.playCount, t.id).where(present),
+      index('tracks_by_dir').on(t.rootId, t.dir, t.relPath).where(present),
+    ];
+  },
 );
 
 export const trackArtists = sqliteTable(
