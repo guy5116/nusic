@@ -10,6 +10,7 @@
 import { open, realpath } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, dirname } from 'node:path';
+import { AUDIO_MAGIC, MAGIC_WINDOW } from '../../shared/audio-magic';
 import { err, ok, type Result } from '../../shared/result';
 import { extensionOf } from '../../shared/scanner-protocol';
 import { ENDINGS, logLine, runTool } from '../downloads/runner';
@@ -35,30 +36,20 @@ export interface Analysis {
   peaks: Uint8Array;
 }
 
-const at = (head: Buffer, text: string, offset = 0): boolean =>
-  head.subarray(offset, offset + text.length).toString('latin1') === text;
-const id3 = (h: Buffer): boolean => at(h, 'ID3');
-const ogg = { demuxer: 'ogg', magic: (h: Buffer) => at(h, 'OggS') };
+const ogg = { demuxer: 'ogg', magic: AUDIO_MAGIC.ogg };
 
 /** By extension (scanner-protocol's SUPPORTED_EXT): the demuxer ffmpeg must use, and its magic. */
 export const DEMUXERS: Readonly<
-  Record<string, { demuxer: string; magic: (h: Buffer) => boolean }>
+  Record<string, { demuxer: string; magic: (h: Uint8Array) => boolean }>
 > = {
-  '.mp3': {
-    demuxer: 'mp3',
-    magic: (h) => id3(h) || (h[0] === 0xff && ((h[1] ?? 0) & 0xe0) === 0xe0),
-  },
-  '.m4a': { demuxer: 'mov', magic: (h) => at(h, 'ftyp', 4) },
-  // ADTS: a 12-bit sync word, then layer 00.
-  '.aac': {
-    demuxer: 'aac',
-    magic: (h) => id3(h) || (h[0] === 0xff && ((h[1] ?? 0) & 0xf6) === 0xf0),
-  },
+  '.mp3': { demuxer: 'mp3', magic: AUDIO_MAGIC.mp3 },
+  '.m4a': { demuxer: 'mov', magic: AUDIO_MAGIC.m4a },
+  '.aac': { demuxer: 'aac', magic: AUDIO_MAGIC.aac },
   '.ogg': ogg,
   '.oga': ogg,
   '.opus': ogg,
-  '.flac': { demuxer: 'flac', magic: (h) => at(h, 'fLaC') || id3(h) },
-  '.wav': { demuxer: 'wav', magic: (h) => (at(h, 'RIFF') || at(h, 'RF64')) && at(h, 'WAVE', 8) },
+  '.flac': { demuxer: 'flac', magic: AUDIO_MAGIC.flac },
+  '.wav': { demuxer: 'wav', magic: AUDIO_MAGIC.wav },
 };
 
 /**
@@ -105,11 +96,20 @@ const num = (s: string | undefined): number => {
 };
 
 /**
- * Reads ffmpeg's output one line at a time (stdout and stderr alike); `result()` is null when
- * ebur128 printed no summary.
+ * A filter's own log line: `[Parsed_<filter>_<n> @ <pointer>] <text>`. ffmpeg also logs every
+ * tag of the file, but indents each line of a value, so a tag can't pose as one of these.
  */
-export function logParser(): { line(l: string): void; result(): Analysis | null } {
-  const peaks: number[] = [];
+const FILTER_LINE = /^\[Parsed_(ebur128|silencedetect)_\d+ @ [^\]]+\] (.*)$/;
+
+/**
+ * Reads ffmpeg's output one line at a time: the peaks from stdout, the rest from stderr.
+ * `result()` is null when ebur128 printed no summary.
+ */
+export function logParser(): {
+  line(l: string, stream: 'out' | 'err'): void;
+  result(): Analysis | null;
+} {
+  const peaks: (number | undefined)[] = []; // sparse: a slot no block started in is a hole
   const runs: { start: number; end: number | null }[] = [];
   /** Start of the block being printed, and of the last one, in seconds. */
   let blockAt = 0;
@@ -119,31 +119,32 @@ export function logParser(): { line(l: string): void; result(): Analysis | null 
   let lufs: number | null = null;
   let truePeak: number | null = null;
   return {
-    line(l) {
-      // ametadata prints `frame:12 pts:52920 pts_time:1.2`, then `<key>=<dB>`.
-      if (l.startsWith('frame:')) {
-        const t = num(/pts_time:(\S+)/.exec(l)?.[1]);
-        if (Number.isFinite(t)) lastT = blockAt = t;
+    line(l, stream) {
+      if (stream === 'out') {
+        // ametadata prints `frame:12 pts:52920 pts_time:1.2`, then `<key>=<dB>`.
+        if (l.startsWith('frame:')) {
+          const t = num(/ pts_time:(\S+)$/.exec(l)?.[1]);
+          if (Number.isFinite(t)) lastT = blockAt = t;
+        } else if (l.startsWith(`${PEAK_KEY}=`)) {
+          const bin = Math.floor(blockAt * 10 + 1e-6);
+          const db = num(l.slice(PEAK_KEY.length + 1));
+          const v = Math.min(255, Math.round(10 ** (db / 20) * 255)) || 0;
+          peaks[bin] = Math.max(peaks[bin] ?? 0, v);
+        }
         return;
       }
-      if (l.startsWith(PEAK_KEY)) {
-        const bin = Math.floor(blockAt * 10 + 1e-6);
-        const v = Math.min(255, Math.round(10 ** (num(l.slice(PEAK_KEY.length + 1)) / 20) * 255));
-        peaks[bin] = Math.max(peaks[bin] ?? 0, v || 0);
-        return;
-      }
-      const start = /silence_start:\s*(\S+)/.exec(l)?.[1];
-      if (start !== undefined) {
-        runs.push({ start: Math.max(0, num(start)), end: null });
-        return;
-      }
-      const end = /silence_end:\s*([^\s|]+)/.exec(l)?.[1];
-      if (end !== undefined) {
+      const filter = FILTER_LINE.exec(l);
+      if (filter) {
+        const text = filter[2] ?? '';
+        const start = /^silence_start: (\S+)$/.exec(text)?.[1];
+        if (start !== undefined) runs.push({ start: Math.max(0, num(start)), end: null });
+        const end = /^silence_end: ([^\s|]+) \|/.exec(text)?.[1];
         const run = runs.at(-1);
-        if (run) run.end = num(end);
+        if (end !== undefined && run) run.end = num(end);
+        if (filter[1] === 'ebur128' && text === 'Summary:') summary = true;
         return;
       }
-      if (/\bSummary:/.test(l)) summary = true;
+      // The summary's own lines follow it unprefixed; nothing from the file is logged after it.
       if (!summary) return;
       const i = /^\s*I:\s*(\S+)\s+LUFS/.exec(l)?.[1];
       if (i !== undefined) {
@@ -171,7 +172,9 @@ export function logParser(): { line(l: string): void; result(): Analysis | null 
       // All silence is left alone: skipping it would skip the whole track.
       if (first && first.start <= 0.05 && !toEnd(first)) silenceStartMs = ms(first.end ?? 0);
       if (last && toEnd(last) && last.start > 0.05) silenceEndMs = ms(last.start);
-      const waveform = Uint8Array.from(peaks, (v) => v || 0); // a bin no block started in is 0
+      // A block longer than 100 ms (a file whose rate is overstated) leaves the next bin empty.
+      let prev = 0;
+      const waveform = Uint8Array.from(peaks, (v) => (prev = v ?? prev));
       return { lufs, truePeak, silenceStartMs, silenceEndMs, peaks: waveform };
     },
   };
@@ -205,18 +208,13 @@ export async function analyzeFile(
   const root = await realpath(target.root).catch(() => null);
   if (!real || !root) return err('ANALYSIS_MISSING', 'error.analysis.missing');
   if (!isInside(real, root)) return err('SECURITY_PATH', 'error.download.securityPath');
-  const head = Buffer.alloc(12);
-  try {
-    const fh = await open(real, 'r');
-    try {
-      await fh.read(head, 0, 12, 0);
-    } finally {
-      await fh.close();
-    }
-  } catch {
-    return err('ANALYSIS_MISSING', 'error.analysis.missing');
-  }
-  if (!format.magic(head)) return err('ANALYSIS_UNSUPPORTED', 'error.analysis.unsupported');
+  const head = Buffer.alloc(MAGIC_WINDOW);
+  const read = await open(real, 'r')
+    .then((fh) => fh.read(head, 0, MAGIC_WINDOW, 0).finally(() => fh.close()))
+    .catch(() => null);
+  if (!read) return err('ANALYSIS_MISSING', 'error.analysis.missing');
+  if (!format.magic(head.subarray(0, read.bytesRead)))
+    return err('ANALYSIS_UNSUPPORTED', 'error.analysis.unsupported');
 
   const ffmpeg = await deps.tools.resolve('ffmpeg');
   if (!ffmpeg.ok) return ffmpeg;
@@ -230,7 +228,7 @@ export async function analyzeFile(
     totalMs: Math.max(10 * 60_000, 3 * (o.durationMs ?? 3_600_000)),
     onLine: (line, stream) => {
       run.arm(STALL_MS);
-      parser.line(line);
+      parser.line(line, stream);
       if (stream === 'err') {
         kept.push(line);
         if (kept.length > KEPT) kept.shift();

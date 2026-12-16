@@ -9,6 +9,7 @@ import { open, opendir, readFile as readBytes, realpath, stat } from 'node:fs/pr
 import { join } from 'node:path';
 import { parseFile, selectCover, type IAudioMetadata } from 'music-metadata';
 import { isInside } from '../main/util/paths';
+import { MAGIC_WINDOW, sniffAudio } from '../shared/audio-magic';
 import { COVER_MAX_BYTES, coverFileRank, imageMime, isCoverFileName } from '../shared/covers';
 import {
   COVER_BATCH_BYTES,
@@ -129,36 +130,6 @@ export async function walk(
     .sort((a, b) => (a.rel < b.rel ? -1 : a.rel > b.rel ? 1 : 0));
 }
 
-/** True when the bytes (after any ID3v2 tag) start like a format we support. */
-export function sniffAudio(head: Uint8Array): boolean {
-  const at = (ascii: string, o: number): boolean =>
-    Array.from({ length: ascii.length }, (_, i) => i).every(
-      (i) => head[o + i] === ascii.charCodeAt(i),
-    );
-  if (at('fLaC', 0) || at('OggS', 0)) return true;
-  if ((at('RIFF', 0) || at('RF64', 0)) && at('WAVE', 8)) return true;
-  if (at('ftyp', 4)) return true;
-  // An MPEG audio or ADTS frame header within the window (encoders may leave padding first).
-  for (let i = 0; i + 2 < head.length; i++) {
-    if (head[i] === 0xff && frameHeader(head[i + 1] ?? 0, head[i + 2] ?? 0)) return true;
-  }
-  return false;
-}
-
-/**
- * Bytes 2 and 3 of a plausible frame header: sync, then no reserved or free-format values,
- * which rules out JPEG and most other binary files. ponytail: one header, not a chain of frames;
- * a random binary can still pass now and then and is then listed as damaged by the parser.
- */
-function frameHeader(b1: number, b2: number): boolean {
-  if ((b1 & 0xe0) !== 0xe0) return false;
-  // ADTS: 12-bit sync, layer 00; sampling index 0–12.
-  if ((b1 & 0x06) === 0) return (b1 & 0xf6) === 0xf0 && ((b2 >> 2) & 0x0f) <= 12;
-  // MPEG audio: version not reserved; bitrate index not free (0) or bad (15); sample rate not reserved.
-  const bitrate = b2 >> 4;
-  return ((b1 >> 3) & 0x03) !== 1 && bitrate !== 0 && bitrate !== 15 && ((b2 >> 2) & 0x03) !== 3;
-}
-
 /** Reads the first bytes past any ID3v2 tag and sniffs them. */
 export async function looksLikeAudio(file: string): Promise<boolean> {
   const fh = await open(file, 'r');
@@ -174,7 +145,7 @@ export async function looksLikeAudio(file: string): Promise<boolean> {
         (header[9] ?? 0);
       offset = 10 + size + ((header[5] ?? 0) & 0x10 ? 10 : 0);
     }
-    const head = new Uint8Array(4096);
+    const head = new Uint8Array(MAGIC_WINDOW);
     const { bytesRead } = await fh.read(head, 0, head.length, offset);
     return sniffAudio(head.subarray(0, bytesRead));
   } finally {

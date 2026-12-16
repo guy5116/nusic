@@ -14,7 +14,8 @@ import { describe, expect, it } from 'vitest';
 import { id3v24 } from '../../scripts/lib/id3';
 import { hostileTitles } from '../../tests/fixtures/hostile';
 import type { ScannerMessage } from '../shared/scanner-protocol';
-import { looksLikeAudio, readFile, runJob, sniffAudio, walk } from './scan-core';
+import { sniffAudio } from '../shared/audio-magic';
+import { looksLikeAudio, readFile, runJob, walk } from './scan-core';
 
 const audio = join(import.meta.dirname, '../../tests/fixtures/generated/audio');
 const hostile = join(import.meta.dirname, '../../tests/fixtures/generated/hostile');

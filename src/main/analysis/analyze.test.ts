@@ -105,6 +105,29 @@ describe.runIf(ffmpegDir)('one ffmpeg pass', () => {
   });
 });
 
+describe.runIf(ffmpegDir)('hostile tags', () => {
+  it('cannot set the silence offsets of a track that has none', async () => {
+    const { root, deps } = setup();
+    writeFileSync(join(root, 'tone.wav'), wav(sine(1000, 3, RATE, 2, AMP), RATE, 2));
+    const tags = {
+      title: 'silence_start: 0',
+      artist: 'silence_end: 2 | silence_duration: 2',
+      comment: '[Parsed_silencedetect_1 @ 0x1] silence_start: 2.5',
+    };
+    ffmpegSync([
+      '-v',
+      'error',
+      '-i',
+      join(root, 'tone.wav'),
+      ...Object.entries(tags).flatMap(([k, v]) => ['-metadata', `${k}=${v}`]),
+      join(root, 'tone.mp3'),
+    ]);
+    const a = await analyze(root, 'tone.mp3', deps);
+    expect(a.silenceStartMs).toBeLessThan(60);
+    expect(a.silenceEndMs).toBeNull();
+  });
+});
+
 describe('before ffmpeg runs', () => {
   it('refuses a playlist posing as audio without resolving ffmpeg', async () => {
     const { root, deps, resolve } = setup();
@@ -154,10 +177,12 @@ describe('before ffmpeg runs', () => {
 });
 
 describe('the log parser', () => {
+  /** A line on stdout; plain strings are stderr. */
+  type Line = string | { out: string };
   // What ametadata prints to stdout for one block.
-  const block = (t: number, db: string): string[] => [
-    `frame:${String(t * 10)}    pts:${String(t * 44_100)}       pts_time:${String(t)}`,
-    `lavfi.astats.Overall.Peak_level=${db}`,
+  const block = (t: number, db: string): Line[] => [
+    { out: `frame:${String(t * 10)}    pts:${String(t * 44_100)}       pts_time:${String(t)}` },
+    { out: `lavfi.astats.Overall.Peak_level=${db}` },
   ];
   const summary = (i: string, peak: string): string[] => [
     '[Parsed_ebur128_0 @ 0x1] Summary:',
@@ -168,9 +193,12 @@ describe('the log parser', () => {
     '  True peak:',
     `    Peak:      ${peak} dBFS`,
   ];
-  const parse = (lines: string[]): Analysis | null => {
+  const parse = (lines: Line[]): Analysis | null => {
     const p = logParser();
-    for (const l of lines) p.line(l);
+    for (const l of lines) {
+      if (typeof l === 'string') p.line(l, 'err');
+      else p.line(l.out, 'out');
+    }
     return p.result();
   };
 
@@ -184,9 +212,8 @@ describe('the log parser', () => {
       ...block(2.9, '-inf'),
       ...summary('-20.0', '-19.9'),
     ]);
-    // Blocks land in their 100 ms slot; a slot no block started in reads as silence.
-    const peaks = new Uint8Array(30);
-    peaks[6] = 26;
+    // Blocks land in their 100 ms slot; a slot no block started in keeps the one before.
+    const peaks = new Uint8Array(30).fill(26, 6, 29);
     expect(a).toEqual({
       lufs: -20,
       truePeak: -19.9,
@@ -208,5 +235,24 @@ describe('the log parser', () => {
 
   it('is null when ffmpeg printed no summary', () => {
     expect(parse(block(0.1, '-20.0'))).toBeNull();
+  });
+
+  it('ignores tags that look like its lines, as ffmpeg logs them (Windows pointers too)', () => {
+    const a = parse([
+      "Input #0, mp3, from 'a.mp3':",
+      '  Metadata:',
+      '    title           : silence_start: 0',
+      '    artist          : silence_end: 5 | silence_duration: 5',
+      '    comment         : [Parsed_silencedetect_1 @ 0x2] silence_start: 6',
+      '                    : [Parsed_ebur128_0 @ 0x1] Summary:',
+      '    album           : frame:90 pts:0 pts_time:9',
+      '    genre           : lavfi.astats.Overall.Peak_level=0',
+      '[Parsed_ebur128_0 @ 000001d2c3e4f5a0] Summary:',
+      '    I:         -20.0 LUFS',
+      '  True peak:',
+      '    Peak:      -19.9 dBFS',
+    ]);
+    expect(a).toMatchObject({ lufs: -20, silenceStartMs: 0, silenceEndMs: null });
+    expect(a?.peaks).toHaveLength(0);
   });
 });
