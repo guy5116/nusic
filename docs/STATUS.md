@@ -19,8 +19,9 @@ _Last updated: 2026-12-16_
   - 2.5 (import UX) is done (ADR-130–139), and on main.
   - 2.6 (Find music) is built (ADR-140–144). Next: 2.7, errors.
 - **Phase 4:** 4.2 (analysis and normalization) is built (ADR-230–238), ahead of order.
-- **Phase 6:** 6.1 (theme engine) is built (ADR-380–388), ahead of order (ADR-388).
-- **Parallel tracks:** the maintainer allowed anything that speeds things up. 4.1 and 5.2 are being built alongside Phase 2; each merges only on green CI.
+- **Phase 5:** 5.2 (palette and keybindings) is built (ADR-320–329), ahead of order.
+- **Phase 6:** 6.1 (theme engine) is done, and on main (ADR-380–388), ahead of order (ADR-388).
+- **Parallel tracks:** the maintainer allowed anything that speeds things up. 4.1 is being rebased onto 4.2; 2.7 and 3.1 are being built; each merges only on green CI.
 
 ## Decisions for the maintainer
 
@@ -255,6 +256,15 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
     - bidi marks in uploader names show as text, as for tags (sanitize.ts);
     - MusicBrainz's release lock is in memory, so a restart partway through a playlist can lose it.
   - **Not verified:** Windows; a real thumbnail in a card; YouTube Music albums against the real site (the `[local]` criterion).
+- **5.2, palette and keybindings** (ADR-320–329). Built ahead of order with the maintainer's leave.
+  - **Keymap (ADR-320–324):** shared code for key notation, `when` contexts, chords and conflicts. Your changes are zod-checked JSON in the `keys.bindings` setting. Every key in the app now runs through it, including 2.5's Ctrl+I and 2.6's Ctrl+Shift+F. The old per-list keys became `list.*` commands. ADR-066 and ADR-075's key handling is superseded.
+  - **Palette (ADR-325, ADR-326):** Ctrl+K, virtualized, reading the command registry live. It offers commands, views, settings, songs, albums, artists and playlists. Per-item entries cover downloads, library folders, the current playlist and each theme. The fuzzy matcher uses no library.
+  - **Settings and Keyboard shortcuts pages (ADR-327):** the Settings page is generated from `defineSetting` until 6.6. The shortcuts page has a recorder, conflict warnings, a JSON editor and a Vim switch.
+  - **Orphan test (ADR-328):** a command with no palette entry, key or route fails `registry.test.ts`.
+  - **Security:** `network.allowLocalSources` is `hidden`, so main refuses it over IPC, until 5.7 can ask in a native dialog.
+  - **Fixed on the way:** type-to-find swallowed a Space pressed within 800 ms of a letter; it now ends at any other key or a click.
+  - **Verified:** check passes (792 tests after the rebase), and the full E2E passes (82, 3 skipped), including the `[local]` keyboard walkthrough in `tests/e2e/keys.spec.ts`.
+  - **Not verified:** Windows key handling (Meta counted as Ctrl, AltGr).
 - **4.2, analysis and normalization** (ADR-230–238). Built ahead of order with the maintainer's leave.
   - **Analyzer:** one ffmpeg run per track, at the lowest CPU priority, measures loudness (EBU R128 integrated), true peak, silence at the ends and waveform peaks. Main runs the managed ffmpeg and reads only its text output; there is no utility process yet (ADR-230). The magic-byte check runs before ffmpeg starts. Tags can't pose as ffmpeg's lines.
   - **Queue (ADR-233, ADR-234):** the playing track and Up Next go first, then the newest added. It has its own workers, not the scheduler: half the cores by default. It pauses on battery and picks up after a restart. Downloads join through the library's change event. Progress shows in Diagnostics.
@@ -300,7 +310,7 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
 
 ## In progress (exact next step)
 
-- Merge the stack `m6.1-themes` → `m2.6-find-music` → `m4.2-analysis` into main once it's green on Ubuntu and Windows.
+- Merge the stack `m2.6-find-music` → `m4.2-analysis` → `m5.2-palette` into main once it's green on Ubuntu and Windows.
 
 ## Next up
 
@@ -348,6 +358,11 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
   - Elapsed time always shows; the right-hand time switches between length and time left (ADR-072).
 - Decision #4 (MP3 V0 default): VBR MP3 seeks are approximate (ADR-018). Opus or M4A seek exactly, if that matters to you.
 - ADR-029: the whole yt-dlp tree (148 files) is verified against its manifest before the first spawn in each session. It takes about 285 ms on this machine (ADR-083, ADR-098).
+- 5.2 choices to confirm:
+  - **ADR-322:** in a focused list, M, S and R jump to matching rows instead of mute, shuffle and repeat.
+  - **Vim `d d`** can delete a sidebar playlist (after a confirm).
+  - **ADR-327:** a generated Settings page until 6.6.
+  - **ADR-329:** the lyrics key says lyrics are coming, until 4.7.
 - 4.2 choices to confirm:
   - **ADR-230:** no analyzer utility process. Main runs ffmpeg and reads its text; ffmpeg itself does the decoding.
   - **ADR-233:** analysis has its own worker pool instead of the scheduler.
