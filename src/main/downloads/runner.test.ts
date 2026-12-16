@@ -80,7 +80,13 @@ describe('downloads runner (fake yt-dlp)', () => {
       value: { track: 'Prelude Op. 28 no. 14', uploader: 'aaron@musopen.org' },
     });
     expect(stages).toEqual(['downloading', 'postprocessing']);
-    expect(fractions.at(-1)).toBe(1);
+    // The 100% line may arrive after post-processing began (stdout and stderr have no order, and
+    // Windows reorders them), and is then ignored; parsing it is ytdlp.test.ts's job.
+    expect(fractions.length).toBeGreaterThan(0);
+    for (const [i, f] of fractions.entries()) {
+      expect(f).toBeGreaterThanOrEqual(fractions[i - 1] ?? 0);
+      expect(f).toBeLessThanOrEqual(1);
+    }
     expect(readdirSync(s.staging).filter((f) => f.endsWith('.mp3'))).toHaveLength(1);
     // The URL always follows `--`, after every option.
     for (const line of s.log()) expect(line.endsWith(`-- ${IA}`)).toBe(true);
