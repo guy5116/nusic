@@ -318,17 +318,17 @@ export const events = {
   },
   'library.scan': { payload: ScanProgressSchema, windows: ['ui'] },
   /** Main → tasks window: decode these original cover bytes and make thumbnails. */
-  /** Main → tasks window: crop this thumbnail to a square JPEG for a download's cover. */
-  'art.square': {
+  'covers.decode': {
     payload: z.object({
-      id: ArtIdSchema,
+      hash: CoverHashSchema,
       bytes: z.custom<Uint8Array>((b) => b instanceof Uint8Array),
     }),
     windows: ['tasks'],
   },
-  'covers.decode': {
+  /** Main → tasks window: crop this thumbnail to a square JPEG for a download's cover. */
+  'art.square': {
     payload: z.object({
-      hash: CoverHashSchema,
+      id: ArtIdSchema,
       bytes: z.custom<Uint8Array>((b) => b instanceof Uint8Array),
     }),
     windows: ['tasks'],

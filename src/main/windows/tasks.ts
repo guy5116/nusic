@@ -64,6 +64,9 @@ export async function squareArt(bytes: Uint8Array): Promise<ArtResult> {
     const gone = (): void => {
       finish({ id, ok: false, reason: 'crashed' });
     };
+    // ponytail: one tasks window for covers and art, so a hung crop that is destroyed here also
+    // fails a library cover decoding at that moment (marked failed, ADR-057); give art its own
+    // window if that is ever seen. Both inputs pass the 10,000 px header check first.
     const timer = setTimeout(() => {
       finish({ id, ok: false, reason: 'timeout' });
       win.destroy();

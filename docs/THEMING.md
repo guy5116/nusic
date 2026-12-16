@@ -70,6 +70,7 @@ Structural elements carry `data-ui="<name>"` and, where useful, `data-state="<st
 | `import-sheet` | The import dialog | |
 | `import-url-field` | The link field in the import dialog | |
 | `import-refused` | Why a link was refused before anything ran | |
+| `import-format` | The "Save as" choice in the import dialog: MP3 V0, V2, 320 kbps or Original | |
 | `download-job` | The download in the import dialog | `resolving`, `downloading`, `postprocessing`, `tagging`, `filing`, `indexing`, `done`, `failed`, `canceled` |
 | `download-error` | Why a download failed | |
 | `playlist-name-dialog` | The dialog that names a new, renamed or saved playlist | |
