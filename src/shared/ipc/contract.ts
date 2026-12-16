@@ -25,6 +25,7 @@ import {
   QueueEntrySchema,
   QueueSnapshotSchema,
   NextSchema,
+  PlayItemSchema,
   TrackMetaSchema,
   TrackSummarySchema,
 } from '../player';
@@ -319,33 +320,24 @@ export const events = {
       approximateSeek: z.boolean(),
       /** For OS media controls; null for a track the library does not know. */
       meta: TrackMetaSchema.nullable(),
+      /** The track's normalization gain (phase-4 §4.2, ADR-237). */
+      gainDb: PlayItemSchema.shape.gainDb,
       /** What follows, so the engine can join without asking (ADR-220). */
       next: NextSchema.nullable(),
     }),
     windows: ['engine'],
   },
   /**
-   * Main → engine, before each `player.load` of a track and when a normalization setting
-   * changes: the track's normalization gain (phase-4 §4.2) and its silence offsets, for 4.1's
-   * skip-silence (ADR-232, ADR-237). The offsets are null until the analyzer has run.
-   */
-  'player.analysis': {
-    payload: z.object({
-      trackId: z.number().int().positive(),
-      gainDb: z.number().min(-80).max(12),
-      silenceStartMs: z.number().int().nonnegative().nullable(),
-      silenceEndMs: z.number().int().nonnegative().nullable(),
-    }),
-    windows: ['engine'],
-  },
-  /**
    * What follows `trackId` changed (the queue or a setting), or the engine `advanced` into
-   * `trackId` and gets a new `seq`. An engine no longer on `trackId` ignores it.
+   * `trackId` and gets a new `seq`. An engine no longer on `trackId` ignores it. `gainDb` is
+   * `trackId`'s normalization gain, which changes mid-track only with a normalization setting
+   * (ADR-237).
    */
   'player.next': {
     payload: z.object({
       seq: z.number().int().nonnegative(),
       trackId: z.number().int().positive(),
+      gainDb: PlayItemSchema.shape.gainDb,
       next: NextSchema.nullable(),
     }),
     windows: ['engine'],

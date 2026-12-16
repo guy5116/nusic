@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { openDatabase } from '../db/database';
-import { albumLoudness, gainDb, MAX_BOOST_DB, resolveMode, trackAnalysis } from './gain';
+import { albumLoudness, gainDb, MAX_BOOST_DB, resolveMode, trackGainDb } from './gain';
 
 const none = { lufs: null, truePeak: null, rgGain: null, rgPeak: null };
 
@@ -61,7 +61,7 @@ it('auto is album gain only for an album playing in order', () => {
   expect(resolveMode('off', { source: album, shuffle: false })).toBe('off');
 });
 
-it('gives the engine the track or album gain and the silence offsets', () => {
+it('gives the engine the track or album gain', () => {
   const dir = mkdtempSync(join(tmpdir(), 'nusic-gain-'));
   const r = openDatabase({
     file: join(dir, 'library.sqlite'),
@@ -83,26 +83,16 @@ it('gives the engine the track or album gain and the silence offsets', () => {
              (3, 1, '3.mp3', 1, 1, 'c', 'c', 2, 1000, NULL, NULL, NULL, NULL, NULL, NULL),
              (4, 1, '4.mp3', 1, 1, 'd', 'd', NULL, 1000, NULL, NULL, -4, 0.25, NULL, NULL);
   `);
-  expect(trackAnalysis(sqlite, 1, 'track', -14)).toEqual({
-    trackId: 1,
-    gainDb: -6,
-    silenceStartMs: 250,
-    silenceEndMs: 9000,
-  });
+  expect(trackGainDb(sqlite, 1, 'track', -14)).toBe(-6);
   // Album 1's tracks are measured, so its own ReplayGain tag is not used.
   const albumLufs = 10 * Math.log10((10 ** -0.8 + 10 ** -1.2) / 2);
-  expect(trackAnalysis(sqlite, 2, 'album', -14).gainDb).toBeCloseTo(-14 - albumLufs, 2);
+  expect(trackGainDb(sqlite, 2, 'album', -14)).toBeCloseTo(-14 - albumLufs, 2);
   // Album 2 has no measured track: its ReplayGain tag (−18 − (−2) = −16 LUFS, peak −6 dB).
-  expect(trackAnalysis(sqlite, 3, 'album', -14).gainDb).toBe(2);
-  expect(trackAnalysis(sqlite, 3, 'track', -14).gainDb).toBe(0);
+  expect(trackGainDb(sqlite, 3, 'album', -14)).toBe(2);
+  expect(trackGainDb(sqlite, 3, 'track', -14)).toBe(0);
   // ReplayGain alone: −18 − (−4) = −14 LUFS.
-  expect(trackAnalysis(sqlite, 4, 'track', -10).gainDb).toBe(4);
-  expect(trackAnalysis(sqlite, 1, 'off', -14).gainDb).toBe(0);
-  expect(trackAnalysis(sqlite, 99, 'track', -14)).toEqual({
-    trackId: 99,
-    gainDb: 0,
-    silenceStartMs: null,
-    silenceEndMs: null,
-  });
+  expect(trackGainDb(sqlite, 4, 'track', -10)).toBe(4);
+  expect(trackGainDb(sqlite, 1, 'off', -14)).toBe(0);
+  expect(trackGainDb(sqlite, 99, 'track', -14)).toBe(0);
   sqlite.close();
 });

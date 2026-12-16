@@ -24,9 +24,10 @@ const APPROXIMATE_SEEK = /Layer 3|Vorbis/;
 
 /**
  * What the engine needs from the library; an unknown track gets no duration, exact seeks, no
- * metadata, no album position and no silence offsets.
+ * metadata, no album position and no silence offsets. The normalization gain also depends on
+ * settings and the queue, so main adds it (`trackGainDb`).
  */
-export function playbackInfo(sqlite: Database.Database, id: number): Playback {
+export function playbackInfo(sqlite: Database.Database, id: number): Omit<Playback, 'gainDb'> {
   const row = sqlite
     .prepare(
       `SELECT NULLIF(duration_ms, 0) AS durationMs, codec, album_id AS albumId, disc_no AS disc,
@@ -53,7 +54,8 @@ export function playbackInfo(sqlite: Database.Database, id: number): Playback {
       row?.albumId != null && row.track != null
         ? { id: row.albumId, disc: row.disc ?? 1, track: row.track }
         : null,
-    // 4.2's analyzer fills these (ADR-224); unanalyzed tracks have none.
+    // 4.2's analyzer fills these (ADR-224, ADR-232): where sound starts, and where the trailing
+    // silence starts (null: sound to the end). Unanalyzed tracks have none.
     silence: row?.startMs != null ? { startMs: row.startMs, endMs: row.endMs } : null,
   };
 }

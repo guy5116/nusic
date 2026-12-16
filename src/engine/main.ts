@@ -155,22 +155,18 @@ window.nusic.on('player.load', (p) => {
           durationMs: p.durationMs,
           approximateSeek: p.approximateSeek,
           meta: p.meta,
+          gainDb: p.gainDb,
         };
   transport.load(item, p.position, p.play, p.next);
   post();
   syncSession();
 });
 
-// Normalization (phase-4 §4.2): the graph's one gain stage after the mix, set for each track
-// main loads (ADR-237). The silence offsets in the same message are for 4.1's skip-silence.
-window.nusic.on('player.analysis', (p) => {
-  graph.normalization.gain.setTargetAtTime(10 ** (p.gainDb / 20), ctx.currentTime, RAMP_SECONDS);
-});
-
 window.nusic.on('player.next', (p) => {
   // For a track the engine has already left: stale.
   if (p.trackId !== transport.cur.trackId) return;
   seq = p.seq;
+  transport.setGain(p.gainDb);
   transport.setNext(p.next);
 });
 

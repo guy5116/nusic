@@ -39,7 +39,7 @@ export interface PlayerDeps {
   joinSettings(): JoinSettings;
   /**
    * From the library: duration_ms when known, whether seeks in its format are approximate, what
-   * OS media controls show, the album position and the silence offsets.
+   * OS media controls show, the normalization gain, the album position and the silence offsets.
    */
   playback(trackId: number): Playback;
   now(): number;
@@ -63,6 +63,13 @@ export class Player {
   private pending: { from: q.QueueState; step: q.Step } | null = null;
   /** The `next` the engine last got, as JSON, to send only changes. */
   private sentNext = '';
+  /** The `next` item the engine last got: its gain is the one it plays at once it advances. */
+  private told: Next | null = null;
+  /**
+   * The current track's gain as the engine plays it. Fixed at load, so an analysis landing
+   * mid-track doesn't move the volume; a normalization setting re-reads it (ADR-237).
+   */
+  private gain: { trackId: number; db: number } | null = null;
 
   constructor(private readonly deps: PlayerDeps) {}
 
@@ -170,13 +177,25 @@ export class Player {
       this.apply(step);
       return;
     }
+    if (this.told?.item.trackId === trackId) this.gain = { trackId, db: this.told.item.gainDb };
     this.setQueue(step.state, false);
     this.sendNext(true);
   }
 
-  /** Settings that change how tracks join (crossfade, gapless, skip silence). */
-  joinSettingsChanged(): void {
+  /**
+   * A setting that changes how tracks join (crossfade, gapless, skip silence) or how loud they
+   * play (normalization): the engine hears what follows, and the playing track's gain, again.
+   */
+  playbackSettingsChanged(): void {
+    this.gain = null;
     this.sendNext();
+  }
+
+  /** The current track's gain: pinned once read (see `gain`). */
+  private gainOf(trackId: number): number {
+    if (this.gain?.trackId !== trackId)
+      this.gain = { trackId, db: this.deps.playback(trackId).gainDb };
+    return this.gain.db;
   }
 
   private nextStep(): q.Step {
@@ -205,10 +224,12 @@ export class Player {
     const trackId = this.queue.current?.trackId;
     if (!this.engineUp || trackId === undefined || trackId !== this.deck.trackId) return;
     const next = this.upcoming();
-    const json = JSON.stringify([trackId, next]);
+    const gainDb = this.gainOf(trackId);
+    const json = JSON.stringify([trackId, gainDb, next]);
     if (!force && json === this.sentNext) return;
     this.sentNext = json;
-    this.deps.next({ seq: this.seq, trackId, next });
+    this.told = next;
+    this.deps.next({ seq: this.seq, trackId, gainDb, next });
   }
 
   /**
@@ -295,7 +316,10 @@ export class Player {
     // Until the engine is up, engineReady sends the latest of these instead.
     if (!this.engineUp) return;
     const next = trackId === null ? null : this.upcoming();
-    this.sentNext = JSON.stringify([trackId, next]);
+    const gainDb = known?.gainDb ?? 0;
+    this.gain = trackId === null ? null : { trackId, db: gainDb };
+    this.sentNext = JSON.stringify([trackId, gainDb, next]);
+    this.told = next;
     this.deps.load({
       seq: this.seq,
       trackId,
@@ -304,6 +328,7 @@ export class Player {
       durationMs: known?.durationMs ?? null,
       approximateSeek: known?.approximateSeek ?? false,
       meta: known?.meta ?? null,
+      gainDb,
       next,
     });
     this.saveDeck();

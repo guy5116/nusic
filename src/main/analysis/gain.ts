@@ -2,7 +2,6 @@
 // measured is the analyzer's LUFS, else −18 − the ReplayGain gain. Peak protection keeps a boost
 // from taking the true peak over the ceiling. Album mode uses the album's loudness (ADR-236).
 import type Database from 'better-sqlite3';
-import type { EventPayload } from '../../shared/ipc/contract';
 import type { QueueSnapshot } from '../../shared/player';
 import type { SettingValue } from '../../shared/settings';
 
@@ -29,7 +28,7 @@ export const measuredLufs = (l: Loudness): number | null =>
 export const peakDb = (l: Loudness): number | null =>
   l.truePeak ?? (l.rgPeak !== null && l.rgPeak > 0 ? 20 * Math.log10(l.rgPeak) : null);
 
-/** The deepest cut: a nonsense ReplayGain tag must not mute a track (player.analysis's floor). */
+/** The deepest cut: a nonsense ReplayGain tag must not mute a track (PlayItem.gainDb's floor). */
 const MAX_CUT_DB = -80;
 
 /** dB to apply. Unknown loudness gets none; an unknown peak gets no boost. */
@@ -89,28 +88,22 @@ const loudness = (r: Row): Loudness => ({
 });
 
 /**
- * What the engine gets with each load (`player.analysis`): the gain for `mode`, and the silence
- * offsets 4.1's skip-silence reads. A track the library doesn't know plays at unity.
+ * The normalization gain, in dB for `mode`, that main sends with each track it loads or queues
+ * next (`PlayItem.gainDb`, ADR-237). A track the library doesn't know plays at unity.
  */
-export function trackAnalysis(
+export function trackGainDb(
   sqlite: Database.Database,
   trackId: number,
   mode: 'off' | 'track' | 'album',
   target: number,
-): EventPayload<'player.analysis'> {
+): number {
   const row = sqlite
     .prepare(
-      `SELECT lufs, true_peak, rg_track_gain, rg_track_peak, duration_ms, album_id,
-       silence_start_ms, silence_end_ms FROM tracks WHERE id = ?`,
+      `SELECT lufs, true_peak, rg_track_gain, rg_track_peak, duration_ms, album_id
+       FROM tracks WHERE id = ?`,
     )
-    .get(trackId) as
-    | (Row & {
-        album_id: number | null;
-        silence_start_ms: number | null;
-        silence_end_ms: number | null;
-      })
-    | undefined;
-  if (!row) return { trackId, gainDb: 0, silenceStartMs: null, silenceEndMs: null };
+    .get(trackId) as (Row & { album_id: number | null }) | undefined;
+  if (!row) return 0;
   let gain = 0;
   if (mode !== 'off') {
     let lufs = measuredLufs(loudness(row));
@@ -141,10 +134,5 @@ export function trackAnalysis(
     }
     gain = gainDb(target, lufs, peak);
   }
-  return {
-    trackId,
-    gainDb: gain,
-    silenceStartMs: row.silence_start_ms,
-    silenceEndMs: row.silence_end_ms,
-  };
+  return gain;
 }

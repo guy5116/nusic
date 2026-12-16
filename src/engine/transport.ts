@@ -27,6 +27,8 @@ const AFTER_SEEK_MS = 250;
 const WINDOW = 0.02;
 const WINDOW_MAX = 3;
 const MIN_PEAK = 0.9;
+/** Time constant of a gain change on the playing track (a normalization setting). */
+const GAIN_RAMP = 0.05;
 
 export interface TransportHooks {
   /** A discrete change: play, pause, seek, load, duration. */
@@ -153,6 +155,12 @@ export class Transport {
   /** Main's `player.next`, or the `next` of a load. */
   setNext(next: Next | null, force = false): void {
     if (!force && JSON.stringify(next) === JSON.stringify(this.next)) return;
+    if (!force && next && this.next && sameButGain(next, this.next)) {
+      // Only its gain changed: the prepared decks take it; nothing is prepared again.
+      this.next = next;
+      for (const d of [this.spare, this.queued]) if (d) this.level(d, next.item);
+      return;
+    }
     this.next = next;
     this.dropSpare();
     this.unqueue();
@@ -207,11 +215,20 @@ export class Transport {
   }
 
   /**
-   * The deck's per-track gain stage (ADR-222). Loudness normalization (4.2) sets it from the
-   * item; until then every track plays at unity.
+   * The deck's per-track gain stage (ADR-222): the item's normalization gain (4.2, ADR-237), so
+   * an outgoing and an incoming track keep their own levels through a crossfade or a join.
    */
-  private level(deck: Deck, _item: PlayItem): void {
-    deck.trackGain.gain.value = 1;
+  private level(deck: Deck, item: PlayItem): void {
+    deck.trackGain.gain.value = dbGain(item.gainDb);
+  }
+
+  /** The playing track's gain changed (a normalization setting): ramped, as a volume change. */
+  setGain(gainDb: number): void {
+    if (!this.item || this.item.gainDb === gainDb) return;
+    this.item = { ...this.item, gainDb };
+    const g = this.cur.trackGain.gain;
+    g.cancelScheduledValues(0);
+    g.setTargetAtTime(dbGain(gainDb), this.ctx.currentTime, GAIN_RAMP);
   }
 
   /**
@@ -350,7 +367,7 @@ export class Transport {
         const offset = at + (frame - cap.start);
         const deck = new BufferDeck(this.ctx, this.into, el.trackId ?? 0, buffer, known(this.item));
         this.watch(deck);
-        deck.trackGain.gain.value = el.trackGain.gain.value;
+        if (this.item) this.level(deck, this.item);
         ramp(deck.fade.gain, 0, 1, when, HANDOFF_RAMP);
         ramp(el.fade.gain, 1, 0, when, HANDOFF_RAMP);
         void deck.play(when, offset / sr);
@@ -525,6 +542,13 @@ function opts(
 ): { startAt: number; durationMs: number | null; approximateSeek: boolean } {
   return { startAt, durationMs: item.durationMs, approximateSeek: item.approximateSeek };
 }
+
+const dbGain = (db: number): number => 10 ** (db / 20);
+
+/** Two `Next`s that differ at most in the item's gain. */
+const sameButGain = (a: Next, b: Next): boolean =>
+  JSON.stringify({ ...a, item: { ...a.item, gainDb: 0 } }) ===
+  JSON.stringify({ ...b, item: { ...b.item, gainDb: 0 } });
 
 /** The library's duration in seconds, which every deck reports (ADR-018). */
 const known = (item: PlayItem | null): number | null =>

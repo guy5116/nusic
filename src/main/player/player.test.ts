@@ -11,6 +11,8 @@ function setup(ready = true) {
   const nexts: EventPayload<'player.next'>[] = [];
   const notices: string[] = [];
   const join: JoinSettings = { crossfadeSeconds: 0, gapless: 'album', skipSilence: false };
+  /** Normalization gains by track, in dB; 0 when absent. */
+  const gains = new Map<number, number>();
   let saved: QueueState | null = null;
   const deps: PlayerDeps = {
     load: (p) => loads.push(p),
@@ -33,6 +35,7 @@ function setup(ready = true) {
       meta: id === 1 ? { title: 'One', artist: 'Ana', album: 'A', art: null } : null,
       album: id <= 3 ? { id: 10, disc: 1, track: id } : null,
       silence: id === 4 ? { startMs: 1_500, endMs: 170_000 } : null,
+      gainDb: gains.get(id) ?? 0,
     }),
     now: () => now,
     rng: () => 0.5,
@@ -48,6 +51,7 @@ function setup(ready = true) {
       durationMs: null,
       approximateSeek: false,
       meta: null,
+      gainDb: 0,
       next: null,
     };
   const state = (over: Partial<DeckState> = {}): DeckState => ({
@@ -65,6 +69,7 @@ function setup(ready = true) {
     loads,
     nexts,
     join,
+    gains,
     notices,
     last,
     state,
@@ -233,13 +238,13 @@ describe('Player', () => {
     // A setting change re-sends; skip silence trims both sides outside gapless runs.
     t.join.crossfadeSeconds = 4;
     t.join.skipSilence = true;
-    t.player.joinSettingsChanged();
+    t.player.playbackSettingsChanged();
     expect(t.nexts.at(-1)).toMatchObject({
       trackId: 2,
       next: { item: { trackId: 4 }, join: 'crossfade', fade: 4, outAt: null, inAt: 1.5 },
     });
     const sent = t.nexts.length;
-    t.player.joinSettingsChanged();
+    t.player.playbackSettingsChanged();
     expect(t.nexts).toHaveLength(sent); // unchanged: nothing sent
     t.player.report({ event: 'advanced', seq: seq + 1, state: t.state({ trackId: 4 }) });
     // 4 → 3 crosses albums: a crossfade, out where 4's trailing silence starts.
@@ -251,6 +256,32 @@ describe('Player', () => {
     // A queue change while 4 plays re-sends what follows.
     t.player.enqueue([1], true);
     expect(t.nexts.at(-1)).toMatchObject({ trackId: 4, next: { item: { trackId: 1 } } });
+  });
+
+  it('sends each track’s gain with it, and keeps the playing track’s until a setting changes', () => {
+    const t = setup();
+    t.gains.set(1, -6).set(2, 3);
+    t.player.activate(album, [1, 2], 0);
+    expect(t.last()).toMatchObject({
+      trackId: 1,
+      gainDb: -6,
+      next: { item: { trackId: 2, gainDb: 3 } },
+    });
+    // Analyses land mid-track: what follows picks them up; the playing track keeps its level.
+    t.gains.set(1, -2).set(3, 2);
+    t.player.enqueue([3], true);
+    expect(t.nexts.at(-1)).toMatchObject({
+      trackId: 1,
+      gainDb: -6,
+      next: { item: { trackId: 3, gainDb: 2 } },
+    });
+    // The engine advances into 3 at the gain it was told, whatever the library says since.
+    t.gains.set(3, 4);
+    t.player.report({ event: 'advanced', seq: t.last().seq, state: t.state({ trackId: 3 }) });
+    expect(t.nexts.at(-1)).toMatchObject({ trackId: 3, gainDb: 2 });
+    // A normalization setting re-reads it.
+    t.player.playbackSettingsChanged();
+    expect(t.nexts.at(-1)).toMatchObject({ trackId: 3, gainDb: 4 });
   });
 
   it('loads the queue’s track when the engine advanced into another one', () => {

@@ -5,6 +5,7 @@ const track = (album: Playback['album'], silence: Playback['silence'] = null): P
   durationMs: 1000,
   approximateSeek: false,
   meta: null,
+  gainDb: 0,
   album,
   silence,
 });

@@ -104,6 +104,11 @@ export const PlayItemSchema = z.object({
   approximateSeek: z.boolean(),
   /** For OS media controls; null for a track the library does not know. */
   meta: TrackMetaSchema.nullable(),
+  /**
+   * Loudness normalization in dB (phase-4 §4.2, ADR-237): set on the track's own deck, so two
+   * tracks keep their levels through a crossfade. 0 when off or unmeasured.
+   */
+  gainDb: z.number().min(-80).max(12),
 });
 export type PlayItem = z.output<typeof PlayItemSchema>;
 
