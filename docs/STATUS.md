@@ -15,7 +15,9 @@ _Last updated: 2026-12-16_
   - 2.1 (tool manager) is done (ADR-090–099), and on main.
   - 2.2 (one URL to a playable file) is done (ADR-100–109), and on main.
   - 2.3 (job system and rate budget) is done (ADR-110–116), and on main.
-  - 2.4 (post-processing) is built (ADR-120–126). One criterion, tag round-trips, waits on taglib-wasm approval. Next: 2.5, the import UX.
+  - 2.4 (post-processing) is built (ADR-120–126). taglib-wasm is approved; the tagger utility that passes the tag round-trip criterion is being built (`m2.4c-tagger`).
+  - 2.5 (import UX) is built (ADR-130–139). Next: 2.6, Find music.
+- **Parallel tracks:** the maintainer allowed anything that speeds things up. 4.1, 4.2, 5.2 and 6.1 are being built alongside Phase 2; each merges only on green CI.
 
 ## Decisions for the maintainer
 
@@ -227,6 +229,27 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
   - **Not verified:**
     - Windows: the rename retry, and the ffmpeg flags on Chocolatey's build;
     - a real thumbnail: `test:net`'s CC0 file has none.
+- **2.5 Import UX** (ADR-130–139).
+  - **Opening:** Ctrl+I opens the import sheet. It takes many links at once, and links or text dropped on the window.
+  - **Look-up:** typed links are looked up on Look up. Links from a deep link or a drop wait on their card, and looking one up asks natively first.
+  - **Cards:** title, site, uploader, length, item or chapter count, and a thumbnail through `nusic-media://thumb`. Badges mark "Already in library" and "Other (experimental)".
+  - **Playlists:** a virtualized checklist, with songs already in the library unticked.
+  - **Options:** format, destination root, naming template with the live path, split by chapters, MusicBrainz, SponsorBlock, add to a playlist.
+  - **Refused before anything runs:** Spotify, Apple Music, Tidal and Deezer links.
+  - **Services:** MusicBrainz and Cover Art Archive are off by default and switched on per import with a disclosure, through the net client, at ≤ 1 request/s.
+    - SponsorBlock is off by default and shown in Network Activity.
+    - Until 7.6's onboarding, each is a switch with its disclosure (ADR-135).
+    - archive.org's data nodes are allowed for covers and thumbnails only (ADR-130).
+  - **Privacy:** Nusic never reads the clipboard on its own (ADR-138).
+  - **Choices:**
+    - each download runs yt-dlp once more after the look-up (ADR-139);
+    - SponsorBlock is skipped when a video is split by chapters (ADR-137);
+    - a new playlist leaves out songs already in the library (ADR-136).
+  - **Verified:** 655 unit tests; E2E 66 passed. `test:net`: MusicBrainz search and the Cover Art Archive redirects, live.
+  - **Known limits:**
+    - bidi marks in uploader names show as text, as for tags (sanitize.ts);
+    - MusicBrainz's release lock is in memory, so a restart partway through a playlist can lose it.
+  - **Not verified:** Windows; a real thumbnail in a card; YouTube Music albums against the real site (the `[local]` criterion).
 - **Screenshot review (rule 5):** I read these at 1440×900: Albums, Songs, the playlist page with a track playing, album, folders, about, Download tools and Diagnostics.
   - art, placeholders, the virtualized tables, the sidebar playlists and the now-playing bar render correctly;
   - non-Latin titles render;
@@ -234,11 +257,11 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
 
 ## In progress (exact next step)
 
-- Merge `m2.4-postprocess` into main once Ubuntu and Windows CI are green.
+- Merge `m2.4b-taglib` (2.4 plus the approved dependency), then `m2.5-import-ux`, into main once each is green on Ubuntu and Windows.
 
 ## Next up
 
-- 2.5: the import UX (playlists and albums from a link, MusicBrainz and Cover Art Archive, chapters, the review of uncertain items).
+- 2.6: Find music (search by name). 2.7: errors.
 - Phase 1's open items are your decisions, not gates (rule 3).
 
 ## Awaiting maintainer (`[manual]` checks)
@@ -279,6 +302,9 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
 - Decision #4 (MP3 V0 default): VBR MP3 seeks are approximate (ADR-018). Opus or M4A seek exactly, if that matters to you.
 - CLAUDE.md's stack table still says React Aria handles "virtualized tables" and doesn't list taglib-wasm. I left CLAUDE.md alone; update it if you approve the two dependencies (ADR-009, ADR-010).
 - ADR-029: the whole yt-dlp tree (148 files) is verified against its manifest before the first spawn in each session. It takes about 285 ms on this machine (ADR-083, ADR-098).
+- 2.5 choices to confirm:
+  - **ADR-135:** SponsorBlock and MusicBrainz are switches in the import sheet, each with its disclosure, until onboarding (7.6) asks.
+  - **ADR-139:** a download costs one more yt-dlp run after the look-up.
 - 2.4 choices to confirm:
   - **ADR-120:** ffmpeg writes download tags in its own child process, not in the `tagger` utility security.md describes, and only inside staging. Approve taglib-wasm to get the utility, true multi-value tags and the round-trip criterion.
   - **ADR-125:** MusicBrainz, Cover Art Archive and chapters move from 2.4 to 2.5.
