@@ -105,9 +105,9 @@ export function parseLrc(input: string): Lyrics | null {
         // A line repeated at another time keeps its words' timing from its own start.
         const shift = ms - (starts[0] ?? 0);
         timed.push({
-          ms: ms - offset,
+          ms,
           text: body.replace(WORD_TIME, ''),
-          words: words?.map((w) => ({ ms: (w.ms < 0 ? ms : w.ms + shift) - offset, text: w.text })),
+          words: words?.map((w) => ({ ms: w.ms < 0 ? ms : w.ms + shift, text: w.text })),
         });
       }
       continue;
@@ -116,7 +116,17 @@ export function parseLrc(input: string): Lyrics | null {
     if (o) offset = Number(o[1]);
     else if (!ID_TAG.test(line)) plain.push(line);
   }
-  return timed.length > 0 ? timedLyrics(timed) : plainLyrics(plain.join('\n'));
+  // The offset applies to the whole file, wherever its tag is.
+  const at = (ms: number): number => ms - offset;
+  return timed.length > 0
+    ? timedLyrics(
+        timed.map((l) => ({
+          ms: at(l.ms),
+          text: l.text,
+          words: l.words?.map((w) => ({ ms: at(w.ms), text: w.text })),
+        })),
+      )
+    : plainLyrics(plain.join('\n'));
 }
 
 /** A timed line as a reader found it, before cleaning. */
@@ -151,14 +161,23 @@ const clampMs = (ms: number): number =>
   Number.isFinite(ms) ? Math.min(LRC_MAX_MS, Math.max(0, Math.round(ms))) : 0;
 
 /**
- * A line's timed words, cleaned as text is but with their spaces kept and the empty ones dropped;
- * none when no word is left or together they are longer than a line may be.
+ * A line's timed words, cleaned as text is but with their spaces kept: a word of only spaces joins
+ * the one before it (an end-of-word time), and times never go back or before the line's start, so
+ * words light up in turn. None when no word is left or together they are longer than a line may be.
  */
-function cleanWords(words: Timed['words']): { words?: LyricWord[] } {
-  const out = (words ?? [])
-    .slice(0, LYRICS_MAX_LINE + 1)
-    .map((w) => ({ ms: clampMs(w.ms), text: w.text.replace(C0_C1, '').normalize('NFC') }))
-    .filter((w) => w.text.trim() !== '');
+function cleanWords(words: Timed['words'], start: number): { words?: LyricWord[] } {
+  const out: LyricWord[] = [];
+  let ms = start;
+  for (const w of (words ?? []).slice(0, LYRICS_MAX_LINE + 1)) {
+    const text = w.text.replace(C0_C1, '').normalize('NFC');
+    const last = out.at(-1);
+    if (text.trim() === '') {
+      if (last) last.text += text;
+      continue;
+    }
+    ms = Math.max(ms, clampMs(w.ms));
+    out.push({ ms, text });
+  }
   const length = out.reduce((n, w) => n + Array.from(w.text).length, 0);
   return out.length > 0 && length <= LYRICS_MAX_LINE ? { words: out } : {};
 }
@@ -167,7 +186,7 @@ function cleanWords(words: Timed['words']): { words?: LyricWord[] } {
 export function timedLyrics(timed: readonly Timed[]): Lyrics | null {
   const lines = timed
     .slice(0, LYRICS_MAX_LINES)
-    .map((l) => ({ ms: clampMs(l.ms), text: clean(l.text), ...cleanWords(l.words) }))
+    .map((l) => ({ ms: clampMs(l.ms), text: clean(l.text), ...cleanWords(l.words, clampMs(l.ms)) }))
     .sort((a, b) => a.ms - b.ms); // stable: equal times keep their order
   return hasWords(lines) ? { synced: true, lines } : null;
 }

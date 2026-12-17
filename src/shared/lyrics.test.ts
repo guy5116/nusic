@@ -70,6 +70,27 @@ describe('parseLrc', () => {
     expect(parseLrc('[00:01]<00:01>a\u0007b')?.lines[0]?.words).toEqual([{ ms: 1000, text: 'ab' }]);
     const long = `[00:01]${'<00:01>abcdef'.repeat(100)}`;
     expect(parseLrc(long)?.lines[0]?.words).toBeUndefined();
+    // End-of-word times: a timed space stays with the word before it, so the words keep the text.
+    const ends = parseLrc('[00:01.00]<00:01.00>Hello<00:01.40> <00:01.50>world<00:02.00>');
+    expect(ends?.lines[0]?.words).toEqual([
+      { ms: 1000, text: 'Hello ' },
+      { ms: 1500, text: 'world' },
+    ]);
+    expect(ends && parseLrc(toLrc(ends))?.lines[0]?.text).toBe('Hello world');
+    // Times out of order, or before the line, never light a later word before an earlier one.
+    expect(parseLrc('[00:02]<00:01>a <00:04>b <00:03>c')?.lines[0]?.words).toEqual([
+      { ms: 2000, text: 'a ' },
+      { ms: 4000, text: 'b ' },
+      { ms: 4000, text: 'c' },
+    ]);
+  });
+
+  it('applies [offset:] to every line, wherever the tag is', () => {
+    const r = parseLrc('[00:05.00]a\n[offset:+1000]\n[00:06.00]<00:06.50>b');
+    expect(r?.lines).toEqual([
+      { ms: 4000, text: 'a' },
+      { ms: 5000, text: 'b', words: [{ ms: 5500, text: 'b' }] },
+    ]);
   });
 
   it('reads an .lrc without times as unsynced lyrics, stanzas kept', () => {
