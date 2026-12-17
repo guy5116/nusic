@@ -114,7 +114,8 @@ describe('the debug report (phase-2 §2.7)', () => {
     );
     for (const s of [...secrets, 'ab12.default']) expect(report).not.toContain(s);
     for (const k of kept) expect(report).toContain(k);
-    expect(report).toContain('--paths ~/.config/Nusic/staging/01JNUSIC');
+    // Quoted on Windows, where the raw path held backslashes before the home folder became ~.
+    expect(report).toMatch(/--paths '?~\/\.config\/Nusic\/staging\/01JNUSIC/);
     expect(report).toContain('Link: https://cdn.example.net/a.mp3?[redacted]');
   });
 });

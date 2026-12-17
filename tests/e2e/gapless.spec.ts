@@ -307,6 +307,7 @@ test('a play at the start of a gapless run never waits on a decode: click → au
   // set's first sound is the burst at exactly 1 s, so that second is taken off.
   const measure = async (trackIds: number[]) => {
     await quiet(ui, engine);
+    const handoffs = (await engineState(engine)).handoffs.length;
     await engine.evaluate(() => {
       (window as unknown as { onset: Promise<number> }).onset = window.nusicEngineDebug.onset(1e-3);
     });
@@ -326,7 +327,10 @@ test('a play at the start of a gapless run never waits on a decode: click → au
     const load = s.lastLoad ?? { ctx: NaN, wall: NaN };
     const ipc = load.wall - sent;
     const render = (frame / s.sampleRate - 1 - load.ctx) * 1000;
-    return { total: ipc + render, ipc, render, deck: s.deck };
+    // Started on the element: still there, or handed off to its buffers since (a fast runner
+    // decodes before the state is read).
+    const onElement = s.deck === 'element' || s.handoffs.length > handoffs;
+    return { total: ipc + render, ipc, render, onElement };
   };
   const latency = await engine.evaluate(() => {
     const c = window.nusicEngineDebug.tap().context as AudioContext;
@@ -339,7 +343,7 @@ test('a play at the start of a gapless run never waits on a decode: click → au
     const single = await measure([id('seek.wav')]);
     const gapless = await measure([id('seek.flac'), id('seek.wav')]);
     // The run starts on the element; its buffers come later.
-    expect(gapless.deck).toBe('element');
+    expect(gapless.onElement).toBe(true);
     element.push(single.total);
     runStart.push(gapless.total);
   }
