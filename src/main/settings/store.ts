@@ -81,9 +81,15 @@ export function memoryBackend(initial: Record<string, unknown> = {}): ScopeBacke
 export class SettingsStore {
   private readonly values = new Map<SettingScope, Record<string, unknown>>();
 
+  /**
+   * In safe mode (phase-6 §6.4) the settings marked `offInSafeMode` read as their defaults. They
+   * can still be changed, so a broken theme or stylesheet can be turned off, but what is stored
+   * only shows once Nusic starts normally.
+   */
   constructor(
     private readonly backends: Record<SettingScope, ScopeBackend>,
     private readonly onChange: (id: SettingId, value: unknown) => void = () => undefined,
+    private readonly safeMode = false,
   ) {}
 
   async load(): Promise<void> {
@@ -111,6 +117,7 @@ export class SettingsStore {
   get<Id extends SettingId>(id: Id): SettingValue<Id> {
     const def = settingById.get(id);
     if (!def) throw new Error(`unknown setting ${id}`);
+    if (this.safeMode && def.offInSafeMode) return def.default as SettingValue<Id>;
     const raw = this.values.get(def.scope)?.[id];
     if (raw === undefined) return def.default as SettingValue<Id>;
     const parsed = def.schema.safeParse(raw);
@@ -131,7 +138,7 @@ export class SettingsStore {
       await this.backends[def.scope].save(scoped);
       this.values.set(def.scope, scoped);
     });
-    this.onChange(def.id, parsed.data);
+    this.onChange(def.id, this.get(def.id));
     return ok({});
   }
 

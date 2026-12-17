@@ -28,6 +28,11 @@ export interface SettingDef<Id extends string = string, S extends z.ZodType = z.
   readonly descriptionKey: string;
   /** Never sent to or set by a renderer: it holds file paths, or only main may set it (ADR-095, ADR-104). */
   readonly hidden?: boolean;
+  /**
+   * Safe mode reads it as its default, whatever is stored (phase-6 §6.4, ADR-412): the theme and
+   * its layers, the user's stylesheet, and every integration. A new integration's switch sets it.
+   */
+  readonly offInSafeMode?: boolean;
 }
 
 export function defineSetting<const Id extends string, S extends z.ZodType>(
@@ -136,6 +141,7 @@ export const settingList = [
     category: 'appearance',
     labelKey: 'set.theme.label',
     descriptionKey: 'set.theme.desc',
+    offInSafeMode: true,
   }),
   defineSetting({
     // A theme with light and dark variants (Follow System) follows the clock instead of the OS.
@@ -157,6 +163,7 @@ export const settingList = [
     category: 'appearance',
     labelKey: 'set.artColor.label',
     descriptionKey: 'set.artColor.desc',
+    offInSafeMode: true,
   }),
   defineSetting({
     // The palette file synced as a theme layer (6.3), set only through main's file dialog
@@ -169,6 +176,20 @@ export const settingList = [
     labelKey: 'set.desktopPaletteFile.label',
     descriptionKey: 'set.desktopPaletteFile.desc',
     hidden: true,
+    offInSafeMode: true,
+  }),
+  defineSetting({
+    // The user's stylesheet (6.4), set only through main's file dialog. A path, so no renderer
+    // sees it: main reads the file and sends its text.
+    id: 'appearance.customCssFile',
+    schema: z.string().min(1).max(4096).nullable(),
+    default: null,
+    scope: 'app',
+    category: 'appearance',
+    labelKey: 'set.customCssFile.label',
+    descriptionKey: 'set.customCssFile.desc',
+    hidden: true,
+    offInSafeMode: true,
   }),
   defineSetting({
     // Which of the file's colors are the background, the text and the accent (6.3).
@@ -360,6 +381,7 @@ export const settingList = [
     category: 'library',
     labelKey: 'set.autoTag.label',
     descriptionKey: 'set.autoTag.desc',
+    offInSafeMode: true,
   }),
   defineSetting({
     // Looks up lyrics at LRCLIB for songs without synced lyrics of their own, when the lyrics
@@ -371,6 +393,7 @@ export const settingList = [
     category: 'lyrics',
     labelKey: 'set.lyricsOnline.label',
     descriptionKey: 'set.lyricsOnline.desc',
+    offInSafeMode: true,
   }),
   defineSetting({
     // Where lyrics found online or made in the editor also go into an .lrc beside the song:
@@ -586,6 +609,7 @@ export const settingList = [
     category: 'downloads',
     labelKey: 'set.musicbrainz.label',
     descriptionKey: 'set.musicbrainz.desc',
+    offInSafeMode: true,
   }),
   defineSetting({
     // SponsorBlock cuts non-music sections of YouTube videos; off until the user turns it on
@@ -597,6 +621,7 @@ export const settingList = [
     category: 'downloads',
     labelKey: 'set.sponsorblock.label',
     descriptionKey: 'set.sponsorblock.desc',
+    offInSafeMode: true,
   }),
   defineSetting({
     // A playlist link's tracks also go into a new playlist named after it.
@@ -629,6 +654,7 @@ export const settingList = [
     category: 'import',
     labelKey: 'set.importClipboard.label',
     descriptionKey: 'set.importClipboard.desc',
+    offInSafeMode: true,
   }),
   defineSetting({
     // Whether the import screen's "Look on YouTube" starts ticked (phase-3 §3.2, ADR-160). Off:
@@ -641,6 +667,7 @@ export const settingList = [
     category: 'import',
     labelKey: 'set.importSearch.label',
     descriptionKey: 'set.importSearch.desc',
+    offInSafeMode: true,
   }),
   defineSetting({
     // matching.md §5: a candidate this good, and corroborated, is accepted without review.
@@ -692,6 +719,7 @@ export const settingList = [
     category: 'keyboard',
     labelKey: 'set.globalToggle.label',
     descriptionKey: 'set.globalKey.desc',
+    offInSafeMode: true,
   }),
   defineSetting({
     id: 'keys.globalNext',
@@ -701,6 +729,7 @@ export const settingList = [
     category: 'keyboard',
     labelKey: 'set.globalNext.label',
     descriptionKey: 'set.globalKey.desc',
+    offInSafeMode: true,
   }),
   defineSetting({
     id: 'keys.globalPrevious',
@@ -710,6 +739,7 @@ export const settingList = [
     category: 'keyboard',
     labelKey: 'set.globalPrevious.label',
     descriptionKey: 'set.globalKey.desc',
+    offInSafeMode: true,
   }),
   defineSetting({
     id: 'device.volumeCap',

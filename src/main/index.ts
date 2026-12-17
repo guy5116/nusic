@@ -40,6 +40,7 @@ import { err, ok, type Result } from '../shared/result';
 import { settingById } from '../shared/settings';
 import { guessMap, PALETTE_ROLES } from '../shared/theme/desktop';
 import { DEFAULT_THEME } from '../shared/theme/theme';
+import type { UserCss } from '../shared/theme/css';
 import { MINI_SIZES, type WindowKind } from '../shared/windows';
 import { analyzeFile } from './analysis/analyze';
 import { resolveMode, trackGainDb } from './analysis/gain';
@@ -48,7 +49,9 @@ import {
   clipboardLink,
   parseArgv,
   raisesWindow,
+  relaunchArgs,
   sentArgv,
+  wantsSafeMode,
   wantsStatus,
   type CliAction,
 } from './cli';
@@ -103,7 +106,13 @@ import { createFallback, type Fallback } from './player/fallback';
 import { DeckMemoSchema, Player, registerPlayerCommands, ResumeSchema } from './player/player';
 import { QueueStateSchema } from './player/queue';
 import { jsonFile } from './player/session';
-import { installFatalHandlers, watchEngine, watchUi } from './recovery';
+import {
+  CRASHES_BEFORE_SAFE_MODE,
+  installFatalHandlers,
+  launchGuard,
+  watchEngine,
+  watchUi,
+} from './recovery';
 import { STATUS_FILE, StatusFileSchema, statusLine, statusWriter } from './status';
 import { linuxPasswordStore, SecretStore } from './secrets';
 import { createDownloads } from './downloads/service';
@@ -125,7 +134,8 @@ import {
   createDesktopPalette,
   type DesktopPaletteSync,
 } from './themes/dynamic';
-import { createThemes, type Themes } from './themes/store';
+import { createThemes, type Themes, type UserTheme } from './themes/store';
+import { createUserCss, NO_USER_CSS, type WatchedFile } from './themes/watched';
 import { createTools } from './tools/app';
 import type { ToolManager } from './tools/manager';
 import { rotatingFileSink } from './util/log-file';
@@ -200,6 +210,18 @@ let doctorSpectrum = (_id: string): MediaTarget | null => null;
 /** User themes (phase-6 §6.2); their pack images are `nusic-media://theme/<id>/<slot>`. */
 let themes: Themes | undefined;
 let desktopPalette: DesktopPaletteSync | undefined;
+/** The user's stylesheet (phase-6 §6.4): main reads the file, windows get its checked text. */
+let userCss: WatchedFile<UserCss> | undefined;
+/**
+ * Safe mode (phase-6 §6.4, ADR-412): `--safe-mode`, or chosen after launch crashes in a row. The
+ * default theme, no theme or user stylesheet, integrations off.
+ */
+let safeMode = wantsSafeMode(process.argv);
+/** How long the first window listens for Shift after it loads (ADR-414); later windows don't. */
+const SHIFT_WINDOW_MS = 3_000;
+let shiftHeard = false;
+/** A launch has finished starting once its window has been up this long (ADR-413). */
+const LAUNCH_SETTLED_MS = 10_000;
 let analysisSetting = (_id: string): void => undefined;
 /** Loudness analysis (phase-4 §4.2); created with the library. */
 let analysis: AnalysisQueue | undefined;
@@ -276,6 +298,14 @@ function printStatus(running: boolean): void {
 
 async function start(): Promise<void> {
   log.info(`starting ${APP_NAME} ${APP_VERSION} (${FLAVOR})`);
+  // Launch crashes in a row (architecture.md §10): the third offers safe mode, before any window.
+  const launches = launchGuard(join(app.getPath('userData'), 'launches.json'));
+  app.on('will-quit', () => {
+    launches.finished();
+  });
+  if (!safeMode && launches.crashed >= CRASHES_BEFORE_SAFE_MODE)
+    safeMode = await offerSafeMode(launches.crashed);
+  if (safeMode) log.warn('safe mode: default theme, no stylesheets, integrations off');
   installNavigationGuards();
   installPermissionHandlers(session.defaultSession);
   const dev = devServerUrl();
@@ -357,6 +387,7 @@ async function start(): Promise<void> {
       if (id === 'playback.fallbackCacheMb') fallback?.trim();
       if (id.startsWith('scrobble.') || id === 'network.offline') scrobbler?.kick();
     },
+    safeMode,
   );
   await settings.load();
   // The desktop palette file the user synced (phase-6 §6.3), watched from now on. Only its
@@ -366,11 +397,28 @@ async function start(): Promise<void> {
   });
   void desktopPalette.watch(settings.get('appearance.desktopPaletteFile'));
   app.on('will-quit', () => void desktopPalette?.close());
+  // The user's stylesheet (phase-6 §6.4), watched the same way; a refused write says why once.
+  let cssProblem: UserCss['problem'] = null;
+  userCss = createUserCss((view) => {
+    emit('customCss.changed', view);
+    if (view.problem && view.problem !== cssProblem)
+      notify({
+        level: 'warning',
+        messageKey: `customCss.problem.${view.problem}`,
+        params: { name: view.name ?? '' },
+      });
+    cssProblem = view.problem;
+  });
+  void userCss.watch(settings.get('appearance.customCssFile'));
+  app.on('will-quit', () => void userCss?.close());
   // The user's themes (phase-6 §6.2, ADR-390): saved by the editor, imported and exported as packs.
+  // Safe mode shows no theme stylesheet, even in the editor's preview.
+  const shownThemes = (list: UserTheme[]): UserTheme[] =>
+    safeMode ? list.map((x) => ({ ...x, css: null })) : list;
   const userThemes = createThemes(
     join(userData, 'themes'),
     (list) => {
-      emit('themes.changed', { themes: list });
+      emit('themes.changed', { themes: shownThemes(list) });
     },
     (path) => osShell.trashItem(path),
   );
@@ -683,6 +731,7 @@ async function start(): Promise<void> {
     node: process.versions.node,
     platform: process.platform,
     flavor: FLAVOR,
+    safeMode,
   });
   // One MusicBrainz client, one request a second, for downloads and auto-tag (services.md).
   const musicbrainz = createMusicBrainz({ http, cacheDir: join(userData, 'cache', 'caa') });
@@ -971,7 +1020,7 @@ async function start(): Promise<void> {
     'tools.status': async () => ok(await tools.status()),
     'themes.list': async () => {
       await themesLoaded;
-      return ok({ themes: userThemes.list() });
+      return ok({ themes: shownThemes(userThemes.list()) });
     },
     'downloads.list': () => ok(downloads.list()),
     'downloads.log': (of) => ok({ lines: downloads.log(of) }),
@@ -1071,6 +1120,7 @@ async function start(): Promise<void> {
     'covers.palette': async ({ hash }) => ok({ swatches: await coverPalette(hash) }),
     'desktopPalette.get': () =>
       ok(desktopPalette?.view() ?? { name: null, colors: {}, problem: null }),
+    'customCss.get': () => ok(userCss?.view() ?? NO_USER_CSS),
   });
 
   setDispatchTransport({ forward, showUi });
@@ -1097,6 +1147,9 @@ async function start(): Promise<void> {
   onMainCommand('window.close', () => getWindow('ui')?.close());
   onMainCommand('app.quit', () => {
     app.quit();
+  });
+  onMainCommand('app.leaveSafeMode', () => {
+    if (safeMode) restart(false);
   });
   onMainCommand('mini.toggle', () => {
     const mini = getWindow('mini');
@@ -1177,6 +1230,9 @@ async function start(): Promise<void> {
     tasksWindow().catch(() => undefined);
   }
   await whenReady('ui');
+  setTimeout(() => {
+    launches.finished();
+  }, LAUNCH_SETTLED_MS).unref();
   library.start();
   void imports.resume(); // an import the last run didn't finish
   tools
@@ -1198,6 +1254,7 @@ function openUi(mode: Parameters<typeof createUiWindow>[1] = 'normal'): BrowserW
   const ui = createUiWindow(settings.get('window.titlebar'), mode);
   track('ui', ui);
   watchUi(ui);
+  listenForShift(ui);
   // Close to tray (phase-5 §5.1): only with a tray to come back from (ADR-311).
   ui.on('close', (e) => {
     if (quitting || !desktop?.canHide()) return;
@@ -1409,6 +1466,94 @@ function registerThemeCommands(
     await desktopPalette?.watch(null);
     return settings.set('appearance.desktopPaletteFile', null);
   });
+  // The user's stylesheet (6.4). Stopping works in safe mode too: it is how a broken one is fixed.
+  onMainCommand('theme.chooseCustomCss', async () => {
+    if (safeMode) return told(err('SAFE_MODE', 'error.theme.safeMode'));
+    const ui = getWindow('ui');
+    const opts = {
+      properties: ['openFile' as const],
+      filters: [{ name: t('customCss.filter'), extensions: ['css'] }],
+    };
+    const picked = ui ? await dialog.showOpenDialog(ui, opts) : await dialog.showOpenDialog(opts);
+    const file = picked.canceled ? undefined : picked.filePaths[0];
+    if (file === undefined) return ok({});
+    const saved = await settings.set('appearance.customCssFile', file);
+    if (saved.ok) await userCss?.watch(file);
+    return saved;
+  });
+  onMainCommand('theme.stopCustomCss', async () => {
+    await userCss?.watch(null);
+    return settings.set('appearance.customCssFile', null);
+  });
+}
+
+/**
+ * The crash offer (architecture.md §10): native, before any window, so nothing broken can hide
+ * it. Test builds may answer it with NUSIC_TEST_SAFE_OFFER (`yes` or `no`).
+ */
+async function offerSafeMode(crashes: number): Promise<boolean> {
+  const answer = FLAVOR !== 'release' ? process.env.NUSIC_TEST_SAFE_OFFER : undefined;
+  if (answer === 'yes' || answer === 'no') return answer === 'yes';
+  const r = await dialog.showMessageBox({
+    type: 'warning',
+    message: t('safeMode.offer.message', { count: crashes }),
+    detail: t('safeMode.offer.detail'),
+    buttons: [t('safeMode.offer.yes'), t('safeMode.offer.no')],
+    defaultId: 0,
+    cancelId: 1,
+    noLink: true,
+  });
+  return r.response === 0;
+}
+
+/**
+ * Holding Shift at startup offers safe mode (phase-6 §6.4, ADR-414): a Shift key press the window
+ * sees from its creation until shortly after it first loads. Windows repeats a held Shift; Linux
+ * doesn't, and a key held before the window had focus isn't reported, so there it is pressed as
+ * the window appears.
+ */
+function listenForShift(ui: BrowserWindow): void {
+  if (safeMode || shiftHeard) return;
+  shiftHeard = true;
+  const wc = ui.webContents;
+  const onInput = (_e: Electron.Event, input: Electron.Input): void => {
+    // Shift on its own: not the start of a shortcut such as Ctrl+Shift+P.
+    if (
+      input.type !== 'keyDown' ||
+      input.key !== 'Shift' ||
+      input.control ||
+      input.alt ||
+      input.meta
+    )
+      return;
+    stop();
+    void dialog
+      .showMessageBox(ui, {
+        type: 'question',
+        message: t('safeMode.shift.message'),
+        detail: t('safeMode.shift.detail'),
+        buttons: [t('safeMode.shift.yes'), t('dialog.cancel')],
+        defaultId: 1,
+        cancelId: 1,
+        noLink: true,
+      })
+      .then((r) => {
+        if (r.response === 0) restart(true);
+      });
+  };
+  const stop = (): void => {
+    wc.off('before-input-event', onInput);
+  };
+  wc.on('before-input-event', onInput);
+  wc.once('did-finish-load', () => {
+    setTimeout(stop, SHIFT_WINDOW_MS).unref();
+  });
+}
+
+/** Restarts into safe mode or out of it, keeping this launch's other arguments. */
+function restart(safe: boolean): void {
+  app.relaunch({ args: relaunchArgs(process.argv, safe) });
+  app.quit();
 }
 
 /** Shows a notice in the UI now, or as soon as it has loaded. */

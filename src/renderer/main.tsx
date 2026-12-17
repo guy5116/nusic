@@ -3,7 +3,7 @@ import '@fontsource-variable/fraunces/opsz.css';
 import '@fontsource-variable/jetbrains-mono';
 import './theme/tokens.css';
 import './theme/global.css';
-import { desktopPaletteLoaded } from './theme/engine';
+import { desktopPaletteLoaded, userCssLoaded } from './theme/engine';
 import './commands';
 import './stores/downloads';
 import './stores/notices';
@@ -19,7 +19,7 @@ document.title = APP_NAME;
 // Render once the settings, themes and desktop palette, and so the theme, are in: the UI's first
 // frame is themed. The empty window can still show Nightshift's background for a frame before
 // that (ADR-385).
-void Promise.all([settingsLoaded, themesLoaded, desktopPaletteLoaded]).then(() => {
+void Promise.all([settingsLoaded, themesLoaded, desktopPaletteLoaded, userCssLoaded]).then(() => {
   const root = document.getElementById('root');
   if (root) createRoot(root).render(<App />);
 });

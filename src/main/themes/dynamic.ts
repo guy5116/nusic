@@ -1,9 +1,8 @@
 // Dynamic color in main (phase-6 §6.3): each cover's palette, extracted once by the tasks window
 // from its 64 px thumbnail (main never decodes an image), and the desktop palette file the user
 // picked, read and watched. Reading that one file is the only access involved.
-import { open, readFile, stat } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
-import { watch, type FSWatcher } from 'chokidar';
 import type { SwatchResult } from '../../shared/covers';
 import type { Swatch } from '../../shared/theme/art';
 import {
@@ -12,6 +11,7 @@ import {
   type DesktopPalette,
 } from '../../shared/theme/desktop';
 import { logger } from '../util/logger';
+import { readCapped, watchFile, type WatchedFile } from './watched';
 
 const log = logger('dynamic-color');
 
@@ -53,96 +53,25 @@ export function createCoverPalettes(
   };
 }
 
-/** Changes closer together than this are read once: an editor's or pywal's write in parts. */
-const SETTLE_MS = 40;
-
-export interface DesktopPaletteSync {
-  view(): DesktopPalette;
-  /** Watches `path` (null stops); resolves after the first read. */
-  watch(path: string | null): Promise<DesktopPalette>;
-  close(): Promise<void>;
-}
+export type DesktopPaletteSync = WatchedFile<DesktopPalette>;
 
 export function createDesktopPalette(publish: (view: DesktopPalette) => void): DesktopPaletteSync {
-  let view: DesktopPalette = { name: null, colors: {}, problem: null };
-  let watcher: FSWatcher | undefined;
-  let current: string | null = null;
-  let timer: NodeJS.Timeout | undefined;
-
-  /** The file whose colors `view` holds. */
-  let shown: string | null = null;
-  let reads = 0;
-  const read = async (path: string): Promise<void> => {
-    const n = ++reads;
-    let problem: DesktopPalette['problem'] = null;
-    let colors = shown === path ? view.colors : {};
-    try {
-      const text = await readCapped(path);
-      const parsed = text === null ? null : readPaletteFile(text, path);
-      if (text === null) problem = 'size';
-      else if (parsed) colors = parsed;
-      else problem = 'format';
-    } catch {
-      problem = 'unreadable';
-    }
-    // Stopped, replaced, or overtaken by a later read while reading.
-    if (current !== path || n !== reads) return;
-    // A half-written file keeps the colors of the last good read.
-    shown = path;
-    view = { name: basename(path), colors, problem };
-    publish(view);
-  };
-
-  return {
-    view: () => view,
-    async watch(path) {
-      clearTimeout(timer);
-      // Swapped before any await, so two calls in a row can't leave a watcher running.
-      const old = watcher;
-      watcher = undefined;
-      current = path;
-      if (path === null) {
-        shown = null;
-        view = { name: null, colors: {}, problem: null };
-        publish(view);
-        await old?.close();
-        return view;
+  return watchFile<DesktopPalette>(
+    { name: null, colors: {}, problem: null },
+    async (path, last) => {
+      let problem: DesktopPalette['problem'] = null;
+      let colors = last?.colors ?? {};
+      try {
+        const text = await readCapped(path, PALETTE_FILE_MAX_BYTES);
+        const parsed = text === null ? null : readPaletteFile(text, path);
+        if (text === null) problem = 'size';
+        else if (parsed) colors = parsed;
+        else problem = 'format';
+      } catch {
+        problem = 'unreadable';
       }
-      await old?.close();
-      if (current !== path) return view;
-      watcher = watch(path, { ignoreInitial: true });
-      watcher.on('all', () => {
-        clearTimeout(timer);
-        timer = setTimeout(() => void read(path), SETTLE_MS);
-      });
-      watcher.on('error', (e: unknown) => {
-        log.warn('palette file watch failed', (e as NodeJS.ErrnoException).code ?? 'unknown');
-      });
-      await read(path);
-      return view;
+      return { name: basename(path), colors, problem };
     },
-    async close() {
-      clearTimeout(timer);
-      await watcher?.close();
-    },
-  };
-}
-
-/**
- * A regular file's text, read through one handle and never past the limit (it may grow while
- * read); null when it is over. A pipe or a device throws before it is opened.
- */
-async function readCapped(path: string): Promise<string | null> {
-  if (!(await stat(path)).isFile()) throw new Error('not a file');
-  const fh = await open(path, 'r');
-  try {
-    const info = await fh.stat();
-    if (!info.isFile()) throw new Error('not a file');
-    if (info.size > PALETTE_FILE_MAX_BYTES) return null;
-    const buf = Buffer.alloc(PALETTE_FILE_MAX_BYTES + 1);
-    const { bytesRead } = await fh.read(buf, 0, buf.length, 0);
-    return bytesRead > PALETTE_FILE_MAX_BYTES ? null : buf.toString('utf8', 0, bytesRead);
-  } finally {
-    await fh.close();
-  }
+    publish,
+  );
 }

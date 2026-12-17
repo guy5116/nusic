@@ -1,0 +1,29 @@
+/* Stays at the top of the content sheet while views scroll under it. */
+.bar {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  gap: calc(var(--space-unit) * 3);
+  align-items: center;
+  padding: calc(var(--space-unit) * 3) calc(var(--space-unit) * 5);
+  background: var(--surface-2);
+  border-bottom: 2px solid var(--warning);
+}
+
+.icon {
+  flex: none;
+  color: var(--warning);
+  font-size: var(--icon-size-md);
+}
+
+.text {
+  flex: 1;
+  margin: 0;
+  color: var(--text-1);
+}
+
+.text strong {
+  color: var(--text-0);
+  font-weight: var(--font-weight-strong);
+}

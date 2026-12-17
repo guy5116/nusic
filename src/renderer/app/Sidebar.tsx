@@ -24,6 +24,7 @@ import { runCommand } from '../commands';
 import { useSetting } from '../stores/settings';
 import { themeName, useThemes } from '../stores/themes';
 import { useUi } from '../stores/ui';
+import { useUserCss } from '../theme/engine';
 import { Button, MenuButton, MenuItem, Submenu } from '../ui/controls';
 import { SidebarPlaylists } from './SidebarPlaylists';
 import styles from './Sidebar.module.css';
@@ -56,6 +57,7 @@ export function Sidebar(): React.JSX.Element {
   // Album-art color is kept per theme (6.3); the submenu shows the theme showing's.
   const artColor = useSetting('appearance.artColor');
   const shownTheme = themes.has(theme) ? theme : DEFAULT_THEME;
+  const customCss = useUserCss((s) => s.name);
   return (
     <aside className={styles.sidebar} data-ui="sidebar">
       <div className={styles.head}>
@@ -74,6 +76,8 @@ export function Sidebar(): React.JSX.Element {
             if (key === 'shortcuts') runCommand('nav.go', { view: 'shortcuts' });
             if (key === 'themeEditor') runCommand('theme.edit', {});
             if (key === 'desktopPalette') runCommand('theme.desktopPalette', {});
+            if (key === 'customCss') runCommand('theme.chooseCustomCss', {});
+            if (key === 'stopCustomCss') runCommand('theme.stopCustomCss', {});
             if (key === 'palette') runCommand('palette.open', {});
             if (key === 'diagnostics') runCommand('nav.go', { view: 'diagnostics' });
             if (key === 'about') runCommand('nav.go', { view: 'about' });
@@ -118,6 +122,10 @@ export function Sidebar(): React.JSX.Element {
             ))}
           </Submenu>
           <MenuItem id="desktopPalette">{t('nav.desktopPalette')}</MenuItem>
+          <MenuItem id="customCss">{t('nav.customCss')}</MenuItem>
+          {customCss !== null && (
+            <MenuItem id="stopCustomCss">{t('nav.stopCustomCss', { name: customCss })}</MenuItem>
+          )}
           <MenuItem id="themeEditor">{t('nav.themeEditor')}</MenuItem>
           <MenuItem id="quit">{t('nav.quit')}</MenuItem>
         </MenuButton>

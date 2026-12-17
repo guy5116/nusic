@@ -14,7 +14,8 @@
       "close": "Close window"
     },
     "app": {
-      "quit": "Quit"
+      "quit": "Quit",
+      "leaveSafeMode": "Leave safe mode (restart)"
     },
     "import": {
       "openSheet": "Import…",
@@ -172,7 +173,9 @@
       "delete": "Delete theme…",
       "desktopPalette": "Desktop palette…",
       "chooseDesktopPalette": "Sync a desktop palette file…",
-      "stopDesktopPalette": "Stop syncing the desktop palette"
+      "stopDesktopPalette": "Stop syncing the desktop palette",
+      "chooseCustomCss": "Use a custom stylesheet…",
+      "stopCustomCss": "Stop using the custom stylesheet"
     },
     "lyrics": {
       "edit": "Sync lyrics…",
@@ -470,6 +473,10 @@
     "scrobbleLastfm": {
       "label": "Scrobble to Last.fm",
       "desc": "Sends each song you listen to for half its length or 4 minutes to ws.audioscrobbler.com under your Last.fm account: its title, artists, album, album artist, length and track number, its MusicBrainz recording ID when the song has one, and when you played it. Connect your account on the Scrobbling page first."
+    },
+    "customCssFile": {
+      "label": "Custom stylesheet",
+      "desc": "A CSS file of your own, applied over the theme and reloaded whenever it changes."
     }
   },
   "titlebar": {
@@ -788,7 +795,8 @@
       "unknown": "There’s no theme by that name.",
       "builtin": "Built-in themes can’t be deleted.",
       "files": "The theme names a file it doesn’t have.",
-      "write": "The theme couldn’t be read or written. Check that the folder exists and isn’t full or read-only."
+      "write": "The theme couldn’t be read or written. Check that the folder exists and isn’t full or read-only.",
+      "safeMode": "That can’t be chosen in safe mode. Restart normally first."
     },
     "themePack": {
       "size": "Couldn’t import the theme: the pack is too large. Packs hold at most 20 MB, 200 files and 60 MB unpacked.",
@@ -797,7 +805,7 @@
       "link": "Couldn’t import the theme: the pack holds a link or a special file.",
       "type": "Couldn’t import the theme: the pack holds a folder or a file themes can’t use. Packs hold theme.json, custom.css and PNG, JPEG, WebP or SVG images, side by side.",
       "theme": "Couldn’t import the theme: its theme.json is missing or not valid, or names a file the pack doesn’t have.",
-      "script": "Couldn’t import the theme: the pack holds script or an @import. Themes are data only.",
+      "script": "Couldn’t import the theme: the pack holds script, an @import, a backslash escape or a url() that isn’t an app image or inline data. Themes are data only.",
       "image": "Couldn’t import the theme: an image in the pack is unreadable or over 8192 pixels a side."
     },
     "lyrics": {
@@ -1010,7 +1018,9 @@
     "desktopPalette": "Desktop palette…",
     "stats": "Stats",
     "scrobbling": "Scrobbling",
-    "doctor": "Library Doctor"
+    "doctor": "Library Doctor",
+    "customCss": "Custom stylesheet…",
+    "stopCustomCss": "Stop using {{name}}"
   },
   "diagnostics": {
     "title": "Diagnostics",
@@ -2255,6 +2265,33 @@
       "remux_other": "Change {{count, number}} MP3s in folders you watch?",
       "remuxDetail": "These are your own files. {{app}} adds a seek header and leaves the audio and tags as they are; Undo takes it out.",
       "remuxYes": "Add seek headers"
+    }
+  },
+  "customCss": {
+    "filter": "Stylesheets",
+    "problem": {
+      "size": "{{name}} isn’t applied: a stylesheet may be at most 256 KB.",
+      "escape": "{{name}} isn’t applied: it has a backslash escape. Write characters as themselves.",
+      "import": "{{name}} isn’t applied: @import isn’t allowed. Put the rules in this file.",
+      "script": "{{name}} isn’t applied: it has script (javascript:, expression(), -moz-binding or behavior).",
+      "url": "{{name}} isn’t applied: url() may only name {{app}}’s own images or inline data: images.",
+      "unreadable": "{{name}} can’t be read. Its last good version stays until it can."
+    }
+  },
+  "safeMode": {
+    "title": "Safe mode",
+    "body": "{{app}} started with the default theme, without theme or custom stylesheets, and with integrations off. Your settings are kept and come back when you leave.",
+    "leave": "Restart normally",
+    "offer": {
+      "message": "{{app}} didn’t finish starting the last {{count}} times",
+      "detail": "Safe mode starts it with the default theme, without theme or custom stylesheets, and with integrations off. Your settings are kept.",
+      "yes": "Start in safe mode",
+      "no": "Start normally"
+    },
+    "shift": {
+      "message": "Restart {{app}} in safe mode?",
+      "detail": "Shift was held as {{app}} started. Safe mode uses the default theme, without theme or custom stylesheets, and with integrations off. Your settings are kept.",
+      "yes": "Restart in safe mode"
     }
   }
 }

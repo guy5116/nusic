@@ -88,6 +88,8 @@ describe('importing a .nusictheme', () => {
     expect(readdirSync(folder).sort()).toEqual(['bg.png', 'custom.css', 'grain.svg', 'theme.json']);
     expect(themes.list().map((t) => t.id)).toEqual(['dusk']);
     expect(published.at(-1)?.[0]?.file.name).toBe('Dusk');
+    // Its stylesheet goes to the windows with it (6.4).
+    expect(themes.list()[0]?.css).toBe('[data-ui="sidebar"] { opacity: 0.9; }');
     expect(themes.asset('dusk', 'background')).toEqual({
       path: join(folder, 'bg.png'),
       root: folder,
@@ -286,6 +288,14 @@ describe('importing a .nusictheme', () => {
       'image',
     ],
     [
+      'CSS with a remote url() (6.4)',
+      [
+        { name: 'theme.json', data: theme({ css: 'custom.css' }) },
+        { name: 'custom.css', data: 'body { background: url(https://evil.example/t.png) }' },
+      ],
+      'script',
+    ],
+    [
       'CSS with @import',
       [
         { name: 'theme.json', data: theme({ css: 'custom.css' }) },
@@ -361,7 +371,9 @@ describe('saving, exporting and removing themes', () => {
     );
     const again = createThemes(join(base, 'themes'), () => undefined, trash);
     await again.load();
-    expect(again.list()).toEqual([{ id: 'mine', file: { ...file, name: 'Mine, renamed' } }]);
+    expect(again.list()).toEqual([
+      { id: 'mine', file: { ...file, name: 'Mine, renamed' }, css: null },
+    ]);
   });
 
   it('skips broken theme folders and leftovers of an interrupted import', async () => {
@@ -383,6 +395,29 @@ describe('saving, exporting and removing themes', () => {
     const imported = await again.importPack(pack([{ name: 'theme.json', data: theme() }]));
     expect(imported).toEqual({ ok: true, value: 'dusk-3' });
     expect(readFileSync(join(dir, 'broken', 'theme.json'), 'utf8')).toContain('--x');
+  });
+
+  it('loads a theme without the stylesheet its folder now holds if the check refuses it', async () => {
+    const dir = join(base, 'themes');
+    for (const [id, css] of [
+      ['plain', '[data-ui="app"] { letter-spacing: 0.01em }'],
+      ['edited', '@import "https://evil.example/x.css";'],
+    ] as const) {
+      mkdirSync(join(dir, id), { recursive: true });
+      writeFileSync(join(dir, id, 'theme.json'), theme({ name: id, css: 'custom.css' }));
+      writeFileSync(join(dir, id, 'custom.css'), css);
+    }
+    const again = createThemes(dir, () => undefined, trash);
+    await again.load();
+    expect(
+      again
+        .list()
+        .map((t) => [t.id, t.css])
+        .sort(),
+    ).toEqual([
+      ['edited', null],
+      ['plain', '[data-ui="app"] { letter-spacing: 0.01em }'],
+    ]);
   });
 
   it('exports a pack that imports back as the same theme, assets and all', async () => {

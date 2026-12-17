@@ -902,6 +902,24 @@ const theme = [
     when: 'always',
     needsVisibleUi: false,
   }),
+  defineCommand({
+    // A stylesheet from main's open dialog, watched and adopted over the theme (6.4). Main keeps
+    // the path and sends windows the checked text.
+    id: 'theme.chooseCustomCss',
+    titleKey: 'cmd.theme.chooseCustomCss',
+    args: none,
+    target: 'main',
+    when: 'always',
+    needsVisibleUi: false,
+  }),
+  defineCommand({
+    id: 'theme.stopCustomCss',
+    titleKey: 'cmd.theme.stopCustomCss',
+    args: none,
+    target: 'main',
+    when: 'always',
+    needsVisibleUi: false,
+  }),
 ] as const;
 
 export const commandList = [
@@ -1155,6 +1173,15 @@ export const commandList = [
   defineCommand({
     id: 'app.quit',
     titleKey: 'cmd.app.quit',
+    args: none,
+    target: 'main',
+    when: 'always',
+    needsVisibleUi: false,
+  }),
+  defineCommand({
+    // Restarts without `--safe-mode` (phase-6 §6.4); does nothing outside safe mode.
+    id: 'app.leaveSafeMode',
+    titleKey: 'cmd.app.leaveSafeMode',
     args: none,
     target: 'main',
     when: 'always',

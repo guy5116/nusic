@@ -1,12 +1,14 @@
 // Applies the chosen theme (phase-6 §6.1). Its tokens go into one constructable stylesheet adopted
 // on the document after tokens.css (security.md §7), so switching restyles the whole UI at once,
-// without a reload. 6.4 adopts the theme's custom.css and the user's stylesheet after this one,
-// and safe mode skips them (ADR-386). While the theme editor is open it shows the draft instead
-// (6.2, ADR-393). Dynamic color (6.3) is a second sheet over the theme's: the desktop palette's
-// layer, then the playing album's art. Neither shows while the editor previews a draft (ADR-403).
+// without a reload. While the theme editor is open it shows the draft instead (6.2, ADR-393).
+// Dynamic color (6.3) is a second sheet over the theme's: the desktop palette's layer, then the
+// playing album's art. Neither shows while the editor previews a draft (ADR-403). Last come the
+// theme's custom.css and the user's stylesheet (6.4, ADR-411), as text main checked and each
+// sheet's `replaceSync` takes (it drops @import). In safe mode main sends neither.
 import { create } from 'zustand';
 import { SCHEME_MEDIA } from '../../shared/constants';
 import { artLayer, type Swatch } from '../../shared/theme/art';
+import { UserCssSchema, type UserCss } from '../../shared/theme/css';
 import {
   DesktopPaletteSchema,
   desktopLayer,
@@ -32,7 +34,15 @@ export const BASE_TOKENS: Readonly<Record<string, string>> = cssTokens(tokensCss
 
 const sheet = new CSSStyleSheet();
 const layerSheet = new CSSStyleSheet();
-document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet, layerSheet];
+const themeCssSheet = new CSSStyleSheet();
+const userCssSheet = new CSSStyleSheet();
+document.adoptedStyleSheets = [
+  ...document.adoptedStyleSheets,
+  sheet,
+  layerSheet,
+  themeCssSheet,
+  userCssSheet,
+];
 const systemDark = matchMedia('(prefers-color-scheme: dark)');
 
 /** The editor's draft: which user theme it is (null for a new one), and the variant shown. */
@@ -74,6 +84,32 @@ function current(): { themes: Map<string, ThemeFile>; id: string; chosen: string
   }
   return { themes, id: themes.has(chosen) ? chosen : DEFAULT_THEME, chosen };
 }
+
+// ---- The user's stylesheet (phase-6 §6.4) ------------------------------------------------------
+
+/** The user's stylesheet: its file's name, checked text, and why the last read was refused. */
+export const useUserCss = create<UserCss>()(() => ({ name: null, css: null, problem: null }));
+const setUserCss = (v: unknown): void => {
+  const parsed = UserCssSchema.safeParse(v);
+  if (parsed.success) useUserCss.setState(parsed.data, true);
+};
+window.nusic.on('customCss.changed', setUserCss);
+/** Resolves once the user's stylesheet is in, so the first frame already has it. */
+export const userCssLoaded: Promise<void> = window.nusic.customCss
+  .get({})
+  .then((r) => {
+    if (r.ok) setUserCss(r.value);
+  })
+  .catch(() => undefined);
+let userCssText = '';
+const applyUserCss = (): void => {
+  const text = useUserCss.getState().css ?? '';
+  if (text === userCssText) return;
+  userCssText = text;
+  userCssSheet.replaceSync(text);
+};
+applyUserCss();
+useUserCss.subscribe(applyUserCss);
 
 // ---- Dynamic color (phase-6 §6.3) ------------------------------------------------------------
 
@@ -186,6 +222,7 @@ function dynamicLayers(theme: Tokens, scheme: Scheme, picked: string): Layers {
 }
 
 let animated = false;
+let themeCssText = '';
 
 function apply(): void {
   const { themes, id, chosen } = current();
@@ -197,6 +234,12 @@ function apply(): void {
   for (const slot of ['background', 'grain'] as const)
     if (owner !== null && assets[slot] !== undefined)
       tokens[`--theme-${slot}`] = `url("${SCHEME_MEDIA}://theme/${owner}/${slot}")`;
+  // Its stylesheet (6.4), by the same owner: a draft shows the stylesheet of the theme it edits.
+  const css = (owner === null ? undefined : useThemes.getState().css.get(owner)) ?? '';
+  if (css !== themeCssText) {
+    themeCssText = css;
+    themeCssSheet.replaceSync(css);
+  }
   const picked = themes.has(chosen) ? chosen : DEFAULT_THEME;
   const extra = dynamicLayers(tokens, variant, picked);
   const scheme = extra.scheme ?? variant;

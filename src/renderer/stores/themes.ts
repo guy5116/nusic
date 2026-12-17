@@ -8,15 +8,19 @@ import { BUILTIN_THEMES, type ThemeFile } from '../../shared/theme/theme';
 interface ThemesState {
   /** Built-in themes first, in menu order, then the user's. */
   all: ReadonlyMap<string, ThemeFile>;
+  /** User themes' custom.css, checked (phase-6 §6.4); none in safe mode. */
+  css: ReadonlyMap<string, string>;
 }
 
-export const useThemes = create<ThemesState>()(() => ({ all: BUILTIN_THEMES }));
+export const useThemes = create<ThemesState>()(() => ({ all: BUILTIN_THEMES, css: new Map() }));
 
 function set(payload: unknown): void {
   const parsed = UserThemesSchema.safeParse(payload);
   if (!parsed.success) return;
+  const { themes } = parsed.data;
   useThemes.setState({
-    all: new Map([...BUILTIN_THEMES, ...parsed.data.themes.map((x) => [x.id, x.file] as const)]),
+    all: new Map([...BUILTIN_THEMES, ...themes.map((x) => [x.id, x.file] as const)]),
+    css: new Map(themes.flatMap((x) => (x.css === null ? [] : [[x.id, x.css] as const]))),
   });
 }
 

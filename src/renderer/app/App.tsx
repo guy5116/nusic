@@ -49,6 +49,7 @@ import { TagEditor } from './TagEditor';
 import { ThemeEditor } from './ThemeEditor';
 import { LyricsEditor } from './Lyrics';
 import { RightPanel } from './RightPanel';
+import { SafeModeBar } from './SafeMode';
 import { SmartEditor } from './SmartEditor';
 import { Sidebar } from './Sidebar';
 import { Titlebar } from './Titlebar';
@@ -235,6 +236,7 @@ function Content(): React.JSX.Element {
   }, [main, location]);
   return (
     <main ref={setMain} className={styles.main} data-ui="content">
+      <SafeModeBar />
       <ScrollContext value={main}>
         <Switch>
           <Route path="/songs" component={Songs} />

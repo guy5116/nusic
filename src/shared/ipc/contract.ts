@@ -55,6 +55,7 @@ import {
   TagValuesSchema,
 } from '../tag-edit';
 import { SwatchesSchema } from '../theme/art';
+import { CssTextSchema, UserCssSchema } from '../theme/css';
 import { DesktopPaletteSchema } from '../theme/desktop';
 import { ThemeFileSchema, ThemeIdSchema } from '../theme/theme';
 import { ToolsStatusSchema } from '../tools';
@@ -83,6 +84,8 @@ export const AppInfoSchema = z.object({
   node: z.string(),
   platform: z.string(),
   flavor: z.enum(['dev', 'release', 'e2e']),
+  /** Started in safe mode (phase-6 §6.4): default theme, no custom CSS, integrations off. */
+  safeMode: z.boolean(),
 });
 
 const int = z.number().int();
@@ -183,7 +186,9 @@ export const NoticesSchema = z.object({
 
 /** The user's themes (phase-6 §6.2); the built-in ones are bundled with every window. */
 export const UserThemesSchema = z.object({
-  themes: z.array(z.object({ id: ThemeIdSchema, file: ThemeFileSchema })).max(1000),
+  themes: z
+    .array(z.object({ id: ThemeIdSchema, file: ThemeFileSchema, css: CssTextSchema.nullable() }))
+    .max(1000),
 });
 
 /** Items one drop on the window may hold, and the longest path among them. */
@@ -228,6 +233,8 @@ export const requests = {
   },
   /** The synced desktop palette file's colors (6.3); later changes arrive as the event. */
   'desktopPalette.get': { input: empty, output: DesktopPaletteSchema, windows: ['ui', 'mini'] },
+  /** The user's stylesheet (6.4), never its path; later changes arrive as the event. */
+  'customCss.get': { input: empty, output: UserCssSchema, windows: ['ui', 'mini'] },
   'about.licenses': { input: empty, output: NoticesSchema, windows: ['ui'] },
   /** The queue as the UI mirrors it; later changes arrive as `player.changed`. */
   'player.snapshot': { input: empty, output: QueueSnapshotSchema, windows: ['ui', 'mini'] },
@@ -480,6 +487,8 @@ export const events = {
   'themes.changed': { payload: UserThemesSchema, windows: ['ui', 'mini'] },
   /** The synced palette file changed, was chosen, stopped, or failed to read (6.3). */
   'desktopPalette.changed': { payload: DesktopPaletteSchema, windows: ['ui', 'mini'] },
+  /** The user's stylesheet changed, was chosen, stopped, or was refused (6.4). */
+  'customCss.changed': { payload: UserCssSchema, windows: ['ui', 'mini'] },
   'player.changed': { payload: QueueSnapshotSchema, windows: ['ui', 'mini'] },
   /** Main tells the engine which track to load; `seq` comes back in every report. */
   'player.load': {

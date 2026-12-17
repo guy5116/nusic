@@ -45,6 +45,44 @@ describe('SettingsStore', () => {
     });
   });
 
+  it('reads the theme, stylesheets and integrations as defaults in safe mode, keeping them', async () => {
+    const { dir, store } = fresh();
+    await store.load();
+    await store.set('appearance.theme', 'paper');
+    await store.set('appearance.customCssFile', '/home/u/mine.css');
+    await store.set('lyrics.online', true);
+    await store.set('window.titlebar', 'none');
+    const seen: [string, unknown][] = [];
+    const safe = new SettingsStore(
+      {
+        app: jsonFileBackend(join(dir, 'settings.json')),
+        profile: jsonFileBackend(join(dir, 'profiles', 'Default.json')),
+        library: memoryBackend(),
+        device: memoryBackend(),
+      },
+      (id, value) => seen.push([id, value]),
+      true,
+    );
+    await safe.load();
+    expect(safe.get('appearance.theme')).toBe('nightshift');
+    expect(safe.get('appearance.customCssFile')).toBeNull();
+    expect(safe.get('lyrics.online')).toBe(false);
+    expect(safe.getAll()['appearance.theme']).toBe('nightshift');
+    expect(safe.get('window.titlebar')).toBe('none'); // not a look or an integration
+    // A change is stored for the next normal start; windows are told what shows now.
+    expect((await safe.set('appearance.customCssFile', null)).ok).toBe(true);
+    expect((await safe.set('appearance.theme', 'vapor')).ok).toBe(true);
+    expect(seen).toEqual([
+      ['appearance.customCssFile', null],
+      ['appearance.theme', 'nightshift'],
+    ]);
+    const normal = fresh(dir).store;
+    await normal.load();
+    expect(normal.get('appearance.theme')).toBe('vapor');
+    expect(normal.get('appearance.customCssFile')).toBeNull();
+    expect(normal.get('lyrics.online')).toBe(true);
+  });
+
   it('resets to the default', async () => {
     const { store } = fresh();
     await store.load();

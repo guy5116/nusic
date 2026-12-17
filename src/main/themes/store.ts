@@ -1,9 +1,11 @@
 // The user's themes (phase-6 §6.2, ADR-390): one folder per theme under userData/themes, named by
 // its ID and holding theme.json plus the files a pack brought. Themes made in the editor are
-// saved here; packs are imported into and exported from here.
+// saved here; packs are imported into and exported from here. A theme's custom.css goes to the
+// windows with it, checked like the user's stylesheet (§6.4).
 import { mkdir, mkdtemp, readdir, readFile, rename, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { err, ok, type Result } from '../../shared/result';
+import { CSS_MAX_BYTES, cssProblem } from '../../shared/theme/css';
 import {
   BUILTIN_THEMES,
   ThemeFileSchema,
@@ -14,7 +16,8 @@ import type { MediaTarget } from '../security/media-protocol';
 import { safeRelPath, writeZip } from '../tools/zip';
 import { writeFileAtomic } from '../util/atomic';
 import { logger } from '../util/logger';
-import { filesOf, readPack, THEME_JSON } from './pack';
+import { CUSTOM_CSS, filesOf, readPack, THEME_JSON } from './pack';
+import { readCapped } from './watched';
 
 const log = logger('themes');
 
@@ -24,6 +27,8 @@ const STAGING = '.import-';
 export interface UserTheme {
   id: string;
   file: ThemeFile;
+  /** Its custom.css (phase-6 §6.4), checked; null when it has none or it was refused. */
+  css: string | null;
 }
 
 export interface Themes {
@@ -55,7 +60,17 @@ export function createThemes(
   trash: (path: string) => Promise<void>,
 ): Themes {
   const user = new Map<string, ThemeFile>();
-  const list = (): UserTheme[] => [...user].map(([id, file]) => ({ id, file }));
+  const sheets = new Map<string, string>();
+  const list = (): UserTheme[] =>
+    [...user].map(([id, file]) => ({ id, file, css: sheets.get(id) ?? null }));
+  /** A theme's stylesheet, read bounded and checked again: its folder may have been edited. */
+  const loadCss = async (id: string, file: ThemeFile): Promise<void> => {
+    sheets.delete(id);
+    if (!file.css) return;
+    const text = await readCapped(join(dir, id, CUSTOM_CSS), CSS_MAX_BYTES).catch(() => null);
+    if (text !== null && cssProblem(text) === null) sheets.set(id, text);
+    else log.warn('skipped a theme stylesheet', id);
+  };
 
   /**
    * An ID from the name that no theme has, no folder on disk has (one `load` skipped, say), and
@@ -92,8 +107,10 @@ export function createThemes(
           const parsed = ThemeFileSchema.safeParse(
             JSON.parse(await readFile(join(path, THEME_JSON), 'utf8')),
           );
-          if (parsed.success) user.set(e.name, parsed.data);
-          else log.warn('skipped an invalid theme', e.name);
+          if (parsed.success) {
+            user.set(e.name, parsed.data);
+            await loadCss(e.name, parsed.data);
+          } else log.warn('skipped an invalid theme', e.name);
         } catch {
           log.warn('skipped an unreadable theme', e.name);
         }
@@ -115,6 +132,7 @@ export function createThemes(
         await mkdir(folder, { recursive: true });
         await writeFileAtomic(join(folder, THEME_JSON), JSON.stringify(file, null, 2), 0o644);
         user.set(target, file);
+        await loadCss(target, file);
         changed(list());
         return ok(target);
       } catch (e) {
@@ -131,6 +149,7 @@ export function createThemes(
         return failed();
       }
       user.delete(id);
+      sheets.delete(id);
       changed(list());
       return ok({});
     },
@@ -144,6 +163,7 @@ export function createThemes(
         const id = await freeId(r.value.name);
         await rename(staging, join(dir, id));
         user.set(id, r.value);
+        await loadCss(id, r.value);
         changed(list());
         return ok(id);
       } catch (e) {
