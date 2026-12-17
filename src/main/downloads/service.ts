@@ -171,6 +171,11 @@ export interface Downloads {
   settingChanged(id: string): void;
   /** At quit: running jobs are killed with their process trees and resume at the next launch. */
   stop(): void;
+  /**
+   * Settles once launch's staging cleanup is done. Another service on the same folder (a test's
+   * relaunch) waits for it, or the cleanup can remove a folder the new one just made.
+   */
+  ready: Promise<void>;
   /** `nusic-media://thumb/<id>`: a preview card's cached thumbnail. */
   thumb(id: string): MediaTarget | null;
   /** `nusic-media://preview/<token>`: a Find music preview clip. */
@@ -1613,6 +1618,7 @@ export function createDownloads(deps: DownloadsDeps): Downloads {
         deps.publishQueue(queueState());
       }
     },
+    ready: cleaned,
     stop() {
       stopped = true;
       scheduler.stop(QUIT);

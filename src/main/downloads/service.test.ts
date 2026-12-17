@@ -269,6 +269,7 @@ describe.skipIf(!ffmpegDir)('downloads service', () => {
     ).toEqual({ n: 2 }); // the rows stay as they were
     after.close();
 
+    await first.service.ready;
     const second = setup({ dir: first.dir });
     await second.settle();
     expect(second.jobs().map((j) => j.status)).toEqual(['done', 'done', 'done']);
@@ -382,6 +383,7 @@ describe.skipIf(!ffmpegDir)('downloads service', () => {
     first.service.stop();
 
     // 12 an hour, and 12 runs a minute ago: the next waits about an hour.
+    await first.service.ready;
     const second = setup({ dir: first.dir, hourly: 12 });
     await second.start(link('slow-1'));
     await new Promise((r) => setTimeout(r, 500));
@@ -840,12 +842,14 @@ describe.skipIf(!ffmpegDir)('find music', () => {
 
     // The cache outlives the session (ADR-161)…
     s.service.stop();
+    await s.service.ready;
     const next = setup({ dir: s.dir });
     await search('daft punk get lucky');
     expect(runs(s.userData, 'search')).toHaveLength(1);
     expect(next.found[0]?.candidates).toHaveLength(20);
     // …for 30 days: older searches go at launch, and the query runs again.
     next.service.stop();
+    await next.service.ready; // its search was cached: nothing else waited for its cleanup
     next.sqlite.prepare('UPDATE match_cache SET fetched_at = ?').run(Date.now() - 31 * 86_400_000);
     setup({ dir: s.dir });
     await search('daft punk get lucky');
