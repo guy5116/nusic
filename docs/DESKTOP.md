@@ -29,7 +29,7 @@ hl.window_rule({
 
 `pin` keeps it on every workspace, above tiled windows. Older Hyprland versions take the same two effects, float and pin, in their `windowrule` syntax.
 
-**niri** (written for niri 25.x; niri has no always-on-top):
+**niri** (checked against the documentation of niri 26.04; needs 25.01 or later. niri has no always-on-top or pin):
 
 ```kdl
 window-rule {
