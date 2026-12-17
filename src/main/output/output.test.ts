@@ -75,7 +75,7 @@ describe('EQ presets', () => {
     const { output, run, last } = await setup();
     const bass = output.view().presets.find((p) => p.name === 'bassBoost');
     await run('eq.select', { presetId: bass?.id });
-    expect(last()?.eq?.preampDb).toBe(-6);
+    expect(last()?.eq?.preampDb).toBeCloseTo(-7.13, 2); // the bands overlap
 
     await run('eq.edit', { kind: 'graphic', filters: graphic([3]) });
     const first = output.view();
@@ -88,7 +88,7 @@ describe('EQ presets', () => {
     expect(second.presetId).toBe(first.presetId);
     expect(second.presets).toHaveLength(first.presets.length);
     expect(last()?.eq?.filters[0]?.gain).toBe(4);
-    expect(last()?.eq?.preampDb).toBe(-4);
+    expect(last()?.eq?.preampDb).toBeCloseTo(-4, 9);
 
     // Another kind is another preset, and deleting it turns the EQ off.
     await run('eq.edit', { kind: 'parametric', filters: graphic([4]) });
@@ -97,6 +97,21 @@ describe('EQ presets', () => {
     await run('eq.delete', { presetId: para.presetId });
     expect(output.view().presetId).toBeNull();
     expect(last()?.eq).toBeNull();
+  });
+
+  it('makes one preset of a drag on a built-in, however fast its steps come', async () => {
+    const { output, run, settled } = await setup();
+    const before = output.view().presets.length;
+    await run('eq.select', { presetId: output.view().presets[1]?.id });
+    await Promise.all(
+      [1, 1.5, 2, 2.5].map((g) =>
+        dispatch('eq.edit', { kind: 'graphic', filters: graphic([g]) }, 'palette'),
+      ),
+    );
+    await settled();
+    const after = output.view();
+    expect(after.presets).toHaveLength(before + 1);
+    expect(after.presets.find((p) => p.id === after.presetId)?.filters[0]?.gain).toBe(2.5);
   });
 
   it('refuses to delete a built-in preset, or to select one that is gone', async () => {

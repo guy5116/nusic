@@ -1578,6 +1578,7 @@
     "device": "Output device",
     "systemDefault": "System default",
     "missing": "“{{label}}” isn’t connected, so {{app}} plays on the system default until it’s back.",
+    "twins": "More than one device is called “{{label}}”, and {{app}} can’t tell which one you chose. It plays on the system default until you choose one.",
     "coarse": "{{app}} can’t tell which device the system default is, so the equalizer and volume limit here apply to the system default as a whole. Choose a device to give it settings of its own.",
     "profileFor": "The equalizer and volume limit here are kept for {{label}}.",
     "volumeCap": "Volume limit",

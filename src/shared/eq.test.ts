@@ -8,6 +8,7 @@ import {
   isGraphic,
   parseParametricEq,
   preampOf,
+  responseDb,
 } from './eq';
 
 // As AutoEQ writes it (CRLF, a BOM from some editors).
@@ -82,10 +83,21 @@ describe('the graphic EQ and auto-preamp', () => {
     expect(EqEditSchema.safeParse({ kind: 'parametric', filters: moved }).success).toBe(true);
   });
 
-  it('is −(largest positive band gain), and a file may ask for less', () => {
-    expect(autoPreamp(graphic([12, -3]))).toBe(-12);
+  it('follows Web Audio: a peak reaches its gain at its frequency, a shelf half of it at its own', () => {
+    expect(responseDb(graphic([0, 0, 0, 0, 0, 12]), 1000)).toBeCloseTo(12, 9);
+    expect(responseDb(graphic([0, 0, 0, 0, 0, 12]), 31)).toBeCloseTo(0, 1);
+    const low = { type: 'lowshelf', freq: 105, gain: 6, q: 0.7 } as const;
+    expect(responseDb([low], 105)).toBeCloseTo(3, 6);
+    expect(responseDb([low], 20)).toBeCloseTo(6, 1);
+    expect(responseDb([{ ...low, type: 'highshelf' }], 20)).toBeCloseTo(0, 1);
+  });
+
+  it('is −(largest positive gain) of the response, so overlapping boosts count', () => {
+    expect(autoPreamp(graphic([6]))).toBeCloseTo(-6, 9);
+    expect(autoPreamp(graphic(GRAPHIC_FREQS.map(() => 12)))).toBeLessThan(-18);
     expect(autoPreamp(graphic([-6, -3]))).toBe(-0);
-    expect(preampOf({ filters: graphic([6]), preampDb: 0 })).toBe(-6);
+    // A file may ask for more headroom than that, never less.
+    expect(preampOf({ filters: graphic([6]), preampDb: 0 })).toBeCloseTo(-6, 9);
     expect(preampOf({ filters: graphic([6]), preampDb: -7.5 })).toBe(-7.5);
   });
 });

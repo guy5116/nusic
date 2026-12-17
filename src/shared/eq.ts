@@ -61,9 +61,62 @@ export type Eq = z.output<typeof EqSchema>;
 export const graphic = (gains: readonly number[]): Filter[] =>
   GRAPHIC_FREQS.map((freq, i) => ({ type: 'peaking', freq, gain: gains[i] ?? 0, q: GRAPHIC_Q }));
 
-/** Auto-preamp = −(largest positive band gain) (phase-4 §4.3). */
+type Coeffs = [number, number, number];
+
+/**
+ * A filter's gain in dB at `f` Hz: Web Audio's BiquadFilterNode formulas (Audio EQ Cookbook;
+ * shelves at slope 1, ignoring Q), at 48 kHz.
+ */
+function filterDb(x: Filter, f: number): number {
+  const rate = 48_000;
+  const w0 = (2 * Math.PI * Math.min(x.freq, rate / 2 - 1)) / rate;
+  const A = 10 ** (x.gain / 40);
+  const cos = Math.cos(w0);
+  let b: Coeffs;
+  let a: Coeffs;
+  if (x.type === 'peaking') {
+    const al = Math.sin(w0) / (2 * x.q);
+    b = [1 + al * A, -2 * cos, 1 - al * A];
+    a = [1 + al / A, -2 * cos, 1 - al / A];
+  } else {
+    const s = Math.sin(w0) * Math.SQRT2 * Math.sqrt(A); // 2·√A·α at slope 1
+    const lo = x.type === 'lowshelf' ? 1 : -1;
+    b = [
+      A * (A + 1 - lo * (A - 1) * cos + s),
+      lo * 2 * A * (A - 1 - lo * (A + 1) * cos),
+      A * (A + 1 - lo * (A - 1) * cos - s),
+    ];
+    a = [
+      A + 1 + lo * (A - 1) * cos + s,
+      -lo * 2 * (A - 1 + lo * (A + 1) * cos),
+      A + 1 + lo * (A - 1) * cos - s,
+    ];
+  }
+  const w = (2 * Math.PI * f) / rate;
+  const mag = (c: Coeffs): number =>
+    Math.hypot(
+      c[0] + c[1] * Math.cos(w) + c[2] * Math.cos(2 * w),
+      c[1] * Math.sin(w) + c[2] * Math.sin(2 * w),
+    );
+  return 20 * Math.log10(mag(b) / mag(a));
+}
+
+/** The EQ's gain in dB at `f` Hz: its filters in series. */
+export const responseDb = (filters: readonly Filter[], f: number): number =>
+  filters.reduce((sum, x) => sum + filterDb(x, f), 0);
+
+/** 20 Hz to 20 kHz in 1/48 octaves, and each filter's own frequency, where a peak is highest. */
+const probes = (filters: readonly Filter[]): number[] => [
+  ...Array.from({ length: 480 }, (_, i) => 20 * 2 ** (i / 48)),
+  ...filters.map((x) => x.freq),
+];
+
+/**
+ * Auto-preamp (phase-4 §4.3): −(largest positive gain) of the whole EQ's response rather than of
+ * one band, so boosts that overlap are covered too (ADR-245).
+ */
 export const autoPreamp = (filters: readonly Filter[]): number =>
-  -Math.max(0, ...filters.map((f) => f.gain));
+  -Math.max(0, ...probes(filters).map((f) => responseDb(filters, f)));
 
 /** The preamp the engine applies: the file's own, or auto-preamp if that is lower. */
 export const preampOf = (p: Pick<EqPreset, 'filters' | 'preampDb'>): number =>

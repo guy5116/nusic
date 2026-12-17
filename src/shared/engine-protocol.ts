@@ -68,7 +68,8 @@ export interface EngineDebug {
     /** Element decks not paused: at most one outside a fade (ADR-227). */
     elementsPlaying: number;
     /** The context's output device and the last `output.apply` (4.3). */
-    output: { sinkId: string; applied: OutputApply | null };
+    /** `switches`: the `setSinkId` calls since the context was made. */
+    output: { sinkId: string; applied: OutputApply | null; switches: number };
   };
   /** The next `frames` frames of the mix (mono) on the engine's worklet tap. */
   capture(frames: number): Promise<{ start: number; samples: number[] }>;
@@ -98,6 +99,8 @@ export interface EngineDebug {
     amp: number;
     input: 'stereo' | 'mono' | 'left';
     rate: number;
+    /** false: what the limiter puts out, without the ceiling after it (ADR-245). */
+    ceiling?: boolean;
   }): Promise<{ peak: number[]; rms: number[] }>;
 }
 

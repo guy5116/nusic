@@ -42,11 +42,15 @@ export function Sound(): React.JSX.Element {
   const preset = presets.find((p) => p.id === view.presetId) ?? null;
   // The chosen device while it isn't connected: still shown as the choice.
   const away = selected && !devices.some((d) => d.id === selected.id) ? selected : null;
-  const status = current.missing
-    ? t('sound.missing', { label: selected?.label ?? '' })
-    : current.coarse
-      ? t('sound.coarse')
-      : t('sound.profileFor', { label: current.label });
+  // Its id is gone and more than one device has its label: the user has to say which (§4.3).
+  const twins = away !== null && devices.filter((d) => d.label === away.label).length > 1;
+  const status = twins
+    ? t('sound.twins', { label: away.label })
+    : current.missing
+      ? t('sound.missing', { label: selected?.label ?? '' })
+      : current.coarse
+        ? t('sound.coarse')
+        : t('sound.profileFor', { label: current.label });
 
   return (
     <div className={styles.view} data-ui="sound-view">
@@ -210,7 +214,8 @@ function Equalizer({
           />
         </div>
         {kind === 'graphic' ? (
-          <Bands key={preset?.id ?? OFF} filters={filters} />
+          // Not keyed on the preset: the first step of a drag on a built-in makes a new one.
+          <Bands filters={filters} />
         ) : (
           <Filters key={preset?.id ?? OFF} filters={filters} />
         )}

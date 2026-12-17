@@ -72,6 +72,16 @@ describe('database-backed setting scopes', () => {
     const keys = sqlite.prepare('SELECT device_key FROM device_profiles').pluck().all();
     expect(keys).toEqual(['id-2']);
 
+    // A second headset with that label, while the first is connected: a profile of its own.
+    await store.rebind(
+      'device',
+      deviceSettingsBackend(sqlite, 'id-5', 'Headset', ['id-2', 'id-5']),
+    );
+    expect(store.get('device.eqPreset')).toBeNull();
+    expect(sqlite.prepare('SELECT device_key FROM device_profiles').pluck().all()).toEqual([
+      'id-2',
+    ]);
+
     // Two profiles with one label can't be told apart: neither is taken.
     sqlite
       .prepare("INSERT INTO device_profiles (device_key, label) VALUES ('id-3', 'Headset')")

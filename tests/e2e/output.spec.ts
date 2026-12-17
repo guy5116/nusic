@@ -95,31 +95,40 @@ test('the engine lists labeled outputs and never microphones (ADR-011)', async (
 });
 
 test('a +12 dB EQ boost never clips at the output (auto-preamp plus limiter, measured)', async () => {
+  const every = withPreamp(graphic(GRAPHIC_FREQS.map(() => 12)));
+  const shelves = withPreamp([
+    { type: 'lowshelf', freq: 105, gain: 12, q: 0.7 },
+    { type: 'peaking', freq: 3000, gain: 12, q: 0.5 },
+    { type: 'highshelf', freq: 10_000, gain: 12, q: 0.7 },
+  ]);
   const cases: { name: string; eq: Eq; freq: number }[] = [
     ...GRAPHIC_FREQS.map((f, i) => ({
       name: `${String(f)} Hz band`,
       eq: withPreamp(graphic(GRAPHIC_FREQS.map((_, j) => (j === i ? 12 : 0)))),
       freq: f,
     })),
-    { name: 'every band, noise', eq: withPreamp(graphic(GRAPHIC_FREQS.map(() => 12))), freq: 0 },
-    {
-      name: 'parametric shelves and a wide peak, noise',
-      eq: withPreamp([
-        { type: 'lowshelf', freq: 105, gain: 12, q: 0.7 },
-        { type: 'peaking', freq: 3000, gain: 12, q: 0.5 },
-        { type: 'highshelf', freq: 10_000, gain: 12, q: 0.7 },
-      ]),
-      freq: 0,
-    },
+    { name: 'every band, noise', eq: every, freq: 0 },
+    ...[20, 105, 3000, 10_000, 20_000].map((f) => ({
+      name: `shelves at ${String(f)} Hz`,
+      eq: shelves,
+      freq: f,
+    })),
   ];
-  for (const c of cases) {
-    // Full scale: any boost the preamp misses would clip without the limiter.
-    const r = await render({ ...plain, eq: c.eq, freq: c.freq, amp: 1, input: 'stereo' });
-    expect(Math.max(...r.peak), c.name).toBeLessThan(1);
-  }
+  // Full scale in, measured where the limiter hands over: auto-preamp and limiter alone keep
+  // every sample under full scale; the ceiling after them (ADR-245) has nothing to clip.
+  const peak = async (eq: Eq, freq: number, ceiling = false) =>
+    Math.max(...(await render({ ...plain, eq, freq, amp: 1, input: 'stereo', ceiling })).peak);
+  for (const c of cases) expect(await peak(c.eq, c.freq), c.name).toBeLessThan(1);
+  // Without the auto-preamp the same boosts do reach full scale: the check above can fail.
+  const loud = { filters: every.filters, preampDb: 0 };
+  expect(await peak(loud, 0)).toBeGreaterThan(1);
+  // As heard, the ceiling keeps anything under full scale: no preamp at all, or a filter that
+  // raises noise's peaks with no gain at any frequency (the shelves reach 1.03 here, ADR-245).
+  expect(await peak(loud, 0, true)).toBeLessThan(1);
+  expect(await peak(shelves, 0, true)).toBeLessThan(1);
   // And the EQ works: +12 dB at 1 kHz with −12 dB of preamp leaves 1 kHz level and cuts the rest.
   const eq = withPreamp(graphic(GRAPHIC_FREQS.map((f) => (f === 1000 ? 12 : 0))));
-  expect(eq.preampDb).toBe(-12);
+  expect(eq.preampDb).toBeCloseTo(-12, 6);
   const at1k = await render({ ...plain, eq, freq: 1000, amp: 0.25, input: 'stereo' });
   const at31 = await render({ ...plain, eq, freq: 31, amp: 0.25, input: 'stereo' });
   // Against no EQ, since the limiter's own makeup gain lifts everything a little.
@@ -167,7 +176,9 @@ test('each output device keeps its own EQ and volume cap (ADR-243)', async () =>
   );
   expect(cap.ok).toBe(true);
   await expect.poll(async () => gains((await output()).applied?.eq)).toEqual(gains(bass));
-  expect((await output()).applied?.eq?.preampDb).toBe(-6);
+  // Bass boost's bands overlap: its response peaks above its largest band, 6 dB.
+  expect((await output()).applied?.eq?.preampDb).toBe(preampOf(bass));
+  expect(preampOf(bass)).toBeLessThan(-6.5);
 
   await run('output.select', { deviceId: two.id });
   await expect.poll(async () => (await output()).sinkId).toBe(two.id);
@@ -224,6 +235,30 @@ test('an AutoEQ ParametricEQ.txt imports as a parametric preset (ADR-242)', asyn
   expect((await view()).presetId).toBeNull();
 });
 
+test('a band moved on a built-in preset becomes one new preset and keeps moving (ADR-241)', async () => {
+  const flat = (await view()).presets.find((p) => p.builtin && p.name === 'flat');
+  if (!flat) throw new Error('built-in presets');
+  await run('eq.select', { presetId: flat.id });
+  await ui.evaluate(() => {
+    window.location.hash = '#/sound';
+  });
+  // A drag from 0 dB to the top: its first step makes "Flat (custom)", and the drag must go on.
+  const track = ui.locator('[data-ui="eq-band"]').first().locator('[class*="track"]');
+  await track.scrollIntoViewIfNeeded();
+  const box = await track.boundingBox();
+  if (!box) throw new Error('the 31 Hz band');
+  const x = box.x + box.width / 2;
+  await ui.mouse.move(x, box.y + box.height / 2);
+  await ui.mouse.down();
+  for (let i = 1; i <= 10; i++)
+    await ui.mouse.move(x, box.y + box.height / 2 - (i * box.height) / 20);
+  await ui.mouse.up();
+  await expect.poll(async () => gains((await output()).applied?.eq)?.[0]).toBe(12);
+  const { presets, presetId } = await view();
+  expect(presets.filter((p) => p.name === 'Flat (custom)')).toHaveLength(1);
+  expect(presets.find((p) => p.id === presetId)?.name).toBe('Flat (custom)');
+});
+
 test('the engine starts on the chosen device after a restart (ADR-011, ADR-243)', async () => {
   const { selected, presets } = await view();
   if (!selected) throw new Error('a device is chosen');
@@ -240,4 +275,29 @@ test('the engine starts on the chosen device after a restart (ADR-011, ADR-243)'
     .poll(async () => gains((await output()).applied?.eq))
     .toEqual(GRAPHIC_FREQS.map((_, i) => (i === 0 ? 9 : 0)));
   await expect.poll(volumeCap).toBe(0.5);
+  expect((await output()).switches).toBe(0);
+});
+
+test('a chosen device missing at start leaves the context on the default, with no switch (ADR-011)', async () => {
+  const { selected } = await view();
+  if (!selected) throw new Error('a device is chosen');
+  // As if the headset were unplugged while the app was closed.
+  const gone = { id: 'gone-device', label: 'Gone headset' };
+  const set = await ui.evaluate(
+    (v) => window.nusic.settings.set({ id: 'output.device', value: v }),
+    gone,
+  );
+  expect(set.ok).toBe(true);
+  await app.close();
+  app = await launch({ userData, args: FAKE_DEVICES });
+  ui = await uiWindow(app);
+  engine = await engineWindow(app);
+  expect(new URL(engine.url()).searchParams.get('sink')).toBe(gone.id);
+  await expect.poll(async () => (await view()).current.missing).toBe(true);
+  await expect.poll(async () => (await output()).applied?.sinkId).toBe('');
+  // Chromium fell back to the default; a setSinkId('') now would be the no-op ADR-011 forbids.
+  expect(await output()).toMatchObject({ sinkId: '', switches: 0 });
+  await run('output.select', { deviceId: selected.id });
+  await expect.poll(async () => (await output()).sinkId).toBe(selected.id);
+  expect((await output()).switches).toBe(1);
 });

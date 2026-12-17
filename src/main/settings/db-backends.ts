@@ -37,12 +37,14 @@ export function librarySettingsBackend(sqlite: Database.Database): ScopeBackend 
 /**
  * One output device's profile (phase-4 §4.3): its volume cap and EQ preset. Profiles key on the
  * device id. A device whose id changed (a reset profile salts ids anew, ADR-011) takes over the
- * one other profile with its label (ADR-243).
+ * one other profile with its label, unless that profile's device is `connected` too: then they
+ * are two devices (ADR-243).
  */
 export function deviceSettingsBackend(
   sqlite: Database.Database,
   deviceKey: string,
   label = '',
+  connected: readonly string[] = [],
 ): ScopeBackend {
   type Row = { volume_cap: number | null; eq_preset_id: number | null };
   const read = (): Row | undefined =>
@@ -57,10 +59,11 @@ export function deviceSettingsBackend(
           .prepare('SELECT device_key FROM device_profiles WHERE label = ? AND device_key <> ?')
           .pluck()
           .all(label, DEFAULT_KEY) as string[];
-        if (named.length === 1) {
+        const [only] = named;
+        if (named.length === 1 && only !== undefined && !connected.includes(only)) {
           sqlite
             .prepare('UPDATE device_profiles SET device_key = ? WHERE device_key = ?')
-            .run(deviceKey, named[0]);
+            .run(deviceKey, only);
           row = read();
         }
       }

@@ -141,7 +141,15 @@ export function createOutput(deps: OutputDeps): Output {
   let current: Resolved = resolveOutput(chosen, chosen ? [{ ...chosen, group: '' }] : []);
 
   const bind = (r: Resolved): Promise<void> =>
-    settings.rebind('device', deviceSettingsBackend(sqlite, r.key, r.label));
+    settings.rebind(
+      'device',
+      deviceSettingsBackend(
+        sqlite,
+        r.key,
+        r.label,
+        devices.filter(isRealDevice).map((d) => d.id),
+      ),
+    );
 
   const selectedPreset = (): EqPreset | null => {
     const id = settings.get('device.eqPreset');
@@ -167,23 +175,27 @@ export function createOutput(deps: OutputDeps): Output {
     deps.publish(view());
   };
 
-  let resolving = Promise.resolve();
+  const failed = (e: unknown): void => {
+    // A failed write (a full disk): the next device list or choice resolves again.
+    log.error('output resolve failed', e);
+  };
+  // Bound now, before the first list, so the startup volume cap is the chosen device's.
+  let resolving = bind(current).catch(failed);
   /** One at a time, so a burst of `devicechange`s binds profiles in order. */
   const resolve = (): Promise<void> =>
-    (resolving = resolving.then(async () => {
-      const sel = settings.get('output.device');
-      const r = resolveOutput(sel, devices);
-      const rebind = r.key !== current.key || r.label !== current.label;
-      current = r;
-      // Found by its label under a new id (a reset profile): remember the id (ADR-243).
-      if (sel && !r.missing && r.key !== sel.id)
-        await settings.set('output.device', { id: r.key, label: r.label });
-      if (rebind) await bind(r);
-      push();
-    }));
-
-  // Bound now, before the first list, so the startup volume cap is the chosen device's.
-  void bind(current);
+    (resolving = resolving
+      .then(async () => {
+        const sel = settings.get('output.device');
+        const r = resolveOutput(sel, devices);
+        const rebind = r.key !== current.key || r.label !== current.label;
+        current = r;
+        // Found by its label under a new id (a reset profile): remember the id (ADR-243).
+        if (sel && !r.missing && r.key !== sel.id)
+          await settings.set('output.device', { id: r.key, label: r.label });
+        if (rebind) await bind(r);
+        push();
+      })
+      .catch(failed));
 
   onMainCommand('output.select', ({ deviceId }) => {
     if (deviceId === null) return settings.set('output.device', null);
@@ -198,17 +210,24 @@ export function createOutput(deps: OutputDeps): Output {
       : settings.set('device.eqPreset', presetId),
   );
 
+  // One edit at a time: a band drag sends one per step, and the first may make a new preset
+  // that the next must find selected, not make again.
+  let editing: Promise<unknown> = Promise.resolve();
   onMainCommand('eq.edit', ({ kind, filters }) => {
-    const p = selectedPreset();
-    if (p && !p.builtin && p.kind === kind) {
-      presets.setFilters(p.id, filters);
-      push();
-      return ok({});
-    }
-    // A built-in preset, another kind or none: the edit is a new preset of the user's (ADR-241).
-    const name = p ? t('eq.customOf', { name: presetName(p) }) : t('eq.custom');
-    const id = presets.create({ name, kind, filters, preampDb: 0 });
-    return settings.set('device.eqPreset', id);
+    const r = editing.then(() => {
+      const p = selectedPreset();
+      if (p && !p.builtin && p.kind === kind) {
+        presets.setFilters(p.id, filters);
+        push();
+        return ok({});
+      }
+      // A built-in preset, another kind or none: the edit is a new preset of the user's (ADR-241).
+      const name = p ? t('eq.customOf', { name: presetName(p) }) : t('eq.custom');
+      const id = presets.create({ name, kind, filters, preampDb: 0 });
+      return settings.set('device.eqPreset', id);
+    });
+    editing = r.catch(() => undefined);
+    return r;
   });
 
   onMainCommand('eq.import', ({ name, filters, preampDb }) => {
