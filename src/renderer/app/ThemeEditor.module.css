@@ -1,0 +1,258 @@
+/* The theme editor: a panel in the right-panel slot, a little wider than Up Next (ThemeEditor.tsx). */
+.panel {
+  display: flex;
+  grid-area: panel;
+  flex-direction: column;
+  gap: calc(var(--space-unit) * 4);
+  width: calc(var(--panel-width) + var(--space-unit) * 24);
+  margin-left: calc(var(--space-unit) * 2);
+  padding: calc(var(--space-unit) * 6) calc(var(--space-unit) * 4) 0;
+  overflow: auto;
+  border-radius: var(--radius-3);
+  background: var(--surface-1);
+  animation: enter var(--dur-med) var(--ease-out);
+}
+
+@keyframes enter {
+  from {
+    opacity: 0;
+    transform: translateX(8px);
+  }
+}
+
+.header {
+  display: flex;
+  gap: var(--space-unit);
+  align-items: center;
+}
+
+.title {
+  flex: 1;
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: var(--font-size-2xl);
+  font-weight: var(--font-weight-medium);
+}
+
+.based {
+  margin: calc(var(--space-unit) * -3) 0 0;
+  color: var(--text-2);
+  font-size: var(--font-size-sm);
+}
+
+.top {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--space-unit) * 3);
+}
+
+.error {
+  margin: 0;
+  color: var(--danger);
+  font-size: var(--font-size-xs);
+}
+
+.contrast {
+  padding: calc(var(--space-unit) * 3);
+  border-radius: var(--radius-2);
+  background: var(--surface-0);
+  font-size: var(--font-size-sm);
+}
+
+.contrast[data-state='fail'] {
+  box-shadow: inset 3px 0 0 var(--warning);
+}
+
+.pass,
+.fail {
+  display: flex;
+  gap: calc(var(--space-unit) * 2);
+  align-items: center;
+  margin: 0;
+  color: var(--text-1);
+}
+
+.fail svg {
+  flex: none;
+  color: var(--warning);
+}
+
+.failures {
+  margin: calc(var(--space-unit) * 2) 0 0;
+  padding-left: calc(var(--space-unit) * 5);
+  color: var(--text-2);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-xs);
+  font-variant-numeric: var(--numerals);
+}
+
+.tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-unit);
+  margin: 0 calc(var(--space-unit) * -3);
+}
+
+.tools > button {
+  padding-inline: calc(var(--space-unit) * 2.5);
+}
+
+.tools [data-state='on'] {
+  background: var(--selection);
+  color: var(--text-0);
+}
+
+.hint {
+  margin: 0;
+  color: var(--text-2);
+  font-size: var(--font-size-sm);
+}
+
+.inspected {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--space-unit) * 2);
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-unit);
+  margin: 0 calc(var(--space-unit) * -3);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-xs);
+}
+
+.chipSwatch {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px var(--hairline);
+}
+
+.group {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--space-unit) * 3);
+}
+
+.heading {
+  margin: calc(var(--space-unit) * 2) 0 0;
+  color: var(--text-2);
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-strong);
+  letter-spacing: calc(0.04em * var(--tracking));
+  text-transform: uppercase;
+}
+
+.row {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-unit);
+}
+
+.row .line > div {
+  gap: var(--space-unit);
+}
+
+.line {
+  display: flex;
+  gap: calc(var(--space-unit) * 2);
+  align-items: flex-end;
+}
+
+.line > :not(button, span) {
+  flex: 1;
+  min-width: 0;
+}
+
+/* Token names are code: the public theming API. */
+.line label {
+  font-family: var(--font-mono);
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-regular);
+}
+
+.row[data-state='changed'] .line label {
+  color: var(--accent);
+}
+
+.line input {
+  min-width: 0;
+  padding: var(--space-unit) calc(var(--space-unit) * 2);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-sm);
+}
+
+.swatch {
+  width: 22px;
+  height: 22px;
+  border-radius: var(--radius-1);
+  box-shadow: 0 0 0 1px var(--hairline);
+}
+
+.warning {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  color: var(--warning);
+  font-size: var(--icon-size-md);
+}
+
+.sliders {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--space-unit) * 2);
+  padding: calc(var(--space-unit) * 2) calc(var(--space-unit) * 3);
+  border-radius: var(--radius-2);
+  background: var(--surface-0);
+}
+
+.slider {
+  display: grid;
+  grid-template-columns: 9ch 1fr 6ch;
+  gap: calc(var(--space-unit) * 3);
+  align-items: center;
+}
+
+.axis {
+  color: var(--text-2);
+  font-size: var(--font-size-xs);
+}
+
+.number {
+  color: var(--text-1);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-xs);
+  font-variant-numeric: var(--numerals);
+  text-align: end;
+}
+
+.footer {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  gap: calc(var(--space-unit) * 3);
+  align-items: center;
+  margin: 0 calc(var(--space-unit) * -4);
+  padding: calc(var(--space-unit) * 3) calc(var(--space-unit) * 4);
+  border-top: 1px solid var(--hairline);
+  background: var(--surface-1);
+}
+
+.state {
+  flex: 1;
+  color: var(--text-2);
+  font-size: var(--font-size-sm);
+}
+
+/* The inspector's box around the element under the pointer. */
+.inspectBox {
+  position: fixed;
+  z-index: 30;
+  border-radius: var(--radius-1);
+  outline: 2px dashed var(--focus-ring);
+  outline-offset: 1px;
+  pointer-events: none;
+}

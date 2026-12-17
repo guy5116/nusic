@@ -248,6 +248,16 @@ export function pickScheme(
   return light ? 'light' : 'dark';
 }
 
+/** The custom properties a stylesheet declares: tokens.css gives every token's Nightshift value. */
+export function cssTokens(css: string): Record<string, string> {
+  return Object.fromEntries(
+    [...css.matchAll(/(--[a-z0-9-]+):\s*([^;]+);/g)].map((m) => [
+      m[1] ?? '',
+      (m[2] ?? '').replace(/\s+/g, ' ').trim(),
+    ]),
+  );
+}
+
 // ---- Contrast (phase-6 exit criterion: flags body text below 4.5:1) ------------------------
 
 type Pair = readonly [fg: ThemeToken, bg: ThemeToken, kind: 'text' | 'ui', over?: ThemeToken];

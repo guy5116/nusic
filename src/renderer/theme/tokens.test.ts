@@ -9,6 +9,7 @@ import {
   BUILTIN_THEMES,
   checkContrast,
   type ContrastFailure,
+  cssTokens,
   FOLLOW_SYSTEM,
   resolveTokens,
   schemesOf,
@@ -19,12 +20,7 @@ import {
 const css = readFileSync(join(import.meta.dirname, 'tokens.css'), 'utf8');
 
 /** Nightshift: every custom property tokens.css declares on :root. */
-const base: Record<string, string> = Object.fromEntries(
-  [...css.matchAll(/(--[a-z0-9-]+):\s*([^;]+);/g)].map((m) => [
-    m[1] ?? '',
-    (m[2] ?? '').replace(/\s+/g, ' ').trim(),
-  ]),
-);
+const base = cssTokens(css);
 const full = (id: string, scheme: Scheme): Record<string, string> => ({
   ...base,
   ...resolveTokens(id, scheme),

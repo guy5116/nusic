@@ -88,7 +88,7 @@ test('a theme picked from the app menu restyles the UI without a reload', async 
   const before = await ui.evaluate(() => getComputedStyle(document.body).backgroundColor);
 
   await ui.getByRole('button', { name: `${APP_NAME} menu` }).click();
-  await ui.getByRole('menuitem', { name: 'Theme' }).click();
+  await ui.getByRole('menuitem', { name: 'Theme ›', exact: true }).click();
   const paper = ui.getByRole('menuitemradio', { name: 'Paper' });
   await expect(ui.getByRole('menuitemradio', { name: 'Nightshift' })).toHaveAttribute(
     'aria-checked',
@@ -105,7 +105,7 @@ test('a theme picked from the app menu restyles the UI without a reload', async 
 
   // The menu shows the new choice.
   await ui.getByRole('button', { name: `${APP_NAME} menu` }).click();
-  await ui.getByRole('menuitem', { name: 'Theme' }).click();
+  await ui.getByRole('menuitem', { name: 'Theme ›', exact: true }).click();
   await expect(paper).toHaveAttribute('aria-checked', 'true');
   await ui.keyboard.press('Escape');
   await ui.keyboard.press('Escape');

@@ -8,6 +8,7 @@ import { useOutput } from '../stores/output';
 import { addLinks, linksIn } from '../stores/imports';
 import { showNotice } from '../stores/notices';
 import { useUi } from '../stores/ui';
+import { useEditor } from '../theme/editor';
 import { ContextMenuHost } from '../ui/ContextMenu';
 import { ScrollContext } from '../ui/scroll';
 import { About } from '../views/About';
@@ -41,6 +42,7 @@ import { NowPlayingBar } from './NowPlayingBar';
 import { Palette } from './Palette';
 import { PlaylistNameDialog } from './PlaylistNameDialog';
 import { TagEditor } from './TagEditor';
+import { ThemeEditor } from './ThemeEditor';
 import { RightPanel } from './RightPanel';
 import { SmartEditor } from './SmartEditor';
 import { Sidebar } from './Sidebar';
@@ -61,6 +63,8 @@ const draggedText = (types: readonly string[]): boolean =>
 export function App(): React.JSX.Element {
   const openImport = useUi((s) => s.openImport);
   const toggleQueue = useUi((s) => s.toggleQueue);
+  // The theme editor takes the right-panel slot while it is open (6.2).
+  const editingTheme = useEditor((s) => s.open);
   // The title bar style takes effect at the next launch (the window frame is fixed at creation).
   const [titlebar, setTitlebar] = useState<unknown>('custom');
   useEffect(() => {
@@ -160,7 +164,7 @@ export function App(): React.JSX.Element {
         <Sidebar />
         {titlebar === 'custom' ? <Titlebar /> : <div className={styles.top} />}
         <Content />
-        <RightPanel />
+        {editingTheme ? <ThemeEditor /> : <RightPanel />}
         <NowPlayingBar />
         <ImportSheet />
         <PlaylistNameDialog />

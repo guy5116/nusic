@@ -17,9 +17,9 @@ import { Button as AriaButton, Input, SearchField } from 'react-aria-components'
 import { Link, useLocation } from 'wouter';
 import { APP_NAME } from '../../shared/constants';
 import { t } from '../../shared/i18n';
-import { BUILTIN_THEMES } from '../../shared/theme/theme';
 import { runCommand } from '../commands';
 import { useSetting } from '../stores/settings';
+import { themeName, useThemes } from '../stores/themes';
 import { useUi } from '../stores/ui';
 import { Button, MenuButton, MenuItem, Submenu } from '../ui/controls';
 import { SidebarPlaylists } from './SidebarPlaylists';
@@ -48,6 +48,7 @@ export function Sidebar(): React.JSX.Element {
       : ((section === undefined ? undefined : parent[section]) ?? location);
   const playlist = /^\/playlist\/(\d+)$/.exec(location)?.[1];
   const theme = useSetting('appearance.theme');
+  const themes = useThemes((s) => s.all);
   return (
     <aside className={styles.sidebar} data-ui="sidebar">
       <div className={styles.head}>
@@ -62,6 +63,7 @@ export function Sidebar(): React.JSX.Element {
             if (key === 'sound') runCommand('nav.go', { view: 'sound' });
             if (key === 'settings') runCommand('nav.go', { view: 'settings' });
             if (key === 'shortcuts') runCommand('nav.go', { view: 'shortcuts' });
+            if (key === 'themeEditor') runCommand('theme.edit', {});
             if (key === 'palette') runCommand('palette.open', {});
             if (key === 'diagnostics') runCommand('nav.go', { view: 'diagnostics' });
             if (key === 'about') runCommand('nav.go', { view: 'about' });
@@ -78,7 +80,7 @@ export function Sidebar(): React.JSX.Element {
           <MenuItem id="diagnostics">{t('nav.diagnostics')}</MenuItem>
           <MenuItem id="about">{t('nav.about')}</MenuItem>
           <Submenu label={t('nav.theme')} selected={theme}>
-            {[...BUILTIN_THEMES.keys()].map((id) => (
+            {[...themes].map(([id, file]) => (
               <MenuItem
                 key={id}
                 id={id}
@@ -86,10 +88,11 @@ export function Sidebar(): React.JSX.Element {
                   runCommand('view.setTheme', { id });
                 }}
               >
-                {t(`theme.${id}`)}
+                {themeName(id, file)}
               </MenuItem>
             ))}
           </Submenu>
+          <MenuItem id="themeEditor">{t('nav.themeEditor')}</MenuItem>
           <MenuItem id="quit">{t('nav.quit')}</MenuItem>
         </MenuButton>
       </div>

@@ -154,6 +154,15 @@
       "skipNotFound": "Skip the songs not found",
       "search": "Search again for a song to review",
       "preview": "Preview a candidate"
+    },
+    "theme": {
+      "edit": "Edit theme",
+      "undo": "Undo theme edit",
+      "redo": "Redo theme edit",
+      "save": "Save theme",
+      "import": "Import theme…",
+      "export": "Export theme…",
+      "delete": "Delete theme…"
     }
   },
   "set": {
@@ -701,6 +710,21 @@
     "review": {
       "gone": "That song isn’t waiting for review any more.",
       "nothing": "Nothing found for that search."
+    },
+    "theme": {
+      "unknown": "There’s no theme by that name.",
+      "builtin": "Built-in themes can’t be deleted.",
+      "files": "The theme names a file it doesn’t have."
+    },
+    "themePack": {
+      "size": "Couldn’t import the theme: the pack is too large. Packs hold at most 20 MB, 200 files and 60 MB unpacked.",
+      "archive": "Couldn’t import the theme: the file is damaged or isn’t a theme pack.",
+      "path": "Couldn’t import the theme: a file in the pack points outside it.",
+      "link": "Couldn’t import the theme: the pack holds a link or a special file.",
+      "type": "Couldn’t import the theme: the pack holds a folder or a file themes can’t use. Packs hold theme.json, custom.css and PNG, JPEG, WebP or SVG images, side by side.",
+      "theme": "Couldn’t import the theme: its theme.json is missing or not valid, or names a file the pack doesn’t have.",
+      "script": "Couldn’t import the theme: the pack holds script or an @import. Themes are data only.",
+      "image": "Couldn’t import the theme: an image in the pack is unreadable or over 8192 pixels a side."
     }
   },
   "notice": {
@@ -777,6 +801,11 @@
       "skipped_one": "Skipped {{count, number}} song not found.",
       "skipped_other": "Skipped {{count, number}} songs not found.",
       "noneNotFound": "No song is waiting as not found."
+    },
+    "theme": {
+      "saved": "Saved the theme “{{name}}”.",
+      "imported": "Imported the theme “{{name}}”.",
+      "exported": "Exported the theme “{{name}}”."
     }
   },
   "dialog": {
@@ -787,7 +816,12 @@
     "dbTooNew": {
       "title": "Newer library"
     },
-    "cancel": "Cancel"
+    "cancel": "Cancel",
+    "deleteTheme": {
+      "message": "Delete the theme “{{name}}”?",
+      "detail": "It is removed from {{app}}. Export it first to keep a copy.",
+      "yes": "Delete theme"
+    }
   },
   "nav": {
     "label": "Library",
@@ -813,7 +847,8 @@
     "settings": "Settings",
     "shortcuts": "Keyboard shortcuts",
     "newSmart": "New smart playlist…",
-    "sound": "Sound"
+    "sound": "Sound",
+    "themeEditor": "Theme editor…"
   },
   "diagnostics": {
     "title": "Diagnostics",
@@ -1710,5 +1745,61 @@
     },
     "atLeast": "Scoring at least",
     "bulk": "Every song at once"
+  },
+  "themeEditor": {
+    "title": "Theme editor",
+    "close": "Close the theme editor",
+    "more": "Theme actions",
+    "basedOn": "A new theme, based on {{name}}",
+    "editing": "Editing {{name}}",
+    "newName": "{{name}}, edited",
+    "name": "Name",
+    "variant": "Variant",
+    "dark": "Dark",
+    "light": "Light",
+    "inspect": "Inspect",
+    "inspectHint": "Click anything in {{app}} to see the tokens that style it. Esc stops.",
+    "inspected": "{{name}} is styled by:",
+    "inspectedNone": "{{name}} uses no theme tokens.",
+    "generate": "Generate",
+    "harmonize": "Harmonize",
+    "randomize": "Randomize",
+    "group": {
+      "color": "Colors",
+      "type": "Type",
+      "shape": "Shape and depth",
+      "motion": "Motion"
+    },
+    "axis": {
+      "l": "Lightness",
+      "c": "Chroma",
+      "h": "Hue",
+      "alpha": "Opacity"
+    },
+    "adjust": "Adjust {{token}}",
+    "reset": "Reset {{token}} to the theme it extends",
+    "hardToRead": "Hard to read",
+    "contrast": {
+      "ok": "Every text and control color is readable (WCAG AA).",
+      "fail_one": "{{count, number}} pair is hard to read:",
+      "fail_other": "{{count, number}} pairs are hard to read:",
+      "pair": "{{fg}} on {{bg}}: {{ratio}}:1, needs {{min}}:1",
+      "pairOver": "{{fg}} on {{bg}} over {{over}}: {{ratio}}:1, needs {{min}}:1",
+      "more_one": "and {{count, number}} more",
+      "more_other": "and {{count, number}} more"
+    },
+    "revert": "Revert to saved",
+    "save": "Save",
+    "saveNew": "Save as new theme",
+    "saved": "No unsaved changes",
+    "unsaved": "Unsaved changes",
+    "discarded": "Your unsaved changes to “{{name}}” were dropped.",
+    "packFilter": "{{app}} theme",
+    "error": {
+      "value": "Not applied: themes take plain values only (no url(), semicolons or braces).",
+      "color": "Not applied: a color is oklch(), var(--token) or color-mix(in oklch, …).",
+      "name": "Give the theme a name of 1 to 64 characters.",
+      "save": "Couldn’t save the theme."
+    }
   }
 }

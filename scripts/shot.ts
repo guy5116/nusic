@@ -2,6 +2,7 @@
 //   [--library <dir> | --no-library]
 //   [--play <trackId>] [--search <query>] [--playlists <n>] [--find <query>] [--palette <query>]
 //   [--playlist-file [--start]] [--edit <n>] [--mini strip,art,text] [--smart] [--review <n>]
+//   [--theme-editor <token>]
 // Launches the app with the generated library (testing.md §7), opens each view and writes PNGs to
 // .artifacts/shots/. The library defaults to tests/fixtures/generated/library-2000 when present.
 import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
@@ -67,6 +68,8 @@ const { values, positionals } = parseArgs({
      * candidates (tests/fixtures/candidates.ts), so the `review` view has songs to review.
      */
     review: { type: 'string' },
+    /** Opens the theme editor on the theme showing, with this color token's sliders open (`accent`). */
+    'theme-editor': { type: 'string' },
   },
 });
 const views = positionals.length > 0 ? positionals : ['shell'];
@@ -284,6 +287,19 @@ try {
       const group = editor.locator('[data-ui="smart-group"] [data-ui="smart-group"]').last();
       await group.getByRole('button', { name: 'Add rule' }).click();
       await group.getByRole('textbox', { name: 'Value' }).last().fill('Neon');
+    }
+    if (values['theme-editor'] !== undefined) {
+      await page.evaluate(() =>
+        window.nusic.commands.dispatch({ id: 'theme.edit', args: {}, origin: 'menu' }),
+      );
+      const token = `--${values['theme-editor']}`;
+      await page
+        .locator(`[data-ui="theme-token"][data-token="${token}"]`)
+        .getByRole('button', { name: `Adjust ${token}` })
+        .click();
+      await page.locator('[data-ui="theme-editor"]').evaluate((el) => {
+        el.scrollTop = 0;
+      });
     }
     await page.waitForTimeout(800);
     const name = (suffix: string): string =>

@@ -29,7 +29,7 @@ import {
 import type { SearchResult } from '../../shared/library';
 import { paletteArgs, REACHED_BY } from '../../shared/palette';
 import { settingList } from '../../shared/settings';
-import { BUILTIN_THEMES } from '../../shared/theme/theme';
+import { themeName, useThemes } from '../stores/themes';
 import { graphic, GRAPHIC_FREQS } from '../../shared/eq';
 import { onUiCommand } from '../commands';
 import { bindingTitle, keyContext, shortcutOf, useKeymap } from '../keymap';
@@ -295,12 +295,12 @@ export function staticEntries(
         dispatch('import.download', { id: m.id });
       },
     });
-  // Each theme, as the menu's Theme submenu offers them (6.1).
-  for (const id of BUILTIN_THEMES.keys())
+  // Each theme, as the menu's Theme submenu offers them (6.1), the user's too (6.2).
+  for (const [id, file] of useThemes.getState().all)
     out.push({
       key: `theme:${id}`,
       kind: 'command',
-      title: `${t('cmd.view.setTheme')}: ${t(`theme.${id}`)}`,
+      title: `${t('cmd.view.setTheme')}: ${themeName(id, file)}`,
       run: () => {
         dispatch('view.setTheme', { id });
       },
