@@ -42,6 +42,14 @@ test('every window has the hardened webPreferences', async () => {
   }
 });
 
+test('no default menu: its hidden accelerators would bypass the keymap (ADR-448)', async () => {
+  const menu = await app.evaluate(
+    ({ Menu }) => Menu.getApplicationMenu()?.items.map((i) => i.role ?? i.label) ?? null,
+  );
+  if (process.platform === 'darwin') expect(menu).toEqual(['appmenu', 'editmenu']);
+  else expect(menu).toBeNull();
+});
+
 test('each window gets its own CSP header', async () => {
   const ui = await uiWindow(app);
   const engine = await engineWindow(app);

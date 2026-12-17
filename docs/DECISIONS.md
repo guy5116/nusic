@@ -1,7 +1,3 @@
-# Decisions
-
-Short ADRs: context → decision → consequences. Add new ones at the bottom. When a decision changes a spec file, update that file in the same commit.
-
 ## ADR-001 — Audio lives in a hidden engine window
 
 **Context.** Playback must survive UI reloads, close-to-tray and the mini player.
@@ -3251,3 +3247,13 @@ Commands that read a setting to change it use the stored value (`SettingsStore.s
 **Context.** Rule 2. 7.1 was assigned on a branch from `f3d6b2b` while milestones in Phases 2–6 are still open; the maintainer allowed parallel milestones.
 **Decision.** It uses only what is built: covers (1.2), now playing (1.5), lyrics (4.7), tokens (6.1), the palette and keymap (5.2). What it would take from unbuilt milestones is left as seams (ADR-444).
 **Consequences.** For the maintainer: confirm the reordering, and sign off on how Stage looks (`[manual]`).
+
+## ADR-448 — No default application menu (7.1)
+
+**Context.** Nusic never set an application menu, so Electron installed its default one. Its accelerators work in every build and never pass through the keymap: Ctrl+R and Ctrl+Shift+R reload the UI, Ctrl+Shift+I opens developer tools, F11 toggles full screen (so pressing Stage view's F11 did both), Ctrl+plus, minus and 0 zoom past 6.5's interface scale, and Ctrl+W closes the window. With 6.5's system title bar it also showed a File, Edit, View menu bar on Windows and Linux. E2E can't see any of this: Playwright sends keys to the page, not through the menu.
+**Decision.** At startup, `Menu.setApplicationMenu(null)` on Windows and Linux. macOS keeps only the app menu and the Edit menu (roles), since text fields there need its Copy, Paste and Select All; no reload, developer tools or zoom.
+**Consequences.** Every shortcut is a command in the keymap, remappable, as CLAUDE.md asks. The security E2E checks the menu. Developer tools in dev builds open from the e2e and dev flavors' own means (`--inspect`, Playwright), not a key.
+
+# Decisions
+
+Short ADRs: context → decision → consequences. Add new ones at the bottom. When a decision changes a spec file, update that file in the same commit.

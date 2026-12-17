@@ -9,6 +9,7 @@ import {
   clipboard,
   dialog,
   BrowserWindow,
+  Menu,
   MessageChannelMain,
   powerMonitor,
   protocol,
@@ -416,6 +417,14 @@ async function libraryPlace(
 
 async function start(): Promise<void> {
   log.info(`starting ${APP_NAME} ${APP_VERSION} (${FLAVOR})`);
+  // No default menu (ADR-448): its accelerators (reload, developer tools, F11 full screen, zoom,
+  // close) bypassed the keymap, and the system title bar showed its menu bar. macOS keeps the app
+  // and Edit menus, which text fields need for copy and paste there.
+  Menu.setApplicationMenu(
+    process.platform === 'darwin'
+      ? Menu.buildFromTemplate([{ role: 'appMenu' }, { role: 'editMenu' }])
+      : null,
+  );
   // Launch crashes in a row (architecture.md §10): the third offers safe mode, before any window.
   // A smoke test exits as soon as it is up, so it isn't counted.
   const launches = smokeTest
