@@ -17,7 +17,9 @@ export interface BatchCounts {
 const VARIOUS = 'Various Artists';
 const json = (xs: readonly string[]): string => JSON.stringify(xs);
 const baseName = (rel: string): string => rel.slice(rel.lastIndexOf('/') + 1);
-const stem = (rel: string): string => baseName(rel).replace(/\.[^.]+$/, '') || baseName(rel);
+/** A file's name without its extension: an untagged song's title. */
+export const fileStem = (rel: string): string =>
+  baseName(rel).replace(/\.[^.]+$/, '') || baseName(rel);
 
 function prepare(db: Database.Database) {
   const p = (sql: string): Database.Statement => db.prepare(sql);
@@ -325,7 +327,7 @@ export class LibraryRepo {
     const refs = all.map((c, position) =>
       this.artist(c.name, position === 0 ? soleSort : null, ids),
     );
-    const title = t.title?.trim() || stem(r.rel);
+    const title = t.title?.trim() || fileStem(r.rel);
     const row = {
       root: rootId,
       rel: r.rel,

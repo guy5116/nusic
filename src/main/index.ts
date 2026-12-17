@@ -1,13 +1,14 @@
 // Lifecycle, single-instance lock, argv → commands (architecture.md §1, §5).
 import { createHash } from 'node:crypto';
 import { readFileSync, rmSync, statSync } from 'node:fs';
-import { readFile } from 'node:fs/promises';
+import { readFile, realpath } from 'node:fs/promises';
 import { availableParallelism } from 'node:os';
 import { basename, join } from 'node:path';
 import {
   app,
   clipboard,
   dialog,
+  BrowserWindow,
   MessageChannelMain,
   powerMonitor,
   protocol,
@@ -15,12 +16,13 @@ import {
   session,
   shell as osShell,
   utilityProcess,
-  type BrowserWindow,
   type Session,
 } from 'electron';
 import {
   APP_ID,
   APP_NAME,
+  APP_SLUG,
+  DISCORD_APP_ID,
   DEFAULT_MANAGED_DIR_NAME,
   READY_SENTINEL,
   SCHEME_APP,
@@ -94,13 +96,21 @@ import { createWatchFolders, HandledSchema, readTagsWith } from './library/watch
 import { createDeviceSync } from './export/device';
 import { createManifests } from './export/manifest';
 import { createLibrary, displayPath, type Library } from './library/service';
-import { LibraryRepo } from './library/repo';
+import { fileStem, LibraryRepo } from './library/repo';
 import { createProber } from './doctor/prober';
 import { createDoctor } from './doctor/service';
 import { checksOffThread } from './doctor/worker';
 import { createNetClient } from './net/client';
 import { electronTransport } from './net/electron-transport';
-import { sessionBusPath, statusNotifierHost } from './net/dbus';
+import { desktopNotify, sessionBusPath, statusNotifierHost } from './net/dbus';
+import { ipcPaths, presenceFor } from './net/discord';
+import {
+  createIntegrations,
+  notificationArt,
+  systemNotifier,
+  type Playing,
+} from './integrations/integrations';
+import { nowPlayingWriter } from './integrations/now-playing-file';
 import { netLogWriter } from './net/net-log';
 import { screenUrl } from './net/screen';
 import { createAppProtocolHandler } from './security/app-protocol';
@@ -156,6 +166,7 @@ import { createTools } from './tools/app';
 import type { ToolManager } from './tools/manager';
 import { rotatingFileSink } from './util/log-file';
 import { addLogSink, logger } from './util/logger';
+import { isInside } from './util/paths';
 import {
   createEngineWindow,
   createMiniWindow,
@@ -262,6 +273,8 @@ let fallback: Fallback | undefined;
 let ffmpegMissing = false;
 /** Scrobbling (phase-4 §4.9); made once the net client exists. */
 let scrobbler: Scrobbler | undefined;
+/** Discord, notifications and the now-playing file (phase-5 §5.6); made with the tray. */
+let integrationsSetting = (_id: string): void => undefined;
 
 // `--status` only asks (ADR-332): it prints what the running Nusic plays, or that none runs, and
 // exits. It never starts Nusic or raises its window.
@@ -533,6 +546,7 @@ async function start(): Promise<void> {
       output.settingChanged(id);
       if (id === 'playback.fallbackCacheMb') fallback?.trim();
       if (id.startsWith('scrobble.') || id === 'network.offline') scrobbler?.kick();
+      if (id.startsWith('integrations.')) integrationsSetting(id);
     },
     safeMode,
   );
@@ -706,7 +720,9 @@ async function start(): Promise<void> {
   });
 
   // The tray's and taskbar's playing track, read once per track and again after a library change.
-  let summary: { id: number; title: string; artist: string; duration: number } | null = null;
+  let summary:
+    (Omit<Playing, 'trackId' | 'playing' | 'position'> & { id: number; title: string }) | null =
+    null;
   library = createLibrary({
     sqlite,
     pickFolder: async () => {
@@ -1465,11 +1481,88 @@ async function start(): Promise<void> {
     desktop?.refresh();
   });
   onMainCommand('mini.setLayout', ({ layout }) => settings.set('mini.layout', layout));
+  // The now-playing file's folder (phase-5 §5.6, ADR-364), kept as its real path; never one
+  // inside a library folder, where cover.jpg would be read as album art.
+  onMainCommand('integrations.chooseNowPlayingFolder', async () => {
+    const current = settings.get('integrations.nowPlayingFolder');
+    const ui = getWindow('ui');
+    const opts = {
+      properties: ['openDirectory' as const, 'createDirectory' as const],
+      ...(current ? { defaultPath: current } : {}),
+    };
+    const picked = ui ? await dialog.showOpenDialog(ui, opts) : await dialog.showOpenDialog(opts);
+    const dir = picked.canceled ? undefined : picked.filePaths[0];
+    const real = dir === undefined ? null : await realpath(dir).catch(() => null);
+    let inLibrary = false;
+    for (const r of real === null ? [] : roots.active()) {
+      const root = await realpath(r.path).catch(() => r.path);
+      if (real === root || (real !== null && isInside(real, root))) inLibrary = true;
+    }
+    if (inLibrary) notify({ level: 'warning', messageKey: 'notice.nowPlaying.inLibrary' });
+    if (real === null || inLibrary)
+      return current === null ? settings.set('integrations.nowPlayingFile', false) : ok({});
+    const saved = await settings.set('integrations.nowPlayingFolder', real);
+    if (!saved.ok) return saved;
+    return settings.set('integrations.nowPlayingFile', true);
+  });
 
   // `nusic --status` reads what plays from a file (phase-5 §5.3, ADR-332).
   const statusFile = jsonFile(statusPath, StatusFileSchema);
   const writeStatus = statusWriter((st) => {
     statusFile.write(st);
+  });
+  // Integrations (phase-5 §5.6), each off until turned on in Settings › Integrations. Covers
+  // reach them through the tasks window: a JPEG for the now-playing file, raw pixels for a
+  // notification's icon. Main decodes neither.
+  const coversDir = join(userData, 'covers');
+  const presence = presenceFor(
+    DISCORD_APP_ID,
+    ipcPaths(process.platform, process.env),
+    logger('discord'),
+  );
+  const nowPlayingFile = nowPlayingWriter({
+    folder: () => settings.get('integrations.nowPlayingFolder'),
+    jpeg: async (hash) => {
+      const r = await squareArt(await readFile(join(coversDir, `${hash}.1024.webp`)));
+      return r.ok ? r.bytes : null;
+    },
+    problem: (p) => {
+      notify({ level: 'warning', messageKey: `notice.nowPlaying.${p}` });
+    },
+    log,
+  });
+  const integrations = createIntegrations({
+    on: (id) => settings.get(id),
+    presence,
+    notify: systemNotifier({
+      platform: process.platform,
+      appName: APP_NAME,
+      desktopEntry: APP_SLUG,
+      artUrl: notificationArt(join(userData, 'cache', 'notify'), async (hash) => {
+        const r = await squareArt(await readFile(join(coversDir, `${hash}.256.webp`)));
+        return r.ok ? r.bytes : null;
+      }),
+      current: () => player.currentTrack,
+      open: () => void dispatch('window.show', {}, 'tray'),
+      busNotify: (n) => desktopNotify(sessionBusPath(process.env), process.getuid?.() ?? 0, n),
+    }),
+    focused: () => BrowserWindow.getFocusedWindow() !== null,
+    file: nowPlayingFile,
+    now: Date.now,
+  });
+  integrationsSetting = (id) => {
+    integrations.settingChanged(id);
+    // Turned on with no folder yet: ask for one (canceling turns it off again).
+    if (
+      id === 'integrations.nowPlayingFile' &&
+      settings.get(id) &&
+      settings.get('integrations.nowPlayingFolder') === null
+    )
+      void dispatch('integrations.chooseNowPlayingFolder', {}, 'menu');
+  };
+  app.on('will-quit', () => {
+    presence?.close();
+    nowPlayingFile.stoppedSync(Date.now());
   });
   // The tray, launch at login, the taskbar and global keys (phase-5 §5.1).
   desktop = createDesktop({
@@ -1480,8 +1573,21 @@ async function start(): Promise<void> {
       const id = player.currentTrack;
       if (id !== null && summary?.id !== id) {
         const s = trackSummaries(sqlite, [id])[0];
+        const rel = (
+          sqlite.prepare('SELECT rel FROM tracks WHERE id = ?').get(id) as
+            { rel: string } | undefined
+        )?.rel;
         summary = s
-          ? { id, title: s.title, artist: s.artist, duration: (s.durationMs ?? 0) / 1000 }
+          ? {
+              id,
+              title: s.title,
+              artist: s.artist,
+              album: s.album || null,
+              art: s.art,
+              // An untagged song's title is its file name (repo.ts): never sent to Discord.
+              titleIsFileName: rel === undefined || s.title === fileStem(rel),
+              duration: (s.durationMs ?? 0) / 1000,
+            }
           : null;
       }
       const known = id !== null && summary?.id === id ? summary : null;
@@ -1494,6 +1600,12 @@ async function start(): Promise<void> {
         duration: known?.duration ?? 0,
       };
       writeStatus(np, Date.now());
+      integrations.update({
+        ...np,
+        album: known?.album ?? null,
+        art: known?.art ?? null,
+        titleIsFileName: known?.titleIsFileName ?? true,
+      });
       return np;
     },
     ui: () => getWindow('ui'),

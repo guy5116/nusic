@@ -1397,6 +1397,16 @@ export const commandList = [
     needsVisibleUi: false,
   }),
   defineCommand({
+    // The now-playing file's folder, from main's folder dialog; choosing one turns the file on
+    // (phase-5 §5.6, ADR-364). The path never leaves main.
+    id: 'integrations.chooseNowPlayingFolder',
+    titleKey: 'cmd.integrations.chooseNowPlayingFolder',
+    args: none,
+    target: 'main',
+    when: 'always',
+    needsVisibleUi: false,
+  }),
+  defineCommand({
     id: 'nav.search',
     titleKey: 'cmd.nav.search',
     // Opens Search with the field focused; a query fills it in.
