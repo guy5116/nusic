@@ -23,7 +23,7 @@ _Last updated: 2026-12-16_
 - **Phase 4:** 4.1 (gapless and crossfade, ADR-220–228) and 4.2 (analysis and normalization, ADR-230–238) are built, ahead of order.
 - **Phase 5:** 5.2 (palette and keybindings) is built (ADR-320–329), ahead of order.
 - **Phase 6:** 6.1 (theme engine) is done, and on main (ADR-380–388), ahead of order (ADR-388).
-- **Parallel tracks:** the maintainer allowed anything that speeds things up. 3.3 is being built; 4.3 is in review; each merges only on green CI.
+- **Parallel tracks:** the maintainer allowed anything that speeds things up. 3.3 is being built; each merges only on green CI.
 
 ## Decisions for the maintainer
 
@@ -267,6 +267,13 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
   - **Fixed on the way:** type-to-find swallowed a Space pressed within 800 ms of a letter; it now ends at any other key or a click.
   - **Verified:** check passes (792 tests after the rebase), and the full E2E passes (82, 3 skipped), including the `[local]` keyboard walkthrough in `tests/e2e/keys.spec.ts`.
   - **Not verified:** Windows key handling (Meta counted as Ctrl, AltGr).
+- **4.3, EQ and output** (ADR-240–247).
+  - **Equalizer:** a 10-band graphic EQ with six built-in presets, and a parametric mode with up to 32 filters. Editing a built-in saves a copy as a user preset. AutoEQ `ParametricEQ.txt` files are parsed in the sandboxed UI and checked with zod in main.
+  - **Graph:** auto-preamp, the filters, mono, balance, the safety limiter, then a `WaveShaper` ceiling that keeps every sample under 0.99 where the limiter overshoots. The preamp comes from the EQ's whole response, not its largest band, because the spec's formula can't meet the clip criterion when bands overlap (ADR-245).
+  - **Output device:** a picker on the new Sound page (`#/sound`). The engine starts on the chosen device (`new AudioContext({ sinkId })`) and calls `setSinkId` only for a real change (ADR-011). Each device keeps its own EQ preset and volume cap and is found again by label if its id changes. On Linux the system default can't be identified, so it's one profile, and the Sound page says so.
+  - **Scope (ADR-240):** the EQ is per device and balance and mono are per profile, where the spec files disagreed; architecture.md §6–7 now match.
+  - **Verified:** 1,062 unit tests after the rebase; E2E for output (8), gapless (10) and security (6). A +12 dB EQ on full-scale noise doesn't clip.
+  - **Not verified:** Windows (the default device's real identity); real devices: switching back and forth, and unplugging while playing.
 - **4.5, smart playlists, ratings and history** (ADR-260–265).
   - **Rules:** text, number, Loved and date fields, AND/OR groups nested up to four deep, sort and limit. Main checks them with zod and compiles them to SQL. Column expressions come only from fixed tables, and every value is bound as a parameter (an injection test proves it).
   - **Rule editor:** a dialog with a live count of matching songs. Five built-in smart playlists are created once per library (ADR-262).
@@ -431,6 +438,8 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
   - **Vim `d d`** can delete a sidebar playlist (after a confirm).
   - **ADR-327:** a generated Settings page until 6.6.
   - **ADR-329:** the lyrics key says lyrics are coming, until 4.7.
+- 4.3 choices to confirm: ADR-240 (EQ per device; balance and mono per profile), ADR-245 (preamp from the whole response, plus the ceiling), ADR-247 (capped restore volume on a device change left to 4.4; presets can't be renamed, and a delete can't be undone).
+- `[manual]` 4.3: listen while switching devices to check the right EQ applies. On Windows, check that the picker names the devices and switching moves playback. `[local]` 4.3: on real devices, switch back and forth (including default → device) and unplug and replug while playing.
 - 4.5 choices to confirm: ADR-262 (the five built-in smart playlists are created automatically; in a short window the sidebar's playlist list then scrolls), ADR-260 (stop then another song counts as a skip), ADR-263 (ratings stay out of file tags), and no absolute-date rules or History view yet.
 - `[local]` 4.5 measurement: on 50,000 tracks each built-in takes 4–19 ms, but a text rule on artist and genre takes about 130 ms, run synchronously in main on every read. Caching or moving it off the main thread is the next step if it shows.
 - 5.1 choices to confirm: ADR-313 (the autostart file is a write outside userData, which security.md's checklist forbids unless you chose the path; turning the setting on is read as that choice), ADR-312 (start minimized applies to every launch), ADR-316 (no GlobalShortcuts portal check).
