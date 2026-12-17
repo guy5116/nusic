@@ -169,6 +169,56 @@
   transform: translateY(-2px);
 }
 
+/* Album art in a grid: its shape (layout.artShape) and the play button on hover. */
+.tileArt {
+  position: relative;
+}
+
+.tiles[data-art-shape='square'] .tileArt > [data-ui='art'] {
+  border-radius: 0;
+}
+
+.tiles[data-art-shape='circle'] .tileArt > [data-ui='art'] {
+  border-radius: 50%;
+}
+
+.tilePlay {
+  position: absolute;
+  right: calc(var(--space-unit) * 2);
+  bottom: calc(var(--space-unit) * 2);
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--accent);
+  color: var(--accent-contrast);
+  font-size: var(--icon-size-md);
+  box-shadow: var(--shadow-1);
+  opacity: 0;
+  transform: translateY(4px);
+  transition:
+    opacity var(--dur-fast) var(--ease-out),
+    transform var(--dur-fast) var(--ease-out);
+}
+
+.tiles[data-art-shape='circle'] .tilePlay {
+  right: 50%;
+  bottom: 50%;
+  transform: translate(50%, 50%);
+}
+
+.tile:hover .tilePlay {
+  opacity: 1;
+  transform: none;
+}
+
+.tiles[data-art-shape='circle'] .tile:hover .tilePlay {
+  transform: translate(50%, 50%);
+}
+
 .monogram {
   display: grid;
   place-items: center;

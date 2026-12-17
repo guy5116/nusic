@@ -39,6 +39,7 @@ import { useDownloads } from '../stores/downloads';
 import { useOutput } from '../stores/output';
 import { ensureRows, rowOf, useLibrary } from '../stores/library';
 import { usePlaylists } from '../stores/playlists';
+import { useSettings } from '../stores/settings';
 import { useUi } from '../stores/ui';
 import { listItems } from '../views/downloadList';
 import { rowHeight } from '../views/TrackTable';
@@ -209,7 +210,11 @@ export function staticEntries(
     on('playlist.rename', () => {
       useUi.getState().askName({ kind: 'rename', id, name: current.name });
     });
-    for (const cmd of ['playlist.duplicate', 'playlist.delete', 'playlist.export'])
+    // Pinned to the sidebar, or not (phase-6 §6.5).
+    const pin = useSettings.getState()['layout.pinnedPlaylists'].includes(id)
+      ? 'playlist.unpin'
+      : 'playlist.pin';
+    for (const cmd of ['playlist.duplicate', 'playlist.delete', 'playlist.export', pin])
       on(cmd, () => {
         dispatch(cmd, { id });
       });

@@ -8,38 +8,47 @@ import {
   MagnifyingGlassIcon,
   MicrophoneStageIcon,
   MusicNotesIcon,
+  PlaylistIcon,
   PlusIcon,
+  SidebarSimpleIcon,
+  SparkleIcon,
   TagIcon,
   VinylRecordIcon,
   XIcon,
 } from '@phosphor-icons/react';
-import type { ReactNode } from 'react';
+import { useLayoutEffect, useRef, type ReactNode } from 'react';
 import { Button as AriaButton, Input, SearchField } from 'react-aria-components';
 import { Link, useLocation } from 'wouter';
 import { APP_NAME } from '../../shared/constants';
 import { t } from '../../shared/i18n';
+import { sidebarItems, type NavItem } from '../../shared/layout';
 import { ART_STRENGTHS } from '../../shared/theme/art';
 import { DEFAULT_THEME } from '../../shared/theme/theme';
 import { runCommand } from '../commands';
+import { useListActions } from '../lists';
+import { usePlaylists } from '../stores/playlists';
 import { useSetting } from '../stores/settings';
 import { themeName, useThemes } from '../stores/themes';
 import { useUi } from '../stores/ui';
 import { useUserCss } from '../theme/engine';
 import { Button, MenuButton, MenuItem, Submenu } from '../ui/controls';
+import { openContextMenu, pointIn, type MenuEntry } from '../ui/ContextMenu';
+import { playlistMenu } from '../views/actions';
 import { SidebarPlaylists } from './SidebarPlaylists';
 import styles from './Sidebar.module.css';
 
-const items: [path: string, key: string, icon: ReactNode][] = [
-  ['/songs', 'nav.songs', <MusicNotesIcon key="i" />],
-  ['/albums', 'nav.albums', <VinylRecordIcon key="i" />],
-  ['/artists', 'nav.artists', <MicrophoneStageIcon key="i" />],
-  ['/genres', 'nav.genres', <TagIcon key="i" />],
-  ['/folder-tree', 'nav.folderTree', <FolderSimpleIcon key="i" />],
-  ['/recent', 'nav.recent', <ClockCounterClockwiseIcon key="i" />],
-  ['/stats', 'nav.stats', <ChartBarIcon key="i" />],
-  ['/find', 'nav.find', <GlobeSimpleIcon key="i" />],
-  ['/downloads', 'nav.downloads', <DownloadSimpleIcon key="i" />],
-];
+/** Each link's route and icon; which show, in which order, is layout.sidebarItems (6.5). */
+const LINKS: Record<NavItem, [path: string, icon: ReactNode]> = {
+  songs: ['/songs', <MusicNotesIcon key="i" />],
+  albums: ['/albums', <VinylRecordIcon key="i" />],
+  artists: ['/artists', <MicrophoneStageIcon key="i" />],
+  genres: ['/genres', <TagIcon key="i" />],
+  folderTree: ['/folder-tree', <FolderSimpleIcon key="i" />],
+  recent: ['/recent', <ClockCounterClockwiseIcon key="i" />],
+  stats: ['/stats', <ChartBarIcon key="i" />],
+  find: ['/find', <GlobeSimpleIcon key="i" />],
+  downloads: ['/downloads', <DownloadSimpleIcon key="i" />],
+};
 
 /** Detail pages light up their list's entry. */
 const parent: Record<string, string> = { album: '/albums', artist: '/artists', genre: '/genres' };
@@ -58,10 +67,15 @@ export function Sidebar(): React.JSX.Element {
   const artColor = useSetting('appearance.artColor');
   const shownTheme = themes.has(theme) ? theme : DEFAULT_THEME;
   const customCss = useUserCss((s) => s.name);
+  const collapsed = useSetting('layout.sidebarCollapsed');
   return (
-    <aside className={styles.sidebar} data-ui="sidebar">
+    <aside
+      className={styles.sidebar}
+      data-ui="sidebar"
+      data-state={collapsed ? 'collapsed' : 'expanded'}
+    >
       <div className={styles.head}>
-        <span className={styles.wordmark}>{APP_NAME}</span>
+        {!collapsed && <span className={styles.wordmark}>{APP_NAME}</span>}
         <MenuButton
           label={t('nav.menu')}
           icon={<DotsThreeIcon weight="bold" />}
@@ -133,33 +147,170 @@ export function Sidebar(): React.JSX.Element {
         </MenuButton>
       </div>
       <Search onSearchPage={location === '/search'} />
-      <nav aria-label={t('nav.label')} className={styles.nav}>
-        {items.map(([path, key, icon]) => (
-          <Link
-            key={path}
-            href={path}
-            className={styles.item}
-            aria-current={current === path ? 'page' : undefined}
-            data-ui="sidebar-item"
-            data-state={current === path ? 'active' : 'idle'}
-          >
-            <span className={styles.icon}>{icon}</span>
-            {t(key)}
-          </Link>
-        ))}
-      </nav>
-      <SidebarPlaylists current={playlist === undefined ? null : Number(playlist)} />
+      <Nav current={current} />
+      <Pinned current={playlist === undefined ? null : Number(playlist)} />
+      {!collapsed && (
+        <SidebarPlaylists current={playlist === undefined ? null : Number(playlist)} />
+      )}
       <div className={styles.foot}>
         <Button
+          variant={collapsed ? 'icon' : 'quiet'}
+          aria-label={t('nav.import')}
           onPress={() => {
             runCommand('import.openSheet', {});
           }}
         >
           <PlusIcon />
-          {t('nav.import')}
+          {!collapsed && t('nav.import')}
+        </Button>
+        <Button
+          variant="icon"
+          aria-label={t(collapsed ? 'nav.expand' : 'nav.collapse')}
+          aria-expanded={!collapsed}
+          data-ui="sidebar-collapse"
+          onPress={() => {
+            runCommand('view.toggleSidebar', {});
+          }}
+        >
+          <SidebarSimpleIcon />
         </Button>
       </div>
     </aside>
+  );
+}
+
+/**
+ * The links, as layout.sidebarItems orders and hides them. Alt+↑/↓ moves the focused one; its
+ * context menu hides or moves it (phase-6 §6.5).
+ */
+function Nav({ current }: { current: string }): React.JSX.Element {
+  const saved = useSetting('layout.sidebarItems');
+  const shown = sidebarItems(saved).filter((x) => !x.hidden);
+  const nav = useRef<HTMLElement>(null);
+  // The link that moved keeps focus after the list re-renders in its new order.
+  const moved = useRef<NavItem | null>(null);
+  useLayoutEffect(() => {
+    if (moved.current === null) return;
+    nav.current?.querySelector<HTMLElement>(`[data-item="${moved.current}"]`)?.focus();
+    moved.current = null;
+  });
+  const focused = (): NavItem | undefined => {
+    const id = (document.activeElement as HTMLElement | null)?.dataset.item;
+    return shown.find((x) => x.id === id)?.id;
+  };
+  const move = (item: NavItem, by: -1 | 1): void => {
+    moved.current = item;
+    runCommand('view.moveSidebarItem', { item, by });
+  };
+  const focusAt = (i: number): void => {
+    nav.current?.querySelectorAll<HTMLElement>('[data-item]')[i]?.focus();
+  };
+  useListActions(nav, {
+    move: (to) => {
+      const at = shown.findIndex((x) => x.id === focused());
+      focusAt({ next: at + 1, previous: at - 1, first: 0, last: shown.length - 1 }[to]);
+    },
+    hasSelection: () => focused() !== undefined,
+    shift: (by) => {
+      const item = focused();
+      if (item) move(item, by);
+    },
+  });
+  const menu = (item: NavItem, i: number): MenuEntry[] => [
+    {
+      id: 'up',
+      label: t('nav.moveUp'),
+      disabled: i === 0,
+      run: () => {
+        move(item, -1);
+      },
+    },
+    {
+      id: 'down',
+      label: t('nav.moveDown'),
+      disabled: i === shown.length - 1,
+      run: () => {
+        move(item, 1);
+      },
+    },
+    {
+      id: 'hide',
+      label: t('nav.hide'),
+      run: () => {
+        runCommand('view.toggleSidebarItem', { item });
+      },
+    },
+    'separator',
+    {
+      id: 'customize',
+      label: t('nav.customize'),
+      run: () => {
+        runCommand('nav.go', { view: 'settings/layout/sidebarItems' });
+      },
+    },
+  ];
+  return (
+    <nav ref={nav} aria-label={t('nav.label')} className={styles.nav}>
+      {shown.map(({ id }, i) => {
+        const [path, icon] = LINKS[id];
+        return (
+          <Link
+            key={id}
+            href={path}
+            className={styles.item}
+            aria-current={current === path ? 'page' : undefined}
+            title={t(`nav.${id}`)}
+            data-ui="sidebar-item"
+            data-state={current === path ? 'active' : 'idle'}
+            data-item={id}
+            onContextMenu={(e) => {
+              e.preventDefault();
+              openContextMenu({ x: e.clientX, y: e.clientY }, t(`nav.${id}`), menu(id, i));
+            }}
+            onKeyDown={(e) => {
+              if (e.key !== 'ContextMenu' && !(e.key === 'F10' && e.shiftKey)) return;
+              e.preventDefault();
+              openContextMenu(pointIn(e.currentTarget), t(`nav.${id}`), menu(id, i));
+            }}
+          >
+            <span className={styles.icon}>{icon}</span>
+            <span className={styles.label}>{t(`nav.${id}`)}</span>
+          </Link>
+        );
+      })}
+    </nav>
+  );
+}
+
+/** Playlists pinned to the sidebar (phase-6 §6.5): under the links, also when it is collapsed. */
+function Pinned({ current }: { current: number | null }): React.JSX.Element | null {
+  const ids = useSetting('layout.pinnedPlaylists');
+  const list = usePlaylists((s) => s.list);
+  const pinned = ids.flatMap((id) => list.filter((p) => p.id === id));
+  if (pinned.length === 0) return null;
+  return (
+    <nav aria-label={t('nav.pinned')} className={styles.nav} data-ui="sidebar-pinned">
+      {pinned.map((p) => (
+        <Link
+          key={p.id}
+          href={`/playlist/${String(p.id)}`}
+          className={styles.item}
+          aria-current={current === p.id ? 'page' : undefined}
+          title={p.name}
+          data-ui="sidebar-pin"
+          data-state={current === p.id ? 'active' : 'idle'}
+          onContextMenu={(e) => {
+            e.preventDefault();
+            openContextMenu({ x: e.clientX, y: e.clientY }, p.name, playlistMenu(p));
+          }}
+        >
+          <span className={styles.icon}>
+            {p.kind === 'smart' ? <SparkleIcon /> : <PlaylistIcon />}
+          </span>
+          <span className={styles.label}>{p.name}</span>
+        </Link>
+      ))}
+    </nav>
   );
 }
 

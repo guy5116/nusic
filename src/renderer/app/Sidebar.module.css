@@ -162,7 +162,17 @@
 }
 
 .foot {
+  display: flex;
+  gap: var(--space-unit);
+  align-items: center;
+  justify-content: space-between;
   margin-top: calc(var(--space-unit) * 2);
+}
+
+.label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .search {
@@ -220,4 +230,57 @@
 
 .search[data-empty] .searchClear {
   display: none;
+}
+
+/* Collapsed to icons (phase-6 §6.5): labels stay for screen readers and show as tooltips. */
+.sidebar[data-state='collapsed'] {
+  align-items: center;
+  padding-inline: calc(var(--space-unit) * 2);
+}
+
+.sidebar[data-state='collapsed'] .head {
+  justify-content: center;
+  padding-left: 0;
+}
+
+.sidebar[data-state='collapsed'] .nav {
+  align-self: stretch;
+}
+
+.sidebar[data-state='collapsed'] .item {
+  justify-content: center;
+  padding-inline: 0;
+}
+
+.sidebar[data-state='collapsed'] .label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.sidebar[data-state='collapsed'] .foot {
+  flex-direction: column;
+  margin-top: auto;
+}
+
+/* The search field shrinks to its icon and opens over the content while in use. */
+.sidebar[data-state='collapsed'] .search {
+  z-index: 3;
+  align-self: stretch;
+}
+
+.sidebar[data-state='collapsed'] .search[data-empty]:not([data-focus-within]) .searchInput {
+  padding-right: 0;
+}
+
+.sidebar[data-state='collapsed'] .search[data-empty]:not([data-focus-within]) ::placeholder {
+  color: transparent;
+}
+
+.sidebar[data-state='collapsed'] .search:is([data-focus-within], :not([data-empty])) {
+  align-self: flex-start;
+  width: calc(var(--space-unit) * 60);
+  box-shadow: var(--shadow-1);
 }

@@ -1,7 +1,7 @@
 // Settings, generated from the registry (architecture.md §6). The smallest version the palette
 // needs to jump to a setting (ADR-327); 6.6 adds search, reset, import and export. `focus` is the
 // setting the palette chose: it is scrolled to and its control takes focus.
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import {
   Button as AriaButton,
   Group,
@@ -19,6 +19,7 @@ import { settingList, type Setting } from '../../shared/settings';
 import { runCommand } from '../commands';
 import { useSettings } from '../stores/settings';
 import { Button, Choice, Switch, TextField } from '../ui/controls';
+import { RestartNotice, SidebarItemsSetting, useInstalledFamilies } from './LayoutSettings';
 import styles from './Settings.module.css';
 
 const save = (id: string, value: unknown): void => {
@@ -62,6 +63,9 @@ function Control({ def }: { def: Setting }): React.JSX.Element {
   const label = t(def.labelKey);
   const desc = t(def.descriptionKey);
   const schema: z.ZodType = def.schema;
+  if (def.id === 'layout.sidebarItems') return <SidebarItemsSetting />;
+  if (def.id === 'appearance.fontUi' || def.id === 'appearance.fontDisplay')
+    return <FontSetting key={String(value)} def={def} value={String(value)} />;
   if (schema instanceof z.ZodBoolean) {
     const unavailable = UNAVAILABLE[def.id];
     const action = ACTIONS[def.id];
@@ -99,18 +103,23 @@ function Control({ def }: { def: Setting }): React.JSX.Element {
   const choices = choicesOf(schema);
   if (choices)
     return (
-      <Choice
-        label={label}
-        description={desc}
-        value={String(value)}
-        options={choices.map((c) => ({ value: String(c), label: valueLabel(c) }))}
-        onChange={(v) => {
-          save(
-            def.id,
-            choices.find((c) => String(c) === v),
-          );
-        }}
-      />
+      <>
+        <Choice
+          label={label}
+          description={desc}
+          value={String(value)}
+          options={choices.map((c) => ({ value: String(c), label: valueLabel(c) }))}
+          onChange={(v) => {
+            save(
+              def.id,
+              choices.find((c) => String(c) === v),
+            );
+          }}
+        />
+        {(def.id === 'window.titlebar' || def.id === 'window.backdrop') && (
+          <RestartNotice id={def.id} />
+        )}
+      </>
     );
   if (schema instanceof z.ZodNumber) {
     const min = schema.minValue ?? undefined;
@@ -164,8 +173,36 @@ function Control({ def }: { def: Setting }): React.JSX.Element {
   );
 }
 
+/**
+ * An installed font's family (phase-6 §6.5): the field suggests the families installed, and
+ * takes any name the setting's schema allows. The name is data: the engine quotes it (ADR-424).
+ */
+function FontSetting({ def, value }: { def: Setting; value: string }): React.JSX.Element {
+  const families = useInstalledFamilies();
+  const list = useId();
+  return (
+    <>
+      <TextSetting def={def} value={value} list={list} />
+      <datalist id={list} data-ui="font-list" data-state={families.length > 0 ? 'ready' : 'empty'}>
+        {families.map((f) => (
+          <option key={f} value={f} />
+        ))}
+      </datalist>
+    </>
+  );
+}
+
 /** A text setting: saved on Enter or when the field loses focus, if the registry accepts it. */
-function TextSetting({ def, value }: { def: Setting; value: string }): React.JSX.Element {
+function TextSetting({
+  def,
+  value,
+  list,
+}: {
+  def: Setting;
+  value: string;
+  /** A datalist of suggestions. */
+  list?: string;
+}): React.JSX.Element {
   const [draft, setDraft] = useState(value);
   const valid = def.schema.safeParse(draft).success;
   const commit = (): void => {
@@ -177,6 +214,7 @@ function TextSetting({ def, value }: { def: Setting; value: string }): React.JSX
         label={t(def.labelKey)}
         value={draft}
         onChange={setDraft}
+        {...(list === undefined ? {} : { list })}
         onBlur={commit}
         onKeyDown={(e) => {
           if (e.key === 'Enter') commit();

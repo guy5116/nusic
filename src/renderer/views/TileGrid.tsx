@@ -9,9 +9,12 @@ import {
   type CSSProperties,
   type KeyboardEvent,
 } from 'react';
+import { PlayIcon } from '@phosphor-icons/react';
 import { useLocation } from 'wouter';
+import { t } from '../../shared/i18n';
 import { keymapClaims } from '../keymap';
 import { useListActions } from '../lists';
+import { useSetting } from '../stores/settings';
 import { Art } from '../ui/Art';
 import { openContextMenu, pointIn, type MenuEntry } from '../ui/ContextMenu';
 import { useScrollElement, useScrollMargin } from '../ui/scroll';
@@ -29,8 +32,8 @@ export interface Tile {
 }
 
 const GAP = 24;
-/** Title and subtitle under the art. */
-const TEXT_H = 52;
+/** Title and subtitle under the art; the title alone; none (layout.gridCaptions). */
+const TEXT_H = { both: 52, title: 28, none: 0 } as const;
 
 export function TileGrid({
   label,
@@ -54,6 +57,12 @@ export function TileGrid({
   const focusRef = useRef<HTMLElement | null>(null);
   const scroll = useScrollElement();
   const margin = useScrollMargin(grid);
+  // Album grids follow the album-grid settings (phase-6 §6.5); artists and genres keep captions.
+  const album = kind === 'album-tile';
+  const captionSetting = useSetting('layout.gridCaptions');
+  const captions = album ? captionSetting : 'both';
+  const hoverPlay = useSetting('layout.gridHoverPlay') && album;
+  const shape = useSetting('layout.artShape');
 
   useLayoutEffect(() => {
     const el = grid.current;
@@ -69,7 +78,7 @@ export function TileGrid({
 
   const cols = Math.max(1, Math.floor((width + GAP) / (size + GAP)));
   const tileW = width > 0 ? (width - GAP * (cols - 1)) / cols : size;
-  const rowH = Math.round(tileW + TEXT_H + GAP);
+  const rowH = Math.round(tileW + TEXT_H[captions] + GAP);
   const rows = Math.ceil(tiles.length / cols);
   const f = Math.min(focus, Math.max(0, tiles.length - 1));
   const v = useVirtualizer({
@@ -166,6 +175,8 @@ export function TileGrid({
       aria-rowcount={rows}
       aria-colcount={cols}
       className={styles.tiles}
+      data-art-shape={album ? shape : undefined}
+      data-captions={captions}
       style={
         {
           height: v.getTotalSize(),
@@ -205,14 +216,34 @@ export function TileGrid({
                 }}
               >
                 {tile.monogram === undefined ? (
-                  <Art hash={tile.art ?? null} size={256} />
+                  <div className={styles.tileArt}>
+                    <Art hash={tile.art ?? null} size={256} />
+                    {hoverPlay && (
+                      // Pointer only: from the keyboard, the tile's menu plays it.
+                      <button
+                        type="button"
+                        tabIndex={-1}
+                        className={styles.tilePlay}
+                        data-ui="tile-play"
+                        aria-label={t('browse.playTile', { name: tile.title })}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setFocus(i);
+                          for (const m of menu(tile))
+                            if (m !== 'separator' && m.id === 'play' && 'run' in m) m.run();
+                        }}
+                      >
+                        <PlayIcon weight="fill" />
+                      </button>
+                    )}
+                  </div>
                 ) : (
                   <div className={styles.monogram} aria-hidden>
                     {tile.monogram}
                   </div>
                 )}
-                <div className={styles.tileTitle}>{tile.title}</div>
-                <div className={styles.tileSub}>{tile.subtitle}</div>
+                {captions !== 'none' && <div className={styles.tileTitle}>{tile.title}</div>}
+                {captions === 'both' && <div className={styles.tileSub}>{tile.subtitle}</div>}
               </div>
             );
           })}

@@ -4,10 +4,14 @@
 // Dynamic color (6.3) is a second sheet over the theme's: the desktop palette's layer, then the
 // playing album's art. Neither shows while the editor previews a draft (ADR-403). Last come the
 // theme's custom.css and the user's stylesheet (6.4, ADR-411), as text main checked and each
-// sheet's `replaceSync` takes (it drops @import). In safe mode main sends neither.
+// sheet's `replaceSync` takes (it drops @import). In safe mode main sends neither. The user's
+// fonts, type size, numerals and density (6.5) go into the theme's sheet after its tokens, and
+// `data-motion` on the root says how much moves (ADR-424, ADR-426).
 import { create } from 'zustand';
 import { SCHEME_MEDIA } from '../../shared/constants';
+import { DENSITY_FACTOR } from '../../shared/layout';
 import { artLayer, type Swatch } from '../../shared/theme/art';
+import { appearanceTokens } from '../../shared/theme/fonts';
 import { UserCssSchema, type UserCss } from '../../shared/theme/css';
 import {
   DesktopPaletteSchema,
@@ -44,6 +48,13 @@ document.adoptedStyleSheets = [
   userCssSheet,
 ];
 const systemDark = matchMedia('(prefers-color-scheme: dark)');
+const systemCalm = matchMedia('(prefers-reduced-motion: reduce)');
+
+/** How much moves: the setting, or the system's wish when it follows the system (ADR-426). */
+export function motion(): 'full' | 'reduced' | 'none' {
+  const m = useSettings.getState()['appearance.motion'];
+  return m === 'auto' ? (systemCalm.matches ? 'reduced' : 'full') : m;
+}
 
 /** The editor's draft: which user theme it is (null for a new one), and the variant shown. */
 export interface Preview {
@@ -240,6 +251,23 @@ function apply(): void {
     themeCssText = css;
     themeCssSheet.replaceSync(css);
   }
+  const s = useSettings.getState();
+  Object.assign(
+    tokens,
+    appearanceTokens(
+      {
+        pairing: s['appearance.fontPairing'],
+        ui: s['appearance.fontUi'],
+        display: s['appearance.fontDisplay'],
+        size: s['appearance.fontSize'],
+        tabular: s['appearance.tabularNumerals'],
+        density: DENSITY_FACTOR[s['layout.density']],
+      },
+      { ...BASE_TOKENS, ...tokens },
+      BASE_TOKENS,
+    ),
+  );
+  document.documentElement.dataset.motion = motion();
   const picked = themes.has(chosen) ? chosen : DEFAULT_THEME;
   const extra = dynamicLayers(tokens, variant, picked);
   const scheme = extra.scheme ?? variant;
@@ -281,5 +309,6 @@ usePlayer.subscribe(() => {
   apply();
 });
 systemDark.addEventListener('change', apply);
+systemCalm.addEventListener('change', apply);
 // The time-of-day switch; a no-op unless the variant changes.
 setInterval(apply, 60_000);

@@ -1,12 +1,16 @@
 import { useEffect, useLayoutEffect, useState } from 'react';
 import { Redirect, Route, Router, Switch, useLocation } from 'wouter';
 import { useHashLocation } from 'wouter/use-hash-location';
+import { artUrl } from '../../shared/covers';
+import { chromeShown } from '../../shared/windows';
 import { onUiCommand } from '../commands';
 import { installKeymap } from '../keymap';
 import { useFind } from '../stores/find';
 import { useOutput } from '../stores/output';
 import { addLinks, linksIn } from '../stores/imports';
+import { useApp } from '../stores/app';
 import { usePlayer } from '../stores/player';
+import { useSetting } from '../stores/settings';
 import { useUi } from '../stores/ui';
 import { useEditor } from '../theme/editor';
 import { ContextMenuHost } from '../ui/ContextMenu';
@@ -45,6 +49,7 @@ import { Downloads } from '../views/Downloads';
 import { DesktopPaletteDialog } from './DesktopPalette';
 import { ImportSheet } from './ImportSheet';
 import { Notices } from './Notices';
+import { rememberPanel, usePanelMemory } from './panels';
 import { NowPlayingBar } from './NowPlayingBar';
 import { Palette } from './Palette';
 import { PlaylistNameDialog } from './PlaylistNameDialog';
@@ -77,15 +82,23 @@ const dropsHere = (types: readonly string[]): boolean => draggedFiles(types) || 
 
 export function App(): React.JSX.Element {
   const openImport = useUi((s) => s.openImport);
-  // The theme editor takes the right-panel slot while it is open (6.2).
+  // The theme editor takes the right-panel slot while it is open (6.2), docked right (ADR-421).
   const editingTheme = useEditor((s) => s.open);
-  // The title bar style takes effect at the next launch (the window frame is fixed at creation).
-  const [titlebar, setTitlebar] = useState<unknown>('custom');
+  const panelPosition = useUi((s) => s.place.position);
+  // The window's frame and backdrop are fixed when it is made; a change waits for a restart
+  // (ADR-425), except the in-page backdrops, which switch at once.
+  const made = useApp((s) => s.chrome);
+  const titlebar = made?.titlebar ?? 'custom';
+  const wanted = useSetting('window.backdrop');
+  const backdrop = made ? chromeShown(made, made.titlebar, wanted).backdrop : 'solid';
   useEffect(() => {
-    void window.nusic.settings.getAll({}).then((r) => {
-      if (r.ok) setTitlebar(r.value['window.titlebar']);
-    });
-  }, []);
+    document.documentElement.dataset.backdrop = backdrop;
+  }, [backdrop]);
+  const collapsed = useSetting('layout.sidebarCollapsed');
+  const barPosition = useSetting('layout.barPosition');
+  const barPreset = useSetting('layout.barPreset');
+  // Virtualized lists measure their rows once, so a new density mounts them afresh.
+  const density = useSetting('layout.density');
   useEffect(
     () =>
       onUiCommand('import.openSheet', (args) => {
@@ -98,9 +111,16 @@ export function App(): React.JSX.Element {
   useEffect(() => {
     const offQueue = onUiCommand('view.toggleQueue', () => {
       useUi.getState().togglePanel('queue');
+      rememberPanel();
     });
     const offLyrics = onUiCommand('view.toggleLyrics', () => {
       useUi.getState().togglePanel('lyrics');
+      rememberPanel();
+    });
+    // Moving the panel shows it: Up Next when none is open (phase-6 §6.5).
+    const offPlace = onUiCommand('view.setPanelPosition', ({ position }) => {
+      useUi.setState((s) => ({ panel: s.panel ?? 'queue', place: { ...s.place, position } }));
+      rememberPanel();
     });
     // The tap-to-sync editor, for the song playing (phase-4 §4.7).
     const offEdit = onUiCommand('lyrics.edit', () => {
@@ -110,6 +130,7 @@ export function App(): React.JSX.Element {
     return () => {
       offQueue();
       offLyrics();
+      offPlace();
       offEdit();
     };
   }, []);
@@ -247,7 +268,17 @@ export function App(): React.JSX.Element {
   useEffect(installKeymap, []);
   return (
     <Router hook={useHashLocation}>
-      <div className={styles.app} data-ui="app">
+      <div
+        key={density}
+        className={styles.app}
+        data-ui="app"
+        data-titlebar={titlebar}
+        data-sidebar={collapsed ? 'collapsed' : 'expanded'}
+        data-bar-position={barPosition}
+        data-bar-preset={barPreset}
+        data-panel-position={editingTheme ? 'right' : panelPosition}
+      >
+        {backdrop === 'artBlur' && <Backdrop />}
         <Sidebar />
         {titlebar === 'custom' ? <Titlebar /> : <div className={styles.top} />}
         <Content />
@@ -267,10 +298,27 @@ export function App(): React.JSX.Element {
   );
 }
 
+/** The playing album's art, blurred behind the chrome; the base color when nothing plays. */
+function Backdrop(): React.JSX.Element {
+  const art = usePlayer((s) =>
+    s.queue.current === null ? null : (s.tracks[s.queue.current]?.art ?? null),
+  );
+  return (
+    <div
+      className={styles.backdrop}
+      data-ui="backdrop"
+      data-state={art === null ? 'empty' : 'art'}
+      style={art === null ? {} : { backgroundImage: `url("${artUrl(art, 256)}")` }}
+      aria-hidden
+    />
+  );
+}
+
 /** The content sheet: views scroll here, and it scrolls back to the top on navigation. */
 function Content(): React.JSX.Element {
   const [main, setMain] = useState<HTMLElement | null>(null);
   const [location] = useLocation();
+  usePanelMemory();
   // A layout effect, so it runs before the new view's own effects: Settings then scrolls to the
   // setting the palette chose instead of being sent back to the top.
   useLayoutEffect(() => {

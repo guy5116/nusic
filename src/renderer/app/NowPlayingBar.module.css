@@ -1,14 +1,21 @@
+/* Presets (phase-6 §6.5) come from the app's data-bar-preset, which also sets --bar-height and
+   --bar-art-size: classic, centered (the song over the controls), minimal, art-forward. */
 .bar {
   display: grid;
   grid-area: bar;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) minmax(0, 1fr);
-  gap: calc(var(--space-unit) * 6);
+  grid-template: 'info controls extras' / minmax(0, 1fr) minmax(0, 2fr) minmax(0, 1fr);
+  gap: 0 calc(var(--space-unit) * 6);
   align-items: center;
   height: var(--bar-height);
   padding: 0 calc(var(--space-unit) * 4);
 }
 
+.optional {
+  display: contents;
+}
+
 .track {
+  grid-area: info;
   display: flex;
   gap: calc(var(--space-unit) * 3);
   align-items: center;
@@ -62,6 +69,7 @@
 }
 
 .center {
+  grid-area: controls;
   display: flex;
   flex-direction: column;
   gap: var(--space-unit);
@@ -148,6 +156,7 @@ button.time[data-hovered] {
 }
 
 .side {
+  grid-area: extras;
   display: flex;
   gap: calc(var(--space-unit) * 2);
   align-items: center;
@@ -184,4 +193,42 @@ button.time[data-hovered] {
 .volume {
   display: flex;
   width: 112px;
+}
+
+/* Presets */
+:global([data-bar-preset='centered']) .bar {
+  grid-template:
+    '. info .' auto
+    '. controls extras' auto
+    / minmax(0, 1fr) minmax(0, 2fr) minmax(0, 1fr);
+  row-gap: var(--space-unit);
+  align-content: center;
+}
+
+:global([data-bar-preset='centered']) .track {
+  justify-self: center;
+  text-align: center;
+}
+
+:global([data-bar-preset='centered']) .art {
+  display: none;
+}
+
+:global([data-bar-preset='minimal']) .bar {
+  grid-template: 'info controls extras' / minmax(0, 1fr) minmax(0, 1.2fr) minmax(0, 1fr);
+}
+
+:global([data-bar-preset='minimal']) .transport > :first-child,
+:global([data-bar-preset='minimal']) .transport > :last-child,
+:global([data-bar-preset='minimal']) .optional {
+  display: none;
+}
+
+:global([data-bar-preset='artForward']) .title {
+  font-family: var(--font-display);
+  font-size: var(--font-size-xl);
+}
+
+:global([data-bar-preset='artForward']) .art {
+  box-shadow: var(--art-shadow);
 }

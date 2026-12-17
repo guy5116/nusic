@@ -14,6 +14,8 @@ import {
   type LyricsView,
 } from '../../shared/lyrics';
 import { runCommand } from '../commands';
+import { motion } from '../theme/engine';
+import { PanelPlaceMenu } from './panels';
 import { usePlayer } from '../stores/player';
 import { setSetting, useSetting } from '../stores/settings';
 import { useUi } from '../stores/ui';
@@ -32,8 +34,7 @@ function positionMs(): number {
 }
 
 const scrollTo = (el: Element | null | undefined): void => {
-  const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  el?.scrollIntoView({ block: 'center', behavior: reduce ? 'auto' : 'smooth' });
+  el?.scrollIntoView({ block: 'center', behavior: motion() === 'full' ? 'smooth' : 'auto' });
 };
 
 /** A song's lyrics from main, fetched again when they change or LRCLIB is turned on or off. */
@@ -90,6 +91,7 @@ export function LyricsPanel(): React.JSX.Element {
         >
           {t('lyrics.edit')}
         </Button>
+        <PanelPlaceMenu />
       </header>
       {view?.source && (
         <p className={styles.source} data-ui="lyrics-source">

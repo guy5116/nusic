@@ -2,7 +2,6 @@ import { DotsSixVerticalIcon, PlaylistIcon, XIcon } from '@phosphor-icons/react'
 import { defaultRangeExtractor, useVirtualizer } from '@tanstack/react-virtual';
 import {
   memo,
-  useCallback,
   useEffect,
   useLayoutEffect,
   useRef,
@@ -25,6 +24,7 @@ import { ScrollContext, useScrollElement, useScrollMargin } from '../ui/scroll';
 import { addToQueue, parseTrackIds, TRACK_IDS_TYPE } from '../views/actions';
 import { rowHeight } from '../views/TrackTable';
 import { LyricsPanel } from './Lyrics';
+import { PanelPlaceMenu, PanelResizer } from './panels';
 import styles from './RightPanel.module.css';
 
 type Entry = QueueSnapshot['manual'][number];
@@ -43,15 +43,26 @@ interface DropLine {
   position: 'before' | 'after';
 }
 
-/** The right-panel slot: Up Next or the lyrics (phase-4 §4.7). */
+/**
+ * The panel slot: Up Next or the lyrics (phase-4 §4.7), right of the content, under it or floating
+ * over it (phase-6 §6.5); the app's grid places it by `data-panel-position`.
+ */
 export function RightPanel(): React.JSX.Element | null {
   const open = useUi((s) => s.panel);
+  const { position, width, height } = useUi((s) => s.place);
+  const size = {
+    ...(position === 'bottom' ? {} : { width }),
+    ...(position === 'right' ? {} : { height }),
+  };
+  const edges = (
+    <>
+      {position !== 'bottom' && <PanelResizer axis="x" />}
+      {position !== 'right' && <PanelResizer axis="y" />}
+    </>
+  );
   const panel = useRef<HTMLElement>(null);
+  // The panel's content scrolls inside it, so its resizable edges stay put.
   const [scroll, setScroll] = useState<HTMLElement | null>(null);
-  const attach = useCallback((el: HTMLElement | null) => {
-    panel.current = el;
-    setScroll(el);
-  }, []);
   const [line, setLine] = useState<DropLine | null>(null);
   // One drop target for the panel: tracks dropped anywhere join the queue; Up Next rows dropped
   // on a row move before or after it.
@@ -95,26 +106,36 @@ export function RightPanel(): React.JSX.Element | null {
     return (
       <aside
         className={styles.panel}
+        style={size}
         data-ui="right-panel"
         data-state="lyrics"
+        data-position={position}
         aria-labelledby="panel-title"
       >
-        <LyricsPanel />
+        {edges}
+        <div className={styles.scroll}>
+          <LyricsPanel />
+        </div>
       </aside>
     );
   return (
     <aside
-      ref={attach}
+      ref={panel}
       {...dropProps}
       className={styles.panel}
+      style={size}
       data-ui="right-panel"
       data-state="queue"
+      data-position={position}
       data-drop-target={isDropTarget || undefined}
       aria-labelledby="panel-title"
     >
-      <ScrollContext value={scroll}>
-        <UpNext line={line} />
-      </ScrollContext>
+      {edges}
+      <div ref={setScroll} className={styles.scroll}>
+        <ScrollContext value={scroll}>
+          <UpNext line={line} />
+        </ScrollContext>
+      </div>
     </aside>
   );
 }
@@ -169,6 +190,7 @@ function UpNext({ line }: { line: DropLine | null }): React.JSX.Element {
         >
           {t('queue.clear')}
         </Button>
+        <PanelPlaceMenu />
         {/* Saves the playing track and Up Next, named in a dialog (ADR-077). */}
         <Button
           variant="icon"

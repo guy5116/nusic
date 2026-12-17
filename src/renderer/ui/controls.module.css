@@ -290,12 +290,11 @@
   animation: sweep 1.2s var(--ease-out) infinite;
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .progressSweep {
-    width: 100%;
-    opacity: 0.5;
-    animation: none;
-  }
+:global(:root[data-motion='reduced']) .progressSweep,
+:global(:root[data-motion='none']) .progressSweep {
+  width: 100%;
+  opacity: 0.5;
+  animation: none;
 }
 
 /* Menu */

@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { DEFAULT_PANEL, type PanelPlace } from '../../shared/layout';
 import { EDIT_MAX } from '../../shared/tag-edit';
 
 /** What the playlist name dialog is for. */
@@ -18,6 +19,8 @@ interface UiState {
   /** The right panel: Up Next or the lyrics (phase-4 §4.7), one at a time. */
   panel: 'queue' | 'lyrics' | null;
   togglePanel: (panel: 'queue' | 'lyrics') => void;
+  /** Where the panel sits and its size: the view's remembered place, else the last (ADR-421). */
+  place: Omit<PanelPlace, 'panel'>;
   /** The tap-to-sync editor's song. */
   lyricsEdit: number | null;
   editLyrics: (trackId: number | null) => void;
@@ -52,6 +55,11 @@ export const useUi = create<UiState>()((set) => ({
   panel: null,
   togglePanel: (panel) => {
     set((s) => ({ panel: s.panel === panel ? null : panel }));
+  },
+  place: {
+    position: DEFAULT_PANEL.position,
+    width: DEFAULT_PANEL.width,
+    height: DEFAULT_PANEL.height,
   },
   lyricsEdit: null,
   editLyrics: (lyricsEdit) => {

@@ -6,6 +6,7 @@ vi.stubGlobal('window', {
     on: () => () => undefined,
     commands: { dispatch },
     playlists: { list: () => Promise.resolve({ ok: false }) },
+    settings: { getAll: () => Promise.resolve({ ok: false }) },
   },
 });
 const { decodeName, encodeName, parseTrackIds, playList } = await import('./actions');

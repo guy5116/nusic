@@ -1,12 +1,64 @@
+/* Right of the content (the default), under it, or floating over its corner (phase-6 §6.5).
+   The size is the panel's own (style), within PANEL_WIDTH and PANEL_HEIGHT. */
 .panel {
+  position: relative;
+  display: grid;
   grid-area: panel;
   width: var(--panel-width);
+  min-height: 0;
   margin-left: calc(var(--space-unit) * 2);
-  padding: calc(var(--space-unit) * 6) calc(var(--space-unit) * 4);
-  overflow: auto;
+  overflow: hidden;
   border-radius: var(--radius-3);
   background: var(--surface-1);
   animation: enter var(--dur-med) var(--ease-out);
+}
+
+.panel[data-position='bottom'] {
+  width: auto;
+  margin: calc(var(--space-unit) * 2) 0 0;
+  animation-name: rise;
+}
+
+.panel[data-position='floating'] {
+  z-index: 2;
+  grid-area: main;
+  place-self: end;
+  max-width: calc(100% - var(--space-unit) * 6);
+  max-height: calc(100% - var(--space-unit) * 6);
+  margin: calc(var(--space-unit) * 3);
+  box-shadow: var(--shadow-2);
+  animation-name: rise;
+}
+
+.scroll {
+  min-height: 0;
+  padding: calc(var(--space-unit) * 6) calc(var(--space-unit) * 4);
+  overflow: auto;
+}
+
+/* The edge toward the content: drag it, or focus it and use the arrow keys. */
+.resizer {
+  position: absolute;
+  z-index: 1;
+  touch-action: none;
+  outline: none;
+}
+
+.resizer[data-state='x'] {
+  inset: 0 auto 0 0;
+  width: calc(var(--space-unit) * 1.5);
+  cursor: ew-resize;
+}
+
+.resizer[data-state='y'] {
+  inset: 0 0 auto;
+  height: calc(var(--space-unit) * 1.5);
+  cursor: ns-resize;
+}
+
+.resizer:hover,
+.resizer:focus-visible {
+  background: color-mix(in oklch, var(--accent) 50%, transparent);
 }
 
 .panel[data-drop-target] {
@@ -188,5 +240,12 @@
   from {
     opacity: 0;
     transform: translateX(8px);
+  }
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
   }
 }

@@ -28,6 +28,17 @@ body {
   user-select: none;
 }
 
+/* A system material (window.backdrop: Mica, Acrylic, vibrancy) shows through the base layer;
+   the raised layers stay opaque (ADR-425). A see-through window has no blur behind it unless
+   the compositor adds one, so it keeps more of the base for the text on it. */
+:root:is([data-backdrop='mica'], [data-backdrop='acrylic'], [data-backdrop='vibrancy']) body {
+  background-color: color-mix(in oklch, var(--surface-0) 65%, transparent);
+}
+
+:root[data-backdrop='transparent'] body {
+  background-color: color-mix(in oklch, var(--surface-0) 80%, transparent);
+}
+
 /* Grain sits under everything, so it shows on the base layer and not on raised panels. A theme
    pack may bring its own texture. */
 body::before {
@@ -59,11 +70,28 @@ h2 {
   outline-offset: 2px;
 }
 
-@media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
-    animation-duration: 0.01ms !important;
-    transition-duration: 0.01ms !important;
-  }
+/* Motion (ADR-426): the engine sets data-motion from appearance.motion, which by default follows
+   prefers-reduced-motion. Reduced: nothing slides or loops, colors switch at once, and the quick
+   state fades stay quick. None: nothing animates at all. */
+:root[data-motion='reduced'] {
+  --dur-med: var(--dur-fast);
+  --dur-art: 0ms;
+}
+
+:root[data-motion='reduced'] *,
+:root[data-motion='reduced'] *::before,
+:root[data-motion='reduced'] *::after {
+  scroll-behavior: auto !important;
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+}
+
+:root[data-motion='none'],
+:root[data-motion='none'] *,
+:root[data-motion='none'] *::before,
+:root[data-motion='none'] *::after {
+  scroll-behavior: auto !important;
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
 }

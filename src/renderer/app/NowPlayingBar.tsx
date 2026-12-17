@@ -116,10 +116,13 @@ export function NowPlayingBar(): React.JSX.Element {
         <Progress />
       </div>
       <div className={styles.side}>
-        <Speed />
-        <AbLoop idle={idle} />
-        <Sleep />
-        <Love id={current} />
+        {/* The minimal preset leaves these out (phase-6 §6.5). */}
+        <div className={styles.optional}>
+          <Speed />
+          <AbLoop idle={idle} />
+          <Sleep />
+          <Love id={current} />
+        </div>
         <ToggleButton
           aria-label={t('player.lyrics')}
           isSelected={panel === 'lyrics'}

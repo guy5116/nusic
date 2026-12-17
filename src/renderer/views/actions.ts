@@ -4,6 +4,7 @@ import type { ItemTarget, ListSource, PlaylistRow, TrackRow } from '../../shared
 import { CONTEXT_MAX, type ContextSource } from '../../shared/player';
 import { runCommand } from '../commands';
 import { usePlaylists } from '../stores/playlists';
+import { useSettings } from '../stores/settings';
 import { useUi } from '../stores/ui';
 import type { MenuEntry, Submenu } from '../ui/ContextMenu';
 
@@ -283,6 +284,22 @@ export function playlistMenu(p: Pick<PlaylistRow, 'id' | 'name' | 'kind'>): Menu
         runCommand('playlist.export', { id });
       },
     },
+    // Pinned to the sidebar (phase-6 §6.5).
+    useSettings.getState()['layout.pinnedPlaylists'].includes(id)
+      ? {
+          id: 'unpin',
+          label: t('cmd.playlist.unpin'),
+          run: () => {
+            runCommand('playlist.unpin', { id });
+          },
+        }
+      : {
+          id: 'pin',
+          label: t('cmd.playlist.pin'),
+          run: () => {
+            runCommand('playlist.pin', { id });
+          },
+        },
     'separator',
     {
       id: 'delete',

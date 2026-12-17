@@ -366,17 +366,24 @@ export function TextField({
   label,
   placeholder,
   labelHidden = false,
+  list,
   ...props
 }: Omit<TextFieldProps, 'className' | 'children'> & {
   label: string;
   placeholder?: string;
   /** The label is for screen readers only. */
   labelHidden?: boolean;
+  /** The ID of a datalist of suggestions. */
+  list?: string;
 }): React.JSX.Element {
   return (
     <AriaTextField {...props} className={cls('field')}>
       <Label className={cls(labelHidden ? 'srOnly' : 'label')}>{label}</Label>
-      <Input className={cls('input')} {...(placeholder === undefined ? {} : { placeholder })} />
+      <Input
+        className={cls('input')}
+        {...(placeholder === undefined ? {} : { placeholder })}
+        {...(list === undefined ? {} : { list })}
+      />
     </AriaTextField>
   );
 }

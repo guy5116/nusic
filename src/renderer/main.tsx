@@ -9,6 +9,7 @@ import './stores/downloads';
 import './stores/notices';
 import './stores/player';
 import { createRoot } from 'react-dom/client';
+import { IconWeight } from './ui/icons';
 import { APP_NAME } from '../shared/constants';
 import { App } from './app/App';
 import { settingsLoaded } from './stores/settings';
@@ -21,5 +22,10 @@ document.title = APP_NAME;
 // that (ADR-385).
 void Promise.all([settingsLoaded, themesLoaded, desktopPaletteLoaded, userCssLoaded]).then(() => {
   const root = document.getElementById('root');
-  if (root) createRoot(root).render(<App />);
+  if (root)
+    createRoot(root).render(
+      <IconWeight>
+        <App />
+      </IconWeight>,
+    );
 });
