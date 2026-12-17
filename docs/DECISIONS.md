@@ -1983,7 +1983,7 @@ The tests need fixtures and the engine's tap.
 **Context.** Untrusted bytes are never decoded in main (ADR-150). Tags already pass through the scanner utility, and a sidecar can change without its song changing.
 **Decision.**
 - The scanner keeps music-metadata's lyrics: synced SYLT (millisecond timestamps, content type lyrics) before unsynced USLT, the format's equivalents likewise. Word-by-word SYLT is joined into lines at line breaks. At most 20 lyrics tags and 20,000 SYLT entries are read. An LRC text in an unsynced tag is read as LRC.
-- During the walk, a file named like the song with an `.lrc` extension (any case) is that song's sidecar. The scanner reads at most 1 MiB of it, decodes it like playlist files (BOM, UTF-8, else Windows-1252) and parses it. A broken one is ignored, never an error.
+- During the walk, a file named like the song with an `.lrc` extension (any case) is that song's sidecar. The scanner reads at most 1 MiB of it, decodes it like playlist files (BOM, UTF-8, else Windows-1252) and parses it. A broken one is ignored, never an error. The folder watcher wakes for `.lrc` files as it does for audio files.
 - `tracks.lrc_sig` keeps `<size>:<mtime_ms>` of the sidecar as last read. A song is read again when that changes, the sidecar appears or goes, or the song itself changes. Migration 0016 sets `lrc_sig = 'rescan'` on songs with `has_lyrics`, so the next scan fills their lyrics.
 **Consequences.** Lyrics appear at the next scan, as tags do. A sidecar written by Nusic (ADR-284) records its own signature, so it is not read back.
 

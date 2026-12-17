@@ -57,6 +57,8 @@ export const isAudioName = (path: string): boolean => {
   const ext = extensionOf(path);
   return SUPPORTED_EXT.has(ext) || UNSUPPORTED_EXT.has(ext);
 };
+/** A song's lyrics sidecar: its name with `.lrc`, in any case (ADR-281). */
+export const isLrcName = (path: string): boolean => extensionOf(path) === '.lrc';
 
 /** A file the walk skips: macOS `._` metadata, or a file the app is mid-write on (TEMP_FILE_PREFIX). */
 export const isSkippedFileName = (name: string): boolean =>

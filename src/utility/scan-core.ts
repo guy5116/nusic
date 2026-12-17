@@ -42,6 +42,7 @@ import {
   SCAN_BATCH_SIZE,
   WALK_BEAT_MS,
   type IssueReason,
+  isLrcName,
   type ScanJob,
   type ScanRecord,
   type ScannerMessage,
@@ -75,7 +76,6 @@ export interface WalkEntry {
 
 /** A path without its extension: an audio file and its .lrc share it. */
 const stemOf = (rel: string): string => rel.replace(/\.[^./]*$/, '');
-const isLrcName = (name: string): boolean => extensionOf(name) === '.lrc';
 
 /**
  * Lists audio files under `root`. Symlinks are followed only when their target stays inside the

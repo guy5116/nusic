@@ -37,13 +37,20 @@ describe('RootWatcher', () => {
     w.close();
   });
 
-  it('wakes for audio files and folder covers only, never for dot-folders', async () => {
+  it('wakes for audio files, .lrc lyrics and folder covers only, never for dot-folders', async () => {
     const root = folder();
     const w = new RootWatcher(() => undefined);
     await w.sync([{ id: 1, path: root }]);
     const ignored = watchers.at(-1)?.ignored;
     const file = { isFile: () => true };
-    const cases = { 'a.mp3': false, 'cover.jpg': false, 'Folder.PNG': false, 'back.jpg': true };
+    const cases = {
+      'a.mp3': false,
+      'a.LRC': false,
+      'cover.jpg': false,
+      'Folder.PNG': false,
+      'back.jpg': true,
+      'a.txt': true,
+    };
     for (const [name, skip] of Object.entries(cases))
       expect(ignored?.(join(root, 'Album', name), file)).toBe(skip);
     expect(ignored?.(join(root, 'Album'))).toBe(false);
