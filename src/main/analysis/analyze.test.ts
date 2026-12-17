@@ -130,11 +130,12 @@ describe.runIf(ffmpegDir)('one ffmpeg pass', () => {
     make(['-i', at('pink.wav'), '-c:a', 'libmp3lame', '-b:a', '128k', at('pink128.mp3')]);
     make(['-i', at('pink128.mp3'), '-c:a', 'flac', at('fake.flac')]);
     make(['-i', at('pink.wav'), '-af', 'volume=24dB', '-c:a', 'pcm_s16le', at('loud.wav')]);
-    const [real, fake, loud, low] = await Promise.all([
+    const [real, fake, loud, low, tone] = await Promise.all([
       analyze(root, 'pink.flac', deps, 44_100),
       analyze(root, 'fake.flac', deps, 44_100),
       analyze(root, 'loud.wav', deps, 44_100),
       analyze(root, 'pink.flac', deps, 32_000), // as if the band weren't there
+      analyze(root, 'known.wav', deps, RATE), // a pure tone: no cutoff to judge
     ]);
     const why = trace(at('fake.flac'));
     expect(real.hfDb, why).toBeGreaterThan(-40);
@@ -142,6 +143,7 @@ describe.runIf(ffmpegDir)('one ffmpeg pass', () => {
     expect(real.clipCount).toBe(0);
     expect(loud.clipCount, why).toBeGreaterThan(1000);
     expect(low.hfDb).toBeNull();
+    expect(tone.hfDb).toBeNull();
   });
 
   it('skips the cover art and reads each generated sine (mono and stereo, VBR, with art)', async () => {
@@ -280,12 +282,19 @@ describe('the log parser', () => {
   });
 
   it("reads the Doctor's branches: clipping only at full scale, the high band against the whole", () => {
-    const branches = (peak: string, count: string, full: string, hf: string): string[] => [
+    const branches = (
+      peak: string,
+      count: string,
+      full: string,
+      hf: string,
+      mid = '-35.0',
+    ): string[] => [
       '[astats@clip @ 0x7f6170002ec0] Overall',
       `[astats@clip @ 0x7f6170002ec0] Peak level dB: ${peak}`,
       `[astats@clip @ 0x7f6170002ec0] Peak count: ${count}`,
       `[astats@full @ 000001d2c3e4f5a0] RMS level dB: ${full}`,
       `[astats@hf @ 0x2] RMS level dB: ${hf}`,
+      `[astats@mid @ 0x4] RMS level dB: ${mid}`,
       // The waveform's own astats summary is not a branch.
       '[Parsed_astats_3 @ 0x3] Peak level dB: 0.000000',
     ];
@@ -302,6 +311,8 @@ describe('the log parser', () => {
     expect(at(branches('-1.0', '2.0', '-20.0', '-inf'))).toMatchObject({ hfDb: -120 });
     // Silence: no band to compare.
     expect(at(branches('-inf', '0', '-inf', '-inf'))).toMatchObject({ clipCount: 0, hfDb: null });
+    // A pure tone: nothing at 10–15 kHz either, so no cutoff to judge.
+    expect(at(branches('-6.0', '1.0', '-9.0', '-inf', '-inf'))).toMatchObject({ hfDb: null });
     // A tag can't pose as a branch: ffmpeg indents every line of a value.
     expect(
       at([

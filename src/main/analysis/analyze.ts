@@ -38,7 +38,10 @@ export interface Analysis {
   peaks: Uint8Array;
   /** Occasions the audio, as 16-bit, reached full scale; 0 when it never did (ADR-292). */
   clipCount: number;
-  /** Energy above HF_HZ against the whole band, in dB; null for a low rate or silence. */
+  /**
+   * Energy above HF_HZ against the whole band, in dB; null for a low rate, or when 10–15 kHz is
+   * empty too (a pure tone, silence): then there is no cutoff to see.
+   */
   hfDb: number | null;
 }
 
@@ -48,6 +51,8 @@ export const HF_HZ = 19_500;
 const HF_SPAN_S = 60;
 /** -inf (an empty band) is stored as this. */
 const HF_FLOOR_DB = -120;
+/** 10–15 kHz this far below the whole: nothing up there to judge a cutoff by. */
+const MID_EMPTY_DB = -60;
 
 const ogg = { demuxer: 'ogg', magic: AUDIO_MAGIC.ogg };
 const aiff = { demuxer: 'aiff', magic: AUDIO_MAGIC.aiff };
@@ -79,7 +84,8 @@ export const DEMUXERS: Readonly<
  * The whole ffmpeg command line for one file (tests check the threat-5 flags). The per-block
  * peaks go to stdout, which ffmpeg buffers: logging them would cost main one pipe read per line
  * (ADR-234). The Doctor's branches (ADR-292) log one summary each when ffmpeg ends, under their
- * own names: `astats@clip`, and `astats@full` and `astats@hf` over a minute from the middle.
+ * own names: `astats@clip`, and over a minute from the middle `astats@full`, `astats@hf` and
+ * `astats@mid` (10–15 kHz).
  */
 export function analysisArgs(
   demuxer: string,
@@ -102,13 +108,15 @@ export function analysisArgs(
   // Only where the band exists: a 32 kHz file has nothing above 16 kHz.
   if ((sampleRate ?? 0) >= 44_100) {
     const from = Math.max(0, ((durationMs ?? 0) / 1000 - HF_SPAN_S) / 2).toFixed(1);
-    const hp = Array<string>(4)
-      .fill(`highpass=f=${String(HF_HZ)}`)
-      .join(',');
+    const steep = (filter: string, hz: number): string =>
+      Array<string>(4)
+        .fill(`${filter}=f=${String(hz)}`)
+        .join(',');
     branches.push(
-      `[x]atrim=start=${from}:duration=${String(HF_SPAN_S)},aformat=channel_layouts=mono,asplit[f][h]`,
+      `[x]atrim=start=${from}:duration=${String(HF_SPAN_S)},aformat=channel_layouts=mono,asplit=3[f][h][p]`,
       `[f]${stats('full', 'RMS_level')}`,
-      `[h]${hp},${stats('hf', 'RMS_level')}`,
+      `[h]${steep('highpass', HF_HZ)},${stats('hf', 'RMS_level')}`,
+      `[p]${steep('highpass', 10_000)},${steep('lowpass', 15_000)},${stats('mid', 'RMS_level')}`,
     );
   }
   const split = branches.length > 1 ? 'asplit=3[m][c][x]' : 'asplit=2[m][c]';
@@ -152,7 +160,7 @@ const num = (s: string | undefined): number => {
 const FILTER_LINE = /^\[(?:Parsed_)?(ebur128|silencedetect)(?:_\d+)? @ (?:0x)?[0-9a-fA-F]+\] (.*)$/;
 /** A Doctor branch's summary line (ADR-292), under the name analysisArgs gave its astats. */
 const BRANCH_LINE =
-  /^\[astats@(clip|full|hf) @ (?:0x)?[0-9a-fA-F]+\] (Peak level dB|Peak count|RMS level dB): (\S+)$/;
+  /^\[astats@(clip|full|hf|mid) @ (?:0x)?[0-9a-fA-F]+\] (Peak level dB|Peak count|RMS level dB): (\S+)$/;
 
 /**
  * Reads ffmpeg's output one line at a time: the peaks from stdout, the rest from stderr.
@@ -238,10 +246,11 @@ export function logParser(): {
       // Full scale as 16-bit is −0.0003 dBFS: nothing below it reached full scale.
       const clipped = (branch.get('clip Peak level dB') ?? -Infinity) > -0.01;
       const clipCount = clipped ? Math.round(branch.get('clip Peak count') ?? 0) : 0;
-      const full = branch.get('full RMS level dB');
+      const full = branch.get('full RMS level dB') ?? -Infinity;
       const hf = branch.get('hf RMS level dB');
+      const mid = branch.get('mid RMS level dB') ?? -Infinity;
       const hfDb =
-        full === undefined || hf === undefined || !Number.isFinite(full)
+        hf === undefined || !Number.isFinite(full) || !(mid - full > MID_EMPTY_DB)
           ? null
           : Math.max(HF_FLOOR_DB, hf - full);
       return { lufs, truePeak, silenceStartMs, silenceEndMs, peaks: waveform, clipCount, hfDb };
