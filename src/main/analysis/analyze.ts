@@ -102,7 +102,9 @@ export function analysisArgs(
   // Only where the band exists: a 32 kHz file has nothing above 16 kHz.
   if ((sampleRate ?? 0) >= 44_100) {
     const from = Math.max(0, ((durationMs ?? 0) / 1000 - HF_SPAN_S) / 2).toFixed(1);
-    const hp = Array<string>(4).fill(`highpass=f=${String(HF_HZ)}`).join(',');
+    const hp = Array<string>(4)
+      .fill(`highpass=f=${String(HF_HZ)}`)
+      .join(',');
     branches.push(
       `[x]atrim=start=${from}:duration=${String(HF_SPAN_S)},aformat=channel_layouts=mono,asplit[f][h]`,
       `[f]${stats('full', 'RMS_level')}`,

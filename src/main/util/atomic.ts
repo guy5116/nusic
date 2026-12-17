@@ -49,3 +49,18 @@ export async function fsyncFolder(path: string): Promise<void> {
     await fh.close();
   }
 }
+
+/** Windows refuses a rename over a file another program holds; that is retried for 2 s. */
+export async function renameOver(from: string, to: string): Promise<void> {
+  for (let waited = 0; ; waited += 100) {
+    try {
+      await rename(from, to);
+      return;
+    } catch (e) {
+      const code = (e as NodeJS.ErrnoException).code;
+      if (process.platform !== 'win32' || (code !== 'EPERM' && code !== 'EBUSY') || waited >= 2000)
+        throw e;
+      await new Promise((r) => setTimeout(r, 100));
+    }
+  }
+}

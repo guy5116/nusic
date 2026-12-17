@@ -12,17 +12,7 @@
 // mtime. A file the user already has keeps its ID3v2 version and its ID3v1 tag (ADR-271).
 import { randomUUID } from 'node:crypto';
 import { constants } from 'node:fs';
-import {
-  access,
-  copyFile,
-  open,
-  readFile,
-  realpath,
-  rename,
-  stat,
-  unlink,
-  utimes,
-} from 'node:fs/promises';
+import { access, copyFile, open, readFile, realpath, stat, unlink, utimes } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import {
   isFileOperationError,
@@ -34,7 +24,7 @@ import {
 } from 'taglib-wasm';
 import type { TagError, TagJob, TagReply } from '../main/tags/taglib-tag-writer';
 import { taggable, type Picture, type Props } from '../main/tags/tag-writer';
-import { fsyncFile, fsyncFolder } from '../main/util/atomic';
+import { fsyncFile, fsyncFolder, renameOver } from '../main/util/atomic';
 import { isInside } from '../main/util/paths';
 import { TEMP_FILE_PREFIX } from '../shared/constants';
 
@@ -113,21 +103,6 @@ async function openCopy(t: TagLib, tmp: string): Promise<AudioFile | 'TAGS_TOO_L
   }
 }
 
-/** Windows refuses a rename over a file another program holds; that is retried for 2 s. */
-async function replace(from: string, to: string): Promise<void> {
-  for (let waited = 0; ; waited += 100) {
-    try {
-      await rename(from, to);
-      return;
-    } catch (e) {
-      const code = (e as NodeJS.ErrnoException).code;
-      if (process.platform !== 'win32' || (code !== 'EPERM' && code !== 'EBUSY') || waited >= 2000)
-        throw e;
-      await new Promise((r) => setTimeout(r, 100));
-    }
-  }
-}
-
 /** An MP3's ID3v2 major version (2, 3 or 4) and its ID3v1 block, if it has them. */
 async function id3Of(path: string): Promise<{ major: number | null; v1: Uint8Array | null }> {
   const fh = await open(path, 'r');
@@ -198,7 +173,7 @@ export async function writeTags(job: TagJob): Promise<TagReply> {
     }
     if (job.id3v1 && format === 'mp3') await restoreId3v1(tmp, job.id3v1);
     await fsyncFile(tmp);
-    await replace(tmp, real);
+    await renameOver(tmp, real);
     await fsyncFolder(dir);
     const st = await stat(real);
     return {

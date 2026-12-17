@@ -117,7 +117,15 @@ describe.runIf(ffmpegDir)('one ffmpeg pass', () => {
     const make = (args: string[]): void => {
       ffmpegSync(['-v', 'error', ...args]);
     };
-    make(['-f', 'lavfi', '-i', 'anoisesrc=c=pink:r=44100:a=0.3:d=6:s=7', '-ac', '2', at('pink.wav')]);
+    make([
+      '-f',
+      'lavfi',
+      '-i',
+      'anoisesrc=c=pink:r=44100:a=0.3:d=6:s=7',
+      '-ac',
+      '2',
+      at('pink.wav'),
+    ]);
     make(['-i', at('pink.wav'), '-c:a', 'flac', at('pink.flac')]);
     make(['-i', at('pink.wav'), '-c:a', 'libmp3lame', '-b:a', '128k', at('pink128.mp3')]);
     make(['-i', at('pink128.mp3'), '-c:a', 'flac', at('fake.flac')]);
@@ -296,7 +304,10 @@ describe('the log parser', () => {
     expect(at(branches('-inf', '0', '-inf', '-inf'))).toMatchObject({ clipCount: 0, hfDb: null });
     // A tag can't pose as a branch: ffmpeg indents every line of a value.
     expect(
-      at(['    comment         : [astats@clip @ 0x1] Peak level dB: 0.0', '[astats@clip @ 0x1] Peak count: 9']),
+      at([
+        '    comment         : [astats@clip @ 0x1] Peak level dB: 0.0',
+        '[astats@clip @ 0x1] Peak count: 9',
+      ]),
     ).toMatchObject({ clipCount: 0 });
   });
 

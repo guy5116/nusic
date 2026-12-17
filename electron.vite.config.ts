@@ -30,6 +30,8 @@ export default defineConfig(({ command }) => ({
           tagger: r('src/utility/tagger.ts'),
           // The parser utility: playlist files and pasted lists (ADR-150).
           parser: r('src/utility/parser.ts'),
+          // The prober utility: the Library Doctor's audio hashes, seek headers and splices (ADR-291).
+          prober: r('src/utility/prober.ts'),
           // The worker that verifies managed tool trees (ADR-083).
           'tool-verify': r('src/main/tools/tree.ts'),
         },
