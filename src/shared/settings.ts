@@ -5,6 +5,7 @@ import { UserKeymapSchema } from './keymap';
 import { DEFAULT_COLUMNS, TrackColumnsSchema } from './library';
 import { CROSSFADE_MAX_SECONDS } from './player';
 import { DEFAULT_ALBUM_TEMPLATE, DEFAULT_SINGLES_TEMPLATE, parseTemplate } from './naming';
+import { OutputSelectionSchema } from './output';
 import { DEFAULT_THEME, ThemeIdSchema } from './theme/theme';
 import { ToolBinarySchema } from './tools';
 import { MINI_LAYOUTS } from './windows';
@@ -599,6 +600,45 @@ export const settingList = [
     category: 'output',
     labelKey: 'set.volumeCap.label',
     descriptionKey: 'set.volumeCap.desc',
+  }),
+  defineSetting({
+    // The output device's EQ preset (phase-4 §4.3); null is off. Edited in the Sound view.
+    id: 'device.eqPreset',
+    schema: z.number().int().positive().nullable(),
+    default: null,
+    scope: 'device',
+    category: 'output',
+    labelKey: 'set.eqPreset.label',
+    descriptionKey: 'set.eqPreset.desc',
+  }),
+  defineSetting({
+    // The chosen output device; null is the system default (ADR-243). Set by `output.select`.
+    id: 'output.device',
+    schema: OutputSelectionSchema,
+    default: null,
+    scope: 'app',
+    category: 'output',
+    labelKey: 'set.outputDevice.label',
+    descriptionKey: 'set.outputDevice.desc',
+  }),
+  defineSetting({
+    // −1 is the left channel only, 1 the right only (ADR-244).
+    id: 'output.balance',
+    schema: z.number().min(-1).max(1),
+    default: 0,
+    scope: 'profile',
+    category: 'output',
+    labelKey: 'set.balance.label',
+    descriptionKey: 'set.balance.desc',
+  }),
+  defineSetting({
+    id: 'output.mono',
+    schema: z.boolean(),
+    default: false,
+    scope: 'profile',
+    category: 'output',
+    labelKey: 'set.mono.label',
+    descriptionKey: 'set.mono.desc',
   }),
 ] as const;
 

@@ -1,6 +1,7 @@
 // library- and device-scope settings live in the database (architecture.md §6), so they travel
 // with a portable library and follow the active output device.
 import type Database from 'better-sqlite3';
+import { DEFAULT_KEY } from '../../shared/output';
 import type { ScopeBackend } from './store';
 
 const PREFIX = 'setting:';
@@ -33,27 +34,58 @@ export function librarySettingsBackend(sqlite: Database.Database): ScopeBackend 
   };
 }
 
-/** device_profiles columns for each device-scope setting. */
-const deviceColumns = { 'device.volumeCap': 'volume_cap' } as const;
-
-export function deviceSettingsBackend(sqlite: Database.Database, deviceKey: string): ScopeBackend {
+/**
+ * One output device's profile (phase-4 §4.3): its volume cap and EQ preset. Profiles key on the
+ * device id. A device whose id changed (a reset profile salts ids anew, ADR-011) takes over the
+ * one other profile with its label (ADR-243).
+ */
+export function deviceSettingsBackend(
+  sqlite: Database.Database,
+  deviceKey: string,
+  label = '',
+): ScopeBackend {
+  type Row = { volume_cap: number | null; eq_preset_id: number | null };
+  const read = (): Row | undefined =>
+    sqlite
+      .prepare('SELECT volume_cap, eq_preset_id FROM device_profiles WHERE device_key = ?')
+      .get(deviceKey) as Row | undefined;
   return {
     load() {
-      const row = sqlite
-        .prepare('SELECT volume_cap FROM device_profiles WHERE device_key = ?')
-        .get(deviceKey) as { volume_cap: number | null } | undefined;
+      let row = read();
+      if (!row && label !== '') {
+        const named = sqlite
+          .prepare('SELECT device_key FROM device_profiles WHERE label = ? AND device_key <> ?')
+          .pluck()
+          .all(label, DEFAULT_KEY) as string[];
+        if (named.length === 1) {
+          sqlite
+            .prepare('UPDATE device_profiles SET device_key = ? WHERE device_key = ?')
+            .run(deviceKey, named[0]);
+          row = read();
+        }
+      }
       const out: Record<string, unknown> = {};
       if (row?.volume_cap != null) out['device.volumeCap'] = row.volume_cap;
+      if (row?.eq_preset_id != null) out['device.eqPreset'] = row.eq_preset_id;
       return Promise.resolve(out);
     },
     save(values) {
-      const v = values['device.volumeCap'];
+      const num = (v: unknown): number | null => (typeof v === 'number' ? v : null);
       sqlite
         .prepare(
-          `INSERT INTO device_profiles (device_key, ${deviceColumns['device.volumeCap']}, last_seen_at) VALUES (?, ?, ?)
-           ON CONFLICT(device_key) DO UPDATE SET volume_cap = excluded.volume_cap, last_seen_at = excluded.last_seen_at`,
+          `INSERT INTO device_profiles (device_key, label, volume_cap, eq_preset_id, last_seen_at)
+           VALUES (?, ?, ?, ?, ?)
+           ON CONFLICT(device_key) DO UPDATE SET label = excluded.label,
+             volume_cap = excluded.volume_cap, eq_preset_id = excluded.eq_preset_id,
+             last_seen_at = excluded.last_seen_at`,
         )
-        .run(deviceKey, typeof v === 'number' ? v : null, Date.now());
+        .run(
+          deviceKey,
+          label === '' ? null : label,
+          num(values['device.volumeCap']),
+          num(values['device.eqPreset']),
+          Date.now(),
+        );
       return Promise.resolve();
     },
   };

@@ -47,4 +47,43 @@ describe('database-backed setting scopes', () => {
     ).toBe('"{artist}/{title}.{ext}"');
     sqlite.close();
   });
+
+  it("keeps a device's EQ preset, and a device whose id changed finds its profile by label", async () => {
+    const sqlite = db();
+    const preset = Number(
+      sqlite
+        .prepare("INSERT INTO eq_presets (name, kind, bands_json) VALUES ('Mine', 'graphic', '[]')")
+        .run().lastInsertRowid,
+    );
+    const store = new SettingsStore({
+      app: memoryBackend(),
+      profile: memoryBackend(),
+      library: memoryBackend(),
+      device: deviceSettingsBackend(sqlite, 'id-1', 'Headset'),
+    });
+    await store.load();
+    await store.set('device.eqPreset', preset);
+    await store.set('device.volumeCap', 0.4);
+
+    // A reset profile salts device ids anew (ADR-011): the label finds the profile.
+    await store.rebind('device', deviceSettingsBackend(sqlite, 'id-2', 'Headset'));
+    expect(store.get('device.eqPreset')).toBe(preset);
+    expect(store.get('device.volumeCap')).toBe(0.4);
+    const keys = sqlite.prepare('SELECT device_key FROM device_profiles').pluck().all();
+    expect(keys).toEqual(['id-2']);
+
+    // Two profiles with one label can't be told apart: neither is taken.
+    sqlite
+      .prepare("INSERT INTO device_profiles (device_key, label) VALUES ('id-3', 'Headset')")
+      .run();
+    await store.rebind('device', deviceSettingsBackend(sqlite, 'id-4', 'Headset'));
+    expect(store.get('device.eqPreset')).toBeNull();
+
+    // A deleted preset leaves the device with its EQ off.
+    sqlite.prepare('DELETE FROM eq_presets WHERE id = ?').run(preset);
+    await store.rebind('device', deviceSettingsBackend(sqlite, 'id-2', 'Headset'));
+    expect(store.get('device.eqPreset')).toBeNull();
+    expect(store.get('device.volumeCap')).toBe(0.4);
+    sqlite.close();
+  });
 });
