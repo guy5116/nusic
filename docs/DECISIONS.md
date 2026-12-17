@@ -1682,14 +1682,14 @@ Variant markers (Live, Acoustic, Part 2…) stay in the title, so a live version
 
 **Context.** phase-4 §4.9: "Remove from library" changes the database only, so the file stays on disk, and the next scan or the watcher would add it straight back. The spec doesn't say what keeps it out, how the user lets it back in, or how that meets watch folders and portable libraries (5.4). Rule 7: the safer reading, here. The user said "not in my library", so nothing brings the song back unless the user acts.
 **Decision.**
-- **What is kept out.** `removed_files(root_id, rel_path, size, mtime_ms, at)` (migration 0023, data-model.md §Library). `LibraryRepo.removeTracks(…, { keepOut })` writes a row for each removed song whose file is still there. A song already missing, or a file sent to the trash, gets no row: there is no file to keep out.
+- **What is kept out.** `removed_files(root_id, rel_path, size, mtime_ms, at)` (migration 0023, data-model.md §Library). `LibraryRepo.removeTracks(…, { keepOut })` writes a row for each song "Remove from library" takes out, a missing one included: its drive may only be unplugged, and would bring it back when plugged in. Two removals write no row: the Doctor's "remove missing songs", whose files are gone for good, and a file sent to the trash.
 - **Scans.** The scanner receives these paths as known files, so it doesn't read an unchanged one. `applyBatch` drops any record at such a path, even after the file changed (it records the new size and mtime). The watcher only queues scans, so it is covered too. The rows are keyed by path: a file the user renames or moves inside the folder is a new file and comes in.
 - **What lets a song back in (on purpose):**
   - Undo: the `library_remove` entry deletes the rows of the songs it restores.
   - **Bring back N removed songs** on the folder's row in Library folders.
-  - `library.addBackRemoved` in the palette (with no folder given: all folders). Both forget that folder's rows and rescan it; the songs return as new songs, with their history in Stats through the play snapshots.
+  - `library.addBackRemoved` in the palette (with no folder given: every folder in the library; a folder taken out of it keeps its rows). Both forget that folder's rows and rescan it; the songs return as new songs, with their history in Stats through the play snapshots.
   - A file Nusic files itself at that exact path: a download, a watch-folder import or a manifest rebuild. `library.index` clears the path first.
-- **What doesn't let it back in:** the file changing, removing the folder and adding it again (a re-added folder keeps its ID and its rows), or a rescan.
+- **What doesn't let it back in:** the file changing, removing the folder and adding it again (a re-added folder keeps its ID and its rows), or a rescan. A song filed at such a path in another way (a tag-editor rename onto it) wins over the row: scans read it as usual.
 - **Watch folders (5.4).** No effect on them. Their imports copy into the managed folder, and `fileInto` never overwrites, so a song imported again arrives under a free name and is on purpose. A watch folder is never a library folder (ADR-340), so its files are never "removed songs".
 - **Portable library (5.4).** The rows live in the library's own database (`.nusic/library.sqlite`), with paths relative to its folder. They travel with it to any mount point, drive letter or OS.
 **Consequences.**
@@ -1708,19 +1708,21 @@ Variant markers (Live, Acoustic, Part 2…) stay in the title, so a live version
   - **Remove from library** asks natively, with the same list, when more than one song is chosen, because batch operations show what they will do. One song goes at once, with Undo on its notice. The Doctor's own preview stands in for its confirmation.
 - **Limits.** One action takes at most 2,000 songs (`EDIT_MAX`, the cap on the undo payload); a larger selection is refused with a notice.
 - **The queue.** Removed songs leave Up Next through `Player.dropTracks`, which had no caller since 1.1; a playing song finishes.
-**Consequences.** The Doctor's behavior is unchanged except one notice when a trash finds nothing (a race). Undo of either kind is ADR-295's.
+- **Only files inside the library.** Before a file goes to the trash, its real path (links resolved) must be inside its folder's real path, as for the media protocol and tag writes (security.md threat 3); otherwise it stays, and the notice counts it as not moved. Songs of a folder taken out of the library can be removed from it, but their files aren't trashed.
+- **The trash isn't scanned.** The walk and the watcher skip `$RECYCLE.BIN` and `System Volume Information` as well as dot-folders, so a file trashed from a library on a Windows drive's root doesn't come back as a song (the Linux and macOS trash folders are dot-folders already).
+**Consequences.** The Doctor's behavior is unchanged except one notice when a trash finds nothing (a race), and the trash's containment check. Its "removed N songs" notice keeps its old words; the "file stays where it is" one is for Remove from library. Undo of either kind is ADR-295's.
 
 ## ADR-202 — "Don't download again" is a checkbox in the native confirmation (4.9)
 
 **Context.** §4.9 and data-model.md §Downloads: deleting a downloaded song offers "don't download again", pre-ticked when it came from a linked playlist. Its sources then go to `excluded_sources` and its playlist items become ghosts with reason `excluded`. The confirmation must be native.
 **Decision.**
-- The box is Electron's `showMessageBox` checkbox, so it stays in the native dialog. It is offered only when a chosen song has a row in `track_sources`. It is ticked when one of those songs is in a `linked` playlist. 3.6 makes linked playlists; until then none exist, and the unit test makes one by hand.
+- The box is Electron's `showMessageBox` checkbox, so it stays in the native dialog. It is offered only when a chosen song has a row in `track_sources`. It is ticked when one of those songs is in a `linked` playlist: the spec's "came from" isn't recorded per song, and a song in a linked playlist is the one its next sync would download again, so ticking it there is the safer reading (rule 7). 3.6 makes linked playlists; until then none exist, and the unit test makes one by hand.
 - When the box is ticked, the same transaction that removes the rows does two things:
   - each source of the deleted songs goes into `excluded_sources` (reason `deleted`);
   - their playlist items become `excluded` ghosts. Items of songs without a source are `removed` ghosts.
 
   The download duplicate guard already skips excluded sources (2.3), and 3.6's sync is to check them too.
-- Undo (`trash`) puts the rows back, relinks `excluded` ghosts as well as `removed` ones, and deletes the exclusions of the songs it restored.
+- Undo (`trash`) puts the rows back, relinks `excluded` ghosts as well as `removed` ones, and deletes the exclusions of the songs it restored (reason `deleted` only; an exclusion from elsewhere stays).
 - "Remove from library" doesn't offer the box (the spec gives it only to Delete file), and neither does the Doctor's trash, which keeps another copy of the song.
 **Consequences.** No page lists excluded sources yet, so after the undo window the only way to download one again is through the database. 3.6 (linked playlists), which uses them most, should add one.
 
@@ -1729,7 +1731,7 @@ Variant markers (Live, Acoustic, Part 2…) stay in the title, so a live version
 **Context.** ADR-307 left "Remove from library" and "Delete file" for after 4.8's removal core. Rule 2 works milestones in order; the maintainer allowed parallel work.
 **Decision.** Built on the m3.4-spotify tip, which holds 4.8 and 4.9. Migration 0023 chains from 0022 with a later `when`, and adds only `removed_files`. The phase file lists no exit criteria for this part. The spec's wording stands in for them, each with a test:
 - removal and trash with their confirmations, the box and undo (`removal.test.ts`, and the Doctor's tests through the shared path);
-- remove, rescan, undo, and trash then undo with the playlist ghost (`tests/e2e/removal.spec.ts`).
+- remove, rescan, undo, and trash then undo with the playlist ghost; a selection through `list.removeFromLibrary` and the Bring back button (`tests/e2e/removal.spec.ts`).
 **Consequences.** ADR-307 is closed. STATUS.md can mark 4.9 done.
 
 ## ADR-220 — Main decides each join; the engine makes it and reports `advanced`
@@ -3103,7 +3105,7 @@ Commands that read a setting to change it use the stored value (`SettingsStore.s
 ## ADR-415 — Every security prompt is native
 
 **Context.** security.md §7 allows native `dialog.showMessageBox` or a closed shadow root with `all: initial`. A shadow root isolates its contents from the page's selectors, but its host is in the document: an ancestor's `display: none`, `opacity`, `filter`, `transform` or `clip-path`, or an overlay above it, still applies, and the user stylesheet may style any element.
-**Decision.** Only native dialogs. Inventory at 6.4, all already native: tool download consent; the one-time download notice; looking up and downloading a link from outside the app; an unknown site ("Other (experimental)"); files dropped on the window; tag writes to watched folders; deleting a playlist or a theme; the safe-mode offer and Shift question. Not present: cookies (not offered, ADR-147), local sources (a hidden setting with no UI, ADR-327) and remote pairing (5.5 isn't built); each must be native when it lands. The hostile theme and stylesheet fixture (`tests/fixtures/hostile.ts`: hidden dialogs, transparent and recolored text and tokens, `display: none`, a full-window overlay with reassuring text, fake `::before` content) is live in `tests/e2e/custom-css.spec.ts` while every prompt is triggered; each is asked natively with its own words and a Cancel button that Escape answers; all but the tool download (asked for by name, 2.1) default to Cancel. The crash offer is native but is answered by `NUSIC_TEST_SAFE_OFFER` in E2E, since it comes before a test can stub dialogs.
+**Decision.** Only native dialogs. Inventory at 6.4, all already native: tool download consent; the one-time download notice; looking up and downloading a link from outside the app; an unknown site ("Other (experimental)"); files dropped on the window; tag writes to watched folders; deleting a playlist or a theme; the safe-mode offer and Shift question. Added since: removing several songs from the library, and moving song files to the trash (4.9, ADR-201). Not present: cookies (not offered, ADR-147), local sources (a hidden setting with no UI, ADR-327) and remote pairing (5.5 isn't built); each must be native when it lands. The hostile theme and stylesheet fixture (`tests/fixtures/hostile.ts`: hidden dialogs, transparent and recolored text and tokens, `display: none`, a full-window overlay with reassuring text, fake `::before` content) is live in `tests/e2e/custom-css.spec.ts` while every prompt is triggered; each is asked natively with its own words and a Cancel button that Escape answers; all but the tool download (asked for by name, 2.1) default to Cancel. The crash offer is native but is answered by `NUSIC_TEST_SAFE_OFFER` in E2E, since it comes before a test can stub dialogs.
 **Consequences.** In-page confirmations (the tag preview, the import sheet) are previews, not consent; the native question follows them.
 
 ## ADR-416 — The selectors table is tested in both directions
