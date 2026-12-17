@@ -476,7 +476,7 @@ const json = (input: Input): unknown => {
   }
 };
 const lists =
-  (format: Exclude<Format, 'csv'>, read: (input: Input) => ParsedList[] | null) =>
+  (format: Exclude<Format, 'csv' | 'spotify-api'>, read: (input: Input) => ParsedList[] | null) =>
   (input: Input): Parsed | null => {
     const l = read(input);
     if (!l || l.length === 0) return null;

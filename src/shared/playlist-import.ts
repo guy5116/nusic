@@ -21,7 +21,8 @@ export const LOCATION_MAX = 4096;
 /** CSV rows the column screen shows. */
 export const SAMPLE_ROWS = 5;
 
-export const FORMATS = ['csv', 'spotify', 'm3u', 'xspf', 'jspf', 'text'] as const;
+/** `spotify` is the account data export (a file); `spotify-api` a connected account (3.4). */
+export const FORMATS = ['csv', 'spotify', 'spotify-api', 'm3u', 'xspf', 'jspf', 'text'] as const;
 /** The file types the open dialog offers. */
 export const IMPORT_EXTENSIONS = [
   'csv',
@@ -79,7 +80,7 @@ export const ParsedSchema = z.union([
   z.object({ format: z.literal('csv'), table: TableSchema }),
   z
     .object({
-      format: FormatSchema.exclude(['csv']),
+      format: FormatSchema.exclude(['csv', 'spotify-api']),
       lists: z.array(ParsedListSchema).min(1).max(LISTS_MAX),
     })
     .refine((p) => p.lists.reduce((n, l) => n + l.items.length, 0) <= FILE_ITEMS_MAX),

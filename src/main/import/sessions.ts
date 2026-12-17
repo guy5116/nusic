@@ -26,8 +26,10 @@ import {
   SAMPLE_ROWS,
   SESSIONS_LISTED,
   type Draft,
+  type Format,
   type ImportItem,
   type Parsed,
+  type ParsedList,
   type SessionRow,
   type Table,
 } from '../../shared/playlist-import';
@@ -114,6 +116,11 @@ export interface ImportsDeps {
 export interface Imports {
   /** A playlist file named outside the open dialog (dropped, `--import`) into a draft. */
   readFile(path: string): Promise<Result<Record<string, never>>>;
+  /**
+   * Playlists another source read (Spotify's API) into a draft, as a file's would be; each
+   * session keeps its list's `ref` as its source (ADR-183).
+   */
+  fromLists(format: Exclude<Format, 'csv'>, source: string, lists: RefList[]): void;
   list(): SessionRow[];
   /** The draft waiting to be confirmed, for a view that opens after it was read. */
   draft(): Draft | null;
@@ -129,11 +136,14 @@ export interface Imports {
 /** A confirmed-or-not draft: its playlists, or a CSV's table waiting for its columns. */
 interface Pending {
   draft: Draft;
-  lists: { name: string; items: ImportItem[] }[];
+  lists: { name: string; items: ImportItem[]; ref?: string | undefined }[];
   table: Table | null;
   /** The file's folder (real path): relative locations in it are resolved against it. */
   folder: string | null;
 }
+
+/** A list read elsewhere, with the source its session keeps (a Spotify URI). */
+export type RefList = ParsedList & { ref?: string | undefined };
 
 /** SessionRow's name for each item status it counts. */
 const COUNTED = {
@@ -200,7 +210,11 @@ export function createImports(deps: ImportsDeps): Imports {
     deps.playlistsChanged();
   };
 
-  function draftOf(p: Parsed, source: string, folder: string | null): Pending {
+  function draftOf(
+    p: Parsed | { format: Exclude<Format, 'csv'>; lists: RefList[] },
+    source: string,
+    folder: string | null,
+  ): Pending {
     const token = randomBytes(16).toString('hex');
     const stem = tagText(source.replace(/\.[^.]*$/u, '')) || t('import.pasted');
     const short = (s: string): string => s.slice(0, PLAYLIST_NAME_MAX - 12); // room for " 2"…
@@ -219,10 +233,11 @@ export function createImports(deps: ImportsDeps): Imports {
         folder,
       };
     }
-    const lists = p.lists.map((l) => ({
+    const lists = p.lists.map((l: RefList) => ({
       name: short(l.name ?? (l.liked ? t('import.liked') : stem)),
       items: l.items,
       skipped: l.skipped,
+      ref: l.ref,
     }));
     return {
       draft: {
@@ -253,7 +268,7 @@ export function createImports(deps: ImportsDeps): Imports {
 
   /** A session, its playlist and its items, in one transaction; the playlist's ID. */
   const create = sqlite.transaction(
-    (list: { name: string; items: ImportItem[] }, d: Pending, search: boolean): number => {
+    (list: Pending['lists'][number], d: Pending, search: boolean): number => {
       const id = ulid(now());
       const playlistId = deps.createPlaylist(list.name);
       sqlite
@@ -261,7 +276,15 @@ export function createImports(deps: ImportsDeps): Imports {
           `INSERT INTO import_sessions (id, source_kind, source_ref, name, status, created_at,
              playlist_id, search) VALUES (?, ?, ?, ?, 'matching', ?, ?, ?)`,
         )
-        .run(id, d.draft.format, d.draft.source, list.name, now(), playlistId, search ? 1 : 0);
+        .run(
+          id,
+          d.draft.format,
+          list.ref ?? d.draft.source,
+          list.name,
+          now(),
+          playlistId,
+          search ? 1 : 0,
+        );
       const add = sqlite.prepare(
         `INSERT INTO import_items (session_id, position, raw_json, norm_title, norm_artists, album,
            duration_ms, isrc) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -603,7 +626,7 @@ export function createImports(deps: ImportsDeps): Imports {
    * or not at all, so a crash can't leave some of a file's playlists behind (ADR-151).
    */
   const createAll = sqlite.transaction(
-    (chosen: { name: string; items: ImportItem[] }[], d: Pending, search: boolean): number[] =>
+    (chosen: Pending['lists'], d: Pending, search: boolean): number[] =>
       chosen.map((list) => create(list, d, search)),
   );
 
@@ -658,6 +681,11 @@ export function createImports(deps: ImportsDeps): Imports {
 
   return {
     readFile,
+    fromLists: (format, source, lists) => {
+      pending = draftOf({ format, lists }, tagText(source, 255), null);
+      deps.publishDraft(pending.draft);
+      deps.open('imports');
+    },
     draft: () => pending?.draft ?? null,
     list: () =>
       sqlite
