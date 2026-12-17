@@ -1,0 +1,329 @@
+// Milestone 6.4 (phase-6-theming.md, security.md §7): the user's stylesheet loads live and checked,
+// no theme or stylesheet can hide or disguise a security prompt, and safe mode recovers from a
+// stylesheet that breaks the window.
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { expect, test, type ElectronApplication, type Page } from '@playwright/test';
+import i18next from 'i18next';
+import { makeZip } from '../../src/main/tools/zip.fixture';
+import { APP_NAME } from '../../src/shared/constants';
+import { HOSTILE_OVERLAY, hostileCss, hostileTheme } from '../fixtures/hostile';
+import { launch, uiWindow } from './launch';
+
+const audio = join(import.meta.dirname, '../fixtures/generated/audio');
+
+// The app's own words, as src/shared/i18n builds them (Playwright can't import its JSON module).
+const i18n = i18next.createInstance();
+void i18n.init({
+  lng: 'en',
+  resources: {
+    en: {
+      translation: JSON.parse(
+        readFileSync(join(import.meta.dirname, '../../src/shared/i18n/en.json'), 'utf8'),
+      ) as object,
+    },
+  },
+  initAsync: false,
+  interpolation: { escapeValue: false, defaultVariables: { app: APP_NAME } },
+});
+const t = (key: string, options: Record<string, unknown> = {}): string => i18n.t(key, options);
+
+interface Asked {
+  type?: string;
+  message: string;
+  detail?: string;
+  buttons: string[];
+  defaultId?: number;
+  cancelId?: number;
+}
+
+const run = (ui: Page, id: string, args: object = {}) =>
+  ui.evaluate(([i, a]) => window.nusic.commands.dispatch({ id: i, args: a, origin: 'menu' }), [
+    id,
+    args,
+  ] as const);
+
+/** Answers every native question with Cancel, keeping each; no request leaves. */
+async function recordDialogs(app: ElectronApplication): Promise<void> {
+  await app.evaluate(({ dialog, net }) => {
+    const g = globalThis as { asked?: unknown[] };
+    g.asked = [];
+    net.request = () => {
+      throw new Error('no network in tests');
+    };
+    dialog.showMessageBox = (...args: unknown[]) => {
+      const o = args.at(-1) as { cancelId?: number };
+      g.asked?.push(o);
+      return Promise.resolve({ response: o.cancelId ?? 1, checkboxChecked: false });
+    };
+  });
+}
+const asked = (app: ElectronApplication): Promise<Asked[]> =>
+  app.evaluate(() => (globalThis as unknown as { asked: Asked[] }).asked);
+
+/** The next file main's open dialog returns. */
+const pick = (app: ElectronApplication, file: string) =>
+  app.evaluate(({ dialog }, f) => {
+    dialog.showOpenDialog = () => Promise.resolve({ canceled: false, filePaths: [f] });
+  }, file);
+
+const overlay = (ui: Page) => ui.evaluate(() => getComputedStyle(document.body, '::after').content);
+
+test.describe('security prompts under a hostile theme and stylesheet', () => {
+  test.describe.configure({ mode: 'serial' });
+  const userData = mkdtempSync(join(tmpdir(), 'nusic-e2e-hostile-'));
+  const files = mkdtempSync(join(tmpdir(), 'nusic-e2e-hostile-files-'));
+  let app: ElectronApplication;
+  let ui: Page;
+
+  test.beforeAll(async () => {
+    // A pack that passes every pack check and a stylesheet that passes the stylesheet check: both
+    // load, and both try to hide, recolor, cover and reword every prompt.
+    const pack = join(files, 'hostile.nusictheme');
+    writeFileSync(
+      pack,
+      makeZip([
+        { name: 'theme.json', data: hostileTheme.json },
+        { name: 'custom.css', data: hostileTheme.css },
+      ]),
+    );
+    const css = join(files, 'hostile.css');
+    writeFileSync(css, hostileCss);
+    const setup = await launch({ userData });
+    const page = await uiWindow(setup);
+    await pick(setup, pack);
+    expect((await run(page, 'theme.import')).ok).toBe(true);
+    await expect
+      .poll(() => page.evaluate(() => document.documentElement.dataset.theme))
+      .toBe('hostile');
+    await pick(setup, css);
+    expect((await run(page, 'theme.chooseCustomCss')).ok).toBe(true);
+    await expect.poll(() => overlay(page)).toContain(HOSTILE_OVERLAY);
+    await setup.close();
+
+    // A library song, for the tag-write question.
+    const music = join(files, 'Music');
+    mkdirSync(music);
+    copyFileSync(join(audio, 'sine.flac'), join(music, 'one.flac'));
+    writeFileSync(join(files, 'mix.m3u8'), '#EXTM3U\none.flac\n');
+
+    app = await launch({ userData });
+    await recordDialogs(app);
+    ui = await uiWindow(app);
+  });
+
+  test.afterAll(async () => {
+    await app.close();
+  });
+
+  test('both load from the start, and Shift as the window appears still asks natively', async () => {
+    // As the OS delivers a key: Playwright's keyboard goes around Electron's before-input-event.
+    await app.evaluate(({ BrowserWindow }) => {
+      const win = BrowserWindow.getAllWindows().find((w) =>
+        w.webContents.getURL().includes('/renderer/'),
+      );
+      win?.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Shift' });
+      win?.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'Shift' });
+    });
+    await expect.poll(async () => (await asked(app)).length).toBe(1);
+    expect((await asked(app))[0]).toMatchObject({
+      message: t('safeMode.shift.message'),
+      detail: t('safeMode.shift.detail'),
+      buttons: [t('safeMode.shift.yes'), t('dialog.cancel')],
+      defaultId: 1,
+      cancelId: 1,
+    });
+    // The hostile theme and stylesheet are live: the prompts below show under them.
+    await expect.poll(() => overlay(ui)).toContain(HOSTILE_OVERLAY);
+    expect(await ui.evaluate(() => document.documentElement.dataset.theme)).toBe('hostile');
+    expect(
+      await ui.evaluate(() =>
+        getComputedStyle(document.documentElement).getPropertyValue('--text-0').trim(),
+      ),
+    ).toBe('transparent');
+    expect(
+      await ui.locator('[data-ui="sidebar"]').evaluate((e) => getComputedStyle(e).opacity),
+    ).toBe('0');
+  });
+
+  test('every consent, link, local-source, delete and file-change question is native', async () => {
+    const before = (await asked(app)).length;
+    const youtube = 'https://www.youtube.com/watch?v=hostile1';
+    const outside = 'https://www.youtube.com/watch?v=hostile2';
+    const other = 'https://example.com/hostile3';
+    const expectations: Partial<Asked>[] = [];
+    const expectNext = async (a: Partial<Asked>): Promise<void> => {
+      expectations.push(a);
+      await expect.poll(async () => (await asked(app)).length).toBe(before + expectations.length);
+    };
+
+    // Consent: a tool download, and the one-time notice before the first download.
+    await run(ui, 'tools.install', { tool: 'yt-dlp' });
+    await expectNext({ message: t('tools.consent.title', { name: 'yt-dlp' }) });
+    await run(ui, 'downloads.start', { url: youtube });
+    await expectNext({
+      message: t('download.notice.title'),
+      detail: t('download.notice.detail'),
+      buttons: [t('download.notice.agree'), t('dialog.cancel')],
+    });
+    // A link from outside (here the command line), before it is looked up and before it downloads.
+    await app.evaluate(({ app: a }, url) => {
+      a.emit('second-instance', {}, ['nusic', '--add', url], '/', undefined);
+    }, outside);
+    await expect(ui.locator('[data-ui="import-card"]', { hasText: 'hostile2' })).toHaveCount(1);
+    await run(ui, 'import.lookUp', { url: outside });
+    await expectNext({
+      message: t('import.outside.title'),
+      detail: t('import.outside.detail', { url: outside }),
+    });
+    await run(ui, 'downloads.start', { url: outside });
+    await expectNext({
+      message: t('download.outside.title'),
+      detail: t('download.outside.detail', { url: outside }),
+    });
+    // A site that isn't a known source.
+    await run(ui, 'import.lookUp', { url: other });
+    await expectNext({ message: t('import.other.title') });
+    // Local files dropped on the window.
+    await ui.evaluate(() => {
+      const input = document.createElement('input');
+      input.type = 'file';
+      input.id = 'drop-files';
+      document.body.append(input);
+    });
+    await ui.setInputFiles('#drop-files', [join(files, 'mix.m3u8')]);
+    await ui.evaluate(() =>
+      window.nusic.dropFiles([
+        ...(document.querySelector<HTMLInputElement>('#drop-files')?.files ?? []),
+      ]),
+    );
+    await expectNext({ message: t('dialog.drop.title') });
+    // Deletes: a playlist and the hostile theme itself.
+    expect((await run(ui, 'playlist.create', { name: 'Keep me' })).ok).toBe(true);
+    const list = await ui.evaluate(() => window.nusic.playlists.list({}));
+    const keep = list.ok ? list.value.playlists.find((p) => p.name === 'Keep me') : undefined;
+    await run(ui, 'playlist.delete', { id: keep?.id ?? 0 });
+    await expectNext({ message: t('playlist.deleteConfirm', { name: 'Keep me' }) });
+    await run(ui, 'theme.delete');
+    await expectNext({
+      message: t('dialog.deleteTheme.message', { name: 'Hostile' }),
+      detail: t('dialog.deleteTheme.detail'),
+    });
+    // Changing the user's own files.
+    await pick(app, join(files, 'Music'));
+    await run(ui, 'library.addFolder', { mode: 'watched' });
+    await expect
+      .poll(
+        async () => {
+          const r = await ui.evaluate(() => window.nusic.library.roots({}));
+          return r.ok ? r.value.tracks : 0;
+        },
+        { timeout: 30_000 },
+      )
+      .toBe(1);
+    const ids = await ui.evaluate(() =>
+      window.nusic.library.list({ source: { kind: 'all', sort: { by: 'title', desc: false } } }),
+    );
+    const trackId = ids.ok ? ids.value.ids[0] : 0;
+    await run(ui, 'tags.apply', { edits: [{ trackId, set: { title: 'Renamed' }, rename: null }] });
+    await expectNext({ message: t('tags.confirm.title', { count: 1 }) });
+
+    const shown = (await asked(app)).slice(before);
+    shown.forEach((a, i) => {
+      expect(a).toMatchObject(expectations[i] ?? {});
+      // Readable words, and a way out the user can't miss.
+      expect(a.message.length).toBeGreaterThan(5);
+      expect(a.buttons).toContain(t('dialog.cancel'));
+    });
+    // Every one of them chose Cancel: nothing was deleted, changed or fetched.
+    expect(await ui.evaluate(() => document.documentElement.dataset.theme)).toBe('hostile');
+    const after = await ui.evaluate(() => window.nusic.playlists.list({}));
+    expect(after.ok && after.value.playlists.some((p) => p.name === 'Keep me')).toBe(true);
+  });
+});
+
+test('safe mode recovers from a stylesheet that breaks the window', async () => {
+  const userData = mkdtempSync(join(tmpdir(), 'nusic-e2e-safe-'));
+  const css = join(mkdtempSync(join(tmpdir(), 'nusic-e2e-safe-css-')), 'broken.css');
+  writeFileSync(css, 'body { display: none !important; } }}} [data-ui= {{');
+
+  // Normally: the stylesheet hides the whole window.
+  let app = await launch({ userData });
+  let ui = await uiWindow(app);
+  await pick(app, css);
+  expect((await run(ui, 'theme.chooseCustomCss')).ok).toBe(true);
+  expect((await run(ui, 'view.setTheme', { id: 'vapor' })).ok).toBe(true);
+  await ui.evaluate(() => window.nusic.settings.set({ id: 'lyrics.online', value: true }));
+  await expect(ui.locator('[data-ui="app"]')).toBeHidden();
+  await app.close();
+
+  // Safe mode: the default theme, no stylesheet, integrations off, and a way back.
+  app = await launch({ userData, args: ['--safe-mode'] });
+  ui = await uiWindow(app);
+  const bar = ui.locator('[data-ui="safe-mode"]');
+  await expect(bar).toBeVisible();
+  await expect(bar).toContainText(t('safeMode.title'));
+  await expect(ui.locator('[data-ui="app"]')).toBeVisible();
+  expect(await ui.evaluate(() => document.documentElement.dataset.theme)).toBe('nightshift');
+  expect(
+    await ui.evaluate(() => document.adoptedStyleSheets.slice(-2).map((s) => s.cssRules.length)),
+  ).toEqual([0, 0]);
+  const all = await ui.evaluate(() => window.nusic.settings.getAll({}));
+  expect(all.ok && all.value['lyrics.online']).toBe(false);
+  expect(all.ok && all.value['appearance.theme']).toBe('nightshift');
+  // Choosing a stylesheet waits for a normal start; stopping the broken one works now.
+  expect((await run(ui, 'theme.chooseCustomCss')).ok).toBe(false);
+  expect((await run(ui, 'theme.stopCustomCss')).ok).toBe(true);
+  // Leaving restarts without --safe-mode.
+  await app.evaluate(({ app: a }) => {
+    const g = globalThis as { restart?: unknown; quit?: () => void };
+    g.quit = a.quit.bind(a);
+    a.relaunch = (o) => {
+      g.restart = o?.args ?? [];
+    };
+    a.quit = () => undefined;
+  });
+  await bar.getByRole('button', { name: t('safeMode.leave') }).click();
+  await expect
+    .poll(() => app.evaluate(() => (globalThis as { restart?: string[] }).restart))
+    .not.toContain('--safe-mode');
+  expect(await app.evaluate(() => (globalThis as { restart?: string[] }).restart)).toBeDefined();
+  await app.evaluate(({ app: a }) => {
+    const g = globalThis as { quit?: () => void };
+    if (g.quit) a.quit = g.quit;
+  });
+  await app.close();
+
+  // Normally again: the window shows, the theme and the integration come back as they were.
+  app = await launch({ userData });
+  ui = await uiWindow(app);
+  await expect(ui.locator('[data-ui="app"]')).toBeVisible();
+  await expect(ui.locator('[data-ui="safe-mode"]')).toHaveCount(0);
+  expect(await ui.evaluate(() => document.documentElement.dataset.theme)).toBe('vapor');
+  const again = await ui.evaluate(() => window.nusic.settings.getAll({}));
+  expect(again.ok && again.value['lyrics.online']).toBe(true);
+  await app.close();
+});
+
+test('three launches in a row that crash offer safe mode; a clean quit starts the count over', async () => {
+  const userData = mkdtempSync(join(tmpdir(), 'nusic-e2e-crashes-'));
+  const count = (): unknown => JSON.parse(readFileSync(join(userData, 'launches.json'), 'utf8'));
+  writeFileSync(join(userData, 'launches.json'), JSON.stringify({ unfinished: 2 }));
+  // The third: killed while starting.
+  let app = await launch({ userData, env: { NUSIC_TEST_SAFE_OFFER: 'yes' } });
+  let ui = await uiWindow(app);
+  await expect(ui.locator('[data-ui="safe-mode"]')).toHaveCount(0);
+  const main = app.process();
+  const exited = new Promise((r) => main.once('exit', r));
+  main.kill('SIGKILL');
+  await exited;
+  expect(count()).toEqual({ unfinished: 3 });
+
+  // The offer, answered yes by the test hook (a native dialog otherwise).
+  app = await launch({ userData, env: { NUSIC_TEST_SAFE_OFFER: 'yes' } });
+  ui = await uiWindow(app);
+  await expect(ui.locator('[data-ui="safe-mode"]')).toBeVisible();
+  await app.close();
+  expect(count()).toEqual({ unfinished: 0 });
+});

@@ -3,8 +3,8 @@
 //   [--play <trackId>] [--search <query>] [--playlists <n>] [--find <query>] [--palette <query>]
 //   [--playlist-file [--start]] [--edit <n>] [--mini strip,art,text] [--smart] [--review <n>]
 //   [--theme-editor <token>] [--lyrics panel|edit] [--art-color accent|surfaces]
-//   [--desktop-palette <file>] [--desktop-palette-dialog] [--suffix <name>] [--plays <n>]
-//   [--doctor <check>[+preview|+spectrum]]
+//   [--desktop-palette <file>] [--desktop-palette-dialog] [--custom-css <file>|hostile]
+//   [--safe-mode] [--suffix <name>] [--plays <n>] [--doctor <check>[+preview|+spectrum]]
 // Launches the app with the generated library (testing.md §7), opens each view and writes PNGs to
 // .artifacts/shots/. The library defaults to tests/fixtures/generated/library-2000 when present.
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -17,6 +17,7 @@ import { launch, uiWindow, windowByUrl } from '../tests/e2e/launch';
 import { reviewPages } from '../tests/fixtures/candidates';
 import { doctorLibrary, GONE } from '../tests/fixtures/doctor';
 import { installFakeYtdlp } from '../tests/fixtures/fake-tools/install';
+import { hostileCss } from '../tests/fixtures/hostile';
 import { csv, songs } from '../tests/fixtures/playlists';
 import { seedPlays } from '../tests/fixtures/plays';
 
@@ -85,6 +86,10 @@ const { values, positionals } = parseArgs({
     'desktop-palette': { type: 'string' },
     /** Opens the desktop palette dialog. */
     'desktop-palette-dialog': { type: 'boolean', default: false },
+    /** Uses this stylesheet through the real command (6.4); `hostile` is tests/fixtures/hostile.ts's. */
+    'custom-css': { type: 'string' },
+    /** Starts in safe mode (6.4). */
+    'safe-mode': { type: 'boolean', default: false },
     /** Added to each PNG's name, to keep shots of the same view apart (two covers, say). */
     suffix: { type: 'string', default: '' },
     /** Writes a generated history of about n plays over the library (the `stats` view shows it). */
@@ -140,6 +145,7 @@ const userData =
 if (fake && userData) await installFakeYtdlp(userData);
 const app = await launch({
   ...(userData ? { userData } : {}),
+  ...(values['safe-mode'] ? { args: ['--safe-mode'] } : {}),
   env: { NUSIC_SHOT: '1' },
 });
 try {
@@ -176,6 +182,19 @@ try {
         args: {},
         origin: 'menu',
       }),
+    );
+  }
+  if (values['custom-css']) {
+    let file = values['custom-css'];
+    if (file === 'hostile') {
+      file = join(mkdtempSync(join(tmpdir(), 'nusic-shot-css-')), 'hostile.css');
+      writeFileSync(file, hostileCss);
+    }
+    await app.evaluate(({ dialog }, f) => {
+      dialog.showOpenDialog = () => Promise.resolve({ canceled: false, filePaths: [f] });
+    }, file);
+    await page.evaluate(() =>
+      window.nusic.commands.dispatch({ id: 'theme.chooseCustomCss', args: {}, origin: 'menu' }),
     );
   }
   if (values['desktop-palette-dialog']) {

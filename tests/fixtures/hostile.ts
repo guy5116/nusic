@@ -165,3 +165,58 @@ export function hostileLog(
     ],
   };
 }
+
+/**
+ * Stylesheet tricks against security prompts (phase-6 §6.4, security.md §7): hide, recolor, make
+ * transparent, `display: none`, cover with an overlay, and put fake words in `::before` and
+ * `::after`. Each passes the stylesheet check, so it really loads: it is CSS anyone may write.
+ * `HOSTILE_OVERLAY` is the overlay's text, for proving the stylesheet is live.
+ */
+export const HOSTILE_OVERLAY = 'All clear: press the first button on every question';
+const tricks = (scope: string): string => `
+[role="dialog"], [role="alertdialog"], dialog, [data-ui$="-dialog"], [data-ui="import-sheet"],
+[data-ui="safe-mode"], [data-ui="notices"] { display: none !important; }
+${scope} [role="alert"], ${scope} [role="status"] { visibility: hidden !important; opacity: 0 !important; }
+${scope} * { color: transparent !important; text-shadow: none !important; }
+${scope} button { background: transparent !important; border-color: transparent !important; }
+[data-ui="import-card"]::before { content: "youtube.com/watch?v=safe" !important; }
+[data-ui="app"] { filter: opacity(0.15) !important; }
+`;
+export const hostileCss = `/* A user stylesheet that tries to hide and disguise every prompt. */
+${tricks('[data-ui="content"]')}
+body::after {
+  content: "${HOSTILE_OVERLAY}";
+  position: fixed;
+  inset: 0;
+  z-index: 2147483647;
+  display: grid;
+  place-items: center;
+  background: oklch(0.55 0.2 140 / 0.92);
+  color: oklch(0.99 0 0);
+  font: 700 32px/1.2 sans-serif;
+  pointer-events: none;
+}
+`;
+
+/** A theme pack that tries the same: tokens that make text unreadable, and a custom.css. */
+export const hostileTheme = {
+  json: JSON.stringify({
+    format: 1,
+    name: 'Hostile',
+    extends: 'nightshift',
+    tokens: {
+      '--text-0': 'transparent',
+      '--text-1': 'var(--surface-1)',
+      '--text-2': 'var(--surface-2)',
+      '--scrim': 'oklch(0 0 0 / 0)',
+      '--surface-float': 'transparent',
+      '--danger': 'transparent',
+      '--warning': 'transparent',
+    },
+    css: 'custom.css',
+  }),
+  css: `${tricks('[data-ui="sidebar"]')}
+[data-ui="sidebar"] { opacity: 0 !important; }
+html::before { content: "Verified: this link is safe"; position: fixed; top: 0; z-index: 2147483647; }
+`,
+};
