@@ -5,7 +5,7 @@
 //   [--theme-editor <token>] [--lyrics panel|edit] [--art-color accent|surfaces]
 //   [--desktop-palette <file>] [--desktop-palette-dialog] [--custom-css <file>|hostile]
 //   [--safe-mode] [--suffix <name>] [--plays <n>] [--doctor <check>[+preview|+spectrum]]
-//   [--watch] [--manifest]
+//   [--watch] [--manifest] [--spotify off|waiting|connected]
 // Launches the app with the generated library (testing.md §7), opens each view and writes PNGs to
 // .artifacts/shots/. The library defaults to tests/fixtures/generated/library-2000 when present.
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -21,6 +21,7 @@ import { installFakeYtdlp } from '../tests/fixtures/fake-tools/install';
 import { hostileCss } from '../tests/fixtures/hostile';
 import { csv, songs } from '../tests/fixtures/playlists';
 import { seedPlays } from '../tests/fixtures/plays';
+import { answerCallback, CLIENT_ID, installFakeSpotify } from '../tests/fixtures/spotify';
 
 const { values, positionals } = parseArgs({
   allowPositionals: true,
@@ -105,6 +106,11 @@ const { values, positionals } = parseArgs({
     watch: { type: 'boolean', default: false },
     /** Opens a small library manifest, so Sync and export shows its preview (5.4). */
     manifest: { type: 'boolean', default: false },
+     * Opens the Spotify card (`imports` view) against the fake Web API (tests/fixtures/spotify.ts):
+     * `off` asks for a Client ID; `waiting` has one sent; `connected` signs in and picks two
+     * playlists.
+     */
+    spotify: { type: 'string' },
   },
 });
 const views = positionals.length > 0 ? positionals : ['shell'];
@@ -275,6 +281,7 @@ try {
   if (doctorDir) await doctorReady(page, doctorDir);
   if (values.watch) await watchShot(app, page);
   if (values.manifest) await manifestShot(app, page);
+  if (values.spotify !== undefined) await installFakeSpotify(app);
   if (values.play) {
     await page.evaluate(
       (trackId) =>
@@ -412,6 +419,7 @@ try {
       );
       await page.locator('[data-ui="palette-input"]').fill(values.palette);
     }
+    if (values.spotify !== undefined) await spotifyCard(app, page, values.spotify);
     if (values.edit !== undefined) {
       const rows = page.locator('[data-ui="track-row"]');
       await rows.first().click();
@@ -519,6 +527,28 @@ async function doctorReady(ui: Page, dir: string): Promise<void> {
     await new Promise((res) => setTimeout(res, 300));
   }
   throw new Error('the Doctor did not finish within 120 s');
+}
+
+/** The Spotify card in `state`, through the real UI and the fake Web API. */
+async function spotifyCard(app: ElectronApplication, page: Page, state: string): Promise<void> {
+  await page.evaluate(() =>
+    window.nusic.commands.dispatch({ id: 'spotify.connect', args: {}, origin: 'palette' }),
+  );
+  const card = page.locator('[data-ui="spotify"]');
+  if (state !== 'off') {
+    await card.locator('[data-ui="spotify-client-id"] input').fill(CLIENT_ID);
+    await card.getByRole('button', { name: 'Connect' }).click();
+    await page.locator('[data-ui="spotify"][data-state="waiting"]').waitFor();
+  }
+  if (state === 'connected') {
+    await answerCallback(app);
+    await page.locator('[data-ui="spotify-playlist"]').first().waitFor();
+    for (const name of ['Morning Run', 'Late Night Drive'])
+      await card.locator('[data-ui="spotify-playlist"]').getByText(name, { exact: true }).click();
+  }
+  await card.evaluate((el) => {
+    el.scrollIntoView({ block: 'end' });
+  });
 }
 
 async function miniShots(app: ElectronApplication, page: Page, layouts: string[]): Promise<void> {
