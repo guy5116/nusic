@@ -2500,3 +2500,50 @@ A `REACHED_BY` entry is either a per-item palette entry (`palette: …`), or the
 **Context.** Rule 2 works milestones in order. 6.2 was assigned on a branch from the stack tip (Phases 0–1, 2.1–2.7, 3.1, 3.2, 4.1–4.3, 4.5, 4.6, 5.1, 5.2, 6.1) while 3.3–3.7, 4.4, 4.7–4.9 and 5.3–5.7 are open.
 **Decision.** Nothing in 6.2 depends on them. It uses 5.2's palette and 6.1's engine. The settings UI and profiles (6.6) don't exist yet, so the editor is reached from the app menu (**Theme editor…**), the palette and `theme.edit`.
 **Consequences.** For the maintainer: confirm the reordering, and sign off on the editor's look (`[manual]`).
+
+## ADR-400 — Cover palettes come from the tasks window, from the 64 px thumbnail
+
+**Context.** §6.3: "the tasks window extracts a palette (k-means in OKLab on a downsampled image)". Images are never decoded in main or the UI (security.md threat 4, ADR-057).
+**Decision.** Main reads the cover's `<hash>.64.webp` thumbnail (made in 1.2) and sends its bytes to the tasks window as `covers.swatches`. The page decodes it with `createImageBitmap`, draws it at most 64 px a side and runs k-means (k = 8, 10 rounds, seeded with the mean and then the pixel farthest from every center so far, so a small vivid patch gets its own cluster and the result is repeatable) in OKLab over its opaque pixels. It answers on `swatches.done` (tasks only) with at most 8 clusters as OKLCH plus their share of the image, every number bounded by zod in main. The request shares the tasks window's in-flight map, 30 s timeout and crash path with `art.square` (an answer counts only for the event it was asked on). Main keeps one promise per cover (256 at most); a cover with no thumbnail yet, or a window that didn't start, is asked again later, and a failure is remembered as no palette. The UI and mini player ask with `covers.palette { hash }`.
+**Consequences.** A palette costs one 64 px decode per album per session. Covers whose thumbnails are not made yet get the theme's accent until they are.
+
+## ADR-401 — The art layer never makes a theme less readable
+
+**Context.** §6.3 says to pick "the most vibrant color that passes contrast against the current surfaces, adjusting lightness when needed". The maintainer added: colors from album art must still meet AA, tested with fast-check over random palettes.
+**Decision.** `artLayer` (`src/shared/theme/art.ts`) works on the full token set (tokens.css merged with the theme's). Candidates are clusters with at least 4 % of the cover and OKLCH chroma 0.04 or more; the one that ends up most chromatic wins. Its lightness starts where it reads against surfaces 0–2 (`ensureContrast`) and walks away from them in 0.02 steps until `checkContrast` finds no failing pair the theme doesn't already have, at AAA for a theme that passes AAA (Oxide) and AA otherwise. The text on it is dark or light ink, whichever reads better, pushed to the same ratio. When a selected row's muted text would fail, `--selection` mixes in 12 % or 8 % of the accent, then keeps the theme's own. For **Accent and surfaces**, surfaces 0–3 take the largest colorful cluster's hue at chroma 0.035 (0.018 on light themes, where a tint shows more), each at the lightness that keeps its WCAG luminance, so opaque text on them keeps its ratio; a weaker tint is tried, then none. Whatever can't pass is left to the theme. fast-check runs 400 random palettes per strength over every built-in variant in CI (20,000 once, locally); the layer's values also pass `ThemeFileSchema` and stay in sRGB.
+**Consequences.** Some covers give a paler or darker accent than their color, and a grey cover gives none. The theme's recorded gaps (ADR-384) stay as they are, neither fixed nor made worse.
+
+## ADR-402 — Album-art color is kept per theme and is off by default
+
+**Context.** §6.3: "Per-theme strength: off, accent only, accent plus tinted surfaces." The spec is silent on the default.
+**Decision.** `appearance.artColor` (profile scope) maps a theme ID to `off`, `accent` or `surfaces`; a theme with no entry is off. It is set from the app menu (**Album-art color**, which shows the theme showing's strength), the palette or `view.setArtColor`, which sets it for the theme showing. Off is the safer reading: the built-in themes, their snapshots (ADR-387) and the maintainer's sign-off stay as designed until a user turns it on.
+**Consequences.** For the maintainer: confirm off by default, or name the themes it should be on for. The settings UI (6.6) will list it with the other appearance settings.
+
+## ADR-403 — Dynamic color is a second sheet; the editor previews without it
+
+**Context.** Album-art color and the desktop palette both change token values over the chosen theme, and the theme editor (ADR-393) previews a draft.
+**Decision.** The engine adopts a second constructable sheet after the theme's. Its one `:root` rule holds the desktop palette's layer, then the art layer made over it, set one property at a time through the CSSOM (ADR-382). Both are computed in the page from validated data (swatches, flattened colors, settings), memoized on their inputs. While the editor previews a draft neither layer shows, so the editor shows exactly the theme being edited and its contrast check matches the page. A desktop palette that maps a background brings its own scheme (dark when the background's OKLCH lightness is under 0.6), shown in `data-scheme` and `color-scheme`. While the next cover's palette is on its way, the last one stays, so tracks of different albums don't flash the theme's accent between them. The mini player runs the same engine and shows the same layers.
+**Consequences.** `data-scheme` now means the scheme showing, which can differ from the theme's variant while a desktop palette is synced (documented in THEMING.md).
+
+## ADR-404 — Desktop palette sync: one chosen file, watched, mapped by key
+
+**Context.** §6.3: watch a palette file (pywal, matugen, or any JSON/TOML through a mapping screen) and apply it live; "reading a user-chosen file is the only access involved". The `[local]` exit criterion asks for a change to apply in under a second. No TOML parser is in the approved stack.
+**Decision.**
+- **Choosing.** `theme.chooseDesktopPalette` opens main's file dialog (JSON and TOML). The path is a hidden `app` setting (`appearance.desktopPaletteFile`), so no renderer sees it; the UI gets the file's name, its colors and a problem code (`desktopPalette.changed`, `desktopPalette.get`). `theme.stopDesktopPalette` forgets it.
+- **Watching.** chokidar (already approved) watches the one file, waits 40 ms for a write to settle, and re-reads it; renames over it (how pywal and editors write) count. Measured in E2E: about 90 ms from write to restyle.
+- **Reading.** Files over 256 KB are refused. JSON, or TOML by extension through a small parser (tables, dotted and quoted keys, strings, inline tables, comments; arrays of tables are skipped; keys are set with `defineProperty`, so `__proto__` is just a key). Every string that parses as a color (hex or `oklch()`) becomes an entry keyed by its dotted path; at most 512, 8 levels deep. A file that can't be read or parsed keeps the last colors and reports `unreadable`, `format` or `size`, shown in the dialog and as a notice when chosen.
+- **Mapping.** `appearance.desktopPaletteMap` names the keys for background, text and accent; any may be unmapped. A new file whose keys the mapping doesn't fit gets a guess from the keys pywal, matugen v2 and v3, Alacritty and base16 use. The **Desktop palette…** dialog changes it.
+- **Applying.** The palette generator (6.1) is seeded with the mapped accent and anchored to the mapped background (surface-0's lightness, clamped to the scheme's range; its hue and some chroma) and text, so the result passes AA whatever the file holds (fast-check over all built-in variants).
+**Consequences.** The file's exact colors are a starting point: the generator adjusts them for contrast. Formats with other key names need the dialog once. The TOML parser is a subset; a palette that uses arrays of tables or multi-line strings for its colors isn't read.
+
+## ADR-405 — Art colors transition through registered custom properties
+
+**Context.** §6.3: "about 600 ms transition between tracks". Custom properties don't interpolate unless registered, and the maintainer asked that color transitions respect reduced motion.
+**Decision.** While album-art color is on for the theme showing, the layer sheet also holds `@property` rules registering `--accent`, `--accent-contrast`, `--selection` and `--surface-0` to `--surface-3` as `<color>`, and a `:root` transition on them over the new `--dur-art` token (600 ms, a theme token) with `--ease-out`. Values change in place, so the registered colors animate from the last track's. Reduced motion uses the existing global rule that cuts every transition to 0.01 ms. The rules are only there while art color is on: a registered token computes to a resolved color, which tokens that other tokens mix (`color-mix(…, var(--accent) …)`) don't need when nothing animates.
+**Consequences.** While art color is on, `getComputedStyle` reports those tokens as resolved colors rather than as written. Themes can slow or stop the transition with `--dur-art`.
+
+## ADR-406 — Milestone 6.3 was built ahead of order
+
+**Context.** Rule 2 works milestones in order. 6.3 was assigned on a branch from `bc1872b` while earlier milestones in Phases 3–5 are still open.
+**Decision.** Nothing in 6.3 depends on them: it uses 1.2's thumbnails, the tasks window, 6.1's engine and generator, and 6.2's preview. The settings UI (6.6) doesn't exist yet, so both features are reached from the app menu, the palette and their commands.
+**Consequences.** For the maintainer: confirm the reordering, and sign off on how album-art color and a synced palette look (`[manual]` with the themes).

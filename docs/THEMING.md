@@ -1,6 +1,6 @@
 # Theming
 
-_Started in milestone 0.4; tokens, theme files and the built-in themes are milestone 6.1, the theme editor and packs 6.2. Dynamic color (6.3) and custom CSS (6.4) add to it._
+_Started in milestone 0.4; tokens, theme files and the built-in themes are milestone 6.1, the theme editor and packs 6.2, dynamic color 6.3. Custom CSS (6.4) adds to it._
 
 This document is the public reference for theme authors. Treat everything listed here as a public API: renames need a changelog entry.
 
@@ -42,6 +42,7 @@ Defaults are the "Nightshift" theme in `src/renderer/theme/tokens.css`. A theme 
 | `--line-height` | Body text | `1.45` | yes |
 | `--numerals` | `font-variant-numeric` for times and counts | `tabular-nums` | yes |
 | `--dur-fast`, `--dur-med`, `--ease-out` | Motion | `120ms`, `220ms`, `cubic-bezier(0.2, 0.8, 0.2, 1)` | yes |
+| `--dur-art` | Album-art color moving to the next track's (dynamic color, below) | `600ms` | yes |
 
 ## Selectors
 
@@ -151,10 +152,13 @@ Structural elements carry `data-ui="<name>"` and, where useful, `data-state="<st
 | `theme-contrast` | The contrast check's summary | `pass`, `fail` |
 | `theme-inspected` | The tokens of the element the inspector picked | |
 | `theme-inspect-box` | The box that follows the pointer while inspecting | |
+| `desktop-palette` | The desktop palette dialog | |
+| `desktop-palette-file` | The line naming the synced file | `off`, `synced`, `problem` (the last read failed; its last colors stay) |
+| `desktop-palette-role` | One role's row; `data-role` is `background`, `text` or `accent` | |
 
 React Aria state attributes (`data-hovered`, `data-pressed`, `data-selected`, `data-focus-visible`, `data-disabled`) are present on controls and may be used too.
 
-The document element (`<html>`) carries `data-theme`, the showing theme's ID, and `data-scheme`, `light` or `dark`.
+The document element (`<html>`) carries `data-theme`, the showing theme's ID, and `data-scheme`, `light` or `dark`: the variant showing, or the synced desktop palette's when it maps a background (below).
 
 ## Theme files
 
@@ -198,6 +202,13 @@ User themes are saved in `themes/<id>/` in the app's data folder, one folder eac
 **Theme editor…** in the app menu (or `theme.edit`) opens it beside the app, on the theme showing; the whole app shows the draft while it is open. A built-in theme is saved as a new theme that extends it; a user theme is saved over. Every value goes through `ThemeFileSchema` before the page sees it; one it refuses stays in its field, marked, and changes nothing. Colors have lightness, chroma, hue and opacity sliders, and **Generate**, **Harmonize** and **Randomize** run the palette generator. The contrast check runs after every change. **Inspect** names the tokens that style the next element clicked (or the focused one, with Enter). Undo and redo are `theme.undo` and `theme.redo`: Ctrl+Z and Ctrl+Shift+Z while focus is in the editor (outside its text fields), or the buttons at its top.
 
 Built-in themes: **Nightshift** (the default; it sets no tokens, so it is exactly `tokens.css`), **Paper** (light), **Terminal**, **Vapor**, **Oxide** (high contrast, AAA) and **Follow System** (Paper when the system is light, Nightshift when dark). Pick one, built-in or your own, from the app menu (**Theme**), the palette, the `view.setTheme` command or the `appearance.theme` setting; the window restyles without reloading.
+
+### Dynamic color
+
+Two layers can go over the theme's tokens, in a stylesheet after the theme's. Neither shows while the theme editor previews a draft.
+
+- **Album-art color** (app menu, **Album-art color**; `view.setArtColor`; setting `appearance.artColor`, kept per theme, off by default). **Accent** takes the most vibrant color of the playing album's cover as `--accent` (and so every token the theme derives from it), picks dark or light `--accent-contrast` for it, and moves its lightness until every pair under Contrast passes (AAA for a theme that passes AAA); `--selection` mixes in less of it if a selected row's muted text would fail. **Accent and surfaces** also tints `--surface-0` to `--surface-3` with the cover's main hue, at the same luminance. A grey cover, or none, keeps the theme's accent. The colors move to the next track's over `--dur-art`, at once with reduced motion. The tasks window reads the cover's 64 px thumbnail (k-means in OKLab); main and the page never decode it.
+- **Desktop palette** (app menu, **Desktop palette…**; `theme.chooseDesktopPalette`, `theme.stopDesktopPalette`). A JSON or TOML file your desktop writes, such as pywal's `colors.json`, matugen's JSON or an Alacritty theme, is watched and applied within a second of each change. Its colors are listed by dotted key (`special.background`); the dialog maps three of them to the background, the text and the accent (setting `appearance.desktopPaletteMap`, guessed for the common formats). The palette generator builds the theme's colors from them, anchored to the file's background and text, so contrast holds whatever the file says; the background's lightness picks the scheme. A file over 256 KB, or one that can't be read or parsed, keeps the last colors and says why. Only strings that are colors (hex or `oklch()`) are read; nothing else in the file is used.
 
 ### Contrast
 
