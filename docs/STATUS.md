@@ -23,23 +23,25 @@ _Last updated: 2026-12-16_
 - **Phase 4:** 4.1 (gapless and crossfade, ADR-220–228) and 4.2 (analysis and normalization, ADR-230–238) are built, ahead of order.
 - **Phase 5:** 5.2 (palette and keybindings) is built (ADR-320–329), ahead of order.
 - **Phase 6:** 6.1 (theme engine) is done, and on main (ADR-380–388), ahead of order (ADR-388).
-- **Parallel tracks:** the maintainer allowed anything that speeds things up. 7.1, 3.6, 5.7 and 6.6 are being built; each merges only on green CI.
+- **Parallel tracks:** the maintainer allowed anything that speeds things up. 3.6, 5.7 and 6.6 are being built; each merges only on green CI.
 
 ## Decisions for the maintainer
 
 The spec assumes the default in each row until told otherwise. Items marked **blocking** must be answered before the milestone named.
 
-| # | Decision | Default assumed | Blocking |
-|---|---|---|---|
-| 1 | `APP_ID` owner (`io.github.<owner>.nusic`) and repository URL (used in the User-Agent) | `guy5116`, taken from the git remote (`src/shared/constants.ts`). Please confirm | **0.5 packaging** |
-| 2 | Scope: personal and non-commercial, possibly open-sourced later | Yes | — |
-| 3 | Repository license | None yet; add before publishing | Before any public release |
-| 4 | Default download format | MP3 V0 (Original available) | — |
-| 5 | SponsorBlock trimming | Asked in onboarding, off until answered | — |
-| 6 | Windows code signing | None (SmartScreen will warn) | Before distributing installers |
-| 7 | Final tagline wording | "The new way to listen to music" | — |
-| 8 | Who labels the matcher golden set (150+ items) | The maintainer, in milestone 3.2 | **3.2 gate** |
-| 9 | Last.fm scrobbling with user-supplied key, or ListenBrainz only | Both offered | — |
+| #   | Decision                                                                                                          | Default assumed                                                                  | Blocking                       |
+| --- | ----------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- | ------------------------------ |
+| 1   | `APP_ID` owner (`io.github.<owner>.nusic`) and repository URL (used in the User-Agent)                            | `guy5116`, taken from the git remote (`src/shared/constants.ts`). Please confirm | **0.5 packaging**              |
+| 2   | Scope: personal and non-commercial, possibly open-sourced later                                                   | Yes                                                                              | —                              |
+| 3   | Repository license                                                                                                | None yet; add before publishing                                                  | Before any public release      |
+| 4   | Default download format                                                                                           | MP3 V0 (Original available)                                                      | —                              |
+| 5   | SponsorBlock trimming                                                                                             | Asked in onboarding, off until answered                                          | —                              |
+| 6   | Windows code signing                                                                                              | None (SmartScreen will warn)                                                     | Before distributing installers |
+| 7   | Final tagline wording                                                                                             | "The new way to listen to music"                                                 | —                              |
+| 8   | Who labels the matcher golden set (150+ items)                                                                    | The maintainer, in milestone 3.2                                                 | **3.2 gate**                   |
+| 9   | Last.fm scrobbling with user-supplied key, or ListenBrainz only                                                   | Both offered                                                                     | —                              |
+| 10  | Should F11 also make the window full screen, besides opening Stage view (ADR-440)?                                | No: Stage fills the window; the window manager's own full screen still works     | —                              |
+| 11  | App updates: add `electron-updater` (not in the approved stack) so Nusic can install updates from GitHub Releases | Not added. 5.7 checks for a new version and links to the release page            | **5.7 auto-install**           |
 
 ## Done this session
 
@@ -60,7 +62,7 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
 - Verified this session: unpackaged E2E 13 pass / 1 skip; packaged e2e flavor 14 pass; `fuses:check` on both flavors; `npm run smoke` on the release flavor; AppImage, pacman and deb build. Security checklist (§9) walked: new channels `diagnostics.get` and `about.licenses` go through the router's zod and origin checks and have E2E coverage; no new hosts, no child processes, no writes outside `userData`.
 - CI: Ubuntu was green on 0.3 (check, E2E, packaging, fuses, smoke). Windows failed one Linux-only unit test, now limited to Linux.
 
-- **Phase 0 review** (fresh-eyes reviewer over 0.1–0.5, verdict *pass with findings*). Fixed:
+- **Phase 0 review** (fresh-eyes reviewer over 0.1–0.5, verdict _pass with findings_). Fixed:
   - the logger leaked Basic credentials, cookie headers and headers logged as objects;
   - the tasks window now exists (on demand, torn down after 60 s idle);
   - a failed window load no longer quits the app;
@@ -72,11 +74,12 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
   - CSP scheme names come from constants.
 
   Deferred: font-size tokens; gating the engine debug hook and `#/gallery` to non-release builds; `{{app}}` interpolation in `en.json`.
+
 - **0.6 spikes merged so far.** Each ADR replaced its placeholder in DECISIONS.md and applied its spec changes; harnesses are in `spikes/<id>/`.
   - S1 → ADR-007: OS media controls through Chromium's MediaSession.
   - S2 → ADR-008: gapless starts on the element, then hands off to decoded buffers.
   - S4 → ADR-012: plain YouTube search; Nusic manages the unpacked yt-dlp builds.
-  - S5 → ADR-009: atomic tag writes in a utility process; taglib-wasm is *proposed*, pending your approval of the dependency.
+  - S5 → ADR-009: atomic tag writes in a utility process; taglib-wasm is _proposed_, pending your approval of the dependency.
   - S7 → ADR-011: the engine passes only the `speaker-selection` check, the UI only `local-fonts`, and `media` is never allowed. Applied in `guards.ts`, with an E2E test that no microphone labels are visible and `getUserMedia` fails.
   - OS media controls now dispatch only transport commands.
 - **CI on Windows:**
@@ -267,6 +270,14 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
   - **Fixed on the way:** type-to-find swallowed a Space pressed within 800 ms of a letter; it now ends at any other key or a click.
   - **Verified:** check passes (792 tests after the rebase), and the full E2E passes (82, 3 skipped), including the `[local]` keyboard walkthrough in `tests/e2e/keys.spec.ts`.
   - **Not verified:** Windows key handling (Meta counted as Ctrl, AltGr).
+- **7.1, Stage view** (ADR-440–448), ahead of order (ADR-447).
+  - **Stage:** F11, the palette or a double-click on the bar's art covers the window with the playing song: large art over its blurred, drifting cover (an accent glow without one), synced lyrics beside it (word by word with enhanced LRC), the bar's transport and an Up Next peek. Escape, F11 or the close button leaves. Controls and pointer hide after `stage.idleSeconds` (default 3).
+  - **Access:** the rest of the app is inert while Stage is open; Stage has its own announcer, keyboard access to lyric lines, and focus goes back where it was. Reduced motion stops the drift.
+  - **Word times (ADR-442):** kept as optional `words` on each stored lyric line; no migration.
+  - **No default menu (ADR-448):** Electron's default menu bound F11 to full screen (so F11 did both), Ctrl+R to reload, Ctrl+Shift+I to developer tools and Ctrl+plus/minus to zoom, all outside the keymap; the system title bar also showed it. Gone on Windows and Linux; macOS keeps only its app and Edit menus.
+  - **Analysis lets go of files (ADR-449):** found through a Windows CI failure. Loudness analysis's ffmpeg held a just-changed MP3 open, and Windows can't replace a file held like that, so Undo right after a Doctor fix failed. Tag writes, the Doctor's splice and the trash now pause analysis first.
+  - **Verified:** 1,466 unit tests after the rebase; E2E for Stage, layout, lyrics, keys, browse, custom CSS, themes, security, Doctor, integrations, tags and removal (58). Stage screenshot with synced lyrics read after the rebase. The phase reviewer's one blocker (fast skips cut the backdrop) and nine other findings were fixed; its re-check passed.
+  - **Not verified:** Windows, a 60 Hz display, the system title bar. Lyrics drawn word every 20 ms fell to 60 Hz in one of two runs at 1440×900 on a loaded machine; 7.2 re-measures with real lyrics and a visualizer.
 - **6.5, layout, behavior and window chrome** (ADR-420–427).
   - **Sidebar:** reorder (by keyboard and menu, not drag), hide, collapse to icons, pin playlists (up to 20).
   - **Panels:** Up Next and the lyrics at the right, bottom or floating; resizable by mouse or keyboard; remembered per view. There is no "info" panel yet (nothing owns it).
@@ -498,7 +509,7 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
 
 ## In progress (exact next step)
 
-- On main (76884bd, green on Ubuntu and Windows): Phases 0–1, 2.1–2.7, 3.1–3.3, 4.1–4.7, 5.1–5.3 and 6.1–6.3. Merge `m4.9-stats` → `m4.8-doctor` → `m6.4-custom-css` → `m5.4-folders` → `m3.4-spotify` → `m5.6-integrations` → `m3.5-sources` → `m6.5-layout` → `m4.9-removal`: Windows CI failed on the middle tips for test-only reasons fixed at `m3.4-spotify`, so main fast-forwards straight to the top tip once it is green.
+- On main (76884bd, green on Ubuntu and Windows): Phases 0–1, 2.1–2.7, 3.1–3.3, 4.1–4.7, 5.1–5.3 and 6.1–6.3. Merge `m4.9-stats` → `m4.8-doctor` → `m6.4-custom-css` → `m5.4-folders` → `m3.4-spotify` → `m5.6-integrations` → `m3.5-sources` → `m6.5-layout` → `m4.9-removal` → `m7.1-stage`: Windows CI failed on the middle tips for test-only reasons (Windows races in the crash relaunch, now-playing and Doctor undo tests, fixed at `m7.1-stage`), so main fast-forwards straight to the top tip once it is green.
 
 ## Next up
 
@@ -507,24 +518,25 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
 
 ## Awaiting maintainer (`[manual]` checks)
 
-| Milestone | Check | How to verify |
-|---|---|---|
-| 0.1–0.5 | **gate** Packaged release builds launch on your Linux (Wayland) and Windows machines | `npm run package`, then run the AppImage / NSIS installer |
-| 0.5 | Confirm the `APP_ID` owner (decision #1) | Edit `APP_OWNER` in `src/shared/constants.ts` if `guy5116` is wrong |
-| 0.6 | Windows media overlay (SMTC) shows title, artist and art (S1) | Procedure in `spikes/s1/README.md` |
-| 0.6 | A physical media-key press on Hyprland controls playback (ADR-007) | Press play/pause and next on the keyboard |
-| 0.6 | On Windows, the permission spike shows labeled outputs, working `setSinkId` and no microphone access (ADR-011) | `node_modules/.bin/electron spikes/s7/main.cjs`, see `spikes/s7/README.md` |
-| 2.1 | The first-run consent and install flow reads clearly | Open Download tools, read each card, install yt-dlp |
-| 3.1 | Import your own Spotify account data export once, to confirm its field names (ADR-153) | Request it from Spotify's privacy page, unzip it, then choose `Playlist1.json` in Import playlists |
-| 4.1 | By ear: no gap on a real gapless album (a live album or a DJ mix), and crossfades sound even | Play one with `playback.gapless`, then set a crossfade |
-| 4.2 | Normalization by ear: a quiet and a loud track play at about the same level, with no clipping, in track and album mode | Play two tracks of different loudness; switch the normalization setting |
-| 2.6 | `[local]` Are the five live queries' results sensible? (listed under 2.6 above) | Search them in Find music |
-| 6.1 | The look of the built-in themes (Paper, Terminal, Vapor, Oxide, Follow System) | Pick each from the app menu's Theme submenu |
-| 2.4 | Tags written on Windows, in the packaged build: download one song, then check its tags and cover in another player (ADR-127, ADR-129) | Download from Import; open the file in Explorer's properties or another player |
-| 2.2 | A real YouTube download: a pasted link becomes a tagged, playable MP3 (ADR-108). Not run here: CI and `test:net` use a CC0 Internet Archive track and a metadata-only YouTube resolve | Paste a link you may download; play the result |
-| 2.1 | `[local]` on Windows: the unpacked yt-dlp starts; record `--version` time; its tree stays unchanged after a run (ADR-098) | Install from Download tools, then Verify in Diagnostics |
-| 1.3 | Screen-reader pass over the Songs view with Orca (Linux) and NVDA (Windows) (ADR-010) | Arrow through rows, sort a column, select with Shift |
-| 1.1 | Unplugging and reconnecting a library drive marks tracks missing, then restores them | Add a folder on a USB drive, unplug it, plug it back |
+| Milestone | Check                                                                                                                                                                                 | How to verify                                                                                      |
+| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| 0.1–0.5   | **gate** Packaged release builds launch on your Linux (Wayland) and Windows machines                                                                                                  | `npm run package`, then run the AppImage / NSIS installer                                          |
+| 0.5       | Confirm the `APP_ID` owner (decision #1)                                                                                                                                              | Edit `APP_OWNER` in `src/shared/constants.ts` if `guy5116` is wrong                                |
+| 0.6       | Windows media overlay (SMTC) shows title, artist and art (S1)                                                                                                                         | Procedure in `spikes/s1/README.md`                                                                 |
+| 0.6       | A physical media-key press on Hyprland controls playback (ADR-007)                                                                                                                    | Press play/pause and next on the keyboard                                                          |
+| 0.6       | On Windows, the permission spike shows labeled outputs, working `setSinkId` and no microphone access (ADR-011)                                                                        | `node_modules/.bin/electron spikes/s7/main.cjs`, see `spikes/s7/README.md`                         |
+| 2.1       | The first-run consent and install flow reads clearly                                                                                                                                  | Open Download tools, read each card, install yt-dlp                                                |
+| 3.1       | Import your own Spotify account data export once, to confirm its field names (ADR-153)                                                                                                | Request it from Spotify's privacy page, unzip it, then choose `Playlist1.json` in Import playlists |
+| 4.1       | By ear: no gap on a real gapless album (a live album or a DJ mix), and crossfades sound even                                                                                          | Play one with `playback.gapless`, then set a crossfade                                             |
+| 4.2       | Normalization by ear: a quiet and a loud track play at about the same level, with no clipping, in track and album mode                                                                | Play two tracks of different loudness; switch the normalization setting                            |
+| 2.6       | `[local]` Are the five live queries' results sensible? (listed under 2.6 above)                                                                                                       | Search them in Find music                                                                          |
+| 7.1       | Stage view in dark and light themes, with and without a cover, with lyrics, idle, and with reduced motion                                                                             | Play a song, press F11                                                                             |
+| 6.1       | The look of the built-in themes (Paper, Terminal, Vapor, Oxide, Follow System)                                                                                                        | Pick each from the app menu's Theme submenu                                                        |
+| 2.4       | Tags written on Windows, in the packaged build: download one song, then check its tags and cover in another player (ADR-127, ADR-129)                                                 | Download from Import; open the file in Explorer's properties or another player                     |
+| 2.2       | A real YouTube download: a pasted link becomes a tagged, playable MP3 (ADR-108). Not run here: CI and `test:net` use a CC0 Internet Archive track and a metadata-only YouTube resolve | Paste a link you may download; play the result                                                     |
+| 2.1       | `[local]` on Windows: the unpacked yt-dlp starts; record `--version` time; its tree stays unchanged after a run (ADR-098)                                                             | Install from Download tools, then Verify in Diagnostics                                            |
+| 1.3       | Screen-reader pass over the Songs view with Orca (Linux) and NVDA (Windows) (ADR-010)                                                                                                 | Arrow through rows, sort a column, select with Shift                                               |
+| 1.1       | Unplugging and reconnecting a library drive marks tracks missing, then restores them                                                                                                  | Add a folder on a USB drive, unplug it, plug it back                                               |
 
 ## Blockers and questions
 
