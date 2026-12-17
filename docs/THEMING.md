@@ -1,6 +1,6 @@
 # Theming
 
-_Started in milestone 0.4; tokens, theme files and the built-in themes are milestone 6.1. The editor (6.2), dynamic color (6.3) and custom CSS (6.4) add to it._
+_Started in milestone 0.4; tokens, theme files and the built-in themes are milestone 6.1, the theme editor and packs 6.2. Dynamic color (6.3) and custom CSS (6.4) add to it._
 
 This document is the public reference for theme authors. Treat everything listed here as a public API: renames need a changelog entry.
 
@@ -133,6 +133,11 @@ Structural elements carry `data-ui="<name>"` and, where useful, `data-state="<st
 | `eq-bands` / `eq-band` | The graphic EQ and one of its ten bands | |
 | `eq-filter` | One filter of a parametric EQ | |
 | `eq-import-file` | The hidden file input behind "Import an AutoEQ preset…" | |
+| `theme-editor` | The theme editor, in the right-panel slot | `changed` (unsaved edits), `saved` |
+| `theme-token` | One token in it; `data-token` is the token's name | `idle`, `changed` (the theme sets it), `warning` (in a pair that is hard to read) |
+| `theme-contrast` | The contrast check's summary | `pass`, `fail` |
+| `theme-inspected` | The tokens of the element the inspector picked | |
+| `theme-inspect-box` | The box that follows the pointer while inspecting | |
 
 React Aria state attributes (`data-hovered`, `data-pressed`, `data-selected`, `data-focus-visible`, `data-disabled`) are present on controls and may be used too.
 
@@ -160,9 +165,26 @@ A theme is JSON, validated against `ThemeFileSchema` in `src/shared/theme/theme.
 - **Variants.** `dark` and `light`, at least one in the theme or its parent. A theme with both follows the system's light or dark setting, or the time-of-day switch (setting `appearance.timeOfDay`). One with only one always shows it.
 - **`extends`** names a theme to start from, at the top level or per variant (a variant's wins). Its tokens come first, then this file's. A theme that names no variants takes its parent's.
 - **Values.** Colors are `oklch(L C H)` or `oklch(L C H / A)`, `transparent`, `var(--token)` or `color-mix(in oklch, …)`; hex, `rgb()` and color names are refused. Other values may use `var()`, `calc()`, `clamp()`, `min()`, `max()`, `oklch()`, `color-mix()`, `cubic-bezier()`, `steps()` and `blur()`, and quoted font names. Nothing else: no `url()`, escapes, `;`, braces, `!important` or `@`. A value is at most 400 characters; a theme sets at most 200 tokens.
-- **`assets`** (a background image, a grain texture) and **`css`** belong to theme packs (`.nusictheme`, security.md §7). They are part of the format now; packs arrive with the theme editor (6.2) and custom CSS with 6.4.
+- **`assets`** (a background image, a grain texture) and **`css`** belong to theme packs (below). The background covers the base layer, behind the raised panels; the grain replaces the built-in noise. `custom.css` is kept with the theme and loads from 6.4.
 
-Built-in themes: **Nightshift** (the default; it sets no tokens, so it is exactly `tokens.css`), **Paper** (light), **Terminal**, **Vapor**, **Oxide** (high contrast, AAA) and **Follow System** (Paper when the system is light, Nightshift when dark). Pick one from the app menu (**Theme**), the `view.setTheme` command or the `appearance.theme` setting; the window restyles without reloading.
+### Theme packs
+
+A `.nusictheme` file is a zip of `theme.json`, an optional `custom.css` and the images `assets` names, all at the top level (no folders). Import one from the editor's menu, the palette (**Import theme…**) or `theme.import`; export any theme with **Export theme…** (a built-in one exports as its `theme.json`). An import is refused, with a notice saying why, when the pack:
+
+- is over 20 MB, holds over 200 files, or over 60 MB unpacked;
+- has a path that is absolute or uses `..`, a link or a special file;
+- holds a folder or any file but `theme.json`, `custom.css` and `png`, `jpg`, `webp` or `svg` images named like `bg.png` (lower case);
+- has a `theme.json` that `ThemeFileSchema` refuses, or that names a file the pack lacks;
+- has script: `<script>`, event handlers, `javascript:`, `<foreignObject>` or entities in an SVG, `@import` or `javascript:` in the CSS;
+- has an image that is unreadable or over 8192 pixels a side.
+
+User themes are saved in `themes/<id>/` in the app's data folder, one folder each.
+
+### The theme editor
+
+**Theme editor…** in the app menu (or `theme.edit`) opens it beside the app, on the theme showing; the whole app shows the draft while it is open. A built-in theme is saved as a new theme that extends it; a user theme is saved over. Every value goes through `ThemeFileSchema` before the page sees it; one it refuses stays in its field, marked, and changes nothing. Colors have lightness, chroma, hue and opacity sliders, and **Generate**, **Harmonize** and **Randomize** run the palette generator. The contrast check runs after every change. **Inspect** names the tokens that style the next element clicked (or the focused one, with Enter). Undo and redo are `theme.undo` and `theme.redo`.
+
+Built-in themes: **Nightshift** (the default; it sets no tokens, so it is exactly `tokens.css`), **Paper** (light), **Terminal**, **Vapor**, **Oxide** (high contrast, AAA) and **Follow System** (Paper when the system is light, Nightshift when dark). Pick one, built-in or your own, from the app menu (**Theme**), the palette, the `view.setTheme` command or the `appearance.theme` setting; the window restyles without reloading.
 
 ### Contrast
 
@@ -170,4 +192,4 @@ Built-in themes: **Nightshift** (the default; it sets no tokens, so it is exactl
 
 ## What themes cannot do
 
-Run code, load remote resources, or restyle security prompts. A theme sets token values only, through the CSSOM, in a stylesheet of its own; it has no selectors, so it cannot reach an element, and every security prompt is a native dialog (security.md §7).
+Run code, load remote resources, or restyle security prompts. A theme sets token values only, through the CSSOM, in a stylesheet of its own; it has no selectors, so it cannot reach an element, and every security prompt is a native dialog (security.md §7). A pack's images are drawn only as CSS images, through URLs the app builds (`--theme-background` and `--theme-grain`, which themes cannot set).

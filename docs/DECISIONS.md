@@ -2238,3 +2238,77 @@ A `REACHED_BY` entry is either a per-item palette entry (`palette: …`), or the
 **Context.** CLAUDE.md rule 2 says milestones are worked in order and features may not be pulled forward. Milestone 6.1 was built on `m2.4-postprocess`, while 2.5 through 5.7 are still open.
 **Decision.** The coordinating session assigned 6.1 out of order, branched from `m2.4-postprocess`. Nothing in 6.1 depends on 2.5–5.7. The parts that would (theme packs, the settings UI, profiles, the palette) stay in their own milestones (ADR-386). Until 5.2 and 6.6 exist, the app menu's Theme submenu is the way to pick a theme.
 **Consequences.** For the maintainer: confirm the reordering. Later milestones that restyle UI must use the 6.1 tokens (Stylelint already bans raw colors). They also need to extend `CONTRAST_PAIRS` when they draw text on a new background.
+
+## ADR-390 — User themes: a folder each under userData/themes
+
+**Context.** phase-6 §6.2 has the editor save themes and import and export `.nusictheme` packs. 6.1 left a hook for user themes in the map `schemesOf` and `resolveTokens` take (ADR-386).
+**Decision.**
+- **Storage:** `userData/themes/<id>/theme.json`, plus the files a pack brought. The ID is the name made ASCII and lower-case with `-` between words (`Café Noir` → `cafe-noir`). A built-in theme's ID, one in use, or a Windows device name gets `-2`, `-3`, …. The ID never changes; renaming changes only `name`.
+- **Loading:** main reads every folder at startup and checks each `theme.json` with `ThemeFileSchema`; a folder that fails is skipped and logged. Leftovers of an import cut short (`.import-*`) are removed.
+- **Windows:** `themes.list` (UI and mini player) and the `themes.changed` event carry every user theme. The renderer checks them again with zod and puts them after the built-in ones. React's first render waits for them, as for the settings (ADR-385), so a saved user theme paints first.
+- **Saving:** a theme opened from a built-in one is saved as a new theme that `extends` it; a user theme is saved over in place. There is no "save as copy": exporting and importing a theme makes one, assets included. A saved theme may name only asset files its folder already has, so a command can't point a theme at a file it doesn't hold.
+- **Deleting** asks in a native dialog (security.md §7). The folder is removed, and the default theme shows if it was the one showing.
+**Consequences.** Themes made in the editor extend built-in ones, so an exported theme looks the same everywhere. A pack that extends a user theme's ID resolves against whatever theme has that ID on the importing machine, or shows Nightshift.
+
+## ADR-391 — `.nusictheme` packs: checked in main, flat, nothing executable
+
+**Context.** security.md §7 sets the pack limits (20 MB, 60 MB expanded, 200 entries, images up to 8192 px a side) and the refusals (absolute paths, `..`, symlinks, file types outside `json css png jpg webp svg`). The phase exit criterion adds invalid schemas and "any JavaScript". Rule 8 rules out a zip library.
+**Decision.**
+- **Reader:** the tool manager's zip reader (ADR-091) already refuses unsafe paths, symlinks, special files, encryption, zip64 and declared sizes over a limit, and stops a body that inflates past its declared size. It gains `listZip`, so names are checked before anything is written, and `writeZip` for export. Both stay in `src/main/tools/zip.ts`.
+- **A pack is flat.** Every entry must be `theme.json`, `custom.css`, or an image named the way `ThemeFileSchema` names assets (`[a-z0-9][a-z0-9_-]*.(png|jpg|webp|svg)`). A folder, or any other name or type (`.js`, `.html`, a second JSON file, `.PNG`), refuses the pack.
+- **Checks after extracting into a staging folder:**
+  - `theme.json` parses with `ThemeFileSchema`, and every file it names is there;
+  - every PNG, JPEG and WebP has a readable header, with both sides at most 8192 px;
+  - every SVG is `<svg>` text with no `<script>`, `<foreignObject>`, `<iframe>`, `<embed>`, `<object>`, `on…=` handlers, `javascript:`, DOCTYPE or entities;
+  - `custom.css` has no `@import`, `javascript:`, `expression(`, `-moz-binding` or `behavior:`.
+
+  Files the theme doesn't name are dropped.
+- **Image headers are read in main.** `imageSize` moved from the tasks window to `src/shared/`. It reads fixed header fields with bounds checks and decodes no pixels, the same kind of work as the zip reader main already runs on hostile archives. security.md threat 4 is about decoding, which stays in the tasks window. SVG has no pixel size to check; Chromium rasterizes it at the size drawn.
+- **Reasons** map to `error.themePack.<reason>` (`size`, `archive`, `path`, `link`, `type`, `theme`, `script`, `image`), shown as a notice.
+- **Export** writes the theme's own files. A built-in theme exports as its `theme.json`, a starting point for a pack.
+**Consequences.** Each limit and refusal has a hostile fixture in `src/main/themes/pack.test.ts`, and the E2E suite imports a real pack and a hostile one. A pack zipped from a folder (`mytheme/theme.json`) is refused: its files must sit at the top. `custom.css` is kept for 6.4, which loads it as a constructable stylesheet.
+
+## ADR-392 — Theme commands
+
+**Context.** CLAUDE.md: every user action is a command. `view.setTheme` checked its ID against the built-in themes in shared code, which can't know the user's.
+**Decision.**
+- `theme.edit`, `theme.undo` and `theme.redo` run in the UI. They have no default keys: Ctrl+Z is `edit.undo` (keybindings.md), and the editor has buttons.
+- `theme.save` (`{ id: ThemeId | null, file: ThemeFile }`) runs in main. The dispatcher checks the file with `ThemeFileSchema` again; main saves it and shows it. The palette doesn't offer it (`REACHED_BY`: `theme.edit`).
+- `theme.import`, `theme.export` and `theme.delete` run in main through native open, save and confirm dialogs. Export and delete act on the theme showing unless given an ID. Import shows the new theme, with a notice.
+- `view.setTheme` takes any ID `ThemeIdSchema` allows; main refuses one that names no theme.
+**Consequences.** Only the palette, key bindings, menus and the tray may run theme commands (architecture.md §5); deep links, the CLI and the LAN remote can't.
+
+## ADR-393 — The theme editor: a draft, previewed, checked on every change
+
+**Context.** §6.2 asks for a live preview of the whole app while editing, a contrast checker that flags as you edit, and undo history. security.md §7: themes are data, and no CSS from the user may reach the page unchecked.
+**Decision.**
+- **Where:** a panel in the right-panel slot, 96 px wider than Up Next, so every view stays usable beside it. Opening one of the two closes the other.
+- **Preview:** while the editor is open the engine shows the draft instead of the chosen theme (`setPreview`; the draft sits in the theme map under `#draft`, which no ID can be). `data-theme` keeps the chosen theme's ID. Closing keeps the draft for the next opening on the same theme.
+- **Checking:** every change makes a candidate theme file and runs `ThemeFileSchema` on it; only one that passes becomes the draft. A refused value stays in its field with the reason, and the page keeps the last good value. The engine still applies values one at a time through the CSSOM (ADR-382). Swatches draw `var(--token)`, never the typed text.
+- **Variants:** edits go into the variant showing. Opening a theme gives the draft an own, empty entry for each variant it shows, so an edit to the dark variant of a two-variant theme leaves the light one alone. A theme with both has a Dark/Light switch, which also previews that variant.
+- **Values:** each token has a text field, its name in mono (the public API). Colors also get lightness, chroma, hue and opacity sliders over whatever the value resolves to, written back as `oklch()`. Generate (from the draft's accent, panel hue and focus ring), Harmonize and Randomize drive the 6.1 generator for the variant's colors.
+- **Contrast:** `checkContrast` (ADR-384) runs after every change over tokens.css's values merged with the draft's. The failing pairs are listed with their ratios, and their tokens' rows are marked.
+- **Undo:** up to 200 steps; edits of one field within a second are one step (a slider's drag, typing). Revert returns to the theme as opened, as one more undoable step.
+- **When the theme showing changes** (another one picked, a new theme saved, this one deleted), the editor starts over on it, and unsaved changes are dropped with a notice. Saving marks the draft saved before main answers: main's `settings.changed` and the command's reply don't arrive in a fixed order (seen in E2E), and the change must not find unsaved edits to drop.
+**Consequences.** Layout tokens stay out of the editor (ADR-382). Assets and `custom.css` can't be added in the editor; they come with packs.
+
+## ADR-394 — The token inspector reads the page's own stylesheets
+
+**Context.** §6.2: "click any element to see which tokens style it". Outside DevTools, Chromium has no API that lists the rules matching an element.
+**Decision.**
+- While Inspect is on, presses outside the editor are swallowed in the capture phase. The next click, or Enter or Space on the focused element, picks an element; a dashed box follows the pointer. Escape stops.
+- The tokens are those named by `var()` in every rule that matches the element, in the document's and the adopted stylesheets (`Element.matches`, media queries honored, shorthands read from `cssText`). Inherited properties (color, fonts, letter spacing, line height, scrollbar color) of rules matching its ancestors add theirs, nearest ancestor first.
+- Each token is a chip; pressing one opens its row's sliders.
+**Consequences.** It is an approximation: specificity between rules of one element is ignored, pseudo-elements and inline styles are skipped, and a token named only by another token (`--warning: var(--accent)`) shows under its own name.
+
+## ADR-395 — Pack images are applied; custom.css waits for 6.4
+
+**Context.** The theme file has had `assets.background` and `assets.grain` since 6.1, to be served "as images under a theme route" (ADR-386).
+**Decision.** `nusic-media://theme/<id>/background` and `…/grain` serve the user theme's named file, through the media handler's realpath containment check. The engine builds `--theme-background` and `--theme-grain` as `url("nusic-media://theme/<id>/<slot>")` from the theme's ID, never from theme text; they are not theme tokens. `body` draws the background over `--surface-0` (`cover`), and the grain layer uses the pack's texture instead of the built-in noise. The UI's CSP already allows `nusic-media:` images.
+**Consequences.** A pack's background shows on the base layer, around the raised panels. `custom.css` is stored and exported but not loaded until 6.4.
+
+## ADR-396 — Milestone 6.2 was built ahead of order
+
+**Context.** Rule 2 works milestones in order. 6.2 was assigned on a branch from the stack tip (Phases 0–1, 2.1–2.7, 3.1, 3.2, 4.1–4.3, 4.5, 4.6, 5.1, 5.2, 6.1) while 3.3–3.7, 4.4, 4.7–4.9 and 5.3–5.7 are open.
+**Decision.** Nothing in 6.2 depends on them. It uses 5.2's palette and 6.1's engine. The settings UI and profiles (6.6) don't exist yet, so the editor is reached from the app menu (**Theme editor…**), the palette and `theme.edit`.
+**Consequences.** For the maintainer: confirm the reordering, and sign off on the editor's look (`[manual]`).
