@@ -81,9 +81,16 @@ export function createIntegrations(deps: IntegrationsDeps) {
       );
     });
   let file = fileWriter();
+  /** statusWriter doesn't compare these: a tag edit or a cover arriving mid-song is written too. */
+  let fileExtra = '';
 
   function update(p: Playing): void {
     latest = p;
+    const extra = JSON.stringify([p.album, p.art]);
+    if (extra !== fileExtra) {
+      fileExtra = extra;
+      file = fileWriter();
+    }
     const has = p.trackId !== null;
     if (deps.presence) {
       if (deps.on('integrations.discord'))
@@ -197,7 +204,7 @@ export interface NotifierDeps {
 }
 
 /**
- * Shows track notices as system notifications: quiet (no sound, low urgency), each replacing the
+ * Shows track notices as system notifications: quiet (no sound, normal urgency), each replacing the
  * last, through the system's own notification service, so its do-not-disturb mode applies
  * (Electron has no call to ask for it, ADR-363). The cover is a JPEG the tasks window made, which
  * the notification server or Windows' toast host opens itself: main never decodes it, and

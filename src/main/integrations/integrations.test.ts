@@ -283,6 +283,21 @@ describe('the now-playing file', () => {
     expect(file.write).toHaveBeenCalledTimes(5);
   });
 
+  it('is rewritten when the cover or album changes mid-song', () => {
+    const { i, file } = setup({ 'integrations.nowPlayingFile': true });
+    i.update(song({ art: null }));
+    i.update(song({ art: null, position: 0.5 }));
+    expect(file.write).toHaveBeenCalledTimes(1);
+    i.update(song({ position: 0.5 })); // its cover's thumbnails are ready
+    expect(file.write).toHaveBeenCalledTimes(2);
+    expect(file.write).toHaveBeenLastCalledWith(expect.anything(), 'a'.repeat(64));
+    i.update(song({ position: 0.5, album: 'Edited' }));
+    expect(file.write).toHaveBeenLastCalledWith(
+      expect.objectContaining({ album: 'Edited' }),
+      'a'.repeat(64),
+    );
+  });
+
   it('starts over in a new folder', () => {
     const { i, file } = setup({ 'integrations.nowPlayingFile': true });
     i.update(song());

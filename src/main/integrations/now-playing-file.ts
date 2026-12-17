@@ -11,6 +11,7 @@ import { join } from 'node:path';
 import {
   NOW_PLAYING_COVER,
   NOW_PLAYING_JSON,
+  NowPlayingFileSchema,
   type NowPlayingFile,
 } from '../../shared/integrations';
 import { writeFileAtomic } from '../util/atomic';
@@ -101,6 +102,11 @@ export function nowPlayingWriter(deps: NowPlayingDeps) {
   return {
     /** Writes this, after any write in progress; only the latest of several waiting is written. */
     write(content: NowPlayingContent, art: string | null): void {
+      // Readers rely on the schema: a NaN position (JSON null) is never written.
+      if (!NowPlayingFileSchema.safeParse({ ...content, cover: false }).success) {
+        deps.log.warn('now-playing content off its schema, not written');
+        return;
+      }
       pending = { content, art };
       running ??= drain();
     },

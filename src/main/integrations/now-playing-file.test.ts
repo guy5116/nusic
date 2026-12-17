@@ -96,6 +96,13 @@ describe('the now-playing file', () => {
     expect(jpeg).not.toHaveBeenCalled();
   });
 
+  it('writes nothing off its schema (a NaN position would read as null)', async () => {
+    const { w, folder } = setup();
+    w.write({ ...song('Song'), position: Number.NaN }, null);
+    await w.flushed();
+    expect(readdirSync(folder)).toEqual([]);
+  });
+
   it.skipIf(!posix)(
     'replaces links planted under its names, never writing through them',
     async () => {
