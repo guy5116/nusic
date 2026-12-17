@@ -10,6 +10,7 @@ Things that behave differently per OS, plus packaging and CI. Items marked *(ver
 - Frameless windows drag through `-webkit-app-region`. Offer "no titlebar at all" for tiling compositors.
 - Global shortcuts need the XDG GlobalShortcuts portal, which several compositors don't implement. Electron 45.7 has a `GlobalShortcutsPortal` feature, but Nusic doesn't enable it: on Hyprland `register` reports success with or without it, so success proves nothing (ADR-316). The supported path is MPRIS plus the CLI, bound in the compositor (docs/DESKTOP.md).
 - Clipboard reads only work while the window is focused, which matches the clipboard feature's design.
+- A key held before a window has focus isn't reported, and modifiers don't repeat, so "hold Shift at startup" can't be seen. Safe mode asks when Shift is pressed as the window appears; `--safe-mode` and the crash offer always work (ADR-414). Windows repeats a held Shift, so holding it from launch works there (unverified).
 
 **Media controls (MPRIS)**
 

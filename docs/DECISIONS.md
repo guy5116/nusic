@@ -2716,3 +2716,56 @@ A `REACHED_BY` entry is either a per-item palette entry (`palette: …`), or the
 **Context.** Rule 2 works milestones in order. 6.3 was assigned on a branch from `bc1872b` while earlier milestones in Phases 3–5 are still open.
 **Decision.** Nothing in 6.3 depends on them: it uses 1.2's thumbnails, the tasks window, 6.1's engine and generator, and 6.2's preview. The settings UI (6.6) doesn't exist yet, so both features are reached from the app menu, the palette and their commands.
 **Consequences.** For the maintainer: confirm the reordering, and sign off on how album-art color and a synced palette look (`[manual]` with the themes).
+
+## ADR-410 — The custom stylesheet: one chosen file, checked as text, sent as text
+
+**Context.** §6.4 and security.md §7: a user stylesheet with live reload, adopted as a constructable stylesheet, no `@import`, no remote `url()`, the CSP unchanged, a size cap, and its path never in a renderer. 6.2 kept a pack's `custom.css` but didn't load it.
+**Decision.**
+- **Choosing.** `theme.chooseCustomCss` opens main's file dialog (`.css`). The path is a hidden `app` setting (`appearance.customCssFile`); `theme.stopCustomCss` forgets it. Windows get the file's name, its text and a problem code (`customCss.get`, `customCss.changed`).
+- **Watching.** The desktop palette's watcher (ADR-404) moved to `themes/watched.ts` and serves both: chokidar, 40 ms settle, renames count. One regular-file handle, at most 256 KB + 1 byte read.
+- **Checking** (`cssProblem`, shared): refused when over 256 KB (characters or UTF-8 bytes); any backslash (an escape can spell `@import` or `url(` past a text check); `@import`; `javascript:`, `expression(`, `-moz-binding`, `behavior:`; `image(`, `image-set(`, `src(` (they take bare URL strings); any `url(` that doesn't start with `nusic-media:` or `data:`. The raw text is checked, comments included, since stripping comments first would let a string holding `/*` hide a `url()`. Main checks on read; each window checks again at the IPC boundary (`CssTextSchema`). A refused or unreadable file keeps the last good text, with a notice.
+- **Theme packs.** A pack's `custom.css` gets the same check at import and again when loaded, which also refuses remote `url()` (6.2 allowed it, relying on the CSP). It loads while its theme shows.
+- **Defense in depth.** The CSP is untouched (`img-src 'self' nusic-media: data: blob:`, `font-src 'self'`), and `replaceSync` ignores `@import` anyway.
+**Consequences.** Stylesheets that rely on escapes (`content: "\201C"`) must write the character itself. A pack imported under 6.2 with a remote `url()` loads without its CSS. Fonts can't come from a stylesheet; installed ones are named in `font-family`.
+
+## ADR-411 — Four adopted sheets, user last
+
+**Context.** The engine already adopts the theme's token sheet and the dynamic-color sheet (ADR-403).
+**Decision.** Two more sheets follow them: the showing theme's `custom.css` (the draft's base while the editor previews), then the user stylesheet, so a user rule wins at equal specificity. Each changes with `replaceSync` only when its text changes. The UI and the mini player both run it, and both wait for the user stylesheet before their first render, as they wait for themes, so nothing flashes unstyled.
+**Consequences.** A stylesheet can override anything in the page, including a theme's own CSS. That is why no prompt may live in the page (ADR-415).
+
+## ADR-412 — Safe mode reads integrations and appearance as defaults; writes are kept
+
+**Context.** §6.4 and security.md §7: safe mode loads the default theme, no custom CSS, no theme CSS; the brief adds integrations off and a clear way out. The spec doesn't list the integrations.
+**Decision.** `SettingDef.offInSafeMode` marks the settings that read as their default in safe mode: `appearance.theme`, `appearance.artColor`, `appearance.desktopPaletteFile`, `appearance.customCssFile`, `tags.autoTag`, `lyrics.online`, `downloads.musicbrainz`, `downloads.sponsorblock`, `import.clipboard`, `import.search`, and the three global shortcuts. The store still saves a write and emits the value in effect. Theme CSS isn't sent to windows. `theme.chooseCustomCss` is refused in safe mode (`SAFE_MODE`); `theme.stopCustomCss` works, so a broken stylesheet can be dropped from safe mode. A bar (`data-ui="safe-mode"`) at the top of the content says so; **Restart normally** (`app.leaveSafeMode`) relaunches with the same arguments minus `--safe-mode`. User-started work (downloads, imports) still runs: the user asked for it.
+**Consequences.** For the maintainer: confirm the list. Integrations added later (5.6, 4.9 scrobbling) should set `offInSafeMode`.
+
+## ADR-413 — "Repeated crashes" is three unfinished launches in a row
+
+**Context.** §6.4: safe mode is "offered after repeated crashes". A crash before main can report it leaves no trace but the next launch.
+**Decision.** `launches.json` in the data folder holds `{ "unfinished": n }`. A launch adds one before anything else; it is reset to 0 once the UI has been ready for 10 s or at a clean quit, unless a fatal error was logged. At 3, a native warning offers **Start in safe mode** (the default) or **Start normally**. A file that isn't ours counts as 0. E2E answers through `NUSIC_TEST_SAFE_OFFER`, read only outside release builds.
+**Consequences.** A crash more than 10 s after start doesn't count: safe mode targets what breaks startup. Killing the app three times while it starts also triggers the offer, which is harmless.
+
+## ADR-414 — Shift at startup is a question, and on Linux it is pressed, not held
+
+**Context.** §6.4: "holding Shift at startup". Electron has no API to read modifier state. Chromium reports keys only once a window has focus: a key held before then isn't reported (Wayland gives the client pressed keys on focus but Chromium doesn't turn them into events), and Linux doesn't repeat modifiers, so a held Shift sends nothing. Windows repeats a held Shift, so its key-down events arrive once the window has focus.
+**Decision.** From the main window's creation until 3 s after its first load, a Shift key-down on its own (no Ctrl, Alt or Meta, so not a shortcut) asks natively "Restart in safe mode?" with Cancel as the default; yes relaunches with `--safe-mode`. On Linux the user presses Shift as the window appears. `--safe-mode` and the crash offer cover every platform.
+**Consequences.** Holding Shift from launch is unverified on Windows and macOS (`[manual]`). A user who presses Shift in the first seconds for another reason gets a question they can cancel.
+
+## ADR-415 — Every security prompt is native
+
+**Context.** security.md §7 allows native `dialog.showMessageBox` or a closed shadow root with `all: initial`. A shadow root isolates its contents from the page's selectors, but its host is in the document: an ancestor's `display: none`, `opacity`, `filter`, `transform` or `clip-path`, or an overlay above it, still applies, and the user stylesheet may style any element.
+**Decision.** Only native dialogs. Inventory at 6.4, all already native: tool download consent; the one-time download notice; looking up and downloading a link from outside the app; an unknown site ("Other (experimental)"); files dropped on the window; tag writes to watched folders; deleting a playlist or a theme; the safe-mode offer and Shift question. Not present: cookies (not offered, ADR-147), local sources (a hidden setting with no UI, ADR-327) and remote pairing (5.5 isn't built); each must be native when it lands. The hostile theme and stylesheet fixture (`tests/fixtures/hostile.ts`: hidden dialogs, transparent and recolored text and tokens, `display: none`, a full-window overlay with reassuring text, fake `::before` content) is live in `tests/e2e/custom-css.spec.ts` while every prompt is triggered; each is asked natively with its own words, a Cancel button and Cancel as the default.
+**Consequences.** In-page confirmations (the tag preview, the import sheet) are previews, not consent; the native question follows them.
+
+## ADR-416 — The selectors table is tested in both directions
+
+**Context.** §6.4: `data-ui` and `data-state` are a public API. About 60 selectors from phases 2–4 weren't documented.
+**Decision.** `src/renderer/theme/selectors.test.ts` reads the first column of THEMING.md's Selectors table and the UI and mini player sources (`data-ui="…"`, `ui="…"` forwarded by controls and views, tile `kind="…-tile"`, `dataset.ui = '…'`, and `` ui={`prefix-${…}`} `` as `prefix-*`). It fails when the UI sets an undocumented name or a documented name disappears. The missing ones are documented.
+**Consequences.** A static check: a name built another way isn't seen, and `data-state` values aren't checked. Renames still need a changelog entry.
+
+## ADR-417 — Milestone 6.4 was built ahead of order
+
+**Context.** Rule 2. 6.4 was assigned on a branch from `76884bd` while earlier milestones are open.
+**Decision.** It uses 6.1–6.3 and existing commands and prompts only. The settings UI (6.6) doesn't exist, so the stylesheet is reached from the app menu, the palette and its commands.
+**Consequences.** For the maintainer: confirm the reordering. Remote pairing (5.5) and integrations (5.6) must follow ADR-412 and ADR-415 when built.

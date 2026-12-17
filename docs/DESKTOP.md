@@ -81,6 +81,7 @@ A running Nusic receives these from a second `nusic` launch; without one, they s
 | `nusic --add <link>`                 | Opens the import sheet with the link waiting; nothing is looked up until you press Look up             |
 | `nusic --import <file>`              | Reads a playlist file (CSV, M3U, M3U8, XSPF, JSPF, JSON or a text list) into the Import playlists view |
 | `nusic --status`                     | Prints one line of JSON and exits; never starts Nusic or shows its window                              |
+| `nusic --safe-mode`                  | Starts in safe mode (docs/THEMING.md); quit a running Nusic first                                      |
 
 `--status` prints `{"running":true,"state":"playing","trackId":12,"title":"…","artist":"…","position":81.4,"duration":213.6}`, with `state` `playing`, `paused` or `stopped`, and `{"running":false,"state":"stopped"}` when Nusic isn't running. Positions and lengths are in seconds. A Waybar module:
 
