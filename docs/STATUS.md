@@ -23,7 +23,7 @@ _Last updated: 2026-12-16_
 - **Phase 4:** 4.1 (gapless and crossfade, ADR-220–228) and 4.2 (analysis and normalization, ADR-230–238) are built, ahead of order.
 - **Phase 5:** 5.2 (palette and keybindings) is built (ADR-320–329), ahead of order.
 - **Phase 6:** 6.1 (theme engine) is done, and on main (ADR-380–388), ahead of order (ADR-388).
-- **Parallel tracks:** the maintainer allowed anything that speeds things up. 3.3, 4.3 and 4.5 are being built; each merges only on green CI.
+- **Parallel tracks:** the maintainer allowed anything that speeds things up. 3.3 is being built; 4.3 is in review; each merges only on green CI.
 
 ## Decisions for the maintainer
 
@@ -267,6 +267,14 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
   - **Fixed on the way:** type-to-find swallowed a Space pressed within 800 ms of a letter; it now ends at any other key or a click.
   - **Verified:** check passes (792 tests after the rebase), and the full E2E passes (82, 3 skipped), including the `[local]` keyboard walkthrough in `tests/e2e/keys.spec.ts`.
   - **Not verified:** Windows key handling (Meta counted as Ctrl, AltGr).
+- **4.5, smart playlists, ratings and history** (ADR-260–265).
+  - **Rules:** text, number, Loved and date fields, AND/OR groups nested up to four deep, sort and limit. Main checks them with zod and compiles them to SQL. Column expressions come only from fixed tables, and every value is bound as a parameter (an injection test proves it).
+  - **Rule editor:** a dialog with a live count of matching songs. Five built-in smart playlists are created once per library (ADR-262).
+  - **Ratings and Loved:** `track.rate` and `track.love` (Ctrl+L), a Rating column, menu entries and a heart in the now-playing bar. Ratings stay in the database and aren't written to file tags (ADR-263). Loved moved here from 4.9 (ADR-323 had placed it there).
+  - **History:** plays and skips are counted, and every listen goes into `plays`. Stop followed by another song counts as a skip, and a crash loses the listen in progress (ADR-260).
+  - **Migration 0011:** two indexes for the Rating and Loved sorts. After the rebase it follows 3.2's 0010, and drizzle-kit finds the snapshot chain matches the schema.
+  - **Verified:** 1,040 unit tests after the rebase. A smart playlist updates after a play (a unit test and an E2E test).
+  - **Not verified:** Windows, and waking from sleep in the real app (a unit test covers it). Anyone with a saved column layout will see the Loved column, which is meant to be hidden by default.
 - **5.1, tray and mini player** (ADR-310–319).
   - **Tray:** the playing track and transport controls. Close to tray, start minimized and launch at login are settings. On Linux the tray host (StatusNotifierItem) is found over the local session bus (Unix socket only, no child process). Without one, close to tray is off and a notice says why.
   - **Mini player:** a sandboxed window titled exactly `Nusic Mini` (for compositor rules), with its own preload, the UI's CSP and three layouts. Its commands carry a `mini` origin that allows only transport and window commands (ADR-314).
@@ -368,7 +376,7 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
 
 ## In progress (exact next step)
 
-- 4.2, 5.2, 4.1, 3.1, 2.7 and 4.6 are on main (9d5163b, green on Ubuntu and Windows). Merge `m3.2-matcher` → `m5.1-tray-mini` once CI is green.
+- 4.2, 5.2, 4.1, 3.1, 2.7 and 4.6 are on main (9d5163b, green on Ubuntu and Windows). Merge `m3.2-matcher` → `m5.1-tray-mini` → `m4.5-smart-playlists` → `m4.3-eq-output` once CI is green.
 
 ## Next up
 
@@ -423,6 +431,8 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
   - **Vim `d d`** can delete a sidebar playlist (after a confirm).
   - **ADR-327:** a generated Settings page until 6.6.
   - **ADR-329:** the lyrics key says lyrics are coming, until 4.7.
+- 4.5 choices to confirm: ADR-262 (the five built-in smart playlists are created automatically; in a short window the sidebar's playlist list then scrolls), ADR-260 (stop then another song counts as a skip), ADR-263 (ratings stay out of file tags), and no absolute-date rules or History view yet.
+- `[local]` 4.5 measurement: on 50,000 tracks each built-in takes 4–19 ms, but a text rule on artist and genre takes about 130 ms, run synchronously in main on every read. Caching or moving it off the main thread is the next step if it shows.
 - 5.1 choices to confirm: ADR-313 (the autostart file is a write outside userData, which security.md's checklist forbids unless you chose the path; turning the setting on is read as that choice), ADR-312 (start minimized applies to every launch), ADR-316 (no GlobalShortcuts portal check).
 - `[manual]` 5.1: on your compositor and on Windows, check the tray, the mini player, launch at login and media keys. On Windows also check the thumbnail buttons, progress, jump list and login item. Check global keys on Wayland and Windows, and the launcher actions in installed packages. `[local]` 5.1: the niri rule.
 - 3.2 choices to confirm: ADR-160 (YouTube search for imports off by default), ADR-162 (scoring where matching.md leaves room), ADR-165 (synthetic candidates for the 200-track test), ADR-166 (the golden set's format), ADR-168 (aliases deferred).

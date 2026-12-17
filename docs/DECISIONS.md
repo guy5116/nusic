@@ -1708,6 +1708,68 @@ The tests need fixtures and the engine's tap.
 **Decision.** `playback.normalization` (`off | track | album | auto`, default `auto`) and `playback.targetLufs` (−30 to −5, default −14) are profile settings; `analysis.workers` and `analysis.pauseOnBattery` are app settings. As with ADR-116, they have no page until 6.6; they are validated and can be set over IPC.
 **Consequences.** Normalization is on for new users. To confirm in STATUS.md.
 
+## ADR-260 — What a play and a skip are
+
+**Context.** §4.5 asks for an ADR defining "play" and "skip", and suggests: a play counts after 30 s or half the track; a skip is leaving before 30 s, after at least 2 s.
+**Decision.**
+- A *listen* runs from a track's load (or a gapless or crossfade join) to the next track's load, a restart of the same track, or quit. An engine restart that reloads the same track continues the listen.
+- Its time is the wall-clock time the engine reported the track playing (`ListenClock` in `src/main/player/listens.ts`). Pauses, engine downtime and system sleep (`powerMonitor` suspend to resume) don't count; seeking neither adds nor removes time.
+- **Play:** at least 30 s, or at least half the track's library duration.
+- **Skip:** the user leaves for a different track (Next, Previous to another track, or starting another track from a list) after at least 2 s and before it counted as a play. A natural end, an error, quit, and Previous restarting the same track are not skips. Stop is the engine's pause and rewind, which main sees as a pause: the listen stays open, so choosing another song after Stop is a skip if it hadn't counted yet.
+- Every listen of at least 2 s, and any play (half of a very short track), becomes a `plays` row: `completed` means it was a play, `skipped` a skip, `source 'local'`, a title/artists/album snapshot. `output_device` stays NULL until 4.3 knows devices.
+- `play_count`, `skip_count` and `last_played_at` (the listen's start) change only for plays and skips, in the same transaction as the row.
+**Consequences.** A listen is written when it ends, so a crash or a killed process loses the listen in progress. Counts move once per listen, not per second, so smart playlists and stats update when the next track starts. Imported history (3.7) and scrobbling (4.9) read the same table; 4.9 may want a stricter scrobble rule (Last.fm's 4 minutes) on top.
+
+## ADR-261 — Smart-playlist rules and their compilation
+
+**Context.** §4.5: field, operator and value; nested AND/OR; limit and sort; rules are JSON compiled to parameterized SQL. The spec doesn't list fields or operators.
+**Decision.**
+- Rules are `SmartRulesSchema` (`src/shared/smart.ts`): `{ match: 'all'|'any', rules, sort: { by, desc }, limit }`. Text fields title, artist, album, genre (contains, does not contain, is, is not, starts with); numbers year, duration (s), rating, plays, skips (is, is not, at least, at most); Loved (is yes/no); dates added and last played (in the last / not in the last N days, weeks or months).
+- Field, operator and sort names are closed lists in zod, mapped to fixed SQL fragments in `src/main/library/smart.ts`. Every value is a bound parameter; LIKE patterns escape `\`, `%` and `_`. Nothing the user types reaches the SQL text. The injection test compiles hostile strings for every text field and operator and checks the SQL is byte-identical to a harmless value's.
+- Text compares folded (`normalize`: NFKD, no diacritics, lowercase), through the stored `*_norm` columns or a `nusic_fold` SQL function. Artist and genre match any of a track's artists (not remixers) or genres.
+- "Not in the last" includes never. Months are calendar months in UTC, ending on the same day or the shorter month's last (a month before 31 March is 28 February). Empty groups are ignored; an empty rule list matches every present track; every song contains and starts with empty text, even one without an artist. Missing files are never listed.
+- A rating rule's value is 0–5 in the schema, so the editor and stored rules agree.
+- Limits: 4 levels of nesting, 100 rules, a limit of at most 100 000 songs, text up to 500 characters. Ties sort by artist, album, disc, track.
+- No absolute dates ("added after 2024-03-01") yet; the schema can take a new operator without a migration.
+**Consequences.** A smart playlist is evaluated on every read, synchronously in main. Measured on 50 000 generated tracks: the five built-ins take 4–19 ms each; a text rule on artist and genre 130 ms. That's fine for opening a playlist; if it bites, cache each playlist's IDs until the next `library.changed`, or run the query off main.
+
+## ADR-262 — The built-in smart playlists
+
+**Context.** §4.5 names Recently Added, Most Played, Never Played, Rediscover (loved, not played in 6 months) and Heavy Rotation (last 30 days) without saying how they appear.
+**Decision.** They are ordinary smart playlists, created once per library at startup (meta key `smart_builtins`) with names in the current language, and editable, renamable and deletable like any other. Definitions:
+- Recently Added: added in the last 30 days, newest first.
+- Most Played: played at least once, most plays first, 25 songs.
+- Never Played: never played, by artist.
+- Rediscover: Loved and not played in the last 6 months, least recently played first.
+- Heavy Rotation: played in the last 30 days, sorted by plays in the last 30 days (from `plays`), 25 songs.
+**Consequences.** Every library starts with five playlists in the sidebar; one deleted stays deleted. A language change doesn't rename them. E2E tests that count sidebar playlists account for them. "Recently added" in the sidebar's views (1.3) stays; the smart one can be edited.
+
+## ADR-263 — Ratings and Loved
+
+**Context.** §4.5 lists ratings (0–5) and Loved. keybindings.md binds Love to Ctrl+L; ADR-323 expected its command in 4.9.
+**Decision.**
+- `track.rate { trackIds?, rating 0–5 }` and `track.love { trackIds?, loved? }` are main commands; without IDs they act on the playing track, and `track.love` without `loved` toggles it. Rating 0 is stored as NULL ("unrated"). Ctrl+L runs `track.love` (`always`).
+- A song's menu has Love/Unlove and a Rating submenu; songs lists gain a Rating column (shown) and a Loved column (hidden); the now-playing bar has a heart.
+- Migration 0011 adds partial covering indexes `tracks_by_rating` and `tracks_by_loved` for the new sorts.
+- Each change emits `library.changed { tracks }`, so open lists and smart playlists refresh.
+**Consequences.** Love arrives in 4.5, not 4.9; ADR-323's note is superseded for it. Ratings are not written to file tags (POPM); that is the tag editor's or a later setting's call.
+
+## ADR-264 — Smart playlists inside the playlist machinery
+
+**Context.** 1.6's playlists have items, snapshots, undo and export; 3.1 added ghost rows. Smart playlists have no items.
+**Decision.**
+- `playlists.get` and the browse list evaluate the rules; the detail carries `kind` and `rules`. A smart playlist has no ghosts and no missing rows.
+- Adding, removing and moving songs are refused (`PLAYLIST_SMART` for add); the sidebar refuses song drops on it, and neither "Add to playlist" (menu and palette) nor the import sheet's playlist choice offers it; a download job that names one adds to no playlist. Its list view is read-only.
+- Duplicate keeps the rules; delete and its undo work as for any playlist; export writes the songs it matches at that moment. Rule edits, like renames, are not in the undo log.
+- `playlist.saveSmart` creates or updates (only a smart playlist); `playlists.preview` counts what unsaved rules match.
+**Consequences.** Linked playlists (3.6) are untouched. Turning a smart playlist into a manual one ("freeze") is not built; Duplicate plus export covers it for now.
+
+## ADR-265 — The rule editor
+
+**Context.** §4.5's rule builder; every action is a command.
+**Decision.** A dialog (`smart-editor`) opened by `playlist.newSmart` (palette, the sidebar's sparkle button), or by "Edit rules…" in a smart playlist's menu and the palette's entry for the open smart playlist, as Rename's dialog is; saving is the command. One row per rule (field, condition, value, remove), groups nest inside a tinted box up to the depth limit, then limit, sort and order. Under them, a live count of matching songs (`playlists.preview`, debounced 200 ms, `aria-live`). An invalid value (out of range, not a number) disables Save. Saving runs `playlist.saveSmart`; a new playlist opens.
+**Consequences.** The row's labels are for screen readers only, so a rule reads as a sentence. The dialog isn't a virtualized list: 100 rules is the ceiling.
+
 ## ADR-270 — Tag undo: the changed properties, in a snapshot file the entry names (4.6)
 
 **Context.** data-model.md §Undo: a `tag_edit` holds the track IDs and a reference to a snapshot of the previous tags and pictures under `userData/undo/`; undo rewrites them atomically. The exit criterion asks that undo restore every value and picture exactly and leave frames Nusic never wrote untouched. `undo_log` has a `blob_ref` column; ADR-076 kept playlist snapshots in a table.
@@ -2050,65 +2112,3 @@ A `REACHED_BY` entry is either a per-item palette entry (`palette: …`), or the
 **Context.** CLAUDE.md rule 2 says milestones are worked in order and features may not be pulled forward. Milestone 6.1 was built on `m2.4-postprocess`, while 2.5 through 5.7 are still open.
 **Decision.** The coordinating session assigned 6.1 out of order, branched from `m2.4-postprocess`. Nothing in 6.1 depends on 2.5–5.7. The parts that would (theme packs, the settings UI, profiles, the palette) stay in their own milestones (ADR-386). Until 5.2 and 6.6 exist, the app menu's Theme submenu is the way to pick a theme.
 **Consequences.** For the maintainer: confirm the reordering. Later milestones that restyle UI must use the 6.1 tokens (Stylelint already bans raw colors). They also need to extend `CONTRAST_PAIRS` when they draw text on a new background.
-
-## ADR-260 — What a play and a skip are
-
-**Context.** §4.5 asks for an ADR defining "play" and "skip", and suggests: a play counts after 30 s or half the track; a skip is leaving before 30 s, after at least 2 s.
-**Decision.**
-- A *listen* runs from a track's load (or a gapless or crossfade join) to the next track's load, a restart of the same track, or quit. An engine restart that reloads the same track continues the listen.
-- Its time is the wall-clock time the engine reported the track playing (`ListenClock` in `src/main/player/listens.ts`). Pauses, engine downtime and system sleep (`powerMonitor` suspend to resume) don't count; seeking neither adds nor removes time.
-- **Play:** at least 30 s, or at least half the track's library duration.
-- **Skip:** the user leaves for a different track (Next, Previous to another track, or starting another track from a list) after at least 2 s and before it counted as a play. A natural end, an error, quit, and Previous restarting the same track are not skips. Stop is the engine's pause and rewind, which main sees as a pause: the listen stays open, so choosing another song after Stop is a skip if it hadn't counted yet.
-- Every listen of at least 2 s, and any play (half of a very short track), becomes a `plays` row: `completed` means it was a play, `skipped` a skip, `source 'local'`, a title/artists/album snapshot. `output_device` stays NULL until 4.3 knows devices.
-- `play_count`, `skip_count` and `last_played_at` (the listen's start) change only for plays and skips, in the same transaction as the row.
-**Consequences.** A listen is written when it ends, so a crash or a killed process loses the listen in progress. Counts move once per listen, not per second, so smart playlists and stats update when the next track starts. Imported history (3.7) and scrobbling (4.9) read the same table; 4.9 may want a stricter scrobble rule (Last.fm's 4 minutes) on top.
-
-## ADR-261 — Smart-playlist rules and their compilation
-
-**Context.** §4.5: field, operator and value; nested AND/OR; limit and sort; rules are JSON compiled to parameterized SQL. The spec doesn't list fields or operators.
-**Decision.**
-- Rules are `SmartRulesSchema` (`src/shared/smart.ts`): `{ match: 'all'|'any', rules, sort: { by, desc }, limit }`. Text fields title, artist, album, genre (contains, does not contain, is, is not, starts with); numbers year, duration (s), rating, plays, skips (is, is not, at least, at most); Loved (is yes/no); dates added and last played (in the last / not in the last N days, weeks or months).
-- Field, operator and sort names are closed lists in zod, mapped to fixed SQL fragments in `src/main/library/smart.ts`. Every value is a bound parameter; LIKE patterns escape `\`, `%` and `_`. Nothing the user types reaches the SQL text. The injection test compiles hostile strings for every text field and operator and checks the SQL is byte-identical to a harmless value's.
-- Text compares folded (`normalize`: NFKD, no diacritics, lowercase), through the stored `*_norm` columns or a `nusic_fold` SQL function. Artist and genre match any of a track's artists (not remixers) or genres.
-- "Not in the last" includes never. Months are calendar months in UTC, ending on the same day or the shorter month's last (a month before 31 March is 28 February). Empty groups are ignored; an empty rule list matches every present track; every song contains and starts with empty text, even one without an artist. Missing files are never listed.
-- A rating rule's value is 0–5 in the schema, so the editor and stored rules agree.
-- Limits: 4 levels of nesting, 100 rules, a limit of at most 100 000 songs, text up to 500 characters. Ties sort by artist, album, disc, track.
-- No absolute dates ("added after 2024-03-01") yet; the schema can take a new operator without a migration.
-**Consequences.** A smart playlist is evaluated on every read, synchronously in main. Measured on 50 000 generated tracks: the five built-ins take 4–19 ms each; a text rule on artist and genre 130 ms. That's fine for opening a playlist; if it bites, cache each playlist's IDs until the next `library.changed`, or run the query off main.
-
-## ADR-262 — The built-in smart playlists
-
-**Context.** §4.5 names Recently Added, Most Played, Never Played, Rediscover (loved, not played in 6 months) and Heavy Rotation (last 30 days) without saying how they appear.
-**Decision.** They are ordinary smart playlists, created once per library at startup (meta key `smart_builtins`) with names in the current language, and editable, renamable and deletable like any other. Definitions:
-- Recently Added: added in the last 30 days, newest first.
-- Most Played: played at least once, most plays first, 25 songs.
-- Never Played: never played, by artist.
-- Rediscover: Loved and not played in the last 6 months, least recently played first.
-- Heavy Rotation: played in the last 30 days, sorted by plays in the last 30 days (from `plays`), 25 songs.
-**Consequences.** Every library starts with five playlists in the sidebar; one deleted stays deleted. A language change doesn't rename them. E2E tests that count sidebar playlists account for them. "Recently added" in the sidebar's views (1.3) stays; the smart one can be edited.
-
-## ADR-263 — Ratings and Loved
-
-**Context.** §4.5 lists ratings (0–5) and Loved. keybindings.md binds Love to Ctrl+L; ADR-323 expected its command in 4.9.
-**Decision.**
-- `track.rate { trackIds?, rating 0–5 }` and `track.love { trackIds?, loved? }` are main commands; without IDs they act on the playing track, and `track.love` without `loved` toggles it. Rating 0 is stored as NULL ("unrated"). Ctrl+L runs `track.love` (`always`).
-- A song's menu has Love/Unlove and a Rating submenu; songs lists gain a Rating column (shown) and a Loved column (hidden); the now-playing bar has a heart.
-- Migration 0011 adds partial covering indexes `tracks_by_rating` and `tracks_by_loved` for the new sorts.
-- Each change emits `library.changed { tracks }`, so open lists and smart playlists refresh.
-**Consequences.** Love arrives in 4.5, not 4.9; ADR-323's note is superseded for it. Ratings are not written to file tags (POPM); that is the tag editor's or a later setting's call.
-
-## ADR-264 — Smart playlists inside the playlist machinery
-
-**Context.** 1.6's playlists have items, snapshots, undo and export; 3.1 added ghost rows. Smart playlists have no items.
-**Decision.**
-- `playlists.get` and the browse list evaluate the rules; the detail carries `kind` and `rules`. A smart playlist has no ghosts and no missing rows.
-- Adding, removing and moving songs are refused (`PLAYLIST_SMART` for add); the sidebar refuses song drops on it, and neither "Add to playlist" (menu and palette) nor the import sheet's playlist choice offers it; a download job that names one adds to no playlist. Its list view is read-only.
-- Duplicate keeps the rules; delete and its undo work as for any playlist; export writes the songs it matches at that moment. Rule edits, like renames, are not in the undo log.
-- `playlist.saveSmart` creates or updates (only a smart playlist); `playlists.preview` counts what unsaved rules match.
-**Consequences.** Linked playlists (3.6) are untouched. Turning a smart playlist into a manual one ("freeze") is not built; Duplicate plus export covers it for now.
-
-## ADR-265 — The rule editor
-
-**Context.** §4.5's rule builder; every action is a command.
-**Decision.** A dialog (`smart-editor`) opened by `playlist.newSmart` (palette, the sidebar's sparkle button), or by "Edit rules…" in a smart playlist's menu and the palette's entry for the open smart playlist, as Rename's dialog is; saving is the command. One row per rule (field, condition, value, remove), groups nest inside a tinted box up to the depth limit, then limit, sort and order. Under them, a live count of matching songs (`playlists.preview`, debounced 200 ms, `aria-live`). An invalid value (out of range, not a number) disables Save. Saving runs `playlist.saveSmart`; a new playlist opens.
-**Consequences.** The row's labels are for screen readers only, so a rule reads as a sentence. The dialog isn't a virtualized list: 100 rules is the ceiling.
