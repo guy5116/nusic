@@ -57,6 +57,17 @@ class Writer {
     this.bytes.push(s.length, ...Buffer.from(s, 'ascii'), 0);
     return this;
   }
+  /** An array: its byte length (padding after it not counted), then the elements `fill` writes. */
+  array(elementAlign: number, fill: (w: this) => void): this {
+    this.u32(0);
+    const at = this.bytes.length - 4;
+    this.align(elementAlign);
+    const start = this.bytes.length;
+    fill(this);
+    const n = this.bytes.length - start;
+    this.bytes.splice(at, 4, n & 0xff, (n >>> 8) & 0xff, (n >>> 16) & 0xff, (n >>> 24) & 0xff);
+    return this;
+  }
 }
 
 export interface Call {
@@ -65,22 +76,33 @@ export interface Call {
   path: string;
   iface: string;
   member: string;
-  /** Only strings are needed here. */
+  /** String arguments, or a body marshalled with its signature. */
   args?: string[];
+  body?: { signature: string; bytes: number[] };
+  /** Let the bus start the service (a notification daemon activated on demand). */
+  autoStart?: boolean;
 }
 
-/** A METHOD_CALL that never auto-starts a service (flag 0x2). */
+/** A METHOD_CALL; it auto-starts no service (flag 0x2) unless asked to. */
 export function encodeCall(c: Call): Buffer {
   const body = new Writer();
   for (const a of c.args ?? []) body.string(a);
+  if (c.body) body.bytes.push(...c.body.bytes);
   const fields: [number, string, string][] = [
     [1, 'o', c.path],
     [2, 's', c.iface],
     [3, 's', c.member],
     [6, 's', c.destination],
   ];
-  if (c.args?.length) fields.push([8, 'g', 's'.repeat(c.args.length)]);
-  const w = new Writer().byte(0x6c).byte(1).byte(0x2).byte(1).u32(body.bytes.length).u32(c.serial);
+  const signature = c.body?.signature ?? 's'.repeat(c.args?.length ?? 0);
+  if (signature) fields.push([8, 'g', signature]);
+  const w = new Writer()
+    .byte(0x6c)
+    .byte(1)
+    .byte(c.autoStart ? 0 : 0x2)
+    .byte(1)
+    .u32(body.bytes.length)
+    .u32(c.serial);
   const fieldBytes = new Writer();
   for (const [code, sig, value] of fields) {
     fieldBytes.align(8).byte(code).signature(sig);
@@ -167,36 +189,36 @@ export function variantBool(m: Message): boolean | null {
 }
 
 /**
- * Asks the StatusNotifierWatcher whether a host (a panel's tray) is registered. Any failure (no
- * bus, no watcher, a timeout) reads as no host: the safe answer, since it only keeps the window
- * from hiding where nothing could bring it back.
+ * One method call on the session bus: authenticates as `uid`, says Hello, sends `call` and
+ * resolves with its reply (a return or an error), or null on any failure or after `timeoutMs`.
  */
-export function statusNotifierHost(
+export function busCall(
   socketPath: string | null,
   uid: number,
+  call: Omit<Call, 'serial'>,
   timeoutMs = TIMEOUT_MS,
-): Promise<boolean> {
-  if (!socketPath) return Promise.resolve(false);
+): Promise<Message | null> {
+  if (!socketPath) return Promise.resolve(null);
   return new Promise((resolve) => {
     const socket = connect(socketPath);
     let done = false;
-    const finish = (v: boolean): void => {
+    const finish = (m: Message | null): void => {
       if (done) return;
       done = true;
       clearTimeout(timer);
       socket.destroy();
-      resolve(v);
+      resolve(m);
     };
     const timer = setTimeout(() => {
-      finish(false);
+      finish(null);
     }, timeoutMs);
     let authed = false;
     let pending: Buffer = Buffer.alloc(0);
     socket.on('error', () => {
-      finish(false);
+      finish(null);
     });
     socket.on('close', () => {
-      finish(false);
+      finish(null);
     });
     socket.on('connect', () => {
       const hex = Buffer.from(String(uid), 'ascii').toString('hex');
@@ -210,7 +232,7 @@ export function statusNotifierHost(
         const line = pending.toString('ascii', 0, end);
         pending = pending.subarray(end + 2);
         if (!line.startsWith('OK ')) {
-          finish(false);
+          finish(null);
           return;
         }
         authed = true;
@@ -224,29 +246,105 @@ export function statusNotifierHost(
               iface: 'org.freedesktop.DBus',
               member: 'Hello',
             }),
-            encodeCall({
-              serial: 2,
-              destination: WATCHER,
-              path: '/StatusNotifierWatcher',
-              iface: 'org.freedesktop.DBus.Properties',
-              member: 'Get',
-              args: [WATCHER, 'IsStatusNotifierHostRegistered'],
-            }),
+            encodeCall({ ...call, serial: 2 }),
           ]),
         );
       }
       try {
         for (let got = decodeMessage(pending); got; got = decodeMessage(pending)) {
           pending = pending.subarray(got.length);
-          const { message } = got;
-          if (message.replySerial !== 2) continue;
-          // 2: a method return; 3: an error, such as no watcher on the bus.
-          finish(message.type === 2 && variantBool(message) === true);
-          return;
+          // 2: a method return; 3: an error, such as no such service on the bus.
+          if (got.message.replySerial === 2) {
+            finish(got.message);
+            return;
+          }
         }
       } catch {
-        finish(false);
+        finish(null);
       }
     });
   });
+}
+
+/**
+ * Asks the StatusNotifierWatcher whether a host (a panel's tray) is registered. Any failure (no
+ * bus, no watcher, a timeout) reads as no host: the safe answer, since it only keeps the window
+ * from hiding where nothing could bring it back.
+ */
+export async function statusNotifierHost(
+  socketPath: string | null,
+  uid: number,
+  timeoutMs = TIMEOUT_MS,
+): Promise<boolean> {
+  const m = await busCall(
+    socketPath,
+    uid,
+    {
+      destination: WATCHER,
+      path: '/StatusNotifierWatcher',
+      iface: 'org.freedesktop.DBus.Properties',
+      member: 'Get',
+      args: [WATCHER, 'IsStatusNotifierHostRegistered'],
+    },
+    timeoutMs,
+  );
+  return m?.type === 2 && variantBool(m) === true;
+}
+
+export interface DesktopNotice {
+  appName: string;
+  /** The notification this one replaces (the last one's ID), or 0. */
+  replacesId: number;
+  summary: string;
+  body: string;
+  /** A file:// URI of an image the notification server reads itself, or null. */
+  image: string | null;
+  /** The .desktop file's name without `.desktop`, so the server can group and style it. */
+  desktopEntry: string;
+}
+
+/**
+ * The body of org.freedesktop.Notifications.Notify (`susssasa{sv}i`): no actions, low urgency,
+ * the server's default timeout. The image is a path hint, so the notification server, not
+ * Nusic, decodes it (ADR-363).
+ */
+export function notifyBody(n: DesktopNotice): { signature: string; bytes: number[] } {
+  const w = new Writer()
+    .string(n.appName)
+    .u32(n.replacesId)
+    .string('')
+    .string(n.summary)
+    .string(n.body)
+    .array(4, () => undefined);
+  const hints: [string, (x: Writer) => void][] = [
+    ['urgency', (x) => x.signature('y').byte(0)],
+    ['desktop-entry', (x) => x.signature('s').string(n.desktopEntry)],
+  ];
+  if (n.image) {
+    const image = n.image;
+    hints.push(['image-path', (x) => x.signature('s').string(image)]);
+  }
+  w.array(8, (x) => {
+    for (const [key, value] of hints) value(x.align(8).string(key));
+  });
+  w.u32(-1 >>> 0); // the server's default timeout
+  return { signature: 'susssasa{sv}i', bytes: w.bytes };
+}
+
+/** Shows a notification through the desktop's notification server; resolves with its ID, or null. */
+export async function desktopNotify(
+  socketPath: string | null,
+  uid: number,
+  n: DesktopNotice,
+): Promise<number | null> {
+  const m = await busCall(socketPath, uid, {
+    destination: 'org.freedesktop.Notifications',
+    path: '/org/freedesktop/Notifications',
+    iface: 'org.freedesktop.Notifications',
+    member: 'Notify',
+    body: notifyBody(n),
+    autoStart: true,
+  });
+  if (m?.type !== 2 || m.signature !== 'u' || m.body.length < 4) return null;
+  return m.le ? m.body.readUInt32LE(0) : m.body.readUInt32BE(0);
 }
