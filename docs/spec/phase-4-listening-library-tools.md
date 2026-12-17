@@ -51,7 +51,7 @@ Read with: architecture.md §7, data-model.md, security.md §8, ADR-008 and ADR-
 ## 4.7 Lyrics
 
 - Sources in order: embedded (USLT/SYLT or the format's equivalent), sidecar `.lrc`, LRCLIB (opt-in).
-- Fetched lyrics are cached in the app cache. Writing `.lrc` files next to the music is a separate setting, off by default for watched roots.
+- Fetched lyrics are cached in the app cache. Writing `.lrc` files next to the music is a separate setting, off by default for watched roots. (Built: kept in the library database's `track_lyrics`; the `lyrics.writeLrc` setting writes `.lrc` files in the managed folder only by default, ADR-280, ADR-284.)
 - Basic synced view now; styling comes in Phase 7.
 - **Tap-to-sync editor** for creating `.lrc` files by tapping along.
 - **Lyrics search:** index lyrics in `lyrics_fts`; a `lyrics:` filter and a "Lyrics" group in search results.

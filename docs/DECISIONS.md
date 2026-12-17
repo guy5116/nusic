@@ -686,7 +686,7 @@ Type-ahead: other printable keys add to a buffer that resets after 800 ms (the c
 
 **Context.** phase-1 §1.5 puts a lyrics toggle in the now-playing bar; lyrics and their panel arrive in 4.7. keybindings.md already binds "Toggle lyrics panel".
 **Decision.** 1.5 registers `view.toggleLyrics` (target `ui`, like `view.toggleQueue`) with no UI handler, and the bar shows the toggle disabled, labelled "Lyrics (arrive with lyrics support)" (`player.lyricsLater`). Nothing can dispatch it before 4.7: the button is disabled, and the palette and keybindings come in 5.2.
-**Consequences.** 4.7 adds the handler and the panel (the right-panel slot's `lyrics` state), enables the toggle and restores the plain label. A dispatch before then is forwarded to the UI and waits there for a handler, as any early UI command does.
+**Consequences.** 4.7 adds the handler and the panel (the right-panel slot's `lyrics` state), enables the toggle and restores the plain label. A dispatch before then is forwarded to the UI and waits there for a handler, as any early UI command does. Done in 4.7 (ADR-285).
 
 ## ADR-071 — MediaSession wiring in the engine (milestone 1.5)
 
@@ -1969,6 +1969,60 @@ The tests need fixtures and the engine's tap.
 
 **Open for the maintainer (orchestrator note).** phase-2 §2.1 planned fpcalc as a managed tool ("later fpcalc"), but CLAUDE.md's stack table lists only yt-dlp, ffmpeg and Deno, so the two disagree; the safer reading adds nothing. Arch's ffmpeg has no `chromaprint` muxer, so on Arch, AcoustID needs fpcalc. Adding fpcalc to the tool manager is your call, along with registering the AcoustID key.
 
+## ADR-280 — Lyrics live in the library database, one row per source (4.7)
+
+**Context.** phase-4 §4.7 says fetched lyrics are "cached in the app cache". Lyrics also come from tags and `.lrc` files, the editor makes them, and search needs them in `lyrics_fts`. A cache folder can be cleared at any time, and LRCLIB should not be asked again for every song after that.
+**Decision.**
+- `track_lyrics(track_id, source, synced, lines_json, at)` holds one row per source: `user` (the editor), `tag`, `lrc` and `lrclib`. Lines are `{ms|null, text}`. An LRCLIB miss is a row with `[]`, so it is not asked again at once. Rows go with their track (`ON DELETE CASCADE`).
+- What shows: the user's own first, then synced before unsynced, each in the spec's order (tag, `.lrc`, LRCLIB). `has_lyrics` and `has_synced_lyrics` say whether any stored source has lyrics and whether any is synced.
+- Untrusted text is parsed with limits (`shared/lyrics.ts`): 1000 lines of at most 500 code points each, 256 K characters of `.lrc`, timestamps up to 999:59.99. Control characters are stripped and the text is shown only as React text.
+**Consequences.** This departs from the spec's "app cache" wording: the library database is the cache, and it is small (a few KB per song). Clearing the cache does not drop lyrics. Confirm with the maintainer.
+
+## ADR-281 — The scanner reads tag lyrics and the `.lrc` beside a song (4.7)
+
+**Context.** Untrusted bytes are never decoded in main (ADR-150). Tags already pass through the scanner utility, and a sidecar can change without its song changing.
+**Decision.**
+- The scanner keeps music-metadata's lyrics: synced SYLT (millisecond timestamps, content type lyrics) before unsynced USLT, the format's equivalents likewise. Word-by-word SYLT is joined into lines at line breaks. At most 20 lyrics tags and 20,000 SYLT entries are read. An LRC text in an unsynced tag is read as LRC.
+- During the walk, a file named like the song with an `.lrc` extension (any case) is that song's sidecar. The scanner reads at most 1 MiB of it, decodes it like playlist files (BOM, UTF-8, else Windows-1252) and parses it. A broken one is ignored, never an error.
+- `tracks.lrc_sig` keeps `<size>:<mtime_ms>` of the sidecar as last read. A song is read again when that changes, the sidecar appears or goes, or the song itself changes. Migration 0016 sets `lrc_sig = 'rescan'` on songs with `has_lyrics`, so the next scan fills their lyrics.
+**Consequences.** Lyrics appear at the next scan, as tags do. A sidecar written by Nusic (ADR-284) records its own signature, so it is not read back.
+
+## ADR-282 — Lyrics search: one row per track, a `lyrics:` filter and a Lyrics group (4.7)
+
+**Context.** phase-4 §4.7 asks for lyrics in `lyrics_fts`, a `lyrics:` filter and a "Lyrics" group. data-model.md fixes the table's shape.
+**Decision.** `lyrics_fts` has one row per track: rowid is the track ID and `text` holds the distinct lines of every stored source, rewritten whenever a song's lyrics change. `lyrics:` narrows songs like the other filters, by word prefix. The Lyrics group lists up to 12 songs whose lyrics hold the free-text words and `lyrics:` words, narrowed by the other filters, best first, each with the first line a word is on. There is no substring fallback for lyrics. A click plays the song.
+**Consequences.** A free-text search finds songs by title, artist or album under Songs and by words under Lyrics; both groups can name the same song.
+
+## ADR-283 — LRCLIB is opt-in, asked only for the song the lyrics panel shows (4.7)
+
+**Context.** services.md lists LRCLIB as "asked in onboarding", and onboarding is 7.6. The API was checked against lrclib.net/docs.md on 2026-12-16 (rule 9). It asks for an identifying User-Agent, sequential requests 200–500 ms apart and `Retry-After` honoured, and allows about 90 requests a minute.
+**Decision.**
+- The setting `lyrics.online` (app scope) is off by default. Until onboarding asks, the lyrics panel shows a switch for it with what is sent: title, artist, album and length. Offline mode refuses as for every service.
+- Only `GET /api/get` is used, with `track_name`, `artist_name` (the primary artist), `album_name` when known and `duration` in seconds when it is between 1 and 3600. Songs without an artist are not looked up. A record's synced lyrics win over its plain ones; an instrumental counts as none.
+- A lookup happens only when the panel shows a song that has no synced lyrics and no lyrics of the user's. Requests go through the net client (purpose `lyrics`, visible in Network Activity), one at a time and at least 500 ms apart, with one retry. A 404 is stored as a miss and asked again after 30 days. Any other failure stores nothing, and the panel says LRCLIB couldn't be reached; that song is not asked again for 10 minutes, and a `Retry-After` longer than the client waits pauses every lookup until it has passed.
+- `tests/net/lrclib.net.test.ts` checks the contract with a public-domain hymn.
+**Consequences.** Nothing is sent to LRCLIB unless the user turns it on and opens the panel. Bulk lookups for a whole library are left out: they would spend LRCLIB's rate for songs nobody looked at.
+
+## ADR-284 — `.lrc` files beside songs: `lyrics.writeLrc`, never over the user's without asking (4.7)
+
+**Context.** phase-4 §4.7 makes writing `.lrc` files next to the music "a separate setting, off by default for watched roots". security.md §8 lets Nusic write in a watched folder only if the user enabled that. Nusic never changes a file without an explicit user action.
+**Decision.**
+- `lyrics.writeLrc` (library scope): `never`, `managed` (the default: only in the Nusic folder) or `all`.
+- Lyrics found on LRCLIB go into `<song name>.lrc` beside the song where allowed, but only when no `.lrc` (any case) is there.
+- The editor's Save is an explicit user action: where allowed, an existing sidecar goes to the OS trash and the new one takes its place. Elsewhere the lyrics are stored only in the library (`user` source).
+- The file is written through a `.nusic-tmp-` file in the same folder (the scanner skips and later removes such files), then renamed. Its signature goes to `lrc_sig`, and its lyrics to the `lrc` row, so a rescan does not read it back.
+**Consequences.** By default, the watched folders get nothing, as the spec asks. Choosing `all` is the user's enabling that security.md §8 requires. Undo for a replaced `.lrc` is the OS trash, not Nusic's undo log.
+
+## ADR-285 — The lyrics panel, the tap-to-sync editor and the lyrics commands (4.7)
+
+**Context.** ADR-070 and ADR-329 left the bar's lyrics toggle disabled and `view.toggleLyrics` answering with a notice until 4.7. phase-4 §4.7 asks for a basic synced view now (styling in Phase 7) and a tap-to-sync editor.
+**Decision.**
+- The right panel shows Up Next or the lyrics, one at a time (`data-state` `queue` or `lyrics`). `view.toggleLyrics` and the bar's toggle open and close the lyrics; the notice and `player.lyricsLater` are gone.
+- The panel shows the playing song's lyrics. Synced lines follow the deck's position (reported every 200 ms), the current one stays in view, and a click seeks to a line. Unsynced lyrics show as text. The source is named under the title.
+- `lyrics.edit` (target `ui`) opens the editor for the playing song: the words first (pre-filled), then one tap per non-empty line while the song plays. Tap, or Space or Enter on the focused Tap button, records on press-down; the time is the deck's last position plus the time since it was reported. Undo tap, Start over and play/pause are there. "Save without times" stores plain lyrics.
+- `lyrics.save` (target `main`, args `trackId` and the lyrics, validated by `LyricsSchema`) stores the `user` source and writes the sidecar per ADR-284. The palette reaches it through `lyrics.edit`.
+**Consequences.** ADR-070's and ADR-329's follow-ups are done. Tap accuracy is limited by the engine's 200 ms reports smoothed with the clock; good enough to tap along, not for word timing. Word-level sync and the full-screen view belong to Phase 7.
+
 ## ADR-310 — The mini player is a third sandboxed renderer with its own preload and engine port
 
 **Context.** phase-5 §5.1 asks for a mini player window with three layouts, titled exactly `Nusic Mini`. architecture.md §1 gives the UI and the mini player "own preload" and shows the engine feeding both; the code so far loaded the UI's preload into a mini window and brokered one port, engine ↔ UI.
@@ -2112,7 +2166,7 @@ A `REACHED_BY` entry is either a per-item palette entry (`palette: …`), or the
 
 **Context.** ADR-070 left `view.toggleLyrics` without a handler until 4.7. Ctrl+Shift+L and the palette now dispatch it, and the orphan test requires a handler.
 **Decision.** Until 4.7, the UI answers `view.toggleLyrics` with an info notice (`notice.lyricsLater`).
-**Consequences.** 4.7 replaces the handler with the panel toggle.
+**Consequences.** 4.7 replaces the handler with the panel toggle. Done in 4.7 (ADR-285).
 
 ## ADR-380 — Themes override tokens; tokens.css stays Nightshift
 

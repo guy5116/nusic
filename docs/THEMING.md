@@ -76,13 +76,23 @@ Structural elements carry `data-ui="<name>"` and, where useful, `data-state="<st
 | `library-folders` | The Library folders page (`#/folders`) | |
 | `library-root` | One library folder on that page | `idle`, `scanning`, `unavailable`, `failed` |
 | `scan-issues` | The "Couldn't import" list | |
-| `right-panel` | The right-panel slot; `data-drop-target` while tracks are dragged over it | `queue` |
+| `right-panel` | The right-panel slot; `data-drop-target` while tracks are dragged over it | `queue`, `lyrics` |
+| `lyrics` | The lyrics panel | `synced`, `plain`, `none` |
+| `lyrics-source` | Where the lyrics come from, under the panel's title | |
+| `lyrics-line` | A synced line (`aria-current` on the one playing); its button plays from it | `past`, `active`, `next` |
+| `lyrics-text` | Unsynced lyrics | |
+| `lyrics-online` | The switch that turns LRCLIB on, with what it sends | |
+| `lyrics-editor` | The tap-to-sync dialog | |
+| `lyrics-tap-line` | A line in it | `timed`, `next`, `waiting` |
+| `lyrics-tap` | Its Tap button | |
+| `lyrics-hit` | A song in Search's Lyrics group | |
 | `queue-context` | "Playing from …" under the Up Next title | |
 | `queue-section` | An Up Next section | `now`, `manual` (Next in queue), `context` (Next from …) |
 | `queue-item` | A row in Up Next; `data-drop` is `before` or `after` while a drag hovers it | `playing` on the now-playing row, else `idle`, `selected` |
 | `now-playing` | The now-playing bar | `idle`, `playing`, `paused` |
 | `now-playing-art` | Art in the now-playing bar (holds an `art` element) | |
 | `now-playing-love` | The Loved toggle in the bar (`aria-pressed`) | |
+| `now-playing-lyrics` | The lyrics toggle in the bar (`aria-pressed`) | |
 | `now-playing-title`, `now-playing-artist` | Track title (a link to its album) and artists (each a link to the artist) in the bar | |
 | `now-playing-elapsed`, `now-playing-duration` | Time on either side of the seek bar; the right one is a toggle | elapsed: `exact`, `approximate` (after a seek in VBR MP3 or Vorbis, ADR-046); duration: `total`, `remaining` |
 | `now-playing-seek` | The seek bar's area | |

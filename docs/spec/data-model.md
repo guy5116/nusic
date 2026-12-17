@@ -35,7 +35,8 @@ tracks(id, root_id → library_roots, rel_path, size, mtime_ms,
        silence_start_ms, silence_end_ms, enc_delay, enc_padding,
        analyzed_mtime, analysis_error,  -- the analyzer's run: mtime_ms it saw, and why it failed (ADR-233)
        cover_hash, art_sig,             -- art_sig: where scan pass 2 found the cover (ADR-055)
-       has_lyrics, has_synced_lyrics,
+       has_lyrics, has_synced_lyrics,   -- any stored lyrics, any synced ones (ADR-280)
+       lrc_sig,                         -- "<size>:<mtime_ms>" of the .lrc beside it, as last read (ADR-281)
        rating, loved, play_count, skip_count, last_played_at,  -- rating 1–5, NULL when unrated (ADR-263)
        added_at, missing_since, scan_error,
        artist_sort, album_sort,         -- denormalized sort keys of the primary artist and album
@@ -61,6 +62,10 @@ track_sources(track_id → tracks ON DELETE CASCADE, kind, source_id, url,
 covers(hash PK, mime, width, height, bytes,      -- original image stored by content hash on disk;
        state 'pending'|'ready'|'failed')         -- thumbnails 64/256/1024 px (WebP) made by the tasks window
                                                  -- (ADR-056); failed covers show the placeholder
+track_lyrics(track_id → tracks ON DELETE CASCADE, source 'user'|'tag'|'lrc'|'lrclib',
+             synced, lines_json, at, PRIMARY KEY(track_id, source))
+             -- one row per source; lines_json [{ms|null, text}], '[]' for an LRCLIB miss (ADR-280)
+
 waveforms(track_id PK → tracks ON DELETE CASCADE, peaks BLOB, version)
           -- version 1: one byte per 100 ms, the block's sample peak, linear × 255 (ADR-235)
 ```
@@ -83,7 +88,7 @@ names_fts       FTS5(kind UNINDEXED, ref_id UNINDEXED, name, tokenize='unicode61
 lyrics_fts      FTS5(track_id UNINDEXED, text, tokenize='unicode61 remove_diacritics 2')    -- Phase 4.7
 ```
 
-Kept in sync by repository code in the same transaction as the base-table write. `names_fts` indexes artist and album names for grouped results.
+Kept in sync by repository code in the same transaction as the base-table write. `names_fts` indexes artist and album names for grouped results. `lyrics_fts` has one row per track (rowid = track ID) holding the distinct lines of all its stored lyrics (ADR-280, ADR-282).
 
 ## Playlists
 
