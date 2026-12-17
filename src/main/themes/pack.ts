@@ -45,12 +45,32 @@ function zipProblem(detail: string | undefined): PackProblem {
 }
 
 /**
- * Script in an SVG (elements, event handlers, `javascript:` links, embedded documents) or in
- * CSS (`@import`, which security.md §7 bans, and the old script hooks). Images are only ever
- * drawn as CSS images, where none of this runs; refusing it anyway keeps a pack plain data.
+ * Script in an SVG or in CSS. Images are only ever drawn as CSS images, where none of this runs;
+ * refusing it anyway keeps a pack plain data. The checks are on the text, so they also refuse
+ * what could spell script another way: SVG elements with a namespace prefix (`<s:script>`), the
+ * XHTML namespace, character references (`jav&#x61;script:`), and CSS escapes (`@\69mport`).
+ * A pack writes characters as themselves.
  */
-const SVG_SCRIPT = /<script|<foreignobject|<iframe|<embed|<object|javascript:|\son[a-z]+\s*=/i;
-const CSS_SCRIPT = /@import|javascript:|expression\s*\(|-moz-binding|behavior\s*:/i;
+const SVG_SCRIPT = new RegExp(
+  [
+    /<(?:[\w.-]+:)?(?:script|foreignobject|iframe|embed|object|handler|listener)[\s/>]/,
+    /[\s"':]on[a-z]+\s*=/, // event handlers
+    /script\s*:/, // javascript:, vbscript:
+    /&#/,
+    /www\.w3\.org\/1999\/xhtml/,
+  ]
+    .map((r) => r.source)
+    .join('|'),
+  'i',
+);
+const CSS_SCRIPT = /@import|script\s*:|expression\s*\(|-moz-binding|behavior\s*:|\\/i;
+/** Each image type's signature, so a file is the type its name says (a GIF is none of them). */
+const MAGIC: Record<string, (b: Buffer) => boolean> = {
+  png: (b) =>
+    b.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])),
+  jpg: (b) => b.subarray(0, 3).equals(Buffer.from([0xff, 0xd8, 0xff])),
+  webp: (b) => b.toString('latin1', 0, 4) === 'RIFF' && b.toString('latin1', 8, 12) === 'WEBP',
+};
 
 /** The files a theme uses: theme.json, its stylesheet and its assets. */
 export function filesOf(theme: ThemeFile): string[] {
@@ -99,7 +119,8 @@ export async function readPack(archive: string, dest: string): Promise<Result<Th
         if (CSS_SCRIPT.test(bytes.toString('utf8'))) return refuse('script');
       } else if (name !== THEME_JSON) {
         const size = imageSize(bytes);
-        if (!size || Math.max(size.width, size.height) > PACK_LIMITS.imageSide)
+        const typed = MAGIC[name.slice(name.lastIndexOf('.') + 1)]?.(bytes) ?? false;
+        if (!typed || !size || Math.max(size.width, size.height) > PACK_LIMITS.imageSide)
           return refuse('image');
       }
     }

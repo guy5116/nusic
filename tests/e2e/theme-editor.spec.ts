@@ -1,7 +1,7 @@
 // Milestone 6.2 (phase-6-theming.md): the theme editor previews the whole app live, takes token
 // values only through ThemeFileSchema, flags contrast as it changes, names the tokens that style a
 // clicked element, undoes, and saves, exports, imports and deletes user themes under userData.
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test, type ElectronApplication, type Locator, type Page } from '@playwright/test';
@@ -97,6 +97,13 @@ test('the contrast checker flags unreadable text as it is edited; undo and redo'
   await run('theme.redo');
   await expect(contrast).toHaveAttribute('data-state', 'fail');
   await run('theme.undo');
+  await expect(contrast).toHaveAttribute('data-state', 'pass');
+
+  // The undo keys are the editor's while focus is in it (outside a text field).
+  await editor().getByRole('button', { name: 'Undo theme edit' }).focus();
+  await ui.keyboard.press('Control+Shift+Z');
+  await expect(contrast).toHaveAttribute('data-state', 'fail');
+  await ui.keyboard.press('Control+Z');
   await expect(contrast).toHaveAttribute('data-state', 'pass');
 });
 
@@ -256,14 +263,25 @@ test('a hostile pack is refused with a notice, and nothing is added', async () =
   expect(existsSync(join(userData, 'themes/evil'))).toBe(false);
 });
 
-test('deleting a user theme asks natively first, then shows the default theme', async () => {
-  await app.evaluate(({ dialog }) => {
+test('deleting a user theme asks natively first, trashes it, then shows the default theme', async () => {
+  // The OS trash is stubbed: the test never touches the real one.
+  await app.evaluate(({ dialog, shell }) => {
     dialog.showMessageBox = () => Promise.resolve({ response: 0, checkboxChecked: false });
+    shell.trashItem = (path) => {
+      Object.assign(globalThis, { trashed: path });
+      return Promise.resolve();
+    };
   });
   await run('theme.delete');
   await expect.poll(savedTheme).toBe('nightshift');
   await expect.poll(shown).toBe('nightshift');
-  expect(existsSync(join(userData, 'themes/paper-sky'))).toBe(false);
+  const trashed = await app.evaluate(() => (globalThis as { trashed?: string }).trashed);
+  expect(trashed && realpathSync(trashed)).toBe(realpathSync(join(userData, 'themes/paper-sky')));
+  await ui.getByRole('button', { name: 'Nusic menu' }).click();
+  await ui.getByRole('menuitem', { name: 'Theme ›', exact: true }).click();
+  await expect(ui.getByRole('menuitemradio', { name: 'Paper Sky' })).toHaveCount(0);
+  await ui.keyboard.press('Escape');
+  await ui.keyboard.press('Escape');
   const r = await run('theme.delete', { id: 'paper' });
   expect(r.ok ? null : r.error.code).toBe('THEME_BUILTIN');
 });

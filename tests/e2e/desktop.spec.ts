@@ -126,8 +126,10 @@ test.describe('the mini player and close to tray, with a tray host', () => {
       'on',
       'player',
       'settings',
+      'themes',
     ]);
     expect(await mini.evaluate(() => Object.keys(window.nusic.settings))).toEqual(['getAll']);
+    expect(await mini.evaluate(() => Object.keys(window.nusic.themes))).toEqual(['list']);
     const forbidden = await mini.evaluate(() =>
       window.nusic.commands.dispatch({
         id: 'library.addFolder',

@@ -11,6 +11,7 @@ import {
   protocol,
   safeStorage,
   session,
+  shell as osShell,
   utilityProcess,
   type BrowserWindow,
   type Session,
@@ -35,7 +36,7 @@ import {
   PORT_CHANNEL,
   type EventPayload,
 } from '../shared/ipc/contract';
-import { err, ok } from '../shared/result';
+import { err, ok, type Result } from '../shared/result';
 import { settingById } from '../shared/settings';
 import { DEFAULT_THEME } from '../shared/theme/theme';
 import { MINI_SIZES, type WindowKind } from '../shared/windows';
@@ -293,9 +294,13 @@ async function start(): Promise<void> {
   );
   await settings.load();
   // The user's themes (phase-6 §6.2, ADR-390): saved by the editor, imported and exported as packs.
-  const userThemes = createThemes(join(userData, 'themes'), (list) => {
-    emit('themes.changed', { themes: list });
-  });
+  const userThemes = createThemes(
+    join(userData, 'themes'),
+    (list) => {
+      emit('themes.changed', { themes: list });
+    },
+    (path) => osShell.trashItem(path),
+  );
   themes = userThemes;
   const themesLoaded = userThemes.load().catch((e: unknown) => {
     log.error('user themes failed to load', e);
@@ -1019,7 +1024,6 @@ function brokerEnginePort(loaded: WindowKind): void {
   }
 }
 
-/** Shows a notice in the UI now, or as soon as it has loaded. */
 /** The theme editor's and packs' commands (phase-6 §6.2, ADR-392). */
 function registerThemeCommands(
   themes: Themes,
@@ -1029,6 +1033,11 @@ function registerThemeCommands(
   const showing = (): string => {
     const id = settings.get('appearance.theme');
     return themes.get(id) ? id : DEFAULT_THEME;
+  };
+  /** The palette and menus don't show a command's failure; this says it. */
+  const told = <T>(r: Result<T>): Result<T> => {
+    if (!r.ok) notify({ level: 'warning', messageKey: r.error.messageKey });
+    return r;
   };
   onMainCommand('theme.save', async ({ id, file }) => {
     const r = await themes.save(id, file);
@@ -1043,10 +1052,7 @@ function registerThemeCommands(
     const file = picked.canceled ? undefined : picked.filePaths[0];
     if (file === undefined) return ok({});
     const r = await themes.importPack(file);
-    if (!r.ok) {
-      notify({ level: 'warning', messageKey: r.error.messageKey });
-      return r;
-    }
+    if (!r.ok) return told(r);
     const name = themes.get(r.value)?.name ?? r.value;
     notify({ level: 'info', messageKey: 'notice.theme.imported', params: { name } });
     return settings.set('appearance.theme', r.value);
@@ -1065,10 +1071,10 @@ function registerThemeCommands(
     const r = await themes.exportPack(id, picked.filePath);
     if (r.ok)
       notify({ level: 'info', messageKey: 'notice.theme.exported', params: { name: theme.name } });
-    return r;
+    return told(r);
   });
   onMainCommand('theme.delete', async ({ id = showing() }) => {
-    if (!themes.isUser(id)) return err('THEME_BUILTIN', 'error.theme.builtin');
+    if (!themes.isUser(id)) return told(err('THEME_BUILTIN', 'error.theme.builtin'));
     const name = themes.get(id)?.name ?? id;
     const yes = await confirm({
       message: t('dialog.deleteTheme.message', { name }),
@@ -1079,10 +1085,11 @@ function registerThemeCommands(
     const r = await themes.remove(id);
     if (r.ok && settings.get('appearance.theme') === id)
       return settings.set('appearance.theme', DEFAULT_THEME);
-    return r;
+    return told(r);
   });
 }
 
+/** Shows a notice in the UI now, or as soon as it has loaded. */
 function notify(n: EventPayload<'app.notice'>): void {
   if (ready.has('ui')) emit('app.notice', n);
   else notices.push(n);

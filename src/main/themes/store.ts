@@ -43,13 +43,26 @@ export interface Themes {
 }
 
 const unknown = (): Result<never> => err('THEME_UNKNOWN', 'error.theme.unknown');
+const failed = (): Result<never> => err('THEME_WRITE', 'error.theme.write');
 
-export function createThemes(dir: string, changed: (themes: UserTheme[]) => void): Themes {
+/**
+ * `trash` deletes a theme's folder; main moves it to the OS trash (product principles: deletes
+ * go to the trash).
+ */
+export function createThemes(
+  dir: string,
+  changed: (themes: UserTheme[]) => void,
+  trash: (path: string) => Promise<void>,
+): Themes {
   const user = new Map<string, ThemeFile>();
   const list = (): UserTheme[] => [...user].map(([id, file]) => ({ id, file }));
 
-  /** An ID from the name that no theme has and every OS takes as a folder name. */
-  const freeId = (name: string): string => {
+  /**
+   * An ID from the name that no theme has, no folder on disk has (one `load` skipped, say), and
+   * every OS takes as a folder name.
+   */
+  const freeId = async (name: string): Promise<string> => {
+    const onDisk = new Set((await readdir(dir)).map((f) => f.toLowerCase()));
     const slug =
       name
         .normalize('NFKD')
@@ -60,7 +73,7 @@ export function createThemes(dir: string, changed: (themes: UserTheme[]) => void
         .slice(0, 56) || 'theme';
     for (let n = 1; ; n++) {
       const id = n === 1 ? slug : `${slug}-${String(n)}`;
-      if (!BUILTIN_THEMES.has(id) && !user.has(id) && safeRelPath(id)) return id;
+      if (!BUILTIN_THEMES.has(id) && !user.has(id) && !onDisk.has(id) && safeRelPath(id)) return id;
     }
   };
 
@@ -91,54 +104,74 @@ export function createThemes(dir: string, changed: (themes: UserTheme[]) => void
     isUser: (id) => user.has(id),
     async save(id, file) {
       if (id !== null && !user.has(id)) return unknown();
-      const target = id ?? freeId(file.name);
-      const folder = join(dir, target);
-      // A theme may name only files it already has; the editor adds none.
-      const present = new Set(id === null ? [] : await readdir(folder));
-      if (!filesOf(file).every((f) => f === THEME_JSON || present.has(f)))
-        return err('THEME_FILES', 'error.theme.files');
-      await mkdir(folder, { recursive: true });
-      await writeFileAtomic(join(folder, THEME_JSON), JSON.stringify(file, null, 2), 0o644);
-      user.set(target, file);
-      changed(list());
-      return ok(target);
+      try {
+        await mkdir(dir, { recursive: true });
+        const target = id ?? (await freeId(file.name));
+        const folder = join(dir, target);
+        // A theme may name only files it already has; the editor adds none.
+        const present = new Set(id === null ? [] : await readdir(folder));
+        if (!filesOf(file).every((f) => f === THEME_JSON || present.has(f)))
+          return err('THEME_FILES', 'error.theme.files');
+        await mkdir(folder, { recursive: true });
+        await writeFileAtomic(join(folder, THEME_JSON), JSON.stringify(file, null, 2), 0o644);
+        user.set(target, file);
+        changed(list());
+        return ok(target);
+      } catch (e) {
+        log.warn('could not save a theme', e);
+        return failed();
+      }
     },
     async remove(id) {
       if (!user.has(id)) return unknown();
-      await rm(join(dir, id), { recursive: true, force: true });
+      try {
+        await trash(join(dir, id));
+      } catch (e) {
+        log.warn('could not delete a theme', e);
+        return failed();
+      }
       user.delete(id);
       changed(list());
       return ok({});
     },
     async importPack(archive) {
-      await mkdir(dir, { recursive: true });
-      const staging = await mkdtemp(join(dir, STAGING));
+      let staging: string | undefined;
       try {
+        await mkdir(dir, { recursive: true });
+        staging = await mkdtemp(join(dir, STAGING));
         const r = await readPack(archive, staging);
         if (!r.ok) return r;
-        const id = freeId(r.value.name);
+        const id = await freeId(r.value.name);
         await rename(staging, join(dir, id));
         user.set(id, r.value);
         changed(list());
         return ok(id);
+      } catch (e) {
+        log.warn('could not import a theme', e);
+        return failed();
       } finally {
-        await rm(staging, { recursive: true, force: true });
+        if (staging !== undefined) await rm(staging, { recursive: true, force: true });
       }
     },
     async exportPack(id, dest) {
       const own = user.get(id);
       const theme = own ?? BUILTIN_THEMES.get(id);
       if (!theme) return unknown();
-      const files = own
-        ? await Promise.all(
-            filesOf(own).map(async (name) => ({
-              name,
-              data: await readFile(join(dir, id, name)),
-            })),
-          )
-        : [{ name: THEME_JSON, data: Buffer.from(JSON.stringify(theme, null, 2)) }];
-      await writeFileAtomic(dest, writeZip(files), 0o644);
-      return ok({});
+      try {
+        const files = own
+          ? await Promise.all(
+              filesOf(own).map(async (name) => ({
+                name,
+                data: await readFile(join(dir, id, name)),
+              })),
+            )
+          : [{ name: THEME_JSON, data: Buffer.from(JSON.stringify(theme, null, 2)) }];
+        await writeFileAtomic(dest, writeZip(files), 0o644);
+        return ok({});
+      } catch (e) {
+        log.warn('could not export a theme', e);
+        return failed();
+      }
     },
     asset(id, slot) {
       const file =

@@ -305,14 +305,17 @@ function NameField({ name }: { name: string }): React.JSX.Element {
 const swatch = (name: ThemeToken): React.CSSProperties => ({ background: `var(${name})` });
 
 function Contrast({ failures }: { failures: readonly ContrastFailure[] }): React.JSX.Element {
+  // A pair with a color the check can't work out has no ratio (min is Infinity).
   const label = (f: ContrastFailure): string =>
-    t(f.over ? 'themeEditor.contrast.pairOver' : 'themeEditor.contrast.pair', {
-      fg: f.fg,
-      bg: f.bg,
-      over: f.over ?? '',
-      ratio: f.ratio.toFixed(2),
-      min: f.min === Infinity ? '—' : String(f.min),
-    });
+    f.min === Infinity
+      ? t('themeEditor.contrast.unknown', { fg: f.fg, bg: f.bg })
+      : t(f.over ? 'themeEditor.contrast.pairOver' : 'themeEditor.contrast.pair', {
+          fg: f.fg,
+          bg: f.bg,
+          over: f.over ?? '',
+          ratio: f.ratio.toFixed(2),
+          min: String(f.min),
+        });
   return (
     <section
       className={styles.contrast}
@@ -448,7 +451,10 @@ function ColorSliders({
         <label key={axis} className={styles.slider}>
           <span className={styles.axis}>{t(`themeEditor.axis.${axis}`)}</span>
           <Slider
-            aria-label={`${name} ${t(`themeEditor.axis.${axis}`)}`}
+            aria-label={t('themeEditor.axisOf', {
+              token: name,
+              axis: t(`themeEditor.axis.${axis}`),
+            })}
             minValue={min}
             maxValue={max}
             step={step}

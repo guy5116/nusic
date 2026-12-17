@@ -714,7 +714,8 @@
     "theme": {
       "unknown": "There’s no theme by that name.",
       "builtin": "Built-in themes can’t be deleted.",
-      "files": "The theme names a file it doesn’t have."
+      "files": "The theme names a file it doesn’t have.",
+      "write": "The theme couldn’t be read or written. Check that the folder exists and isn’t full or read-only."
     },
     "themePack": {
       "size": "Couldn’t import the theme: the pack is too large. Packs hold at most 20 MB, 200 files and 60 MB unpacked.",
@@ -819,7 +820,7 @@
     "cancel": "Cancel",
     "deleteTheme": {
       "message": "Delete the theme “{{name}}”?",
-      "detail": "It is removed from {{app}}. Export it first to keep a copy.",
+      "detail": "It is moved to the trash.",
       "yes": "Delete theme"
     }
   },
@@ -1776,6 +1777,7 @@
       "h": "Hue",
       "alpha": "Opacity"
     },
+    "axisOf": "{{token}} {{axis}}",
     "adjust": "Adjust {{token}}",
     "reset": "Reset {{token}} to the theme it extends",
     "hardToRead": "Hard to read",
@@ -1785,6 +1787,7 @@
       "fail_other": "{{count, number}} pairs are hard to read:",
       "pair": "{{fg}} on {{bg}}: {{ratio}}:1, needs {{min}}:1",
       "pairOver": "{{fg}} on {{bg}} over {{over}}: {{ratio}}:1, needs {{min}}:1",
+      "unknown": "{{fg}} on {{bg}}: a color can’t be worked out",
       "more_one": "and {{count, number}} more",
       "more_other": "and {{count, number}} more"
     },

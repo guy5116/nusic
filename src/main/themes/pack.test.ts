@@ -5,13 +5,16 @@ import {
   mkdirSync,
   mkdtempSync,
   readdirSync,
+  readFileSync,
   truncateSync,
   writeFileSync,
 } from 'node:fs';
+import { rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { makeZip, type ZipSpec } from '../tools/zip.fixture';
+import type { ThemeFile } from '../../shared/theme/theme';
 import { PACK_LIMITS, type PackProblem } from './pack';
 import { createThemes, type Themes, type UserTheme } from './store';
 
@@ -35,7 +38,16 @@ const theme = (extra: object = {}): string =>
     ...extra,
   });
 
-const SVG = '<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4"><rect/></svg>';
+// What real editors write, which none of the script checks may refuse.
+const SVG =
+  '<?xml version="1.0"?><svg xmlns="http://www.w3.org/2000/svg" ' +
+  'xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#" width="4" height="4">' +
+  '<metadata><rdf:Description/></metadata>' +
+  '<linearGradient id="g" gradientUnits="objectBoundingBox"/>' +
+  '<rect font-family="x" fill="url(#g)"/></svg>';
+
+// Main moves a deleted theme to the OS trash; here it goes.
+const trash = (path: string): Promise<void> => rm(path, { recursive: true, force: true });
 
 let base: string;
 let themes: Themes;
@@ -43,7 +55,7 @@ let published: UserTheme[][];
 beforeEach(async () => {
   base = mkdtempSync(join(tmpdir(), 'nusic-themes-'));
   published = [];
-  themes = createThemes(join(base, 'themes'), (t) => published.push(t));
+  themes = createThemes(join(base, 'themes'), (t) => published.push(t), trash);
   await themes.load();
 });
 
@@ -68,7 +80,7 @@ describe('importing a .nusictheme', () => {
         { name: 'bg.png', data: png(1920, 1080) },
         { name: 'grain.svg', data: SVG },
         { name: 'custom.css', data: '[data-ui="sidebar"] { opacity: 0.9; }' },
-        { name: 'unused.webp', data: png(10, 10) }, // allowed, but nothing names it
+        { name: 'unused.png', data: png(10, 10) }, // allowed, but nothing names it
       ]),
     );
     expect(r).toEqual({ ok: true, value: 'dusk' });
@@ -206,6 +218,74 @@ describe('importing a .nusictheme', () => {
       'script',
     ],
     [
+      'a prefixed script element in an SVG',
+      [
+        { name: 'theme.json', data: theme({ css: 'custom.css' }) },
+        { name: 'custom.css', data: '' },
+        {
+          name: 'bg.svg',
+          data: '<svg xmlns:s="http://www.w3.org/2000/svg"><s:script>alert(1)</s:script></svg>',
+        },
+      ],
+      'script',
+    ],
+    [
+      'XHTML in an SVG',
+      [
+        { name: 'theme.json', data: theme({ css: 'custom.css' }) },
+        { name: 'custom.css', data: '' },
+        { name: 'bg.svg', data: '<svg><h:p xmlns:h="http://www.w3.org/1999/xhtml"/></svg>' },
+      ],
+      'script',
+    ],
+    [
+      'a prefixed event handler in an SVG',
+      [
+        { name: 'theme.json', data: theme({ css: 'custom.css' }) },
+        { name: 'custom.css', data: '' },
+        { name: 'bg.svg', data: '<svg xlink:onload="alert(1)"></svg>' },
+      ],
+      'script',
+    ],
+    [
+      'a character reference in an SVG',
+      [
+        { name: 'theme.json', data: theme({ css: 'custom.css' }) },
+        { name: 'custom.css', data: '' },
+        { name: 'bg.svg', data: '<svg><a href="jav&#x61;script:alert(1)"/></svg>' },
+      ],
+      'script',
+    ],
+    [
+      'a vbscript: link in an SVG',
+      [
+        { name: 'theme.json', data: theme({ css: 'custom.css' }) },
+        { name: 'custom.css', data: '' },
+        { name: 'bg.svg', data: '<svg><a href="vbscript:x"/></svg>' },
+      ],
+      'script',
+    ],
+    [
+      'an escaped @import in CSS',
+      [
+        { name: 'theme.json', data: theme({ css: 'custom.css' }) },
+        { name: 'custom.css', data: '@\\69mport url("https://evil.example/x.css");' },
+      ],
+      'script',
+    ],
+    [
+      'a GIF named as a PNG',
+      [
+        { name: 'theme.json', data: theme({ css: 'custom.css' }) },
+        { name: 'custom.css', data: '' },
+        {
+          name: 'bg.png',
+          data: Buffer.from([0x47, 0x49, 0x46, 0x38, 0x39, 0x61, 4, 0, 4, 0, 0, 0, 0]),
+        },
+      ],
+      'image',
+    ],
+    [
       'CSS with @import',
       [
         { name: 'theme.json', data: theme({ css: 'custom.css' }) },
@@ -279,7 +359,7 @@ describe('saving, exporting and removing themes', () => {
     expect(problem(await themes.save(null, { ...file, assets: { background: 'x.png' } }))).toBe(
       'THEME_FILES/',
     );
-    const again = createThemes(join(base, 'themes'), () => undefined);
+    const again = createThemes(join(base, 'themes'), () => undefined, trash);
     await again.load();
     expect(again.list()).toEqual([{ id: 'mine', file: { ...file, name: 'Mine, renamed' } }]);
   });
@@ -291,10 +371,18 @@ describe('saving, exporting and removing themes', () => {
     mkdirSync(join(dir, '.import-abc'));
     mkdirSync(join(dir, 'Not An ID'));
     writeFileSync(join(dir, 'Not An ID', 'theme.json'), theme());
-    const again = createThemes(dir, () => undefined);
+    const again = createThemes(dir, () => undefined, trash);
     await again.load();
     expect(again.list()).toEqual([]);
     expect(existsSync(join(dir, '.import-abc'))).toBe(false);
+
+    // A new theme never lands in a folder that is there but wasn't loaded.
+    mkdirSync(join(dir, 'Dusk'));
+    const saved = await again.save(null, JSON.parse(theme()) as ThemeFile);
+    expect(saved).toEqual({ ok: true, value: 'dusk-2' });
+    const imported = await again.importPack(pack([{ name: 'theme.json', data: theme() }]));
+    expect(imported).toEqual({ ok: true, value: 'dusk-3' });
+    expect(readFileSync(join(dir, 'broken', 'theme.json'), 'utf8')).toContain('--x');
   });
 
   it('exports a pack that imports back as the same theme, assets and all', async () => {
