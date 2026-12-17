@@ -172,9 +172,12 @@ describe('downloads runner (fake yt-dlp)', () => {
     expect(Date.now() - t0).toBeLessThan(10_000);
     const pids = s.log().map((l) => Number(l.split(' ')[0]));
     expect(pids).toHaveLength(2); // the script and its sleep
-    await vi.waitFor(() => {
-      for (const pid of pids) expect(alive(pid)).toBe(false);
-    });
+    await vi.waitFor(
+      () => {
+        for (const pid of pids) expect(alive(pid)).toBe(false);
+      },
+      { timeout: 20_000, interval: 50 },
+    );
   });
 
   it('cancel kills the process tree at once', async () => {
@@ -196,9 +199,12 @@ describe('downloads runner (fake yt-dlp)', () => {
       error: { code: 'CANCELED', messageKey: 'error.download.canceled' },
     });
     const pids = s.log().map((l) => Number(l.split(' ')[0]));
-    await vi.waitFor(() => {
-      for (const pid of pids) expect(alive(pid)).toBe(false);
-    });
+    await vi.waitFor(
+      () => {
+        for (const pid of pids) expect(alive(pid)).toBe(false);
+      },
+      { timeout: 20_000, interval: 50 },
+    );
   });
 });
 

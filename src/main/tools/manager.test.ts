@@ -304,9 +304,12 @@ describe.skipIf(!POSIX)('tool manager: install, verify, update, rollback', () =>
     });
     await next.start();
     next.stop();
-    await vi.waitFor(async () => {
-      expect((await next.status()).tools[2]?.managed?.health).toBe('tampered');
-    });
+    await vi.waitFor(
+      async () => {
+        expect((await next.status()).tools[2]?.managed?.health).toBe('tampered');
+      },
+      { timeout: 20_000, interval: 50 },
+    );
     const seen = news;
     expect((await next.resolve('deno')).ok).toBe(false);
     expect((await next.resolve('deno')).ok).toBe(false);

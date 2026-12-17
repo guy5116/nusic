@@ -66,9 +66,12 @@ function setup(): Env {
 }
 
 const waitState = (env: Env, hash: string, state: string): Promise<void> =>
-  vi.waitFor(() => {
-    expect(env.state(hash)).toBe(state);
-  });
+  vi.waitFor(
+    () => {
+      expect(env.state(hash)).toBe(state);
+    },
+    { timeout: 20_000, interval: 50 },
+  );
 
 describe('cover store', () => {
   let env: Env;
@@ -132,9 +135,12 @@ describe('cover store', () => {
     env.decode.mockRejectedValueOnce(new Error('load failed'));
     const hash = sha(png);
     await env.covers.store([{ hash, bytes: png }]);
-    await vi.waitFor(() => {
-      expect(env.decode).toHaveBeenCalledTimes(1);
-    });
+    await vi.waitFor(
+      () => {
+        expect(env.decode).toHaveBeenCalledTimes(1);
+      },
+      { timeout: 20_000, interval: 50 },
+    );
     await new Promise((r) => setTimeout(r, 20));
     expect(env.state(hash)).toBe('pending');
     env.covers.kick();

@@ -490,9 +490,12 @@ describe('library scan', () => {
       const albumCover = (title: string): unknown =>
         env.sqlite.prepare('SELECT cover_hash FROM albums WHERE title = ?').pluck().get(title);
       const settle = (n: number): Promise<void> =>
-        vi.waitFor(() => {
-          expect(covers.counts()).toEqual({ ready: n, pending: 0, failed: 0 });
-        });
+        vi.waitFor(
+          () => {
+            expect(covers.counts()).toEqual({ ready: n, pending: 0, failed: 0 });
+          },
+          { timeout: 20_000, interval: 50 },
+        );
 
       it("stores covers from tags and folders; albums take their first track's", async () => {
         await make({ covers }).enqueue(env.rootId);

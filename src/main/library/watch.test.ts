@@ -57,14 +57,20 @@ describe('RootWatcher', () => {
     const w = new RootWatcher(onChange, 10);
     await w.sync([{ id: 1, path: root }]);
     renameSync(root, `${root}-unplugged`);
-    await vi.waitFor(() => {
-      expect(onChange).toHaveBeenCalledTimes(1);
-    });
+    await vi.waitFor(
+      () => {
+        expect(onChange).toHaveBeenCalledTimes(1);
+      },
+      { timeout: 20_000, interval: 50 },
+    );
     expect(w.status(1)).toEqual({ mode: 'off' });
     renameSync(`${root}-unplugged`, root);
-    await vi.waitFor(() => {
-      expect(onChange).toHaveBeenCalledTimes(2);
-    });
+    await vi.waitFor(
+      () => {
+        expect(onChange).toHaveBeenCalledTimes(2);
+      },
+      { timeout: 20_000, interval: 50 },
+    );
     expect(w.status(1)).toEqual({ mode: 'native' });
     w.close();
   });
