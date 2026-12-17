@@ -34,6 +34,11 @@ export interface OpenOptions {
   migrationsDir: string;
   backupsDir: string;
   appVersion: string;
+  /**
+   * A library on a network share (phase-5 §5.4, ADR-343): WAL needs shared memory a network
+   * filesystem can't give, so it gets a rollback journal with exclusive locking instead.
+   */
+  exclusive?: boolean;
 }
 
 export interface Opened {
@@ -54,10 +59,12 @@ export function compareVersions(a: string, b: string): number {
   return 0;
 }
 
-function integrityOk(file: string): boolean {
+function integrityOk(file: string, exclusive = false): boolean {
   let probe: Database.Database | undefined;
   try {
     probe = new Database(file, { fileMustExist: true });
+    // Before the first read, so a WAL database never maps shared memory on a network share.
+    if (exclusive) probe.pragma('locking_mode = EXCLUSIVE');
     const rows = probe.pragma('quick_check') as { quick_check: string }[];
     return rows.length === 1 && rows[0]?.quick_check === 'ok';
   } catch {
@@ -100,7 +107,7 @@ export function openDatabase(opts: OpenOptions): Result<Opened> {
   mkdirSync(join(opts.file, '..'), { recursive: true });
   let recovery: Opened['recovery'];
 
-  if (existsSync(opts.file) && !integrityOk(opts.file)) {
+  if (existsSync(opts.file) && !integrityOk(opts.file, opts.exclusive)) {
     const movedAside = moveAside(opts.file);
     const restoredFrom = listBackups(opts.backupsDir).find((b) => integrityOk(b)) ?? null;
     if (restoredFrom) copyFileSync(restoredFrom, opts.file);
@@ -115,7 +122,10 @@ export function openDatabase(opts: OpenOptions): Result<Opened> {
 
   const sqlite = new Database(opts.file);
   try {
-    sqlite.pragma('journal_mode = WAL');
+    if (opts.exclusive) {
+      sqlite.pragma('locking_mode = EXCLUSIVE');
+      sqlite.pragma('journal_mode = DELETE');
+    } else sqlite.pragma('journal_mode = WAL');
     sqlite.pragma('foreign_keys = ON');
     sqlite.pragma('synchronous = NORMAL');
     sqlite.pragma('busy_timeout = 5000');

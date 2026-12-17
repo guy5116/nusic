@@ -6,7 +6,7 @@ import { basename, sep } from 'node:path';
 import type Database from 'better-sqlite3';
 import type { CoverResult } from '../../shared/covers';
 import type { EventPayload, RequestOutput } from '../../shared/ipc/contract';
-import { ok, type Result } from '../../shared/result';
+import { err, ok, type Result } from '../../shared/result';
 import { FALLBACK_EXT, type IssueReason } from '../../shared/scanner-protocol';
 import { onMainCommand } from '../commands/dispatcher';
 import type { MediaTarget } from '../security/media-protocol';
@@ -32,6 +32,8 @@ export interface LibraryDeps {
   now?: () => number;
   /** ffmpeg is missing, so tracks in fallback formats can't play (phase-4 §4.4). */
   fallbackBlocked?: () => boolean;
+  /** A portable library: its own folder is its only one (ADR-342). */
+  portable?: boolean;
 }
 
 export interface Library {
@@ -110,6 +112,11 @@ export function createLibrary(deps: LibraryDeps): Library {
   };
 
   async function addRoot(path: string, mode: RootMode, created?: string): Promise<Result<object>> {
+    // Another folder's absolute path would not travel with the library (ADR-342).
+    if (deps.portable) {
+      if (created !== undefined) await rmdir(path).catch(() => undefined);
+      return err('PORTABLE_ONE_FOLDER', 'error.portable.oneFolder');
+    }
     const added = await roots.add(path, mode, now());
     if (!added.ok) {
       // Refused (say, inside a watched ~/Music, ADR-037): don't leave an empty folder behind.
@@ -129,6 +136,9 @@ export function createLibrary(deps: LibraryDeps): Library {
     return path === null ? ok({}) : addRoot(path, mode);
   });
   onMainCommand('library.removeFolder', ({ rootId }) => {
+    // A portable library's folder is the library: "Use the local library" leaves it instead.
+    if (roots.get(rootId)?.mode === 'portable')
+      return err('PORTABLE_ROOT', 'error.portable.removeRoot');
     if (roots.remove(rootId, now())) {
       scanner.cancel(rootId); // before retiring, so no later batch revives its tracks
       repo.retireRoot(rootId, now());
@@ -180,7 +190,8 @@ export function createLibrary(deps: LibraryDeps): Library {
     resolveTrack: (id) => roots.resolveTrack(id),
     addFolder: (path) => addRoot(path, 'watched'),
     managedRoot(id) {
-      const managed = roots.active().filter((r) => r.mode === 'managed');
+      // A portable library's folder takes downloads like a managed one (ADR-342).
+      const managed = roots.active().filter((r) => r.mode !== 'watched');
       return managed.find((r) => r.id === id) ?? managed[0];
     },
     async index(rootId, rel) {
@@ -239,7 +250,7 @@ export function createLibrary(deps: LibraryDeps): Library {
       return {
         roots: list,
         tracks: list.reduce((n, r) => n + r.tracks, 0),
-        hasManaged: list.some((r) => r.mode === 'managed'),
+        hasManaged: list.some((r) => r.mode !== 'watched'),
       };
     },
     issues(offset, limit) {

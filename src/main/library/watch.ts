@@ -51,7 +51,7 @@ export function onNetworkMount(mounts: string, path: string): boolean {
   return NETWORK_FS.has(best.fs);
 }
 
-async function isNetworkPath(path: string): Promise<boolean> {
+export async function isNetworkPath(path: string): Promise<boolean> {
   if (process.platform === 'win32') return path.startsWith('\\\\'); // UNC share
   if (process.platform !== 'linux') return false; // ponytail: macOS best-effort, watches natively
   try {
