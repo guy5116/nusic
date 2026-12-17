@@ -1,9 +1,9 @@
 // Milestone 4.8 (phase-4 §4.8): the Library Doctor finds one of each problem in a watched folder,
 // and each fix shows a preview, asks natively before it touches a file there, and is undone from
 // its notice. The OS trash is stubbed: the test never touches the real one.
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, relative } from 'node:path';
 import { expect, test, type ElectronApplication, type Page } from '@playwright/test';
 import { probeFile } from '../../src/utility/probe-core';
 import { doctorLibrary, GONE } from '../fixtures/doctor';
@@ -103,7 +103,9 @@ test('moves a duplicate to the trash after its preview and a native yes, and und
     () => globalThis as unknown as { asked: string[]; trashed: string[] },
   );
   expect(g.trashed).toHaveLength(1);
-  expect(g.asked.at(-1)).toContain(g.trashed[0]?.slice(music.length + 1).replaceAll('\\', '/'));
+  // By real path: Windows CI's temp dir is an 8.3 short name, and the app reports the long one.
+  const rel = relative(realpathSync.native(music), g.trashed[0] ?? '').replaceAll('\\', '/');
+  expect(g.asked.at(-1)).toContain(rel);
 
   await notices().getByRole('button', { name: 'Undo' }).last().click();
   await expect(notices()).toContainText('Put 1 song back in the library');
