@@ -1604,6 +1604,74 @@ Variant markers (Live, Acoustic, Part 2…) stay in the title, so a live version
 **Decision.** While a sign-in waits, the card has **Copy sign-in link** (`spotify.copySignInLink`, also in the palette). Main writes the authorize URL to the clipboard itself, as it does the debug report, so the link (with its `state`) never reaches a window. The command fails with a notice when no sign-in is waiting. The waiting text says to copy the link if no browser opened.
 **Consequences.** The link holds the `state` and the PKCE challenge, not the verifier, so a clipboard reader can't finish the sign-in with it alone; the listener still takes one callback with a matching `state`. One unit test covers the copy, and the refusal before and after a sign-in.
 
+## ADR-190 — The other sources: five cards, one draft (3.5)
+
+**Context.** §3.5 lists five more sources. 3.1 to 3.4 already turn a file or an API's lists into a draft, then sessions, matching, review and ghosts.
+**Decision.**
+- Every source ends in the same import draft as a file (`imports.fromLists`, ADR-183), so matching, review, ghosts and resume are unchanged. Formats `deezer`, `lastfm` and `listenbrainz` join `spotify-api` as `API_FORMATS`: they never come from the parser, and a session of one shows no file name.
+- Each session's `source_ref` says where its list lives, for 3.6: `deezer:playlist:<id>`, `lastfm:user:<name>:loved`, `listenbrainz:playlist:<mbid>`. No migration.
+- YouTube Music playlists and albums need no matching: yt-dlp lists their songs. Their card opens the import sheet (2.5), which previews the entries and queues them, with "New playlist" to keep them together. A unit test replays a YouTube Music playlist through the fake yt-dlp. Linking one is 3.6's job.
+- Apple Music and iTunes: the library XML (ADR-195) or a single playlist's "Unicode text" export, which 3.1's CSV adapter already reads (UTF-16, tabs).
+**Consequences.** The Import playlists page holds every source. A YouTube Music playlist becomes a normal playlist of downloaded files, not an import session, so it has no review queue; nothing in it needs one.
+
+## ADR-191 — Deezer's public API as checked on 2026-12-17 (3.5)
+
+**Context.** §3.5: a public playlist without auth; verify it is still open. developers.deezer.com's API pages asked for a Deezer login, so the docs could not be read; the API itself was checked live on 2026-12-17.
+**Decision.**
+- Open: `GET https://api.deezer.com/playlist/{id}` answers without a token: `title`, `creator.name`, `nb_tracks`, `public`. `GET /playlist/{id}/tracks?index=N&limit=1000` pages the songs as `{data[], total, next?}`; `limit=1000` returned a whole 100-song list in one page. Nusic sends nothing else: no token, no cookie (the net client omits them, though Deezer sets some).
+- From a song: `type` (only `track` is kept, so episodes are left out and counted), `title`, `artist.name`, `album.title`, `duration` (seconds), `isrc` (kept when valid). `readable: false` (not playable in the server's country) is still a song and is kept.
+- Errors come with HTTP 200 as `{"error": {"type", "message", "code"}}`: 800 "no data" (private or missing) says the playlist can't be read; 4 (quota) says to try later; anything else says Deezer can't be reached.
+- Links: a playlist number, or `deezer.com/[lang/]playlist/<id>` over HTTPS, with no credentials. Short links (`deezer.page.link`, `link.deezer.com`) are refused with a hint to open them and copy the full link: following them means a request Nusic doesn't otherwise need, to a host that isn't listed.
+**Consequences.** If Deezer closes the API, reads fail as "can't be reached" and the card stays; `tests/net/sources.net.test.ts` reads an editorial playlist to notice. The page size and quota could not be read in the docs; Nusic sends one request a second (ADR-194).
+
+## ADR-192 — Last.fm loved tracks with the Scrobbling page's connection (3.5)
+
+**Context.** §3.5: the user's own API key. 4.9 already stores a Last.fm key, secret and session in the secret store (ADR-300, ADR-301). Rule 9: last.fm/api answered HTTP 402 to the web-fetch agent on 2026-12-17 and the Wayback Machine refused it, so the docs could not be re-read.
+**Decision.**
+- No second sign-in: the card uses the Scrobbling page's credentials through `scrobbles.credentials('lastfm')`; without them it offers "Connect Last.fm…", which opens that page. Connecting there turns scrobbling on, and the card says it can be switched off there.
+- `user.getLovedTracks` with `user`, `limit=1000`, `page`, as a signed POST with the session key, like every other call of 4.9's client (pylast does the same). The key, session and signature travel in the body, never the URL. Paging follows `@attr.totalPages`, up to 10,000 songs; one song comes back as an object, not a list, and both are read. A track's `mbid` is kept when valid.
+- Errors: Last.fm's refusal of the key or session says to reconnect on the Scrobbling page; rate limits say to try later.
+**Consequences.** The method's shape is from Last.fm's API as last published and 4.9's client; the 1,000 page size is unverified. Both are checked by the opt-in net test with the maintainer's key and session.
+
+## ADR-193 — ListenBrainz playlists as checked on 2026-12-17 (3.5)
+
+**Context.** §3.5: JSPF playlists with the user's token. 4.9 stores the token and user name (ADR-300). listenbrainz.readthedocs.io (Playlists API, Core API rate limits) was read on 2026-12-17 and the API checked live.
+**Decision.**
+- `GET /1/user/{user}/playlists` (the token shows private ones too) and `/playlists/createdfor` (made for the user, such as weekly jams), `count=100` and `offset`, until `playlist_count`. Each entry is JSPF without songs; its MBID comes from `identifier`. Up to 1,000 are listed in one picker, the user's own first.
+- `GET /1/playlist/{mbid}` returns JSPF, read by 3.1's JSPF adapter (`jspfList`): track `identifier` holds `https://musicbrainz.org/recording/<mbid>`, `duration` is in milliseconds. Up to 16 MiB a playlist.
+- The token goes only in `Authorization: Token`. Live: a listing with a bad token answers 401 ("reconnect on the Scrobbling page"); a missing playlist answers 404 whatever the token, so a 404 while reading names the playlist as gone and the others are still read. Some requests without a browser's headers got an HTML "verifying your browser" page; that reads as "can't be reached".
+- The docs give 30 requests per 10 s (`X-RateLimit-*`); the net client honors `Retry-After` (ADR-087).
+**Consequences.** Lists made for the user change weekly; 3.6 can link them by MBID.
+
+## ADR-194 — One read at a time, a second apart (3.5)
+
+**Context.** services.md asks every service to be polite; Deezer had "caching" as its politeness.
+**Decision.**
+- `src/main/sources/service.ts` reads one source at a time (a second click says one is already being read) and spaces every request a second apart, across all three APIs.
+- No response cache: every read is a click, and a cached list could hide an edit the user just made. The ListenBrainz listing runs once each time its card shows.
+- Errors become one notice each; the ListenBrainz listing's show on its card instead.
+**Consequences.** A 10,000-song Deezer playlist takes about 10 requests and 10 s; a Last.fm account with 10,000 loved songs the same.
+
+## ADR-195 — Apple Music and iTunes library XML (3.5)
+
+**Context.** §3.5: the library XML export, with zod checks and size caps and no new dependency. The export is a plist with Apple's DOCTYPE; 3.1's XML reader refuses any DOCTYPE (security.md, XXE and entity expansion).
+**Decision.**
+- The adapter runs in the parser utility. Only Apple's exact plist DOCTYPE (`-//Apple//DTD PLIST 1.0//EN` or the older `-//Apple Computer//…`, with Apple's DTD URL and no internal subset) is removed before parsing; anything else, such as an internal subset or a second DOCTYPE, still refuses the file. The plist becomes plain data (a `__proto__` key is dropped) and is checked with zod.
+- One list per user playlist, in the file's order. The Library (Master), built-in lists (`Distinguished Kind`: Music, Movies, Podcasts…) and folders are skipped. With no user playlists, the Library itself is the list. Videos and podcast episodes are left out and counted.
+- `Location` (`file://localhost/C:/…` on Windows, `file:///Users/…` on macOS) is read as a path, as M3U paths are: matched against the library, never opened.
+- The 32 MiB file cap stays: about 15,000 to 20,000 songs of library XML.
+**Consequences.** Bigger libraries should export single playlists instead; the error says the file is too large. Apple Music on Windows (the new app) exports the same format: unverified, no sample.
+
+## ADR-196 — The cards, their commands and their tests (3.5)
+
+**Context.** Every action is a command; theming hooks are public; no real hosts in CI.
+**Decision.**
+- `import.fromSource` (UI; in the palette as "Import from another source", one entry per source) opens Import playlists at the card and focuses its first control. `import.deezer` (a link), `import.lastfmLoved` and `import.listenbrainz` (MBIDs) run in main; Deezer's and ListenBrainz's are reached through `import.fromSource`. The listing is the request `listenbrainz.playlists`.
+- Each card says what it sends and to which host. The ListenBrainz picker is Spotify's (`Picker`, virtualized).
+- Theming hooks: `source-*` (`source-youtube-music`, `source-apple`, `source-deezer`, `source-lastfm`, `source-listenbrainz`) with `data-state`, `source-deezer-link`, `listenbrainz-playlists`, `listenbrainz-playlist`.
+- `tests/fixtures/sources.ts` fakes the three APIs from ADR-191 to ADR-193's shapes, with made-up songs, token and keys; unit tests route the net client's transport to it, and E2E and `npm run shot -- imports --sources` answer HTTPS on the `nusic-net` session. `tests/net/sources.net.test.ts` reads Deezer live, checks ListenBrainz's refusals, and with the maintainer's credentials lists and reads their ListenBrainz playlists and Last.fm loved tracks.
+**Consequences.** The fakes can drift; the net test is the check, run by the maintainer.
+
 ## ADR-220 — Main decides each join; the engine makes it and reports `advanced`
 
 **Context.** §4.1 needs boundaries on the audio clock, so the engine must start the next track without a round trip through main. But the queue, shuffle, repeat and settings live in main (architecture.md §8).

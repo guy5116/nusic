@@ -279,9 +279,9 @@ function xspf(root: XmlElement): ParsedList[] | null {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Apple Music and iTunes: the library (File > Library > Export Library…) or one playlist (Export
-// Playlist… as XML), both a property list. Tracks are keyed by their ID and each playlist lists
-// track IDs. Apple's own plist DOCTYPE is let through, and only because nothing reads it: any
+// Apple Music and iTunes (phase-3 §3.5, ADR-195): the library (File > Library > Export
+// Library…) or one playlist (Export Playlist… as XML), both a property list. Tracks are keyed by
+// their ID and each playlist lists track IDs. Apple's own plist DOCTYPE is let through, and only because nothing reads it: any
 // other DOCTYPE or ENTITY still refuses the file (xml.ts).
 
 const PLIST_DOCTYPE =

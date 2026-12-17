@@ -142,6 +142,9 @@ import_sessions(id TEXT PK, source_kind, source_ref, name,
                 search BOOL)                                       -- ADR-151, ADR-160
   -- Spotify sessions (ADR-183): source_kind 'spotify-api'; source_ref spotify:playlist:<id>,
   -- or spotify:user:<id>:collection for Liked Songs
+  -- Other sources (ADR-190): 'deezer' with deezer:playlist:<id>; 'lastfm' with
+  -- lastfm:user:<name>:loved; 'listenbrainz' with listenbrainz:playlist:<mbid>; 'itunes' (a
+  -- library XML file) has no source_ref, like the other files
 
 import_items(id, session_id → import_sessions ON DELETE CASCADE, position, raw_json,
              norm_title, norm_artists, album, duration_ms, isrc,
