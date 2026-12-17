@@ -23,7 +23,7 @@ _Last updated: 2026-12-16_
 - **Phase 4:** 4.1 (gapless and crossfade, ADR-220–228) and 4.2 (analysis and normalization, ADR-230–238) are built, ahead of order.
 - **Phase 5:** 5.2 (palette and keybindings) is built (ADR-320–329), ahead of order.
 - **Phase 6:** 6.1 (theme engine) is done, and on main (ADR-380–388), ahead of order (ADR-388).
-- **Parallel tracks:** the maintainer allowed anything that speeds things up. 6.3, 4.8 and 4.9 are being built; each merges only on green CI.
+- **Parallel tracks:** the maintainer allowed anything that speeds things up. 4.8, 4.9 and 5.4 are being built; each merges only on green CI.
 
 ## Decisions for the maintainer
 
@@ -267,6 +267,13 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
   - **Fixed on the way:** type-to-find swallowed a Space pressed within 800 ms of a letter; it now ends at any other key or a click.
   - **Verified:** check passes (792 tests after the rebase), and the full E2E passes (82, 3 skipped), including the `[local]` keyboard walkthrough in `tests/e2e/keys.spec.ts`.
   - **Not verified:** Windows key handling (Meta counted as Ctrl, AltGr).
+- **6.3, dynamic color** (ADR-400–406).
+  - **Album-art color (ADR-400–402, 405):** the tasks window clusters the cover's 64 px thumbnail in OKLab. Main only reads its bytes. The accent's lightness moves until every contrast pair passes (AA; AAA on Oxide), and the art layer never makes a theme less readable. It is set per theme (Off, Accent, or Accent and surfaces), off by default, and changes over 600 ms (`--dur-art`), at once with reduced motion.
+  - **Desktop palette sync (ADR-404):** one chosen JSON or TOML file (at most 256 KB, read from an open handle), watched with chokidar. A dialog maps three of its colors to background, text and accent, with guesses for pywal, matugen, Alacritty and base16. The colors go through the palette generator, so AA holds whatever the file says. The file path stays in main.
+  - **Where:** the app menu, the palette, four commands and three settings. The editor previews without the dynamic layer (ADR-403).
+  - **Verified:** 1,223 unit tests after the rebase (fast-check over random palettes on every built-in theme); E2E for dynamic color, desktop, the theme editor, themes, security, lyrics, the mini player and the CLI (36). `[local]` a palette-file change applies in 70–90 ms (under 1 s). The agent read screenshots of blue and orange covers on Nightshift and Paper, Oxide, a gruvbox JSON and a Latte TOML.
+  - **Not verified:** Windows (file watching, the dialog's filter); deleting and recreating the palette file; how the 600 ms transition looks.
+  - **Nits left:** the `256 KB` limit is literal text in en.json; a file unreadable when chosen isn't re-guessed later; the engine's dynamic logic has no unit test (E2E covers it).
 - **5.3, CLI and deep links** (ADR-330–339).
   - **CLI:** `--toggle`, `--next`, `--prev`, `--add <url>`, `--import <file>`, `--play <query>`, `--status`, through single-instance forwarding. A second launch sends its own argv as the lock's data, because Chromium reorders the forwarded copy (ADR-330). `--status` reads `status.json` (removed at quit), never starts Nusic or raises its window, and takes about 220 ms (ADR-332). `--play` plays what the library search finds (ADR-338).
   - **Deep links (ADR-331):** if any argument is a `nusic:` URL, it is the only thing read, under the `deeplink` origin, and every flag is ignored. A strict zod parser handles it; a refused link does nothing at all. Linux `.desktop` and the Windows NSIS installer both register `"…" -- "%1"`; the app no longer registers itself at runtime (ADR-335). The portable build registers nothing.
@@ -419,7 +426,7 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
 
 ## In progress (exact next step)
 
-- 4.2, 5.2, 4.1, 3.1, 2.7 and 4.6 are on main (9d5163b, green on Ubuntu and Windows). Merge `m3.2-matcher` → `m5.1-tray-mini` → `m3.3-review-queue` → `m6.2-theme-editor` → `m4.7-lyrics` → `m4.4-extras` → `m5.3-cli-deeplinks` once CI is green (3.3 and 6.2 are on main, 50e58bc). 3.2, 5.1, 4.5 and 4.3 are on main (3247d55).
+- 4.2, 5.2, 4.1, 3.1, 2.7 and 4.6 are on main (9d5163b, green on Ubuntu and Windows). Merge `m3.2-matcher` → `m5.1-tray-mini` → `m3.3-review-queue` → `m6.2-theme-editor` → `m4.7-lyrics` → `m4.4-extras` → `m5.3-cli-deeplinks` → `m6.3-dynamic-color` once CI is green (3.3 and 6.2 are on main, 50e58bc). 3.2, 5.1, 4.5 and 4.3 are on main (3247d55).
 
 ## Next up
 
@@ -474,6 +481,8 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
   - **Vim `d d`** can delete a sidebar playlist (after a confirm).
   - **ADR-327:** a generated Settings page until 6.6.
   - **ADR-329:** the lyrics key says lyrics are coming, until 4.7.
+- 6.3 choices to confirm: ADR-402 (album-art color off by default), ADR-404 (a TOML subset; a synced palette over Oxide holds only AA), ADR-406 (built ahead of order).
+- `[manual]` 6.3: sign off on how album-art color and a synced desktop palette look.
 - 5.3 choices to confirm: the architecture.md origin-table edit above, ADR-336 (a stale clipboard link offered once per launch), ADR-334 (dropping songs adds their folder as watched), ADR-339 (built ahead of order).
 - `[manual]` 5.3: the Windows installer adds and removes `nusic://` and a browser link opens Nusic; the same deep link from the pacman and deb packages; `--status` piped on Windows.
 - `[local]` 5.3: the clipboard check on Wayland focus.
