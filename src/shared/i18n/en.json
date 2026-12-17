@@ -974,7 +974,6 @@
     "announceTitle": "Now playing: {{title}}",
     "love": "Love",
     "lyrics": "Lyrics",
-    "speed": "Playback speed",
     "speedValue": "{{rate}}×",
     "speedLabel": "Playback speed: {{rate}}×",
     "speedLabelOn": "Playback speed: {{rate}}×. Tracks don’t play gaplessly at this speed.",
