@@ -88,6 +88,8 @@ export interface Scrobbler {
   status(): ScrobbleStatus;
   signIn(input: SignIn): Promise<Result<Record<string, never>>>;
   disconnect(s: ScrobbleService): Promise<void>;
+  /** Stops waiting for the Last.fm sign-in; what was connected before stays as it was. */
+  cancelSignIn(): void;
   /** Stops timers and sign-in; the queue stays for the next start. */
   stop(): void;
   /** Resolves when no send is running (tests). */
@@ -426,6 +428,7 @@ export function createScrobbler(deps: ScrobblerDeps): Scrobbler {
     status,
     async signIn(input) {
       if (input.service === 'listenbrainz') {
+        redactValue(input.token);
         const user = await listenbrainz.validateToken(deps.http, input.token);
         if (!user.ok) return user;
         return store('listenbrainz', { token: input.token, user: user.value });
@@ -442,6 +445,12 @@ export function createScrobbler(deps: ScrobblerDeps): Scrobbler {
       deps.openExternal(lastfm.authUrl(key.apiKey, token.value));
       void awaitSession(run, key, token.value);
       return ok({});
+    },
+    cancelSignIn() {
+      signInRun++;
+      cancelPoll();
+      waiting = false;
+      publish();
     },
     async disconnect(s) {
       if (s === 'lastfm') {

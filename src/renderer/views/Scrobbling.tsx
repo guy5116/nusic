@@ -142,7 +142,13 @@ function Service({ s }: { s: ScrobbleState }): React.JSX.Element {
             {t('scrobble.lastfm.waiting')}
           </p>
           <div>
-            <Button onPress={disconnect}>{t('scrobble.cancel')}</Button>
+            <Button
+              onPress={() => {
+                runCommand('scrobble.cancelSignIn', {});
+              }}
+            >
+              {t('scrobble.cancel')}
+            </Button>
           </div>
         </>
       ) : (

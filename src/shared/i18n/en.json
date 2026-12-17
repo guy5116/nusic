@@ -180,7 +180,8 @@
     },
     "scrobble": {
       "connect": "Connect a scrobbling service",
-      "disconnect": "Disconnect a scrobbling service"
+      "disconnect": "Disconnect a scrobbling service",
+      "cancelSignIn": "Cancel Last.fm sign-in"
     }
   },
   "set": {
@@ -454,11 +455,11 @@
     },
     "scrobbleListenbrainz": {
       "label": "Scrobble to ListenBrainz",
-      "desc": "Sends each song you listen to for half its length or 4 minutes to api.listenbrainz.org under your ListenBrainz account: its title, artists, album, length, track number and when you played it. Connect your account on the Scrobbling page first."
+      "desc": "Sends each song you listen to for half its length or 4 minutes to api.listenbrainz.org under your ListenBrainz account: its title, artists, album, length and track number, its MusicBrainz recording ID and ISRC when the song has them, and when you played it, along with {{app}}'s name and version. Connect your account on the Scrobbling page first."
     },
     "scrobbleLastfm": {
       "label": "Scrobble to Last.fm",
-      "desc": "Sends each song you listen to for half its length or 4 minutes to ws.audioscrobbler.com under your Last.fm account: its title, artists, album, length, track number and when you played it. Connect your account on the Scrobbling page first."
+      "desc": "Sends each song you listen to for half its length or 4 minutes to ws.audioscrobbler.com under your Last.fm account: its title, artists, album, album artist, length and track number, its MusicBrainz recording ID when the song has one, and when you played it. Connect your account on the Scrobbling page first."
     }
   },
   "titlebar": {
@@ -2070,7 +2071,7 @@
     "cancel": "Cancel",
     "listenbrainz": {
       "name": "ListenBrainz",
-      "sends": "When you turn this on, each song you listen to for half its length or 4 minutes is sent to api.listenbrainz.org under your account: its title, artists, album, length, track number and when you played it. Songs played while offline are sent later.",
+      "sends": "When you turn this on, each song you listen to for half its length or 4 minutes is sent to api.listenbrainz.org under your account: its title, artists, album, length and track number, its MusicBrainz recording ID and ISRC when the song has them, and when you played it, along with {{app}}'s name and version. Songs played while offline are sent later.",
       "help": "Your user token is on your ListenBrainz settings page.",
       "helpLink": "Open ListenBrainz settings",
       "connect": "Connect ListenBrainz",
@@ -2080,7 +2081,7 @@
     },
     "lastfm": {
       "name": "Last.fm",
-      "sends": "When you turn this on, each song you listen to for half its length or 4 minutes is sent to ws.audioscrobbler.com under your account: its title, artists, album, length, track number and when you played it. Songs played while offline are sent later.",
+      "sends": "When you turn this on, each song you listen to for half its length or 4 minutes is sent to ws.audioscrobbler.com under your account: its title, artists, album, album artist, length and track number, its MusicBrainz recording ID when the song has one, and when you played it. Songs played while offline are sent later.",
       "help": "Last.fm needs an API account of your own: create one, then enter its API key and shared secret. Signing in opens last.fm in your browser to allow access.",
       "helpLink": "Create a Last.fm API account",
       "connect": "Sign in on Last.fm",

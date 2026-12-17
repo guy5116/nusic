@@ -1145,6 +1145,15 @@ export const commandList = [
     needsVisibleUi: false,
   }),
   defineCommand({
+    // Stops waiting for Last.fm's browser sign-in, keeping whatever was connected before.
+    id: 'scrobble.cancelSignIn',
+    titleKey: 'cmd.scrobble.cancelSignIn',
+    args: none,
+    target: 'main',
+    when: 'always',
+    needsVisibleUi: false,
+  }),
+  defineCommand({
     id: 'nav.search',
     titleKey: 'cmd.nav.search',
     // Opens Search with the field focused; a query fills it in.

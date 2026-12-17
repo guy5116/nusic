@@ -206,7 +206,7 @@ describe('the scrobbler', () => {
     s.stop();
     // No credential ever reached a log line.
     const all = logs.join('\n');
-    for (const secret of [TOKEN, SECRET, SESSION]) expect(all).not.toContain(secret);
+    for (const secret of [TOKEN, API_KEY, SECRET, SESSION]) expect(all).not.toContain(secret);
   });
 
   it('queues and sends nothing while no service is connected', async () => {
@@ -554,6 +554,15 @@ describe('the scrobbler', () => {
       await settle();
       expect(s.status().services[1]?.state).toBe('rejected');
       expect(queued('lastfm')).toBe(1);
+      // Signing in again and canceling keeps the stored sign-in and what waits.
+      const stored = store.get('scrobble.lastfm');
+      await signInLf();
+      s.cancelSignIn();
+      await advance(SIGN_IN_POLL_MS);
+      expect(s.status().services[1]?.state).toBe('rejected');
+      expect(queued('lastfm')).toBe(1);
+      expect(store.get('scrobble.lastfm')).toBe(stored);
+      expect(notices).toEqual(['notice.scrobble.lastfm.rejected']);
     });
   });
 });

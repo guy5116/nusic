@@ -28,7 +28,9 @@ export function failed(e: NetError): SendOutcome {
   if (e.code === 'NET_RATE_LIMITED') return later(true, e.retryAfterMs);
   const s = e.status;
   if (s === 401 || s === 403) return { kind: 'auth' };
-  if (s !== undefined && s >= 400 && s < 500) return { kind: 'refused' };
+  // Only answers that say the request itself is wrong: anything else may pass, and a refusal
+  // ends in dropping a scrobble (ADR-303). The net client keeps no body to read a code from.
+  if (s === 400 || s === 413 || s === 422) return { kind: 'refused' };
   return later(false);
 }
 

@@ -807,6 +807,9 @@ async function start(): Promise<void> {
     scrobbles.stop();
   });
   onMainCommand('scrobble.disconnect', ({ service }) => scrobbles.disconnect(service));
+  onMainCommand('scrobble.cancelSignIn', () => {
+    scrobbles.cancelSignIn();
+  });
   registerUndo(undoLog, notify, {
     review: (e) => {
       review.undo(e.payload);
