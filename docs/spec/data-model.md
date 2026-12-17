@@ -28,12 +28,14 @@ albums(id, title, title_norm, album_artist_id → artists, year, is_compilation,
 
 tracks(id, root_id → library_roots, rel_path, size, mtime_ms,
        audio_hash,                      -- lazily computed, audio frames only
+       probed_mtime, mp3_header,        -- the Doctor's prober: mtime_ms it read; an MP3's seek header (ADR-291)
        duration_ms, container, codec, bitrate, sample_rate, channels,
        title, sort_key, album_id → albums, track_no, track_total, disc_no,
        year, genres_json, explicit, isrc, mb_recording_id,
        rg_track_gain, rg_track_peak, lufs, true_peak,
        silence_start_ms, silence_end_ms, enc_delay, enc_padding,
        analyzed_mtime, analysis_error,  -- the analyzer's run: mtime_ms it saw, and why it failed (ADR-233)
+       clip_count, hf_db,               -- full-scale hits; energy above 19.5 kHz against the whole (ADR-292)
        cover_hash, art_sig,             -- art_sig: where scan pass 2 found the cover (ADR-055)
        has_lyrics, has_synced_lyrics,   -- any stored lyrics, any synced ones (ADR-280)
        lrc_sig,                         -- "<size>:<mtime_ms>" of the .lrc beside it, as last read (ADR-281)
@@ -171,6 +173,7 @@ remote_devices(id, name, role 'owner'|'guest', token_hash, created_at, last_seen
 net_log(id, at, host, purpose, bytes_out, bytes_in, status)     -- ring buffer, newest 5,000 rows
 undo_log(id, kind, payload_json, blob_ref, created_at, expires_at)
 album_overrides(track_id PK → tracks ON DELETE CASCADE, album_id → albums)
+doctor_ignored(check, key, at, PRIMARY KEY(check, key))  -- findings set aside (ADR-296)
 ```
 
 ## Undo
@@ -182,8 +185,10 @@ album_overrides(track_id PK → tracks ON DELETE CASCADE, album_id → albums)
 | `playlist_edit` | snapshot ID | Restores the snapshot |
 | `playlist_delete` | the playlist row and its items (ADR-076) | Reinserts the playlist, with its old ID when free |
 | `review` | the new status and, per import item, its old status, the chosen candidate and the channels credited and debited (ADR-174) | Puts back items still as the decision left them, and reverses their channel trust |
-| `library_remove` | full row JSON | Reinserts rows and un-ghosts playlist items |
-| `trash` | original path | Not automatic: shows where the file went in the OS trash |
+| `library_remove` | full row JSON: the tracks, their owned rows, albums and artists they took with them, and the playlist items, plays and import items that pointed at them (ADR-295) | Reinserts rows, un-ghosts playlist items, and relinks the rest |
+| `trash` | the `library_remove` payload plus the original paths (ADR-295) | Puts the rows back as missing songs; the files stay in the OS trash, and the notice says to restore them from there |
+| `doctor_ignore` | the (check, key) pairs set aside (ADR-296) | Shows them again |
+| `remux` | per track, the SHA-256 of the seek-header frame the Doctor inserted (ADR-293) | Cuts that frame out again when the file still starts with it |
 
 Entries persist across restarts and expire after 30 days or 500 entries, whichever comes first.
 

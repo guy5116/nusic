@@ -2084,6 +2084,89 @@ The tests need fixtures and the engine's tap.
 - `lyrics.save` (target `main`, args `trackId` and the lyrics, validated by `LyricsSchema`, then cleaned in main as file lyrics are, since the renderer is not trusted) stores the `user` source and writes the sidecar per ADR-284. The palette reaches it through `lyrics.edit`.
 **Consequences.** ADR-070's and ADR-329's follow-ups are done. Tap accuracy is limited by the engine's 200 ms reports smoothed with the clock; good enough to tap along, not for word timing. Word-level sync and the full-screen view belong to Phase 7.
 
+## ADR-290 — The Library Doctor: a view, nine checks, every fix through a preview (4.8)
+
+**Context.** phase-4 §4.8 asks for checks that each produce a list and a previewed, undoable batch fix. Own your files: nothing changes or goes without an explicit user action.
+**Decision.**
+- A **Library Doctor** view (`#/doctor`, in the sidebar) lists nine checks with counts: missing files, exact duplicates, likely duplicates, missing or small covers, split albums, suspicious bitrate, clipping, untagged songs, MP3s without a seek header. Opening it runs `doctor.check` (the prober pass, ADR-291). Each check's findings are a virtualized list (up to `FINDINGS_LISTED` = 2,000, the rest counted), each with a checkbox.
+- `doctor.fix` (UI) opens a preview of exactly what the chosen findings' fix does. Its button dispatches one main command: `doctor.remove` (missing files: remove the songs from the library), `doctor.trash` (duplicate copies, transcodes, clipped files: to the OS trash after a native confirmation that lists the files), `tags.apply` (split albums, covers, untagged songs: the 4.6 editor, with its own native confirmation for watched folders and its `tag_edit` undo) or `doctor.remux` (seek headers, ADR-293). Each pushes an undo entry, offered on its notice and by Ctrl+Z.
+- `doctor.ignore` sets the chosen findings aside (ADR-296); `doctor.unignore` lists them again. `doctor.measure` re-analyzes songs measured before 4.8 (ADR-292).
+- A batch is capped at `FIX_MAX` (the editor's 500).
+**Consequences.** Clipping and transcodes have no repair, only trash or set aside: re-encoding can't restore what is lost. The Doctor never runs a fix on its own, and reading never writes a file.
+
+## ADR-291 — A prober utility reads audio hashes and MP3 seek headers when the Doctor opens
+
+**Context.** data-model.md: `audio_hash` is "lazily computed, audio frames only"; nothing computed it yet. Reading files is untrusted parsing, which main must not do.
+**Decision.**
+- A new utility process, `prober` (`src/utility/prober.ts`, logic in `probe-core.ts`), takes batches of 100 tracks. It hashes the audio only, per data-model.md: an MP3's frames between its ID3v2 tag and any ID3v1 or APE trailer, a FLAC's frames past its metadata blocks, a WAV's `data` chunk, an MP4's `mdat` payloads, an Ogg stream's packets. For an MP3 it also reports the first frame's Xing, Info or VBRI header, or `none`; a header frame is left out of the hash, so adding one (ADR-293) keeps the file an exact duplicate of its source.
+- Main stores `audio_hash`, `mp3_header` and `probed_mtime` (migration 0020) only where `mtime_ms` still matches; a file changed since is read again on the next pass. The pass runs on `doctor.check`, not during scans, so a library that never opens the Doctor pays nothing.
+- Paths are realpath-checked to stay inside their root; replies are zod-checked; a prober that stalls for 2 minutes or exits is killed and the pass ends.
+**Consequences.** The scanner's move detection is unchanged. The first Doctor visit on a large library reads every file once; the view shows the progress.
+
+## ADR-292 — Clipping and the high band come from the analysis pass; the spectrogram on demand
+
+**Context.** §4.8: "clipping", and "a file tagged high-bitrate whose spectrum cuts off low is likely a transcode (show an ffmpeg spectrogram)". 4.2's analyzer already decodes every song once with ffmpeg.
+**Decision.**
+- The analysis filter graph gains side branches (`asplit` into `anullsink`s). `astats@clip`, over the audio as 16-bit, counts full-scale samples; `clip_count` is that count when the peak is within 0.01 dB of full scale, else 0 (a hot master that peaks at −0.09 dB many times isn't clipping). Over a minute from the middle, `astats@full`, `astats@hf` (four cascaded 19.5 kHz high-passes) and `astats@mid` (10–15 kHz) give `hf_db` = high band − whole, floored at −120. It is null below 44.1 kHz, and null when 10–15 kHz is empty too (a pure tone, silence), where there is no cutoff to judge.
+- **Clipping:** at least `CLIPS_PER_MINUTE` = 600 full-scale samples per minute on average. **Suspicious bitrate:** `hf_db` < −60 and the file is lossless or at least 256 kbps. 19.5 kHz is above what a 192 kbps MP3 keeps and below what a CD holds.
+- The spectrogram is drawn only when asked (`doctor.spectrum`): ffmpeg `showspectrumpic`, linear frequency, 800×300, over the same minute, cached as `userData/doctor/spectrum/<id>-<mtime>.png` and served as `nusic-media://spectrum/<id>-<mtime>`. Main never decodes it.
+- Songs analyzed before 4.8 have null measures. The view counts them and offers `doctor.measure`, which clears their `analyzed_mtime` so the analyzer runs again.
+**Consequences.** No second decode. The thresholds are a first guess, tested on generated tones and noise; real libraries may need tuning (maintainer to confirm). A truly band-limited recording (an old master, lo-fi) is a false positive; Set aside covers it.
+
+## ADR-293 — The seek-header fix splices in the remux's header frame; undo cuts it out by hash
+
+**Context.** §4.8: the fix "is a lossless stream-copy remux that writes the header (`ffmpeg -c:a copy`), previewed and undoable". Replacing the file with the remux would send its tags through ffmpeg's ID3 writer (losing pictures, custom frames, ID3v1), and undo would need a full copy of each file.
+**Decision.**
+- ffmpeg stream-copies the MP3 into `userData/doctor/<uuid>.mp3` with `-write_xing 1` and no tags (`-map_metadata -1 -id3v2_version 0 -write_id3v1 0`), through the vetted tool spawn.
+- The prober then splices. It checks that the original still has no header, that the remux has one, and that their audio hashes match (ADR-291). It inserts the remux's first frame (the Xing/Info frame) before the original's first audio frame; every other byte, tags included, is kept. The write is atomic: a sibling temp file, fsync, rename (retried on Windows), folder fsync.
+- The `remux` undo entry keeps the SHA-256 of each inserted frame. Undo cuts the frame out only when the file's audio still starts with exactly that frame; otherwise it reports the file as changed.
+- Files outside the managed folder get the native confirmation first (security.md).
+**Consequences.** Undo restores the original byte for byte (unit and E2E tests). The header is ffmpeg's: its LAME fields may not carry the original encoder's delay and padding.
+
+## ADR-294 — The cover fix embeds the album's best stored cover; nothing is fetched
+
+**Context.** §4.8: "missing or low-resolution art". The spec gives the Doctor no network.
+**Decision.** An album is listed when it has no cover, its cover failed to decode, or its cover's shorter side is under `LOW_ART_PX` = 500. Its fix embeds, through the 4.6 tag editor (`TagEdit.cover`, a stored cover's hash), the largest ready cover any of the album's tracks has, into the tracks whose cover differs, and only when that cover is larger than the album's. An album with nothing better has no fix; the finding offers **Edit tags** to add one by hand.
+**Consequences.** Undo is the editor's `tag_edit`. Better art from online sources stays with 1.2's cover sources and Phase 3.
+
+## ADR-295 — Removed and trashed songs: undo puts the rows back, the files stay in the OS trash
+
+**Context.** data-model.md lists `library_remove` (reinserts rows, un-ghosts playlist items) and `trash` (not automatic). Deletes go to the OS trash, and only after an explicit action.
+**Decision.**
+- `LibraryRepo.removeTracks` snapshots the tracks, what goes with them (artists, sources, lyrics, album overrides, albums and artists left empty) and what points at them (playlist items, plays, import items). A trashed duplicate's playlist items move to the kept copy; otherwise they become ghosts (`ghost_reason = 'removed'`, ADR-076). `restoreTracks` reinserts with the old IDs and relinks.
+- **Missing files:** `doctor.remove` removes only songs whose file is missing; undo puts them back (`library_remove`).
+- **Trash:** `doctor.trash` always asks natively, naming the files, then calls `shell.trashItem` per file and removes the rows of those that went. Undo (`trash`) puts the rows back; a file still gone comes back as a missing song, and the notice says to restore the files from the OS trash. Nusic never reaches into the trash.
+- A copy marked to keep is never trashed in the same batch.
+**Consequences.** Play counts and playlists survive a trash and undo. A file restored from the OS trash after undo is whole again at the next scan.
+
+## ADR-296 — Set aside: a table of check and key
+
+**Context.** Some findings are deliberate (a lo-fi record, a small cover the user likes). Without a way to dismiss them, the lists never empty.
+**Decision.** `doctor_ignored(check, key, at)`. Each finding has a key that survives rescans: the track ID, the audio hash, a hash of the sorted track IDs, or the album's identity key. Setting aside is undoable (`doctor_ignore`). The view counts what is set aside and offers **Show N set aside** (`doctor.unignore`), which clears the table.
+**Consequences.** A finding whose members change (a third copy appears) gets a new key and is listed again.
+
+## ADR-297 — Which copy is kept, what is a likely duplicate, and what splits an album
+
+**Context.** §4.8: exact duplicates by `audio_hash`, likely duplicates "by fingerprint, or fuzzy tags plus duration", and inconsistent album artists that split one album.
+**Decision.**
+- **Exact:** the same `audio_hash`. The proposed keeper is the most played, then the lowest ID.
+- **Likely:** the same normalized title and set of normalized artists, lengths within 3 s (chained), and not all one audio hash. No fingerprint: none is stored, and Chromaprint is not an approved tool, so this is the spec's tag path. The proposed keeper is lossless first, then the highest bitrate, the most played, the lowest ID.
+- **Split album:** one folder, one album title, more than one album artist. The choices are its album artists by song count, plus "Various Artists" when there are more than two.
+- The user can pick another keeper or album artist in each finding.
+**Consequences.** Likely duplicates miss retitled copies ("Song (Remastered)"); a fingerprint would catch them, if one is approved later.
+
+## ADR-298 — Untagged means no artist; the fix reads the file name
+
+**Context.** §4.8 lists "untagged files" without defining them.
+**Decision.** A song with no artist is untagged (its title already falls back to the file name). The fix proposes title and artist from a file name shaped `[NN - ]Artist - Title`, through the tag editor; any other name has no fix and the finding offers **Edit tags**.
+**Consequences.** A song with an artist but no album isn't listed; Phase 3's matcher covers it.
+
+## ADR-299 — Milestone 4.8 was built ahead of order
+
+**Context.** Rule 2. 4.8 was assigned in parallel with 4.4, 5.3 and 6.3, which the maintainer allowed.
+**Decision.** 4.8 needs only 1.2's covers, 4.2's analyzer and 4.6's editor and undo, all built. Migration 0020 chains from 0016 and adds only the Doctor's columns and table.
+**Consequences.** For the maintainer: confirm the thresholds (ADR-292, ADR-294) and keeper rules (ADR-297), and sign off on the view's look (`[manual]`).
+
 ## ADR-300 — Scrobbling is off per service until the user connects it; credentials live in the secret store only (4.9)
 
 **Context.** phase-4 §4.9: scrobbling is opt-in, to ListenBrainz with the user's token and to Last.fm with the user's own key and secret. services.md lists both as off, with the credentials in `safeStorage`. Onboarding (7.6) will ask about scrobbling; ADR-283 set the pattern for a service before then: a setting off by default, and a disclosure where the user turns it on.
