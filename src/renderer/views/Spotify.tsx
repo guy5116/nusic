@@ -286,6 +286,7 @@ function Connected({ status }: { status: SpotifyStatus }): React.JSX.Element {
           }))}
           picked={picked}
           setPicked={setPicked}
+          data-ui="spotify-playlists"
           ui="spotify-playlist"
           label={t('spotify.playlists')}
         />
@@ -309,19 +310,21 @@ export interface PickerRow {
 }
 
 /**
- * A playlist picker: up to 1,000 rows, so only those in view render. `ui` names a row's
- * `data-ui`; the list's is the same with an `s`.
+ * A playlist picker: up to 1,000 rows, so only those in view render. `data-ui` names the list,
+ * `ui` a row.
  */
 export function Picker({
   rows,
   picked,
   setPicked,
+  'data-ui': list,
   ui,
   label,
 }: {
   rows: PickerRow[];
   picked: ReadonlySet<string>;
   setPicked: (s: ReadonlySet<string>) => void;
+  'data-ui': string;
   ui: string;
   label: string;
 }): React.JSX.Element {
@@ -333,7 +336,7 @@ export function Picker({
     overscan: 8,
   });
   return (
-    <div ref={pane} className={styles.pane} data-ui={`${ui}s`} role="group" aria-label={label}>
+    <div ref={pane} className={styles.pane} data-ui={list} role="group" aria-label={label}>
       <div className={styles.sizer} style={{ height: v.getTotalSize() }}>
         {v.getVirtualItems().map((row) => {
           const p = rows[row.index];

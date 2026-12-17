@@ -2670,7 +2670,6 @@
       "loading": "Loading your playlists…",
       "none": "This account has no playlists yet.",
       "retry": "Try again",
-      "by": "by {{creator}}",
       "madeFor": "Made for you by {{creator}}",
       "read_one": "Read {{count, number}} playlist",
       "read_other": "Read {{count, number}} playlists",

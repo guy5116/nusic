@@ -263,15 +263,16 @@ function Playlists({ user }: { user: string }): React.JSX.Element {
           rows={lists.map((p) => ({
             id: p.id,
             name: p.name,
-            meta: p.creator
-              ? t(p.createdFor ? 'sources.listenbrainz.madeFor' : 'sources.listenbrainz.by', {
-                  creator: p.creator,
-                })
-              : '',
+            // The user's own need no byline.
+            meta:
+              p.createdFor && p.creator
+                ? t('sources.listenbrainz.madeFor', { creator: p.creator })
+                : '',
             disabled: false,
           }))}
           picked={picked}
           setPicked={setPicked}
+          data-ui="listenbrainz-playlists"
           ui="listenbrainz-playlist"
           label={t('sources.listenbrainz.title')}
         />
