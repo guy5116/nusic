@@ -15,7 +15,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { id3v24 } from '../../scripts/lib/id3';
 import { hostileTitles } from '../../tests/fixtures/hostile';
-import type { ScannerMessage } from '../shared/scanner-protocol';
+import type { ScanJob, ScannerMessage } from '../shared/scanner-protocol';
 import { sniffAudio } from '../shared/audio-magic';
 import { looksLikeAudio, readFile, runJob, walk } from './scan-core';
 
@@ -320,4 +320,125 @@ describe('durations (ADR-018)', () => {
       expect(Math.abs((r.tags?.durationMs ?? 0) - 3000)).toBeLessThanOrEqual(60);
     },
   );
+});
+
+describe('lyrics (phase-4 §4.7, ADR-281)', () => {
+  const frames = readFileSync(join(audio, 'gapless-1.mp3'));
+  const entryOf = async (dir: string, name: string) => {
+    const e = (await walk(dir)).find((x) => x.rel === name);
+    if (!e) throw new Error(`${name} not walked`);
+    return e;
+  };
+  const read = async (dir: string, name: string) => readFile(await entryOf(dir, name));
+
+  it('reads unsynced, synced and LRC-in-USLT lyrics from the tags, as text', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'nusic-lyrics-'));
+    writeFileSync(
+      join(dir, 'plain.mp3'),
+      Buffer.concat([id3v24({ title: 'p', lyrics: 'One\r\n\r\n\r\n<b>Two</b>' }), frames]),
+    );
+    writeFileSync(
+      join(dir, 'sylt.mp3'),
+      Buffer.concat([
+        id3v24({
+          title: 's',
+          lyrics: 'Plain words',
+          syncedLyrics: [
+            [2000, 'Second'],
+            [500, 'First'],
+          ],
+        }),
+        frames,
+      ]),
+    );
+    writeFileSync(
+      join(dir, 'lrc.mp3'),
+      Buffer.concat([id3v24({ title: 'l', lyrics: '[00:01.00]Timed\n[00:03.50]Lines' }), frames]),
+    );
+    expect((await read(dir, 'plain.mp3')).tags?.lyrics).toEqual({
+      synced: false,
+      lines: [
+        { ms: null, text: 'One' },
+        { ms: null, text: '' },
+        { ms: null, text: '<b>Two</b>' },
+      ],
+    });
+    expect((await read(dir, 'sylt.mp3')).tags?.lyrics).toEqual({
+      synced: true,
+      lines: [
+        { ms: 500, text: 'First' },
+        { ms: 2000, text: 'Second' },
+      ],
+    });
+    expect((await read(dir, 'lrc.mp3')).tags?.lyrics).toEqual({
+      synced: true,
+      lines: [
+        { ms: 1000, text: 'Timed' },
+        { ms: 3500, text: 'Lines' },
+      ],
+    });
+  });
+
+  it('joins a SYLT frame timed by the word into lines', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'nusic-lyrics-'));
+    const words: [number, string][] = [
+      [100, 'Strang'],
+      [300, 'ers '],
+      [500, 'in'],
+      [900, '\nthe '],
+      [1100, 'night'],
+    ];
+    writeFileSync(
+      join(dir, 'w.mp3'),
+      Buffer.concat([id3v24({ title: 'w', syncedLyrics: words }), frames]),
+    );
+    expect((await read(dir, 'w.mp3')).tags?.lyrics?.lines).toEqual([
+      { ms: 100, text: 'Strangers in' },
+      { ms: 900, text: 'the night' },
+    ]);
+  });
+
+  it('reads the .lrc beside a file, in any encoding, and sees it change', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'nusic-lyrics-'));
+    mkdirSync(join(root, 'A'));
+    copyFileSync(join(audio, 'sine.flac'), join(root, 'A/Song.flac'));
+    copyFileSync(join(audio, 'sine.flac'), join(root, 'A/Other.flac'));
+    // Latin-1, as older tools write it
+    writeFileSync(join(root, 'A/Song.LRC'), Buffer.from([...Buffer.from('[00:01.00]Caf'), 0xe9]));
+    expect((await walk(root)).map((e) => e.rel)).toEqual(['A/Other.flac', 'A/Song.flac']);
+    const song = await read(root, 'A/Song.flac');
+    expect(song.lrc?.lyrics).toEqual({ synced: true, lines: [{ ms: 1000, text: 'Café' }] });
+    expect(song.lrc?.sig).toMatch(/^\d+:\d+$/);
+    expect((await read(root, 'A/Other.flac')).lrc).toBeNull();
+
+    // A rescan reads a track again when its .lrc changes, and only then.
+    const scan = async (known: ScanJob['known']) => {
+      const messages: ScannerMessage[] = [];
+      await runJob({ t: 'scan', root, known, isolate: [], art: [], covers: [] }, (m) =>
+        messages.push(m),
+      );
+      return messages.flatMap((m) =>
+        m.t === 'batch' ? (m.records as { rel: string }[]).map((r) => r.rel) : [],
+      );
+    };
+    const known = (await walk(root)).map((e): ScanJob['known'][number] => [
+      e.rel,
+      e.size,
+      e.mtimeMs,
+      e.rel === 'A/Song.flac' ? (song.lrc?.sig ?? null) : null,
+    ]);
+    expect(await scan(known)).toEqual([]);
+    writeFileSync(join(root, 'A/Song.LRC'), '[00:01.00]Changed, longer\n');
+    writeFileSync(join(root, 'A/Other.lrc'), 'Plain\n');
+    expect((await scan(known)).sort()).toEqual(['A/Other.flac', 'A/Song.flac']);
+    // A "Couldn't import" entry carries no signature and is not read again for its .lrc.
+    expect(await scan(known.map(([rel, size, mtime]) => [rel, size, mtime]))).toEqual([]);
+  });
+
+  it('leaves an oversized .lrc unread', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'nusic-lyrics-'));
+    copyFileSync(join(audio, 'sine.flac'), join(root, 'big.flac'));
+    writeFileSync(join(root, 'big.lrc'), Buffer.alloc(2 * 1024 * 1024, 0x61));
+    expect((await read(root, 'big.flac')).lrc).toMatchObject({ lyrics: null });
+  });
 });

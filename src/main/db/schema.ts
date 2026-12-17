@@ -128,6 +128,8 @@ export const tracks = sqliteTable(
     artSig: text('art_sig'),
     hasLyrics: integer('has_lyrics', { mode: 'boolean' }).notNull().default(false),
     hasSyncedLyrics: integer('has_synced_lyrics', { mode: 'boolean' }).notNull().default(false),
+    /** The .lrc next to the file as the scanner last saw it, `<size>:<mtime>`; null for none (ADR-281). */
+    lrcSig: text('lrc_sig'),
     rating: integer('rating'),
     loved: integer('loved', { mode: 'boolean' }).notNull().default(false),
     playCount: integer('play_count').notNull().default(0),
@@ -214,6 +216,25 @@ export const trackSources = sqliteTable(
     uniqueIndex('track_sources_kind_source_uq').on(t.kind, t.sourceId),
     index('track_sources_track_idx').on(t.trackId),
   ],
+);
+
+/**
+ * A track's lyrics, one row per source (phase-4 §4.7, ADR-280): its tags and its .lrc (from the
+ * scanner), LRCLIB and the tap-to-sync editor. `lines_json` is `Lyrics['lines']`; an LRCLIB row
+ * with `[]` is a lookup that found nothing. `lyrics_fts` indexes the words (rowid = track id).
+ */
+export const trackLyrics = sqliteTable(
+  'track_lyrics',
+  {
+    trackId: integer('track_id')
+      .notNull()
+      .references(() => tracks.id, { onDelete: 'cascade' }),
+    source: text('source', { enum: ['user', 'tag', 'lrc', 'lrclib'] }).notNull(),
+    synced: integer('synced', { mode: 'boolean' }).notNull(),
+    linesJson: text('lines_json').notNull(),
+    at: integer('at').notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.trackId, t.source] })],
 );
 
 /** Original cover bytes live in userData/covers/<hash>; thumbnails next to them (ADR-056). */

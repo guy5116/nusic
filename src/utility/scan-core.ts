@@ -15,17 +15,27 @@ import {
   unlink,
 } from 'node:fs/promises';
 import { join } from 'node:path';
-import { parseFile, selectCover, type IAudioMetadata } from 'music-metadata';
+import { parseFile, selectCover, type IAudioMetadata, type ILyricsTag } from 'music-metadata';
+import { decodeText } from '../main/import/formats';
 import { isInside } from '../main/util/paths';
 import { MAGIC_WINDOW, sniffAudio } from '../shared/audio-magic';
 import { TEMP_FILE_PREFIX, TEMP_FILE_RE } from '../shared/constants';
 import { COVER_MAX_BYTES, coverFileRank, imageMime, isCoverFileName } from '../shared/covers';
+import {
+  LRC_MAX_CHARS,
+  LYRICS_MAX_LINES,
+  parseLrc,
+  plainLyrics,
+  timedLyrics,
+  type Lyrics,
+} from '../shared/lyrics';
 import {
   COVER_BATCH_BYTES,
   type CoverImage,
   type CoverRecord,
   extensionOf,
   isAudioName,
+  lrcSig,
   isSkippedFileName,
   MAX_TAG_LENGTH,
   MTIME_TOLERANCE_MS,
@@ -43,6 +53,14 @@ const PARSE_CONCURRENCY = 8;
 /** A temp file this old was left by an interrupted tag write or filing (phase-1 §1.1). */
 export const STALE_TEMP_MS = 60 * 60 * 1000;
 const PARSE_TIMEOUT_MS = 30_000;
+/** An .lrc past this size is not read (four bytes a character is UTF-8's worst case). */
+const LRC_MAX_BYTES = LRC_MAX_CHARS * 4;
+
+interface FileRef {
+  abs: string;
+  size: number;
+  mtimeMs: number;
+}
 
 export interface WalkEntry {
   rel: string;
@@ -51,7 +69,13 @@ export interface WalkEntry {
   mtimeMs: number;
   /** A folder the walk couldn't open: listed so nothing under it disappears silently. */
   folder?: true;
+  /** The .lrc beside it: the same name with `.lrc` (any case) instead of its extension. */
+  lrc?: FileRef;
 }
+
+/** A path without its extension: an audio file and its .lrc share it. */
+const stemOf = (rel: string): string => rel.replace(/\.[^./]*$/, '');
+const isLrcName = (name: string): boolean => extensionOf(name) === '.lrc';
 
 /**
  * Lists audio files under `root`. Symlinks are followed only when their target stays inside the
@@ -60,6 +84,7 @@ export interface WalkEntry {
  * that can't be opened becomes a `folder` entry; an unopenable root throws. Folder images
  * (`cover.*`, `folder.*`, `front.*`) go into `covers`, keyed by their folder's relative path.
  * A `.nusic-tmp-*` file older than an hour is deleted: only Nusic makes them (ADR-273).
+ * Each file gets the .lrc beside it, if any (ADR-281).
  */
 export async function walk(
   root: string,
@@ -72,6 +97,7 @@ export async function walk(
   // Linked folders are entered after every real one, so files keep their real location.
   const linkedDirs: [string, string, string][] = [];
   const closed: WalkEntry[] = [];
+  const lrcs = new Map<string, FileRef>();
 
   const visit = async (dirAbs: string, dirReal: string, relDir: string): Promise<void> => {
     if (dirsSeen.has(dirReal)) return;
@@ -120,12 +146,17 @@ export async function walk(
           return;
         }
         const cover = covers !== undefined && isCoverFileName(d.name);
-        if (!isFile || isSkippedFileName(d.name) || !(cover || isAudioName(d.name))) return;
+        const lrc = isLrcName(d.name);
+        if (!isFile || isSkippedFileName(d.name) || !(cover || lrc || isAudioName(d.name))) return;
         let st;
         try {
           st = await stat(abs);
         } catch {
           return; // vanished during the walk
+        }
+        if (lrc) {
+          lrcs.set(stemOf(rel), { abs, size: st.size, mtimeMs: Math.floor(st.mtimeMs) });
+          return;
         }
         if (cover) {
           const list = covers.get(relDir) ?? [];
@@ -145,7 +176,10 @@ export async function walk(
   await visit(root, rootReal, '');
   for (let next = linkedDirs.shift(); next; next = linkedDirs.shift()) await visit(...next);
   return [...byReal.values()]
-    .map(({ linked: _linked, ...e }): WalkEntry => e)
+    .map(({ linked: _linked, ...e }): WalkEntry => {
+      const lrc = lrcs.get(stemOf(e.rel));
+      return lrc ? { ...e, lrc } : e;
+    })
     .concat(closed)
     .sort((a, b) => (a.rel < b.rel ? -1 : a.rel > b.rel ? 1 : 0));
 }
@@ -219,15 +253,80 @@ export function toTags(m: IAudioMetadata): Tags {
     rgAlbumGain: finite(c.replayGainAlbumGain?.dB),
     rgAlbumPeak: finite(c.replayGainAlbumPeak?.ratio),
     remixers: clipList(c.remixers),
-    hasLyrics: (c.lyrics?.length ?? 0) > 0,
-    hasSyncedLyrics: (c.lyrics ?? []).some((l) => l.syncText.length > 0),
+    lyrics: embeddedLyrics(c.lyrics),
   };
+}
+
+/** Lyrics entries a tag type and the words of a synced frame may hold, at most. */
+const MAX_LYRICS_TAGS = 20;
+const MAX_SYNC_ENTRIES = LYRICS_MAX_LINES * 20;
+
+/**
+ * The tags' lyrics: the first synced entry in milliseconds, else the first unsynced text. SYLT
+ * with MPEG-frame times, and content other than lyrics (chords, events), are left out.
+ */
+export function embeddedLyrics(tags: readonly ILyricsTag[] | undefined): Lyrics | null {
+  let plain: Lyrics | null = null;
+  for (const tag of (tags ?? []).slice(0, MAX_LYRICS_TAGS)) {
+    if (tag.contentType > 1) continue; // 0 other, 1 lyrics
+    if (tag.timeStampFormat === 2 && tag.syncText.length > 0) {
+      const synced = timedLyrics(syncedLines(tag.syncText.slice(0, MAX_SYNC_ENTRIES)));
+      if (synced) return synced;
+    }
+    if (tag.text) plain ??= plainLyrics(tag.text);
+  }
+  return plain;
+}
+
+/**
+ * Lines of a synced frame. A SYLT frame may time each word: then a line break at the start or
+ * end of an entry is what separates lines, and a line starts at its first word.
+ */
+function syncedLines(
+  entries: readonly ILyricsTag['syncText'][number][],
+): { ms: number; text: string }[] {
+  const byWord = entries.some((e) => /^[\r\n]|[\r\n]$/.test(e.text));
+  const lines: { ms: number; text: string }[] = [];
+  let open = false;
+  for (const e of entries) {
+    if (e.timestamp === undefined) continue;
+    const text = e.text.replace(/[\r\n]+/g, byWord ? '' : ' ');
+    const last = lines.at(-1);
+    if (byWord && open && last && !/^[\r\n]/.test(e.text)) last.text += text;
+    else lines.push({ ms: e.timestamp, text });
+    open = !/[\r\n]$/.test(e.text);
+  }
+  return lines;
+}
+
+/** An .lrc's lyrics: at most LRC_MAX_BYTES read, decoded as playlist files are. Never throws. */
+async function readLrc(f: FileRef): Promise<Lyrics | null> {
+  if (f.size > LRC_MAX_BYTES) return null;
+  try {
+    const fh = await open(f.abs, 'r');
+    try {
+      const buf = new Uint8Array(Math.min(f.size, LRC_MAX_BYTES));
+      const { bytesRead } = await fh.read(buf, 0, buf.length, 0);
+      return parseLrc(decodeText(buf.subarray(0, bytesRead)));
+    } finally {
+      await fh.close();
+    }
+  } catch {
+    return null;
+  }
 }
 
 /** Pass 1 for one file: never throws; failures become a reason. */
 export async function readFile(e: WalkEntry): Promise<ScanRecord> {
+  const sig = e.lrc ? lrcSig(e.lrc) : null;
   const base = { rel: e.rel, size: e.size, mtimeMs: e.mtimeMs };
-  const fail = (error: IssueReason): ScanRecord => ({ ...base, tags: null, error });
+  // A failed file still records its .lrc's signature, so it isn't read again for it.
+  const fail = (error: IssueReason): ScanRecord => ({
+    ...base,
+    tags: null,
+    error,
+    lrc: sig === null ? null : { sig, lyrics: null },
+  });
   if (e.folder) return fail('folder_unreadable');
   if (UNSUPPORTED_EXT.has(extensionOf(e.rel))) return fail('unsupported');
   try {
@@ -245,7 +344,9 @@ export async function readFile(e: WalkEntry): Promise<ScanRecord> {
       signal: AbortSignal.timeout(PARSE_TIMEOUT_MS),
     });
     if (meta.format.hasAudio === false) return fail('not_audio');
-    return { ...base, tags: toTags(meta), error: null };
+    const tags = toTags(meta);
+    const lrc = e.lrc && sig !== null ? { sig, lyrics: await readLrc(e.lrc) } : null;
+    return { ...base, tags, error: null, lrc };
   } catch (x) {
     return fail(x instanceof Error && x.name === 'TimeoutError' ? 'timeout' : 'corrupt');
   }
@@ -322,7 +423,9 @@ async function eachFile(
 
 /** Runs one scan job, posting messages as it goes. */
 export async function runJob(job: ScanJob, post: (m: ScannerMessage) => void): Promise<void> {
-  const known = new Map(job.known.map(([rel, size, mtimeMs]) => [rel, { size, mtimeMs }]));
+  const known = new Map(
+    job.known.map(([rel, size, mtimeMs, lrc]) => [rel, { size, mtimeMs, lrc }]),
+  );
   let entries: WalkEntry[] = [];
   const folderImages = new Map<string, WalkEntry[]>();
   let reachable = true;
@@ -341,7 +444,13 @@ export async function runJob(job: ScanJob, post: (m: ScannerMessage) => void): P
   const vanished = [...known.keys()].filter((rel) => !present.has(rel));
   const todo = entries.filter((e) => {
     const k = known.get(e.rel);
-    return !k || k.size !== e.size || Math.abs(k.mtimeMs - e.mtimeMs) > MTIME_TOLERANCE_MS;
+    return (
+      !k ||
+      k.size !== e.size ||
+      Math.abs(k.mtimeMs - e.mtimeMs) > MTIME_TOLERANCE_MS ||
+      // A track's .lrc appeared, changed or went (ADR-281); "Couldn't import" files carry none.
+      (k.lrc !== undefined && k.lrc !== (e.lrc ? lrcSig(e.lrc) : null))
+    );
   });
   post({ t: 'walked', reachable, vanished, total: entries.length, toParse: todo.length });
 

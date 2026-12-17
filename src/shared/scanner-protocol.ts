@@ -3,6 +3,7 @@
 import { z } from 'zod';
 import { TEMP_FILE_PREFIX } from './constants';
 import { COVER_MAX_BYTES, CoverHashSchema } from './covers';
+import { LyricsSchema } from './lyrics';
 
 export const SCAN_BATCH_SIZE = 500;
 /** Some filesystems round timestamps; a rescan treats closer mtimes as unchanged. */
@@ -115,8 +116,8 @@ export const TagsSchema = z.object({
   rgAlbumGain: num,
   rgAlbumPeak: num,
   remixers: list,
-  hasLyrics: z.boolean(),
-  hasSyncedLyrics: z.boolean(),
+  /** Lyrics in the tags (USLT, SYLT, LYRICS, ©lyr): synced ones when there are any (ADR-281). */
+  lyrics: LyricsSchema.nullable(),
 });
 export type Tags = z.output<typeof TagsSchema>;
 
@@ -132,6 +133,11 @@ export const issueReasons = [
 export const IssueReasonSchema = z.enum(issueReasons);
 export type IssueReason = z.output<typeof IssueReasonSchema>;
 
+/** An .lrc file's `<size>:<mtime>`, which a rescan compares (ADR-281). */
+export const LrcSigSchema = z.string().regex(/^\d{1,16}:-?\d{1,16}$/);
+export const lrcSig = (f: { size: number; mtimeMs: number }): string =>
+  `${String(f.size)}:${String(f.mtimeMs)}`;
+
 /** One scanned file: tags, or the reason it could not be imported. */
 export const ScanRecordSchema = z.object({
   rel: RelPathSchema,
@@ -139,6 +145,11 @@ export const ScanRecordSchema = z.object({
   mtimeMs: z.number().int(),
   tags: TagsSchema.nullable(),
   error: IssueReasonSchema.nullable(),
+  /**
+   * The .lrc next to the file (same name, `.lrc`): its signature `<size>:<mtime>` and what it
+   * says, null without one (ADR-281). Read only when the file parsed.
+   */
+  lrc: z.object({ sig: LrcSigSchema, lyrics: LyricsSchema.nullable() }).nullable().optional(),
 });
 export type ScanRecord = z.output<typeof ScanRecordSchema>;
 
@@ -196,11 +207,14 @@ export const ScannerMessageSchema = z.discriminatedUnion('t', [
 ]);
 export type ScannerMessage = z.output<typeof ScannerMessageSchema>;
 
-/** Main → scanner. `known` is every file main already has for the root: [rel, size, mtimeMs]. */
+/**
+ * Main → scanner. `known` is every file main already has for the root: [rel, size, mtimeMs],
+ * and for tracks the signature of the .lrc they were last read with (null: none).
+ */
 export interface ScanJob {
   t: 'scan';
   root: string;
-  known: [rel: string, size: number, mtimeMs: number][];
+  known: [rel: string, size: number, mtimeMs: number, lrc?: string | null][];
   /** Files in flight during an earlier crash: parsed one at a time, first. */
   isolate: string[];
   /** Pass-2 state of known tracks that may get a cover: [rel, art] (null: not looked at yet). */

@@ -25,6 +25,10 @@ export interface Id3Tags {
   compilation?: boolean;
   cover?: { mime: string; data: Buffer };
   custom?: Record<string, string>;
+  /** USLT. */
+  lyrics?: string;
+  /** SYLT with millisecond times. */
+  syncedLyrics?: [ms: number, text: string][];
 }
 
 const textFrames: [keyof Id3Tags, string][] = [
@@ -57,6 +61,20 @@ export function id3v24(tags: Id3Tags): Buffer {
         Buffer.concat([UTF8, Buffer.from(desc, 'utf8'), NUL, Buffer.from(value, 'utf8')]),
       ),
     );
+  }
+  if (tags.lyrics !== undefined) {
+    const body = Buffer.concat([UTF8, Buffer.from('eng', 'latin1'), NUL, Buffer.from(tags.lyrics)]);
+    frames.push(frame('USLT', body));
+  }
+  if (tags.syncedLyrics) {
+    const entries = tags.syncedLyrics.map(([ms, text]) => {
+      const time = Buffer.alloc(4);
+      time.writeUInt32BE(ms);
+      return Buffer.concat([Buffer.from(text, 'utf8'), NUL, time]);
+    });
+    // encoding, language, milliseconds, lyrics, an empty descriptor, then text + time pairs
+    const head = Buffer.concat([UTF8, Buffer.from('eng', 'latin1'), Buffer.from([2, 1]), NUL]);
+    frames.push(frame('SYLT', Buffer.concat([head, ...entries])));
   }
   if (tags.cover) {
     const body = Buffer.concat([

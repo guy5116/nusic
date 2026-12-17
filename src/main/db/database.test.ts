@@ -47,6 +47,8 @@ describe('openDatabase', () => {
         'tracks_fts',
         'tracks_tri',
         'names_fts',
+        'track_lyrics',
+        'lyrics_fts',
       ]),
     );
     const meta = Object.fromEntries(

@@ -2,7 +2,8 @@
 // the "Couldn't import" list and the FTS indexes, each batch in one transaction. Main is the
 // only writer (architecture.md §1).
 import type Database from 'better-sqlite3';
-import type { CoverRecord, ScanRecord, Tags } from '../../shared/scanner-protocol';
+import type { CoverRecord, ScanJob, ScanRecord, Tags } from '../../shared/scanner-protocol';
+import { LyricsStore } from '../lyrics/store';
 import { albumIdentity, normalize, sortKey, splitArtists } from './text';
 
 export interface BatchCounts {
@@ -20,7 +21,7 @@ const stem = (rel: string): string => baseName(rel).replace(/\.[^.]+$/, '') || b
 function prepare(db: Database.Database) {
   const p = (sql: string): Database.Statement => db.prepare(sql);
   return {
-    knownTracks: p('SELECT rel_path, size, mtime_ms FROM tracks WHERE root_id = ?'),
+    knownTracks: p('SELECT rel_path, size, mtime_ms, lrc_sig FROM tracks WHERE root_id = ?'),
     knownIssues: p('SELECT rel_path, size, mtime_ms FROM scan_issues WHERE root_id = ?'),
     knownArt: p('SELECT rel_path, art_sig FROM tracks WHERE root_id = ? AND scan_error IS NULL'),
     // A cover whose bytes never got stored leaves art_sig NULL, so the next scan tries again.
@@ -54,22 +55,22 @@ function prepare(db: Database.Database) {
     insertTrack: p(`INSERT INTO tracks (root_id, rel_path, size, mtime_ms, duration_ms,
       container, codec, bitrate, sample_rate, channels, title, sort_key, album_id, track_no,
       track_total, disc_no, year, genres_json, isrc, mb_recording_id, rg_track_gain,
-      rg_track_peak, has_lyrics, has_synced_lyrics, artist_sort, album_sort, added_at)
+      rg_track_peak, lrc_sig, artist_sort, album_sort, added_at)
       VALUES (@root, @rel, @size, @mtime, @duration, @container, @codec, @bitrate, @sampleRate,
       @channels, @title, @sortKey, @albumId, @trackNo, @trackTotal, @discNo, @year, @genres,
-      @isrc, @mbRecordingId, @rgTrackGain, @rgTrackPeak, @hasLyrics, @hasSyncedLyrics,
-      @artistSort, @albumSort, @now)`),
+      @isrc, @mbRecordingId, @rgTrackGain, @rgTrackPeak, @lrcSig, @artistSort, @albumSort,
+      @now)`),
     updateTrack: p(`UPDATE tracks SET root_id = @root, rel_path = @rel, size = @size,
       mtime_ms = @mtime, duration_ms = @duration, container = @container, codec = @codec,
       bitrate = @bitrate, sample_rate = @sampleRate, channels = @channels, title = @title,
       sort_key = @sortKey, album_id = @albumId, track_no = @trackNo, track_total = @trackTotal,
       disc_no = @discNo, year = @year, genres_json = @genres, isrc = @isrc,
       mb_recording_id = @mbRecordingId, rg_track_gain = @rgTrackGain,
-      rg_track_peak = @rgTrackPeak, has_lyrics = @hasLyrics,
-      has_synced_lyrics = @hasSyncedLyrics, artist_sort = @artistSort, album_sort = @albumSort,
+      rg_track_peak = @rgTrackPeak, lrc_sig = @lrcSig, artist_sort = @artistSort,
+      album_sort = @albumSort,
       missing_since = NULL, scan_error = NULL, art_sig = NULL WHERE id = @id`),
-    trackError: p(`UPDATE tracks SET size = ?, mtime_ms = ?, scan_error = ?, missing_since = NULL
-      WHERE id = ?`),
+    trackError: p(`UPDATE tracks SET size = ?, mtime_ms = ?, scan_error = ?, lrc_sig = ?,
+      missing_since = NULL WHERE id = ?`),
     override: p('SELECT album_id FROM album_overrides WHERE track_id = ?'),
     insertArtist: p(`INSERT INTO artists (name, name_norm, sort_key) VALUES (?, ?, ?)
       ON CONFLICT(name_norm) DO NOTHING`),
@@ -121,18 +122,29 @@ type ArtistCache = Map<string, Ref>;
 
 export class LibraryRepo {
   private readonly s: ReturnType<typeof prepare>;
+  private readonly lyrics: LyricsStore;
 
   constructor(private readonly db: Database.Database) {
     this.s = prepare(db);
+    this.lyrics = new LyricsStore(db);
   }
 
-  /** Every file main already knows under a root (tracks and "Couldn't import" entries). */
-  known(rootId: number): [string, number, number][] {
-    const rows = [
-      ...(this.s.knownTracks.all(rootId) as { rel_path: string; size: number; mtime_ms: number }[]),
-      ...(this.s.knownIssues.all(rootId) as { rel_path: string; size: number; mtime_ms: number }[]),
+  /**
+   * Every file main already knows under a root (tracks and "Couldn't import" entries); a track
+   * also carries the signature of the .lrc it was read with (ADR-281).
+   */
+  known(rootId: number): ScanJob['known'] {
+    type Row = { rel_path: string; size: number; mtime_ms: number };
+    return [
+      ...(this.s.knownTracks.all(rootId) as (Row & { lrc_sig: string | null })[]).map(
+        (r): ScanJob['known'][number] => [r.rel_path, r.size, r.mtime_ms, r.lrc_sig],
+      ),
+      ...(this.s.knownIssues.all(rootId) as Row[]).map((r): ScanJob['known'][number] => [
+        r.rel_path,
+        r.size,
+        r.mtime_ms,
+      ]),
     ];
-    return rows.map((r) => [r.rel_path, r.size, r.mtime_ms]);
   }
 
   /** Pass-2 state of a root's tracks that may get a cover (not those that failed to parse). */
@@ -190,7 +202,14 @@ export class LibraryRepo {
         const existing = this.s.byPath.get(rootId, r.rel) as { id: number } | undefined;
         if (!r.tags) {
           counts.failed++;
-          if (existing) this.s.trackError.run(r.size, r.mtimeMs, r.error ?? 'corrupt', existing.id);
+          if (existing)
+            this.s.trackError.run(
+              r.size,
+              r.mtimeMs,
+              r.error ?? 'corrupt',
+              r.lrc?.sig ?? null,
+              existing.id,
+            );
           else this.s.upsertIssue.run(rootId, r.rel, r.size, r.mtimeMs, r.error ?? 'corrupt', now);
           continue;
         }
@@ -329,8 +348,7 @@ export class LibraryRepo {
       mbRecordingId: t.mbRecordingId,
       rgTrackGain: t.rgTrackGain,
       rgTrackPeak: t.rgTrackPeak,
-      hasLyrics: t.hasLyrics ? 1 : 0,
-      hasSyncedLyrics: t.hasSyncedLyrics ? 1 : 0,
+      lrcSig: r.lrc?.sig ?? null,
       artistSort: credits.length > 0 ? (refs[0]?.sortKey ?? '') : '',
       albumSort: album?.sortKey ?? '',
     };
@@ -351,5 +369,9 @@ export class LibraryRepo {
     const albumText = t.album?.trim() ?? '';
     this.s.ftsInsert.run(trackId, title, artistText, albumText, t.genres.join(', '));
     this.s.triInsert.run(trackId, title, artistText, albumText);
+    // The file's own lyrics (ADR-281); a new track without any has nothing to clear.
+    const lrc = r.lrc?.lyrics ?? null;
+    if (id !== undefined || t.lyrics || lrc)
+      this.lyrics.set(trackId, { tag: t.lyrics ?? 'drop', lrc: lrc ?? 'drop' }, now);
   }
 }

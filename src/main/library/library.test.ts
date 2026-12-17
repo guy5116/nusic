@@ -11,6 +11,7 @@ import {
   realpathSync,
   readFileSync,
   renameSync,
+  rmSync,
   utimesSync,
   writeFileSync,
 } from 'node:fs';
@@ -301,6 +302,49 @@ describe('library scan', () => {
     );
     expect(await env.scan()).toMatchObject({ updated: 1, added: 0 });
     expect(env.track('Album A/02.mp3')).toMatchObject({ id, title: 'Second (Remastered)' });
+  });
+
+  it('keeps tag and .lrc lyrics, indexes their words, and follows the .lrc (ADR-281)', async () => {
+    const { sqlite } = env;
+    writeFileSync(
+      join(env.root, 'Album A/02.mp3'),
+      mp3({ title: 'Second', artist: 'Ann', album: 'First', lyrics: 'Plain words here' }),
+    );
+    writeFileSync(join(env.root, 'Album A/02.lrc'), '[00:01.00]Synced from the side\n');
+    await env.scan();
+    const id = env.track('Album A/02.mp3')?.id as number;
+    const rows = () =>
+      sqlite
+        .prepare('SELECT source, synced FROM track_lyrics WHERE track_id = ? ORDER BY source')
+        .all(id);
+    const words = () =>
+      sqlite.prepare('SELECT text FROM lyrics_fts WHERE rowid = ?').pluck().get(id) as
+        string | undefined;
+    expect(rows()).toEqual([
+      { source: 'lrc', synced: 1 },
+      { source: 'tag', synced: 0 },
+    ]);
+    expect(words()).toBe('Plain words here\nSynced from the side');
+    expect(env.track('Album A/02.mp3')).toMatchObject({ has_lyrics: 1, has_synced_lyrics: 1 });
+    // Other tracks have no lyrics and no index rows.
+    expect(sqlite.prepare('SELECT count(*) FROM lyrics_fts').pluck().get()).toBe(1);
+
+    // An LRCLIB answer stays when the .lrc goes; the .lrc's own row goes with it.
+    sqlite
+      .prepare(
+        `INSERT INTO track_lyrics (track_id, source, synced, lines_json, at)
+         VALUES (?, 'lrclib', 0, '[{"ms":null,"text":"Fetched"}]', 1)`,
+      )
+      .run(id);
+    rmSync(join(env.root, 'Album A/02.lrc'));
+    expect(await env.scan()).toMatchObject({ updated: 1 });
+    expect(rows()).toEqual([
+      { source: 'lrclib', synced: 0 },
+      { source: 'tag', synced: 0 },
+    ]);
+    expect(words()).toBe('Plain words here\nFetched');
+    expect(env.track('Album A/02.mp3')).toMatchObject({ has_lyrics: 1, has_synced_lyrics: 0 });
+    expect(await env.scan()).toMatchObject({ updated: 0, changes: 0 });
   });
 
   it('keeps stats and playlist membership when a file moves', async () => {

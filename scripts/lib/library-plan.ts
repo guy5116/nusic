@@ -203,8 +203,7 @@ export function planRecords(albums: readonly PlannedAlbum[]): ScanRecord[] {
           rgAlbumGain: null,
           rgAlbumPeak: null,
           remixers: [],
-          hasLyrics: false,
-          hasSyncedLyrics: false,
+          lyrics: null,
         },
       };
     }),
