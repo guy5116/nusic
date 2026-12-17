@@ -199,13 +199,16 @@ test.describe('the mini player and close to tray, with a tray host', () => {
       env: { ...process.env, NUSIC_USER_DATA: userData },
       stdio: 'ignore',
     });
+    // Listened for at once: the second instance quits as soon as it has handed over, which can
+    // be before the window shows.
+    const exited = new Promise((r) => second.once('exit', r));
     await expect
       .poll(() => uiState(app), { timeout: 20_000 })
       .toEqual({
         visible: true,
         destroyed: false,
       });
-    await new Promise((r) => second.once('exit', r));
+    await exited;
     await setSetting(ui, 'window.closeToTray', false);
   });
 
