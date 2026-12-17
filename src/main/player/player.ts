@@ -106,6 +106,11 @@ export class Player {
     this.listens.end(false);
   }
 
+  /** The system goes to sleep (`asleep`) or wakes: time asleep is not listening (ADR-260). */
+  sleep(asleep: boolean): void {
+    this.listens.tick(asleep ? null : this.deck.trackId, !asleep && this.deck.playing);
+  }
+
   snapshot(): QueueSnapshot {
     return q.snapshot(this.queue, UP_NEXT_LIMIT);
   }

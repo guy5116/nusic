@@ -336,6 +336,12 @@ async function start(): Promise<void> {
   });
   player.restore(await queueFile.read(), await deckFile.read());
   registerPlayerCommands(player);
+  powerMonitor.on('suspend', () => {
+    player.sleep(true);
+  });
+  powerMonitor.on('resume', () => {
+    player.sleep(false);
+  });
   // Quit waits (up to 2 s) for the session files, with the position as of now.
   let flushing = false;
   app.on('before-quit', (e) => {

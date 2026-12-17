@@ -420,6 +420,19 @@ describe('listens (ADR-260)', () => {
     expect(t.listens[1]).toMatchObject({ trackId: 2, msListened: 3_000, skipped: true });
   });
 
+  it('time the system sleeps is not listening', () => {
+    const t = setup();
+    t.player.activate(album, [2, 3], 0);
+    heard(t);
+    t.tick(10_000);
+    t.player.sleep(true);
+    t.tick(3_600_000);
+    t.player.sleep(false);
+    t.tick(5_000);
+    t.player.next();
+    expect(t.listens[0]).toMatchObject({ trackId: 2, msListened: 15_000, skipped: true });
+  });
+
   it('a very short track played through is a play, though under 2 s', () => {
     expect(isPlay(1_500, 2_500)).toBe(true);
     expect(isPlay(1_000, 2_500)).toBe(false);
