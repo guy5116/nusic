@@ -11,7 +11,8 @@ export async function writeFileAtomic(
   mode = 0o600,
 ): Promise<void> {
   const tmp = `${path}.${randomBytes(6).toString('hex')}.tmp`;
-  const fh = await open(tmp, 'w', mode);
+  // `wx`: a new file, never something already there under that name (a planted link).
+  const fh = await open(tmp, 'wx', mode);
   try {
     await fh.writeFile(data);
     await fh.sync();
@@ -19,7 +20,8 @@ export async function writeFileAtomic(
     await fh.close();
   }
   try {
-    await rename(tmp, path);
+    // Over a file another program holds open (Windows: an overlay reading it), retried for 2 s.
+    await renameOver(tmp, path);
   } catch (e) {
     await rm(tmp, { force: true });
     throw e;
