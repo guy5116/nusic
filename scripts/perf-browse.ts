@@ -9,6 +9,7 @@
 //   npx tsx scripts/perf-browse.ts scroll <userData>         frame work per scroll mode
 //   npx tsx scripts/perf-browse.ts keys   <userData>         keydown → paint per list key
 //   npx tsx scripts/perf-browse.ts analysis <userData>       loudness analysis: rate, CPU per process
+//   npx tsx scripts/perf-browse.ts stage  <userData> [WxH]   Stage view while playing: frames, CPU
 //
 // Frame work is main-thread time per frame: from the rAF timestamp to a MessageChannel task
 // that runs after the paint. Every userData is a scratch profile; never point it at your own.
@@ -490,7 +491,131 @@ async function analysis(): Promise<void> {
   }
 }
 
+/**
+ * Stage view (phase-7 §7.1, ADR-445) at a window size, while playing: frame intervals (the display
+ * rate shows as their median; a dropped frame is an interval over 1.5 times it), main-thread work
+ * per frame, and CPU per process, each against the same 10 s with Stage closed. Two runs: one
+ * song on repeat with synced lyrics changing line every 0.3 s and word every 20 ms, and the library
+ * in order, so the cover changes every 2 s.
+ */
+async function stage(size: string): Promise<void> {
+  const [width = 1440, height = 900] = size.split('x').map(Number);
+  const { app, ui } = await open();
+  try {
+    await ui.setViewportSize({ width, height });
+    const all = await ui.evaluate(() =>
+      window.nusic.library.list({ source: { kind: 'all', sort: { by: 'title', desc: false } } }),
+    );
+    if (!all.ok) throw new Error(all.error.code);
+    const send = (id: string, args: object = {}) =>
+      ui.evaluate(([i, a]) => window.nusic.commands.dispatch({ id: i, args: a, origin: 'menu' }), [
+        id,
+        args,
+      ] as const);
+    const cpu = (): Promise<Record<string, number>> =>
+      app.evaluate(({ app: a, webContents }) => {
+        const pages = new Map(
+          webContents
+            .getAllWebContents()
+            .map(
+              (w) =>
+                [w.getOSProcessId(), new URL(w.getURL()).pathname.split('/')[1] ?? ''] as const,
+            ),
+        );
+        const out: Record<string, number> = {};
+        for (const m of a.getAppMetrics()) {
+          const kind = m.type === 'Browser' ? 'main' : (pages.get(m.pid) ?? m.type);
+          out[kind] = +((out[kind] ?? 0) + m.cpu.percentCPUUsage).toFixed(1);
+        }
+        return out;
+      });
+    /** 10 s of frames, and the CPU over them. */
+    const measure = async () => {
+      await cpu(); // starts the CPU window
+      const frames = await ui.evaluate(
+        () =>
+          new Promise<{ interval: number[]; work: number[] }>((resolve) => {
+            const interval: number[] = [];
+            const work: number[] = [];
+            let last = 0;
+            const end = performance.now() + 10_000;
+            const frame = (ts: number): void => {
+              if (last) interval.push(ts - last);
+              last = ts;
+              const ch = new MessageChannel();
+              ch.port1.onmessage = () => {
+                work.push(performance.now() - ts);
+                if (performance.now() < end) requestAnimationFrame(frame);
+                else resolve({ interval, work });
+              };
+              ch.port2.postMessage(0);
+            };
+            requestAnimationFrame(frame);
+          }),
+      );
+      const stats = (xs: number[]) => {
+        const s = [...xs].sort((a, b) => a - b);
+        const p = (q: number) =>
+          +(s[Math.min(s.length - 1, Math.floor(q * s.length))] ?? 0).toFixed(2);
+        return { n: s.length, p50: p(0.5), p95: p(0.95), p99: p(0.99), max: p(1) };
+      };
+      const interval = stats(frames.interval);
+      return {
+        fps: +(1000 / interval.p50).toFixed(1),
+        dropped: frames.interval.filter((x) => x > interval.p50 * 1.5).length,
+        interval,
+        work: stats(frames.work),
+        cpu: await cpu(),
+      };
+    };
+    const first = all.value.ids[0] ?? 0;
+    const words = 'Amazing grace how sweet the sound that saved a wretch like me'.split(' ');
+    const lines = Array.from({ length: 6 }, (_, i) => ({
+      ms: 100 + i * 300,
+      text: words.join(' '),
+      words: words.map((w, j) => ({ ms: 100 + i * 300 + j * 20, text: `${w} ` })),
+    }));
+    await send('lyrics.save', { trackId: first, lyrics: { synced: true, lines } });
+    await send('player.repeat', { mode: 'one' });
+    await send('playback.playTrack', { trackId: first });
+    await ui.waitForTimeout(2000);
+    const lyricsClosed = await measure();
+    await send('view.toggleStage');
+    await ui.locator('[data-ui="stage-lyrics"]').waitFor();
+    await ui.waitForTimeout(1000);
+    const lyricsOpen = await measure();
+    await send('view.closeStage');
+    await send('player.repeat', { mode: 'off' });
+    await send('queue.playContext', {
+      source: { kind: 'view', name: 'songs' },
+      trackIds: all.value.ids,
+      index: 0,
+    });
+    await ui.waitForTimeout(2000);
+    const coversClosed = await measure();
+    await send('view.toggleStage');
+    await ui.waitForTimeout(1000);
+    const coversOpen = await measure();
+    console.log(
+      JSON.stringify(
+        {
+          size: `${String(width)}x${String(height)}`,
+          lyricsClosed,
+          lyricsOpen,
+          coversClosed,
+          coversOpen,
+        },
+        null,
+        1,
+      ),
+    );
+  } finally {
+    await app.close();
+  }
+}
+
 if (mode === 'scan') await scan(arg ?? '');
+else if (mode === 'stage') await stage(arg ?? '1440x900');
 else if (mode === 'analysis') await analysis();
 else if (mode === 'cold') await cold(Number(arg ?? 5));
 else if (mode === 'memory') await memory();
