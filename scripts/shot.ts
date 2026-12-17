@@ -1,7 +1,7 @@
 // npm run shot -- <view>... [--theme <id>] [--scheme light|dark] [--size 1440x900]
 //   [--library <dir> | --no-library]
 //   [--play <trackId>] [--search <query>] [--playlists <n>] [--find <query>] [--palette <query>]
-//   [--playlist-file [--start]] [--edit <n>] [--mini strip,art,text] [--smart]
+//   [--playlist-file [--start]] [--edit <n>] [--mini strip,art,text] [--smart] [--review <n>]
 // Launches the app with the generated library (testing.md §7), opens each view and writes PNGs to
 // .artifacts/shots/. The library defaults to tests/fixtures/generated/library-2000 when present.
 import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
@@ -11,7 +11,9 @@ import { parseArgs } from 'node:util';
 import type { ElectronApplication, Page } from '@playwright/test';
 import { MINI_LAYOUTS, MINI_SIZES, type MiniLayout } from '../src/shared/windows';
 import { launch, uiWindow, windowByUrl } from '../tests/e2e/launch';
+import { reviewPages } from '../tests/fixtures/candidates';
 import { installFakeYtdlp } from '../tests/fixtures/fake-tools/install';
+import { csv, songs } from '../tests/fixtures/playlists';
 
 const { values, positionals } = parseArgs({
   allowPositionals: true,
@@ -60,6 +62,11 @@ const { values, positionals } = parseArgs({
      * on any other view, and adds a group with a second rule, so nesting shows.
      */
     smart: { type: 'boolean', default: false },
+    /**
+     * Imports n made-up songs and looks for them with the fake yt-dlp, answering from synthetic
+     * candidates (tests/fixtures/candidates.ts), so the `review` view has songs to review.
+     */
+    review: { type: 'string' },
   },
 });
 const views = positionals.length > 0 ? positionals : ['shell'];
@@ -93,13 +100,13 @@ async function addLibrary(app: ElectronApplication, ui: Page, dir: string): Prom
   throw new Error('library scan did not finish within 60 s');
 }
 
-// --find installs the fake yt-dlp, which would replace a real profile's managed one.
-if (values.find !== undefined && values['user-data'])
-  throw new Error('--find makes its own profile; leave out --user-data');
+// --find and --review install the fake yt-dlp, which would replace a real profile's managed one.
+const fake = values.find !== undefined || values.review !== undefined;
+if (fake && values['user-data'])
+  throw new Error('--find and --review make their own profile; leave out --user-data');
 const userData =
-  values['user-data'] ??
-  (values.find === undefined ? undefined : mkdtempSync(join(tmpdir(), 'nusic-shot-')));
-if (values.find !== undefined && userData) await installFakeYtdlp(userData);
+  values['user-data'] ?? (fake ? mkdtempSync(join(tmpdir(), 'nusic-shot-')) : undefined);
+if (fake && userData) await installFakeYtdlp(userData);
 const app = await launch({
   ...(userData ? { userData } : {}),
   env: { NUSIC_SHOT: '1' },
@@ -186,6 +193,34 @@ try {
         token,
       );
       await page.waitForTimeout(500);
+    }
+  }
+  if (values.review !== undefined && userData) {
+    const list = songs(Number(values.review), 5);
+    mkdirSync(join(userData, 'toolhome'), { recursive: true });
+    writeFileSync(join(userData, 'toolhome', 'searches.json'), JSON.stringify(reviewPages(list)));
+    const file = join(mkdtempSync(join(tmpdir(), 'nusic-shot-')), 'Night Drive.csv');
+    writeFileSync(file, csv(list));
+    await app.evaluate(({ dialog }, f) => {
+      dialog.showOpenDialog = () => Promise.resolve({ canceled: false, filePaths: [f] });
+    }, file);
+    await page.evaluate(async () => {
+      // Two or three searches a song: the burst of the highest hourly limit covers 8 songs.
+      await window.nusic.settings.set({ id: 'downloads.hourlyLimit', value: 300 });
+      await window.nusic.commands.dispatch({ id: 'import.chooseFile', args: {}, origin: 'menu' });
+      const listed = await window.nusic.imports.list({});
+      const token = listed.ok ? listed.value.draft?.token : undefined;
+      await window.nusic.commands.dispatch({
+        id: 'import.start',
+        args: { token, search: true },
+        origin: 'menu',
+      });
+    });
+    for (let done = false, deadline = Date.now() + 120_000; !done;) {
+      if (Date.now() > deadline) throw new Error('the import’s searches did not finish in 120 s');
+      await new Promise((res) => setTimeout(res, 500));
+      const r = await page.evaluate(() => window.nusic.imports.list({}));
+      done = r.ok && r.value.sessions[0]?.status === 'done';
     }
   }
   if (values.search !== undefined) {
