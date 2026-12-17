@@ -55,6 +55,11 @@ test.beforeAll(async () => {
     window.nusic.library.list({ source: { kind: 'all', sort: { by: 'artist', desc: false } } }),
   );
   songs = list.ok ? list.value.ids : [];
+  // This spec is about playlists made by hand: the built-in smart ones (ADR-262) would push them
+  // below the fold of the sidebar's short list.
+  await answer(0);
+  for (const p of await playlists()) await dispatch('playlist.delete', { id: p.id });
+  await expect.poll(async () => (await playlists()).length).toBe(0);
 });
 
 test.afterAll(async () => {
