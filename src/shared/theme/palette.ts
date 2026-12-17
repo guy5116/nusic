@@ -1,7 +1,7 @@
 // The palette generator (phase-6 §6.1): full ramps and a theme's color tokens from one to three
 // seed colors. Seed 1 is the accent, seed 2 tints the neutrals (surfaces and text), seed 3 is a
-// second accent for focus and selection. The 6.2 editor drives it; dynamic color (6.3) reuses
-// `ensureContrast` the same way.
+// second accent for focus and selection. The 6.2 editor drives it; 6.3's desktop palette sync
+// anchors it to a palette file's background and text.
 import { contrast, ensureContrast, formatOklch, over, toGamut, toSrgb, type Oklch } from './color';
 import type { Scheme, Tokens } from './theme';
 
@@ -74,6 +74,20 @@ const TEXT = 4.6;
 const UI = 3.2;
 const SELECTION = 0.16;
 
+/**
+ * Colors a desktop palette pins (6.3): surface-0 and the primary text start from these instead of
+ * fixed levels. Surface-0's lightness is held inside SURFACE_RANGE so every text level can pass.
+ */
+export interface Anchors {
+  surface?: Oklch;
+  text?: Oklch;
+}
+
+/** Where an anchored surface-0 may sit, per scheme: darker or lighter would crush the text levels. */
+export const SURFACE_RANGE = { dark: [0, 0.3], light: [0.85, 0.96] } as const;
+/** An anchored surface keeps its own chroma up to this; a desktop's tinted background stays tinted. */
+const ANCHOR_CHROMA = 0.08;
+
 export interface Palette {
   /** One ramp per seed, lightest first (RAMP_STOPS). */
   ramps: Oklch[][];
@@ -81,7 +95,7 @@ export interface Palette {
   tokens: Tokens;
 }
 
-export function generatePalette(seeds: Seeds, scheme: Scheme): Palette {
+export function generatePalette(seeds: Seeds, scheme: Scheme, anchors: Anchors = {}): Palette {
   const primary = seeds[0];
   const neutral = seeds[1] ?? {
     l: 0.5,
@@ -92,7 +106,17 @@ export function generatePalette(seeds: Seeds, scheme: Scheme): Palette {
   const second = seeds[2] ?? primary;
   const lv = LEVELS[scheme];
   const nc = Math.min(neutral.c, 0.04);
-  const surfaces = lv.surfaces.map((l) => toGamut({ l, c: nc, h: neutral.h, alpha: 1 }));
+  const anchor = anchors.surface;
+  const [lo, hi] = SURFACE_RANGE[scheme];
+  const shift = anchor ? Math.min(hi, Math.max(lo, anchor.l)) - lv.surfaces[0] : 0;
+  const surfaces = lv.surfaces.map((l) =>
+    toGamut({
+      l: l + shift,
+      c: anchor ? Math.min(anchor.c, ANCHOR_CHROMA) : nc,
+      h: anchor?.h ?? neutral.h,
+      alpha: 1,
+    }),
+  );
   const bg = surfaces.map(toSrgb);
   const under = bg.slice(0, 3);
   const focus = ensureContrast(toGamut({ ...second, alpha: 1 }), under, UI);
@@ -100,7 +124,11 @@ export function generatePalette(seeds: Seeds, scheme: Scheme): Palette {
   const selected = bg.slice(0, 2).map((b) => over({ ...focus, alpha: SELECTION }, b));
   const text = lv.text.map((l, i) =>
     ensureContrast(
-      toGamut({ l, c: Math.min(nc, 0.015), h: neutral.h, alpha: 1 }),
+      toGamut(
+        i === 0 && anchors.text
+          ? { ...anchors.text, alpha: 1 }
+          : { l, c: Math.min(nc, 0.015), h: neutral.h, alpha: 1 },
+      ),
       [...(i < 2 ? bg : under), ...selected],
       TEXT,
     ),

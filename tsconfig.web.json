@@ -13,6 +13,6 @@
     "src/viz/**/*",
     "src/shared/**/*"
   ],
-  // Unit tests for page code run on Node and are checked by tsconfig.node.json.
-  "exclude": ["src/tasks/**/*.test.ts", "src/renderer/theme/*.test.ts"]
+  // Unit tests run on Node and are checked by tsconfig.node.json.
+  "exclude": ["src/tasks/**/*.test.ts", "src/renderer/theme/*.test.ts", "src/shared/**/*.test.ts"]
 }

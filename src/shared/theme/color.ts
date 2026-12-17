@@ -55,6 +55,36 @@ const encode = (v: number): number =>
 const decode = (v: number): number => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
 const clamp01 = (v: number): number => Math.min(1, Math.max(0, v));
 
+/** OKLab (L, a, b) of a gamma-encoded sRGB color (Ottosson's matrices, the inverse of the above). */
+export function srgbToOklab(rgb: Rgb): [number, number, number] {
+  const [r, g, b] = rgb.map(decode) as [number, number, number];
+  const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
+  const m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
+  const s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
+  return [
+    0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s,
+    1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s,
+    0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s,
+  ];
+}
+
+/** OKLab to OKLCH, opaque. */
+export function fromOklab(l: number, a: number, b: number): Oklch {
+  const h = (Math.atan2(b, a) / RAD + 360) % 360;
+  return { l: Math.min(1, Math.max(0, l)), c: Math.hypot(a, b), h, alpha: 1 };
+}
+
+/** `#rgb`, `#rgba`, `#rrggbb`, `#rrggbbaa` or `0xrrggbb`, as palette files write colors; else null. */
+export function parseHex(text: string): Oklch | null {
+  const m = /^(?:#|0x)([0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i.exec(text.trim());
+  const hex = m?.[1];
+  if (!hex) return null;
+  const full = hex.length <= 4 ? hex.replace(/./g, '$&$&') : hex;
+  const byte = (i: number): number => parseInt(full.slice(i * 2, i * 2 + 2), 16) / 255;
+  const [l, a, b] = srgbToOklab([byte(0), byte(1), byte(2)]);
+  return { ...fromOklab(l, a, b), alpha: full.length === 8 ? byte(3) : 1 };
+}
+
 /** sRGB as Chromium paints it: out-of-gamut channels are clipped. Ignores alpha. */
 export function toSrgb(color: Oklch): Rgb {
   const [r, g, b] = toLinearSrgb(color).map((v) => encode(clamp01(v)));
