@@ -23,7 +23,7 @@ _Last updated: 2026-12-16_
 - **Phase 4:** 4.1 (gapless and crossfade, ADR-220–228) and 4.2 (analysis and normalization, ADR-230–238) are built, ahead of order.
 - **Phase 5:** 5.2 (palette and keybindings) is built (ADR-320–329), ahead of order.
 - **Phase 6:** 6.1 (theme engine) is done, and on main (ADR-380–388), ahead of order (ADR-388).
-- **Parallel tracks:** the maintainer allowed anything that speeds things up. 5.3, 6.3 and 4.8 are being built; each merges only on green CI.
+- **Parallel tracks:** the maintainer allowed anything that speeds things up. 6.3, 4.8 and 4.9 are being built; each merges only on green CI.
 
 ## Decisions for the maintainer
 
@@ -267,6 +267,15 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
   - **Fixed on the way:** type-to-find swallowed a Space pressed within 800 ms of a letter; it now ends at any other key or a click.
   - **Verified:** check passes (792 tests after the rebase), and the full E2E passes (82, 3 skipped), including the `[local]` keyboard walkthrough in `tests/e2e/keys.spec.ts`.
   - **Not verified:** Windows key handling (Meta counted as Ctrl, AltGr).
+- **5.3, CLI and deep links** (ADR-330–339).
+  - **CLI:** `--toggle`, `--next`, `--prev`, `--add <url>`, `--import <file>`, `--play <query>`, `--status`, through single-instance forwarding. A second launch sends its own argv as the lock's data, because Chromium reorders the forwarded copy (ADR-330). `--status` reads `status.json` (removed at quit), never starts Nusic or raises its window, and takes about 220 ms (ADR-332). `--play` plays what the library search finds (ADR-338).
+  - **Deep links (ADR-331):** if any argument is a `nusic:` URL, it is the only thing read, under the `deeplink` origin, and every flag is ignored. A strict zod parser handles it; a refused link does nothing at all. Linux `.desktop` and the Windows NSIS installer both register `"…" -- "%1"`; the app no longer registers itself at runtime (ADR-335). The portable build registers nothing.
+  - **Drops (ADR-334):** files and folders become paths in the preload (the page never holds one), are refused if UNC or carrying control or bidi characters before any `stat`, and are confirmed in a native dialog. Dropping songs adds their folder as watched.
+  - **Clipboard check (ADR-336):** opt-in, only when the window gains focus, never polls or logs, and offers the link through `import.openSheet` under its own `clipboard` origin. A stale link is offered once per launch.
+  - **Spec edit to confirm:** architecture.md's origin table gains `import.chooseFile` for `cli` (the only origin that may name a file, ADR-333) and a `clipboard` origin limited to `import.openSheet`. Both are features phase-5 §5.3 asks for (`--import <file>`, the clipboard check); the table had not listed them.
+  - **Deferred:** no control socket (ADR-337); no macOS `open-url` handler.
+  - **Verified:** 1,197 unit tests after the rebase; E2E for cli, desktop, keys, browse, security, downloads, import and the theme editor (64).
+  - **Not verified:** anything on Windows (NSIS registration and removal, `--status` output, E2E).
 - **4.4, extras** (ADR-250–257).
   - **More formats (ADR-255–257):** ALAC, WMA, APE, WavPack and AIFF are indexed as tracks. On first play, ffmpeg transcodes them into a cache (`userData/cache/fallback`, 2 GB cap, least recently used first, at most two transcodes at once, refused if the disk would drop below its floor). Lossless becomes FLAC, WMA becomes Opus 160k. ffmpeg runs through the shared runner with `-protocol_whitelist file,pipe`, the demuxer the file's magic bytes named, and the audio stream only (cover art isn't decoded). Without ffmpeg the songs are still listed, and playing one says why it can't.
   - **Playback extras:** speed 0.5–2× with pitch kept (the element deck; gapless pauses until 1×, ADR-250), A–B loop (ADR-251), sleep timer (minutes or after this track, with a fade, ADR-252), resume positions (a session file, ADR-254), hearing protection (volume capped at 0.5 after an output device change; break reminder, off by default, ADR-253).
@@ -410,7 +419,7 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
 
 ## In progress (exact next step)
 
-- 4.2, 5.2, 4.1, 3.1, 2.7 and 4.6 are on main (9d5163b, green on Ubuntu and Windows). Merge `m3.2-matcher` → `m5.1-tray-mini` → `m3.3-review-queue` → `m6.2-theme-editor` → `m4.7-lyrics` → `m4.4-extras` once CI is green. 3.2, 5.1, 4.5 and 4.3 are on main (3247d55).
+- 4.2, 5.2, 4.1, 3.1, 2.7 and 4.6 are on main (9d5163b, green on Ubuntu and Windows). Merge `m3.2-matcher` → `m5.1-tray-mini` → `m3.3-review-queue` → `m6.2-theme-editor` → `m4.7-lyrics` → `m4.4-extras` → `m5.3-cli-deeplinks` once CI is green (3.3 and 6.2 are on main, 50e58bc). 3.2, 5.1, 4.5 and 4.3 are on main (3247d55).
 
 ## Next up
 
@@ -465,6 +474,9 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
   - **Vim `d d`** can delete a sidebar playlist (after a confirm).
   - **ADR-327:** a generated Settings page until 6.6.
   - **ADR-329:** the lyrics key says lyrics are coming, until 4.7.
+- 5.3 choices to confirm: the architecture.md origin-table edit above, ADR-336 (a stale clipboard link offered once per launch), ADR-334 (dropping songs adds their folder as watched), ADR-339 (built ahead of order).
+- `[manual]` 5.3: the Windows installer adds and removes `nusic://` and a browser link opens Nusic; the same deep link from the pacman and deb packages; `--status` piped on Windows.
+- `[local]` 5.3: the clipboard check on Wayland focus.
 - 4.4 choices to confirm: volume capped at 0.5 after an output device change and the break reminder off by default (ADR-253), WMA to Opus 160k (ADR-255), resume from a session file (ADR-254), how the A–B loop behaves (ADR-251), the 2 GB transcode cache (ADR-256), and speed and sleep as fixed lists.
 - 4.7 choices to confirm: ADR-280 (lyrics live in the library database, not the app cache that phase-4 §4.7 and security.md §8 name), ADR-284 (`.lrc` written by default in the Nusic folder only), ADR-283 (the panel's LRCLIB switch stands in for onboarding until 7.6).
 - `[local]` 4.7: tap-to-sync accuracy by feel (positions arrive every 200 ms and are smoothed).
