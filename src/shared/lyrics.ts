@@ -160,3 +160,17 @@ export function activeLine(lines: readonly LyricLine[], ms: number): number {
   }
   return found;
 }
+
+/** What the lyrics panel shows for a song (`lyrics.get`). */
+export const LyricsViewSchema = z.object({
+  trackId: z.number().int().positive(),
+  lyrics: LyricsSchema.nullable(),
+  source: LyricsSourceSchema.nullable(),
+  /** `off`: LRCLIB isn't turned on; `offline`: offline mode. */
+  online: z.enum(['on', 'off', 'offline']),
+  /** An LRCLIB lookup for this song is running; `lyrics.changed` follows. */
+  looking: z.boolean(),
+  /** The last lookup this session couldn't reach LRCLIB. */
+  failed: z.boolean(),
+});
+export type LyricsView = z.output<typeof LyricsViewSchema>;

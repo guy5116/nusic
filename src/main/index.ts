@@ -91,6 +91,9 @@ import { createMusicBrainz } from './downloads/musicbrainz';
 import { registerUndo, UndoLog } from './library/undo';
 import { createAcoustid } from './tags/acoustid';
 import { createTagEditor } from './tags/editor';
+import { createLrclib } from './lyrics/lrclib';
+import { createLyrics } from './lyrics/service';
+import { LyricsStore } from './lyrics/store';
 import { createTaglibTagWriter } from './tags/taglib-tag-writer';
 import { deviceSettingsBackend, librarySettingsBackend } from './settings/db-backends';
 import { createOutput, type Output } from './output/output';
@@ -640,6 +643,20 @@ async function start(): Promise<void> {
   app.on('will-quit', () => {
     review.stop();
   });
+  // Lyrics (phase-4 §4.7): the library's, LRCLIB's when turned on, and the editor's.
+  const lyrics = createLyrics({
+    sqlite,
+    store: new LyricsStore(sqlite),
+    lrclib: createLrclib({ http }),
+    root: (id) => roots.get(id),
+    setting: (id) => settings.get(id),
+    trash: (path) => osShell.trashItem(path),
+    changed: (trackId) => {
+      emit('lyrics.changed', { trackId });
+    },
+    notify,
+  });
+  onMainCommand('lyrics.save', ({ trackId, lyrics: l }) => lyrics.save(trackId, l));
   registerUndo(undoLog, notify, {
     review: (e) => {
       review.undo(e.payload);
@@ -797,6 +814,7 @@ async function start(): Promise<void> {
     'review.list': ({ session }) => ok(review.list(session)),
     'review.item': ({ id }) => ok({ item: review.item(id) }),
     'review.thumbs': async ({ id }) => ok({ thumbs: await review.thumbs(id) }),
+    'lyrics.get': ({ trackId }) => ok(lyrics.get(trackId)),
     'tags.load': async ({ ids, albums }) =>
       ok({ tracks: tagEditor.load(ids, albums), acoustid: await tagEditor.autoTagState() }),
     'tags.lookup': async ({ items }) => {

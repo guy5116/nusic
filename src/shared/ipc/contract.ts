@@ -5,6 +5,7 @@ import { ArtIdSchema, ArtResultSchema, CoverHashSchema, CoverResultSchema } from
 import { DownloadJobSchema, LOG_KEPT, QueueStateSchema } from '../downloads';
 import { FindResultsSchema } from '../find';
 import { PreviewSchema, URL_MAX } from '../import';
+import { LyricsViewSchema } from '../lyrics';
 import { DEVICES_MAX, OutputApplySchema, OutputDeviceSchema, OutputViewSchema } from '../output';
 import { DraftSchema, SESSIONS_LISTED, SessionRowSchema } from '../playlist-import';
 import { ReviewItemSchema, ReviewListSchema, ReviewThumbsSchema } from '../review';
@@ -304,6 +305,12 @@ export const requests = {
     }),
     windows: ['ui'],
   },
+  /** The lyrics panel: a song's lyrics; may start an LRCLIB lookup (phase-4 §4.7, ADR-283). */
+  'lyrics.get': {
+    input: z.object({ trackId: dbId }),
+    output: LyricsViewSchema,
+    windows: ['ui'],
+  },
   /** Auto-tag's proposals, never written: the editor shows them in its diff (phase-4 §4.6). */
   'tags.lookup': {
     input: z.object({
@@ -471,6 +478,11 @@ export const events = {
     payload: z.object({ kinds: z.array(z.enum(['tracks', 'albums', 'artists', 'playlists'])) }),
     // The mini player refetches the summary of the track it shows (a cover that arrived late).
     windows: ['ui', 'mini'],
+  },
+  /** A song's lyrics changed (found, saved or looked for); `lyrics.get` it again. */
+  'lyrics.changed': {
+    payload: z.object({ trackId: z.number().int().positive() }),
+    windows: ['ui'],
   },
   /** Tool status or install progress changed; fetch `tools.status` again. */
   'tools.changed': { payload: empty, windows: ['ui'] },

@@ -1,0 +1,198 @@
+// Lyrics for the lyrics panel and the tap-to-sync editor (phase-4 §4.7). Sources in the spec's
+// order, the user's own first and synced before unsynced (ADR-280); LRCLIB only when the user
+// turned it on and nothing synced is stored (ADR-283). Found and made lyrics are kept in the
+// library database; an .lrc beside the song is written only where `lyrics.writeLrc` allows,
+// never replacing one unless the editor saves, and then the old one goes to the trash (ADR-284).
+import { randomUUID } from 'node:crypto';
+import { open, readdir, realpath, rename, rm, stat } from 'node:fs/promises';
+import { basename, dirname, join } from 'node:path';
+import type Database from 'better-sqlite3';
+import { TEMP_FILE_PREFIX } from '../../shared/constants';
+import type { EventPayload } from '../../shared/ipc/contract';
+import { pickLyrics, toLrc, type Lyrics, type LyricsView } from '../../shared/lyrics';
+import { err, ok, type Result } from '../../shared/result';
+import { extensionOf, lrcSig } from '../../shared/scanner-protocol';
+import type { SettingValue } from '../../shared/settings';
+import type { Root } from '../library/roots';
+import { fsyncFolder } from '../util/atomic';
+import { logger } from '../util/logger';
+import { isInside } from '../util/paths';
+import type { Lrclib } from './lrclib';
+import type { LyricsStore } from './store';
+
+const log = logger('lyrics');
+/** LRCLIB is asked again after this long when it had nothing synced (it fills in over time). */
+export const ASK_AGAIN_MS = 30 * 24 * 60 * 60 * 1000;
+
+export interface LyricsDeps {
+  sqlite: Database.Database;
+  store: LyricsStore;
+  lrclib: Lrclib;
+  root: (id: number) => Root | undefined;
+  setting: <Id extends 'lyrics.online' | 'lyrics.writeLrc' | 'network.offline'>(
+    id: Id,
+  ) => SettingValue<Id>;
+  /** Moves a file to the OS trash. */
+  trash: (path: string) => Promise<void>;
+  changed: (trackId: number) => void;
+  notify: (n: EventPayload<'app.notice'>) => void;
+  now?: () => number;
+}
+
+interface TrackRow {
+  id: number;
+  title: string;
+  rootId: number;
+  rel: string;
+  durationMs: number | null;
+  album: string | null;
+  artist: string | null;
+}
+
+export function createLyrics(deps: LyricsDeps) {
+  const now = deps.now ?? Date.now;
+  const trackRow = deps.sqlite.prepare(
+    `SELECT t.id, t.title, t.root_id AS rootId, t.rel_path AS rel, t.duration_ms AS durationMs,
+       a.title AS album,
+       (SELECT r.name FROM track_artists ta JOIN artists r ON r.id = ta.artist_id
+        WHERE ta.track_id = t.id AND ta.role = 'primary' ORDER BY ta.position LIMIT 1) AS artist
+     FROM tracks t LEFT JOIN albums a ON a.id = t.album_id WHERE t.id = ?`,
+  );
+  const setSig = deps.sqlite.prepare('UPDATE tracks SET lrc_sig = ? WHERE id = ?');
+  const looking = new Set<number>();
+  const failed = new Set<number>();
+
+  const online = (): LyricsView['online'] =>
+    !deps.setting('lyrics.online') ? 'off' : deps.setting('network.offline') ? 'offline' : 'on';
+
+  /** Whether an .lrc may be written beside this root's songs. */
+  const writable = (root: Root): boolean => {
+    const mode = deps.setting('lyrics.writeLrc');
+    return mode === 'all' || (mode === 'managed' && root.mode === 'managed');
+  };
+
+  /**
+   * Writes the song's .lrc (`<name>.lrc` beside it) through a temp file the scanner knows to
+   * skip. An existing one (any case of `.lrc`) is kept, unless `replace`: then it goes to the
+   * trash first. Returns the new file's signature, or null when nothing was written.
+   */
+  async function writeLrc(t: TrackRow, lyrics: Lyrics, replace: boolean): Promise<string | null> {
+    const root = deps.root(t.rootId);
+    if (!root || !writable(root)) return null;
+    try {
+      const rootReal = await realpath(root.path);
+      const dir = await realpath(dirname(join(root.path, ...t.rel.split('/'))));
+      const stem = basename(t.rel).replace(/\.[^.]*$/, '');
+      const name = `${stem}.lrc`;
+      if (!isInside(join(dir, name), rootReal)) return null;
+      const existing = (await readdir(dir)).filter(
+        (n) => n.slice(0, -4) === stem && extensionOf(n) === '.lrc',
+      );
+      if (existing.length > 0 && !replace) return null;
+      for (const n of existing) await deps.trash(join(dir, n));
+      const target = join(dir, name);
+      const tmp = join(dir, `${TEMP_FILE_PREFIX}${randomUUID()}-${name}`);
+      try {
+        const fh = await open(tmp, 'wx', 0o644);
+        try {
+          await fh.writeFile(toLrc(lyrics));
+          await fh.sync();
+        } finally {
+          await fh.close();
+        }
+        await rename(tmp, target);
+      } finally {
+        await rm(tmp, { force: true });
+      }
+      await fsyncFolder(dir);
+      const st = await stat(target);
+      return lrcSig({ size: st.size, mtimeMs: Math.floor(st.mtimeMs) });
+    } catch (e) {
+      log.warn('could not write an .lrc beside a song', e);
+      return null;
+    }
+  }
+
+  /** Stores what a write put beside the song, so the scanner sees it as already read. */
+  function wrote(trackId: number, sig: string, lyrics: Lyrics): void {
+    deps.sqlite.transaction(() => {
+      setSig.run(sig, trackId);
+      deps.store.set(trackId, { lrc: lyrics }, now());
+    })();
+  }
+
+  async function lookUp(t: TrackRow & { artist: string }): Promise<void> {
+    looking.add(t.id);
+    try {
+      const r = await deps.lrclib.get({
+        title: t.title,
+        artist: t.artist,
+        album: t.album,
+        durationMs: t.durationMs,
+      });
+      if (!r.ok) {
+        failed.add(t.id);
+        log.info('LRCLIB did not answer', r.error.code);
+        return;
+      }
+      failed.delete(t.id);
+      if (!trackRow.get(t.id)) return; // removed meanwhile
+      deps.store.set(t.id, { lrclib: r.value }, now());
+      if (r.value) {
+        const sig = await writeLrc(t, r.value, false);
+        if (sig !== null) wrote(t.id, sig, r.value);
+      }
+    } finally {
+      looking.delete(t.id);
+      deps.changed(t.id);
+    }
+  }
+
+  return {
+    /** The lyrics a song shows now; starts an LRCLIB lookup when it may and should. */
+    get(trackId: number): LyricsView {
+      const all = deps.store.get(trackId);
+      const best = pickLyrics(
+        all.flatMap((x) => (x.lyrics ? [{ source: x.source, lyrics: x.lyrics }] : [])),
+      );
+      const asked = all.find((x) => x.source === 'lrclib');
+      const t = trackRow.get(trackId) as TrackRow | undefined;
+      const artist = t?.artist ?? null;
+      if (
+        t &&
+        artist &&
+        online() === 'on' &&
+        !best?.lyrics.synced &&
+        best?.source !== 'user' &&
+        (asked === undefined || now() - asked.at > ASK_AGAIN_MS) &&
+        !looking.has(trackId)
+      )
+        void lookUp({ ...t, artist });
+      return {
+        trackId,
+        lyrics: best?.lyrics ?? null,
+        source: best?.source ?? null,
+        online: online(),
+        looking: looking.has(trackId),
+        failed: failed.has(trackId),
+      };
+    },
+
+    /** The editor's lyrics: shown from now on, and in an .lrc beside the song where allowed. */
+    async save(trackId: number, lyrics: Lyrics): Promise<Result<void>> {
+      const t = trackRow.get(trackId) as TrackRow | undefined;
+      if (!t) return err('LYRICS_NO_TRACK', 'error.lyrics.noTrack');
+      deps.store.set(trackId, { user: lyrics }, now());
+      const sig = await writeLrc(t, lyrics, true);
+      if (sig !== null) wrote(trackId, sig, lyrics);
+      deps.changed(trackId);
+      deps.notify({
+        level: 'info',
+        messageKey: sig === null ? 'notice.lyrics.saved' : 'notice.lyrics.savedFile',
+      });
+      return ok(undefined);
+    },
+  };
+}
+
+export type LyricsService = ReturnType<typeof createLyrics>;

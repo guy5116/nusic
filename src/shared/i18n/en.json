@@ -163,6 +163,10 @@
       "import": "Import theme…",
       "export": "Export theme…",
       "delete": "Delete theme…"
+    },
+    "lyrics": {
+      "edit": "Sync lyrics…",
+      "save": "Save lyrics"
     }
   },
   "set": {
@@ -397,6 +401,14 @@
     "mono": {
       "label": "Mono",
       "desc": "Plays both channels mixed together on each side."
+    },
+    "lyricsOnline": {
+      "label": "Look up lyrics on LRCLIB",
+      "desc": "When the lyrics panel shows a song without synced lyrics of its own, asks lrclib.net, a free lyrics database, for them. Sends the song’s title, artist, album and length."
+    },
+    "lyricsWriteLrc": {
+      "label": "Save lyrics as .lrc files",
+      "desc": "Puts lyrics found on LRCLIB or synced in {{app}} into an .lrc file beside the song. An .lrc already there is replaced only when you save synced lyrics, and the old one goes to the trash."
     }
   },
   "titlebar": {
@@ -726,6 +738,9 @@
       "theme": "Couldn’t import the theme: its theme.json is missing or not valid, or names a file the pack doesn’t have.",
       "script": "Couldn’t import the theme: the pack holds script or an @import. Themes are data only.",
       "image": "Couldn’t import the theme: an image in the pack is unreadable or over 8192 pixels a side."
+    },
+    "lyrics": {
+      "noTrack": "That song is no longer in your library."
     }
   },
   "notice": {
@@ -778,7 +793,6 @@
       "diskFull": "Out of disk space. Downloads are paused until you resume them.",
       "reportCopied": "Debug report copied. {{app}} took out your home folder and the cookies and tokens it recognized; read it before you share it."
     },
-    "lyricsLater": "Lyrics arrive with lyrics support.",
     "tags": {
       "saved_one": "Saved the tags of {{count, number}} file.",
       "saved_other": "Saved the tags of {{count, number}} files.",
@@ -807,6 +821,10 @@
       "saved": "Saved the theme “{{name}}”.",
       "imported": "Imported the theme “{{name}}”.",
       "exported": "Exported the theme “{{name}}”."
+    },
+    "lyrics": {
+      "saved": "Saved the lyrics.",
+      "savedFile": "Saved the lyrics, and an .lrc file beside the song."
     }
   },
   "dialog": {
@@ -927,10 +945,10 @@
     "artistSeparator": ", ",
     "remainingTime": "{{time}}, show time remaining",
     "remaining": "−{{time}}",
-    "lyricsLater": "Lyrics (arrive with lyrics support)",
     "announce": "Now playing: {{title}} by {{artist}}",
     "announceTitle": "Now playing: {{title}}",
-    "love": "Love"
+    "love": "Love",
+    "lyrics": "Lyrics"
   },
   "gallery": {
     "title": "Controls",
@@ -1090,11 +1108,12 @@
     "title": "Search",
     "placeholder": "Search your library",
     "clear": "Clear search",
-    "hint": "Search titles, artists and albums as you type. Narrow it down with filters:",
+    "hint": "Search titles, artists, albums and lyrics as you type. Narrow it down with filters:",
     "filters": "Search filters",
     "exactWords": "exact words",
     "none": "Nothing in your library matches “{{query}}”.",
-    "showing": "Showing the first {{shown, number}} of {{total, number}} songs."
+    "showing": "Showing the first {{shown, number}} of {{total, number}} songs.",
+    "lyrics": "Lyrics"
   },
   "playlist": {
     "kicker": "Playlist",
@@ -1388,7 +1407,8 @@
       "keyboard": "Keyboard",
       "output": "Output",
       "import": "Import",
-      "desktop": "Desktop"
+      "desktop": "Desktop",
+      "lyrics": "Lyrics"
     },
     "value": {
       "custom": "Custom",
@@ -1410,7 +1430,10 @@
       "darkPanel": "Dark panel",
       "strip": "Strip",
       "art": "Art",
-      "text": "Text"
+      "text": "Text",
+      "never": "Never",
+      "managed": "In the {{app}} folder",
+      "all": "In every folder"
     },
     "openShortcuts": "Open Keyboard shortcuts",
     "ownView": "Change it where it is shown.",
@@ -1803,6 +1826,41 @@
       "color": "Not applied: a color is oklch(), var(--token) or color-mix(in oklch, …).",
       "name": "Give the theme a name of 1 to 64 characters.",
       "save": "Couldn’t save the theme."
+    }
+  },
+  "lyrics": {
+    "title": "Lyrics",
+    "lines": "Lines of the lyrics",
+    "nothing": "Play a song to see its lyrics.",
+    "none": "No lyrics for this song.",
+    "looking": "Looking for lyrics on LRCLIB…",
+    "failed": "LRCLIB couldn’t be reached. It is asked again next time.",
+    "offline": "Offline mode is on, so lyrics aren’t looked up online.",
+    "online": "Find lyrics online",
+    "onlineHint": "Asks lrclib.net, a free lyrics database, sending the song’s title, artist, album and length.",
+    "unsynced": "Not synced",
+    "source": {
+      "user": "Synced by you",
+      "tag": "From the song’s tags",
+      "lrc": "From an .lrc file",
+      "lrclib": "From LRCLIB"
+    },
+    "edit": "Sync lyrics…",
+    "editor": {
+      "title": "Sync lyrics",
+      "text": "Lyrics, one line each",
+      "textHint": "Paste or type the words, then play the song and tap as each line starts.",
+      "start": "Start tapping",
+      "savePlain": "Save without times",
+      "cancel": "Cancel",
+      "back": "Back",
+      "tap": "Tap",
+      "tapHint": "Press Tap (or Space) as each line starts.",
+      "undo": "Undo tap",
+      "restart": "Start over",
+      "save": "Save",
+      "notPlaying": "Play this song to tap along.",
+      "progress": "{{done, number}} of {{total, number}} lines"
     }
   }
 }

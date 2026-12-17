@@ -78,4 +78,5 @@ export const REACHED_BY: Readonly<Record<string, string>> = {
   'matches.skipNotFound': 'review.skipNotFound',
   'matches.search': 'review.searchAgain',
   'matches.preview': 'review.preview',
+  'lyrics.save': 'lyrics.edit',
 };

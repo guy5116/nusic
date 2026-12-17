@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { EqEditSchema, FiltersSchema, PRESET_NAME_MAX } from './eq';
 import { QUERY_MAX, VIDEO_ID } from './find';
 import { ChosenOptionsSchema, MAX_ENTRIES, URL_MAX } from './import';
+import { LyricsSchema } from './lyrics';
 import { ItemTargetSchema, PlaylistNameSchema } from './library';
 import { CONTEXT_MAX, ContextSourceSchema, QueueKeySchema, RepeatSchema } from './player';
 import { CsvMappingSchema, LISTS_MAX, PASTE_MAX } from './playlist-import';
@@ -375,6 +376,25 @@ const playlists = [
     id: 'tags.apply',
     titleKey: 'cmd.tags.apply',
     args: z.object({ edits: z.array(TagEditSchema).min(1).max(EDIT_MAX) }),
+    target: 'main',
+    when: 'always',
+    needsVisibleUi: false,
+  }),
+  defineCommand({
+    // The tap-to-sync editor for the playing song's lyrics (phase-4 §4.7).
+    id: 'lyrics.edit',
+    titleKey: 'cmd.lyrics.edit',
+    args: z.object({}),
+    target: 'ui',
+    when: 'always',
+    needsVisibleUi: true,
+  }),
+  defineCommand({
+    // The editor's Save: the song's lyrics as tapped. They show from then on, and go into an .lrc
+    // beside the song where `lyrics.writeLrc` allows (ADR-284).
+    id: 'lyrics.save',
+    titleKey: 'cmd.lyrics.save',
+    args: z.object({ trackId: z.number().int().positive(), lyrics: LyricsSchema }),
     target: 'main',
     when: 'always',
     needsVisibleUi: false,
@@ -1034,8 +1054,7 @@ export const commandList = [
     needsVisibleUi: true,
   }),
   defineCommand({
-    // Registered now; the panel arrives with lyrics in 4.7 (ADR-070). Until then the UI answers
-    // with a notice (ADR-329) and the now-playing bar's toggle stays disabled.
+    // The right panel's lyrics (phase-4 §4.7); it takes the panel's place of Up Next.
     id: 'view.toggleLyrics',
     titleKey: 'cmd.view.toggleLyrics',
     args: none,

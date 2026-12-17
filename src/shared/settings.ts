@@ -296,6 +296,28 @@ export const settingList = [
     descriptionKey: 'set.autoTag.desc',
   }),
   defineSetting({
+    // Looks up lyrics at LRCLIB for songs without synced lyrics of their own, when the lyrics
+    // panel shows them. Opt-in like every online service; onboarding asks in 7.6 (services.md).
+    id: 'lyrics.online',
+    schema: z.boolean(),
+    default: false,
+    scope: 'app',
+    category: 'lyrics',
+    labelKey: 'set.lyricsOnline.label',
+    descriptionKey: 'set.lyricsOnline.desc',
+  }),
+  defineSetting({
+    // Where lyrics found online or made in the editor also go into an .lrc beside the song:
+    // never, in managed folders only (the default), or in every folder (phase-4 §4.7, ADR-284).
+    id: 'lyrics.writeLrc',
+    schema: z.enum(['never', 'managed', 'all']),
+    default: 'managed',
+    scope: 'library',
+    category: 'lyrics',
+    labelKey: 'set.lyricsWriteLrc.label',
+    descriptionKey: 'set.lyricsWriteLrc.desc',
+  }),
+  defineSetting({
     id: 'layout.trackColumns',
     schema: TrackColumnsSchema,
     default: DEFAULT_COLUMNS,
