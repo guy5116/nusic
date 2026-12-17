@@ -267,6 +267,13 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
   - **Fixed on the way:** type-to-find swallowed a Space pressed within 800 ms of a letter; it now ends at any other key or a click.
   - **Verified:** check passes (792 tests after the rebase), and the full E2E passes (82, 3 skipped), including the `[local]` keyboard walkthrough in `tests/e2e/keys.spec.ts`.
   - **Not verified:** Windows key handling (Meta counted as Ctrl, AltGr).
+- **6.2, theme editor** (ADR-390–396).
+  - **User themes:** each in its own folder under `userData/themes/<id>`, loaded by the UI and the mini player. Theme commands: edit, save, import, export, delete (asks first and moves the folder to the OS trash), undo and redo.
+  - **Editor:** a panel with a live preview across the whole app. Every value passes through `ThemeFileSchema`. It has OKLCH sliders, contrast warnings as you edit, a token inspector (click or Enter), undo and redo, and Generate, Harmonize and Randomize. A `themeEditor` key context gives Ctrl+Z to the editor.
+  - **Packs (ADR-391):** `.nusictheme` import and export, checked in main by the existing zip reader against every security.md §7 limit (46 hostile cases). A pack is flat: `theme.json`, `custom.css` and named images only. SVG and CSS are checked as text, strictly (character references and CSS escapes are refused). Images only have their size fields read in main; they're decoded in the sandboxed renderers as always. Pack images are served as `nusic-media://theme/<id>/<slot>`, contained to the theme's folder.
+  - **Deferred:** `custom.css` is stored but applied only from 6.4, so "a hostile theme can't restyle a security prompt" waits for 6.4. The mini player has no editor preview (ADR-393).
+  - **Verified:** 1,124 unit tests after the rebase; E2E for the theme editor, themes, keys, review, security and desktop (34 of 35; the keys flake below passed 5 of 5 alone). The agent read screenshots on Nightshift, Paper, Vapor and Follow System (light).
+  - **Not verified:** Windows (renaming folders, `shell.trashItem`, dialogs).
 - **3.3, review queue** (ADR-170–176).
   - **The queue:** a review view (`#/review`, or one import's songs from the "N to review" link on its card). A virtualized song list sits beside the playlist entry and up to five candidates, each with its score and plain reasons ("Length +8 s", "Art track ✓", "Bracket says live ✗").
   - **Keys:** 1–5 pick, Enter accepts, S skips, N goes to the next song, and P previews 15 s through the existing preview path. On this screen S skips instead of shuffling (ADR-170).
@@ -389,7 +396,7 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
 
 ## In progress (exact next step)
 
-- 4.2, 5.2, 4.1, 3.1, 2.7 and 4.6 are on main (9d5163b, green on Ubuntu and Windows). Merge `m3.2-matcher` → `m5.1-tray-mini` → `m4.5-smart-playlists` → `m4.3-eq-output` → `m3.3-review-queue` once CI is green.
+- 4.2, 5.2, 4.1, 3.1, 2.7 and 4.6 are on main (9d5163b, green on Ubuntu and Windows). Merge `m3.2-matcher` → `m5.1-tray-mini` → `m3.3-review-queue` → `m6.2-theme-editor` once CI is green. 3.2, 5.1, 4.5 and 4.3 are on main (3247d55).
 
 ## Next up
 
@@ -444,6 +451,8 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
   - **Vim `d d`** can delete a sidebar playlist (after a confirm).
   - **ADR-327:** a generated Settings page until 6.6.
   - **ADR-329:** the lyrics key says lyrics are coming, until 4.7.
+- 6.2 choices to confirm: ADR-391 (packs unpacked and image size fields read in main, not a utility process; images are still decoded only in sandboxed renderers), ADR-392 (the `themeEditor` key context), ADR-396 (built ahead of order).
+- `[manual]` 6.2: sign off on the theme editor's look.
 - 3.3 choices to confirm: ADR-170 (S skips on the review screen instead of shuffling), ADR-171 (not-found songs from imports that didn't search YouTube are in the queue too), ADR-173 (rejecting means passing over the matcher's pick; skipping doesn't change channel trust).
 - `[manual]` 3.3: the keyboard flow and preview audio on Windows and on Wayland, and real YouTube thumbnails in the review screen.
 - 4.3 choices to confirm: ADR-240 (EQ per device; balance and mono per profile), ADR-245 (preamp from the whole response, plus the ceiling), ADR-247 (capped restore volume on a device change left to 4.4; presets can't be renamed, and a delete can't be undone).
@@ -508,6 +517,8 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
 
 ## Known issues
 
+- **Intermittent E2E:** keys.spec "global keys act outside text fields": S sometimes doesn't turn shuffle on, right after M worked twice. Seen twice, only in combined local runs under load; it passes alone (5 of 5). Not yet traced.
+- **Ubuntu packaged CI, once:** `app.close()` hung for 30 s after downloads.spec "several pasted links become cards, then downloads" (3.3's run). Next occurrence: compare the processes still running.
 - Safe mode after three launch crashes (architecture.md §10) waits for 6.4, when there are themes, custom CSS and integrations to turn off.
 - The database restore path does not yet trigger a rescan to reconcile.
 - 1.2: a corrupt embedded cover still wins over a good folder image (F6).
