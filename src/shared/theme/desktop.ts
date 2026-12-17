@@ -242,5 +242,30 @@ export function desktopLayer(
     ...(background ? { surface: background } : {}),
     ...(text ? { text } : {}),
   }).tokens;
-  return { tokens, scheme };
+  // A palette that flips the theme's scheme also takes that scheme's depth: a light theme's
+  // shadows and scrim are its text color, which is now light.
+  const themeScheme = (theme('--surface-0')?.l ?? 0) < 0.6 ? 'dark' : 'light';
+  return { tokens: scheme === themeScheme ? tokens : { ...DEPTH[scheme], ...tokens }, scheme };
 }
+
+/** Lines, shadows and scrim for each scheme: tokens.css's (dark) and Paper's (light). */
+const DEPTH: Readonly<Record<Scheme, Tokens>> = {
+  dark: {
+    '--hairline': 'color-mix(in oklch, var(--text-0) 6%, transparent)',
+    '--sheet-edge': '0 1px 0 color-mix(in oklch, var(--text-0) 4%, transparent) inset',
+    '--shadow-1': '0 8px 24px color-mix(in oklch, var(--surface-0) 70%, transparent)',
+    '--shadow-2': '0 16px 40px color-mix(in oklch, var(--surface-0) 75%, transparent)',
+    '--shadow-3': '0 24px 64px color-mix(in oklch, var(--surface-0) 80%, transparent)',
+    '--scrim': 'color-mix(in oklch, var(--surface-0) 70%, transparent)',
+    '--art-shadow': '0 16px 40px color-mix(in oklch, var(--surface-0) 60%, transparent)',
+  },
+  light: {
+    '--hairline': 'color-mix(in oklch, var(--text-0) 10%, transparent)',
+    '--sheet-edge': '0 0 0 1px color-mix(in oklch, var(--text-0) 8%, transparent) inset',
+    '--shadow-1': '0 8px 24px color-mix(in oklch, var(--text-0) 14%, transparent)',
+    '--shadow-2': '0 12px 32px color-mix(in oklch, var(--text-0) 16%, transparent)',
+    '--shadow-3': '0 24px 64px color-mix(in oklch, var(--text-0) 22%, transparent)',
+    '--scrim': 'color-mix(in oklch, var(--text-0) 28%, transparent)',
+    '--art-shadow': '0 16px 40px color-mix(in oklch, var(--text-0) 22%, transparent)',
+  },
+};

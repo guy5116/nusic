@@ -161,6 +161,12 @@ describe('desktopLayer', () => {
       accent: 'colors.light.primary',
     });
     expect(day?.scheme).toBe('light');
+    // Over Nightshift, the light palette brings light shadows; a dark one over Paper, dark ones.
+    expect(day?.tokens['--shadow-1']).toContain('var(--text-0)');
+    const paper = { ...base, ...resolveTokens('paper', 'light') };
+    const night = desktopLayer(paper, colors, guessMap(colors));
+    expect(night?.tokens['--scrim']).toContain('var(--surface-0)');
+    expect(desktopLayer(base, colors, guessMap(colors))?.tokens['--scrim']).toBeUndefined();
   });
 
   it('passes AA over every built-in theme for any mapped colors', () => {
