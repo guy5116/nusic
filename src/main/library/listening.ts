@@ -11,6 +11,11 @@ export interface ListeningDeps {
   current: () => number | null;
   /** Track rows changed: counts, rating or Loved (`library.changed` with `tracks`). */
   changed: () => void;
+  /**
+   * Runs inside the transaction that writes the listen, so what it writes (the scrobble queue,
+   * ADR-302) lands with the listen or not at all.
+   */
+  recorded?: (l: Listen) => void;
 }
 
 export interface Listening {
@@ -36,7 +41,9 @@ export function createListening(deps: ListeningDeps): Listening {
   );
   const record = db.transaction((l: Listen) => {
     const row = { ...l, completed: l.completed ? 1 : 0, skipped: l.skipped ? 1 : 0 };
-    if (insert.run(row).changes > 0 && (l.completed || l.skipped)) count.run(row);
+    if (insert.run(row).changes === 0) return;
+    if (l.completed || l.skipped) count.run(row);
+    deps.recorded?.(l);
   });
   const targets = (ids: number[] | undefined): number[] => {
     const cur = deps.current();

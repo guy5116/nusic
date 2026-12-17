@@ -100,4 +100,35 @@ describe('listening', () => {
     listening.record({ ...base, trackId: 999_999, completed: true, skipped: false });
     expect(db.prepare('SELECT count(*) FROM plays').pluck().get()).toBe(3);
   });
+
+  it("runs `recorded` inside the listen's transaction: it lands with the listen or neither does", () => {
+    const seen: number[] = [];
+    const failing = createListening({
+      sqlite: db,
+      current: () => null,
+      changed: () => undefined,
+      recorded: (l) => {
+        seen.push(l.trackId);
+        db.prepare('INSERT INTO meta (key, value) VALUES (?, ?)').run(
+          `seen-${String(seen.length)}`,
+          '1',
+        );
+        if (seen.length === 2) throw new Error('scrobble queue full');
+      },
+    });
+    const base = {
+      trackId: ids[2] ?? 0,
+      startedAt: 1,
+      msListened: 40_000,
+      completed: true,
+      skipped: false,
+    };
+    failing.record(base);
+    expect(() => {
+      failing.record(base);
+    }).toThrow();
+    expect(db.prepare('SELECT count(*) FROM plays').pluck().get()).toBe(1);
+    expect(row(ids[2]).plays).toBe(1);
+    expect(db.prepare("SELECT count(*) FROM meta WHERE key LIKE 'seen-%'").pluck().get()).toBe(1);
+  });
 });

@@ -1,0 +1,170 @@
+// Last.fm with the user's own API account (services.md; ADR-301). Every call is a signed POST to
+// the 2.0 API, so the key, secret-derived signature and session key travel in the body, never in
+// a URL. Desktop sign-in: auth.getToken, the user allows access on last.fm in their browser,
+// then auth.getSession. last.fm's documentation could not be fetched on 2026-12-17 (HTTP 402);
+// this follows its published API as Nusic knew it, and `tests/net/scrobble.net.test.ts` checks
+// the signature against the live service with the maintainer's own key (ADR-301).
+import { createHash } from 'node:crypto';
+import { z } from 'zod';
+import { err, ok, type Result } from '../../shared/result';
+import type { Scrobble } from '../../shared/scrobble';
+import type { NetClient } from '../net/client';
+import { failed, later, post, type SendOutcome } from './send';
+
+export const LASTFM_API = 'https://ws.audioscrobbler.com/2.0/';
+/** Where the user allows the request token; opened in their browser, not by Nusic. */
+export const LASTFM_AUTH = 'https://www.last.fm/api/auth/';
+/** track.scrobble takes at most 50 scrobbles a call. */
+export const LASTFM_BATCH = 50;
+
+export interface LastfmKey {
+  apiKey: string;
+  secret: string;
+}
+
+/**
+ * `api_sig`: every parameter but `format` and `callback`, sorted by name, each name followed by
+ * its value, then the shared secret; the MD5 of that as UTF-8, in hex.
+ */
+export function sign(params: Readonly<Record<string, string>>, secret: string): string {
+  const base = Object.keys(params)
+    .filter((k) => k !== 'format' && k !== 'callback')
+    .sort()
+    .map((k) => `${k}${params[k] ?? ''}`)
+    .join('');
+  return createHash('md5').update(`${base}${secret}`, 'utf8').digest('hex');
+}
+
+/** The form body of a signed call. */
+export function signedBody(
+  method: string,
+  params: Readonly<Record<string, string>>,
+  key: LastfmKey,
+): string {
+  const all = { ...params, method, api_key: key.apiKey };
+  return new URLSearchParams({ ...all, api_sig: sign(all, key.secret), format: 'json' }).toString();
+}
+
+/** Last.fm's error answer. Codes: 4, 9, 10, 13, 14, 15, 26 are about credentials. */
+export const ErrorSchema = z.object({ error: z.number().int(), message: z.string().optional() });
+const AUTH_ERRORS = new Set([4, 9, 10, 13, 14, 15, 26]);
+/** 11 service offline, 16 temporary error, 8 operation failed; 29 is the rate limit. */
+const LATER_ERRORS = new Set([8, 11, 16]);
+
+/** An error answer as an outcome. */
+export function errorOutcome(code: number): SendOutcome {
+  if (AUTH_ERRORS.has(code)) return { kind: 'auth' };
+  if (code === 29) return later(true);
+  return LATER_ERRORS.has(code) ? later(false) : { kind: 'refused' };
+}
+
+const ignored = z.object({ code: z.coerce.number().int() }).optional();
+const ScrobbleItem = z.object({ ignoredMessage: ignored });
+export const ScrobblesSchema = z.object({
+  scrobbles: z.object({
+    // One scrobble comes back as an object, several as an array.
+    scrobble: z.union([ScrobbleItem, z.array(ScrobbleItem)]),
+  }),
+});
+/** Ignored because the account's daily scrobble limit was reached: send again later. */
+const DAILY_LIMIT = 5;
+
+async function call(
+  http: Pick<NetClient, 'request'>,
+  method: string,
+  params: Readonly<Record<string, string>>,
+  key: LastfmKey,
+): Promise<{ ok: true; body: unknown } | { ok: false; outcome: SendOutcome }> {
+  const r = await post(http, {
+    url: LASTFM_API,
+    purpose: 'lastfm',
+    headers: { 'content-type': 'application/x-www-form-urlencoded' },
+    body: signedBody(method, params, key),
+  });
+  if (!r.ok) return { ok: false, outcome: failed(r.error) };
+  const e = ErrorSchema.safeParse(r.body);
+  return e.success ? { ok: false, outcome: errorOutcome(e.data.error) } : r;
+}
+
+/** track.scrobble's numbered fields for a batch (at most LASTFM_BATCH). */
+export function scrobbleParams(batch: readonly Scrobble[]): Record<string, string> {
+  const out: Record<string, string> = {};
+  batch.forEach((s, i) => {
+    const set = (name: string, v: string | number | null): void => {
+      if (v !== null) out[`${name}[${String(i)}]`] = String(v);
+    };
+    set('artist', s.artist);
+    set('track', s.title);
+    set('timestamp', Math.floor(s.at / 1000));
+    set('album', s.album);
+    set('albumArtist', s.albumArtist);
+    set('duration', Math.round(s.durationMs / 1000));
+    set('trackNumber', s.trackNo);
+    set('mbid', s.mbid);
+  });
+  return out;
+}
+
+export async function scrobble(
+  http: Pick<NetClient, 'request'>,
+  key: LastfmKey,
+  session: string,
+  batch: readonly Scrobble[],
+): Promise<SendOutcome> {
+  const r = await call(http, 'track.scrobble', { ...scrobbleParams(batch), sk: session }, key);
+  if (!r.ok) return r.outcome;
+  const parsed = ScrobblesSchema.safeParse(r.body);
+  // A 2xx Nusic can't read still means Last.fm took the call.
+  if (!parsed.success) return { kind: 'sent', retry: [] };
+  const items = [parsed.data.scrobbles.scrobble].flat();
+  const retry =
+    items.length === batch.length
+      ? items.flatMap((it, i) => (it.ignoredMessage?.code === DAILY_LIMIT ? [i] : []))
+      : [];
+  return { kind: 'sent', retry };
+}
+
+const TokenSchema = z.object({ token: z.string().min(1).max(200) });
+const SessionSchema = z.object({
+  session: z.object({ name: z.string().max(200), key: z.string().min(1).max(200) }),
+});
+
+/** A request token for the user to allow; `SCROBBLE_BAD_KEY` when the key or secret is wrong. */
+export async function getToken(
+  http: Pick<NetClient, 'request'>,
+  key: LastfmKey,
+): Promise<Result<string>> {
+  const r = await call(http, 'auth.getToken', {}, key);
+  if (!r.ok) return outcomeError(r.outcome);
+  const t = TokenSchema.safeParse(r.body);
+  return t.success ? ok(t.data.token) : err('NET_BAD_BODY', 'error.net.badBody');
+}
+
+/**
+ * The session for an allowed token; `SCROBBLE_NOT_YET` while the user hasn't allowed it (or
+ * the token has expired: Last.fm's answer may come without a body to tell them apart).
+ */
+export async function getSession(
+  http: Pick<NetClient, 'request'>,
+  key: LastfmKey,
+  token: string,
+): Promise<Result<{ name: string; key: string }>> {
+  const r = await call(http, 'auth.getSession', { token }, key);
+  if (!r.ok)
+    return r.outcome.kind === 'auth' || r.outcome.kind === 'refused'
+      ? err('SCROBBLE_NOT_YET', 'error.scrobble.notYet')
+      : outcomeError(r.outcome);
+  const s = SessionSchema.safeParse(r.body);
+  return s.success ? ok(s.data.session) : err('NET_BAD_BODY', 'error.net.badBody');
+}
+
+function outcomeError(o: SendOutcome): Result<never> {
+  if (o.kind === 'auth' || o.kind === 'refused')
+    return err('SCROBBLE_BAD_KEY', 'error.scrobble.badKey');
+  if (o.kind === 'later' && o.offline) return err('NET_OFFLINE', 'error.net.offline');
+  return err('NET_FAILED', 'error.scrobble.unreachable');
+}
+
+/** The page where the user allows Nusic's request token, for their browser. */
+export const authUrl = (apiKey: string, token: string): string =>
+  `${LASTFM_AUTH}?${new URLSearchParams({ api_key: apiKey, token }).toString()}`;
