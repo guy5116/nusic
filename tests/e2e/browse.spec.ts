@@ -353,14 +353,22 @@ test('tracks dragged onto Up Next join the queue', async () => {
     .getByRole('row')
     .nth(3)
     .click({ modifiers: ['Shift'] });
-  // A drag by hand, with more than one dragover on the panel: one move is sometimes not enough
-  // for Chromium to report the drop target.
+  await expect(grid.locator('[role="row"][aria-selected="true"]')).toHaveCount(3);
+  // A drag by hand. Chromium can report the drop target a few dragovers late on a loaded machine:
+  // keep moving over the panel until it shows it is one, then drop.
   await grid.getByRole('row').nth(2).hover();
   await ui.mouse.down();
   const box = await panel.boundingBox();
   if (!box) throw new Error('no panel');
   await ui.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: 8 });
-  await ui.mouse.move(box.x + box.width / 2 + 6, box.y + box.height / 2 + 6, { steps: 2 });
+  let nudge = 0;
+  await expect
+    .poll(async () => {
+      nudge = (nudge + 1) % 4;
+      await ui.mouse.move(box.x + box.width / 2 + 6 + nudge, box.y + box.height / 2 + 6);
+      return panel.getAttribute('data-drop-target');
+    })
+    .toBe('true');
   await ui.mouse.up();
   await expect(panel.getByRole('grid', { name: 'Next in queue' }).getByRole('row')).toHaveCount(3);
   await expect.poll(async () => (await snapshot()).manualTotal).toBe(3);
