@@ -1,11 +1,12 @@
 // npm run shot -- <view>... [--theme <id>] [--scheme light|dark] [--size 1440x900]
 //   [--library <dir> | --no-library]
-//   [--play <trackId>] [--search <query>] [--playlists <n>] [--find <query>] [--palette <query>]
+//   [--play <trackId>|art] [--search <query>] [--playlists <n>] [--find <query>] [--palette <query>]
 //   [--playlist-file [--start]] [--edit <n>] [--mini strip,art,text] [--smart] [--review <n>]
 //   [--theme-editor <token>] [--lyrics panel|edit] [--art-color accent|surfaces]
 //   [--desktop-palette <file>] [--desktop-palette-dialog] [--custom-css <file>|hostile]
 //   [--safe-mode] [--suffix <name>] [--plays <n>] [--doctor <check>[+preview|+spectrum]]
-//   [--watch] [--manifest] [--spotify off|waiting|connected] [--sources]
+//   [--watch] [--manifest] [--spotify off|waiting|connected] [--sources] [--set <id>=<json>]...
+//   [--panel queue|lyrics]
 // Launches the app with the generated library (testing.md §7), opens each view and writes PNGs to
 // .artifacts/shots/. The library defaults to tests/fixtures/generated/library-2000 when present.
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -118,8 +119,22 @@ const { values, positionals } = parseArgs({
      * APIs (tests/fixtures/sources.ts), with ListenBrainz connected and two playlists picked.
      */
     sources: { type: 'boolean', default: false },
+    /**
+     * Sets a setting before the views open (`--set layout.barPreset='"minimal"'`), repeatable.
+     * An app-scope window setting (`window.titlebar`, `window.backdrop`) is written to the
+     * profile's settings.json before launch, since the window is made with it (ADR-425).
+     */
+    set: { type: 'string', multiple: true, default: [] },
+    /** Opens Up Next or the lyrics in the panel (use --set layout.panels for its place). */
+    panel: { type: 'string' },
   },
 });
+const sets = values.set.map((s) => {
+  const at = s.indexOf('=');
+  if (at < 1) throw new Error('--set must look like <id>=<json>');
+  return [s.slice(0, at), JSON.parse(s.slice(at + 1)) as unknown] as const;
+});
+const windowSets = sets.filter(([id]) => id.startsWith('window.'));
 const views = positionals.length > 0 ? positionals : ['shell'];
 const [width, height] = values.size.split('x').map(Number);
 if (!width || !height) throw new Error('--size must look like 1440x900');
@@ -223,8 +238,14 @@ const fake = values.find !== undefined || values.review !== undefined;
 if (fake && values['user-data'])
   throw new Error('--find and --review make their own profile; leave out --user-data');
 const userData =
-  values['user-data'] ?? (fake ? mkdtempSync(join(tmpdir(), 'nusic-shot-')) : undefined);
+  values['user-data'] ??
+  (fake || windowSets.length > 0 ? mkdtempSync(join(tmpdir(), 'nusic-shot-')) : undefined);
 if (fake && userData) await installFakeYtdlp(userData);
+if (windowSets.length > 0 && userData)
+  writeFileSync(
+    join(userData, 'settings.json'),
+    JSON.stringify({ schemaVersion: 1, values: Object.fromEntries(windowSets) }),
+  );
 const app = await launch({
   ...(userData ? { userData } : {}),
   ...(values['safe-mode'] ? { args: ['--safe-mode'] } : {}),
@@ -243,6 +264,13 @@ try {
     await page.waitForFunction((id) => document.documentElement.dataset.theme === id, values.theme);
   }
   if (library) await addLibrary(app, page, library);
+  for (const [id, value] of sets.filter(([x]) => !x.startsWith('window.'))) {
+    const r = await page.evaluate(([i, v]) => window.nusic.settings.set({ id: i, value: v }), [
+      id,
+      value,
+    ] as const);
+    if (!r.ok) throw new Error(`--set ${id}: ${r.error.code}`);
+  }
   if (values['art-color']) {
     await page.evaluate(
       (strength) =>
@@ -291,14 +319,26 @@ try {
   if (values.spotify !== undefined) await installFakeSpotify(app);
   if (values.sources) await installFakeSources(app);
   if (values.play) {
+    // `art`: the first song with a cover, so art-led looks have something to show.
+    const trackId =
+      values.play === 'art'
+        ? await page.evaluate(async () => {
+            const list = await window.nusic.library.list({
+              source: { kind: 'all', sort: { by: 'album', desc: false } },
+            });
+            const ids = list.ok ? list.value.ids.slice(0, 500) : [];
+            const rows = await window.nusic.library.rows({ ids });
+            return (rows.ok ? rows.value.rows.find((r) => r.art !== null)?.id : undefined) ?? 1;
+          })
+        : Number(values.play);
     await page.evaluate(
-      (trackId) =>
+      (id) =>
         window.nusic.commands.dispatch({
           id: 'playback.playTrack',
-          args: { trackId },
+          args: { trackId: id },
           origin: 'menu',
         }),
-      Number(values.play),
+      trackId,
     );
   }
   for (let i = 1; i <= Number(values.playlists ?? 0); i++) {
@@ -478,6 +518,16 @@ try {
       await page.locator('[data-ui="theme-editor"]').evaluate((el) => {
         el.scrollTop = 0;
       });
+    }
+    if (values.panel === 'queue' || values.panel === 'lyrics') {
+      const id = values.panel === 'queue' ? 'view.toggleQueue' : 'view.toggleLyrics';
+      const open = await page.locator('[data-ui="right-panel"]').count();
+      if (open === 0)
+        await page.evaluate(
+          (cmd) => window.nusic.commands.dispatch({ id: cmd, args: {}, origin: 'menu' }),
+          id,
+        );
+      await page.locator('[data-ui="right-panel"]').waitFor();
     }
     if (values.lyrics === 'panel') {
       await page.evaluate(() =>
