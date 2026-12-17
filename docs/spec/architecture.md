@@ -216,7 +216,7 @@ Rules that follow from this:
 - Decoded buffers: at most the current and the next track, budgeted before decoding as duration × context rate × channels × 4 bytes and capped (default 300 MB, the app-scope setting `playback.bufferCapMb`; 0 turns buffers off). A buffer is released when its track ends. Over the cap, skip the handoff and fall back to a short crossfade.
 - Nusic does not trim encoder delay or padding itself. Files without gapless metadata (MP3 without a Xing/LAME tag, MP4 without an edit list) play with their codec priming (23–30 ms).
 - AudioWorklet modules are bundled files served from `nusic-app://`; the engine CSP (`script-src 'self'`) blocks `blob:` worklets.
-- Speed other than 1× with pitch preservation forces the MediaElementDeck and disables gapless for that session.
+- Speed other than 1× with pitch preservation forces the MediaElementDeck and disables gapless while it is active; at 1× again the run hands off as usual (ADR-250).
 - Volume uses a perceptual curve (gain = v³). No instant jump larger than 6 dB.
 - The preview deck (review-queue and Find-music clips) ducks the main mix; it never enters the queue.
 

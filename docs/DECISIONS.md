@@ -1840,7 +1840,7 @@ The tests need fixtures and the engine's tap.
 **Decision.**
 - `player.speed { rate }` takes one of 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2 (a palette entry each). It is a transport command: the engine sets `playbackRate` and `defaultPlaybackRate` on both elements, with `preservesPitch` on.
 - A track on a BufferDeck at another speed reloads on an element at the same position (a short gap while it loads). While the speed isn't 1×, no run decodes or hands off, and a gapless join is the 0.3 s fallback crossfade (ADR-223). Back at 1×, the run decodes and hands off as usual.
-- Join and loop timers are in media seconds, so they divide by the speed. Main extrapolates the position at the reported speed and sends it again after an engine restart. Speed is not saved across launches: Nusic starts at 1×.
+- Join and loop timers and crossfade lengths are in media seconds, so they divide by the speed on the audio clock. Main extrapolates the position at the reported speed and sends it, in `player.output`, only to a new engine (a restart); otherwise the engine's own speed stands. Speed is not saved across launches: Nusic starts at 1×.
 **Consequences.** The `[auto]` criterion is in `tests/e2e/gapless.spec.ts` (element at 1.5×, buffer again at 1×, position kept; pitch checked on a 440 Hz tone).
 
 ## ADR-251 — A–B loop in the transport
@@ -1854,7 +1854,7 @@ The tests need fixtures and the engine's tap.
 **Context.** §4.4: end of track, or N minutes with a fade.
 **Decision.**
 - Main owns the timer (`player.sleep { minutes }` with 15, 30, 45, 60, 90 or 120; `player.sleepAfterTrack`; `player.sleepOff`). The queue snapshot carries it as `sleep: { at } | { endOfTrack } | null`, so the bar shows the time left.
-- At `at − 15 s`, if playing, main sends `player.sleep { fade: 15 }`: the engine ramps the whole-mix gain stage after the mix (the Phase-1 `normalization` placeholder, renamed `sleep`; per-track loudness is on `trackGain`, ADR-222) to 0, then pauses and restores the gain. Any transport command during the fade, or a queue move from main, calls it off.
+- At `at − 15 s`, if playing, main sends `player.sleep { fade: 15 }`: the engine ramps the whole-mix gain stage after the mix (the Phase-1 `normalization` placeholder, renamed `sleep`; per-track loudness is on `trackGain`, ADR-222) to 0, then pauses and restores the gain. Any player command the engine runs during the fade (play, pause, seek, volume, mute, speed, A–B), or a queue move from main, calls it off: the user is awake.
 - After this track: nothing is sent as `next`, and when the track ends the queue steps to the next track paused at 0. Either kind is a one-shot and isn't saved across launches.
 **Consequences.** A preview joins after the sleep stage, so it never fades. Pausing at the end of a fade is the same pause a user makes; the session keeps the position.
 
@@ -1870,7 +1870,7 @@ The tests need fixtures and the engine's tap.
 ## ADR-254 — Resume positions in a session file
 
 **Context.** §4.4: resume position for tracks over 20 minutes. The schema has no column for it, and it's session state, not library data.
-**Decision.** Main keeps `session/resume.json`: `[trackId, seconds][]`, at most 200, most recent last. A track over 20 minutes left after 10 s and before its last 30 s is remembered; when it is started again from the top (not by Previous's restart), it starts there and the entry is used up. A gapless or crossfade join into it doesn't seek (`inAt` only for cuts and crossfades). No migration.
+**Decision.** Main keeps `session/resume.json`: `[trackId, seconds][]`, at most 200, most recent last. A track over 20 minutes left after 10 s and before its last 30 s is remembered; when it is started again from the top (not by Previous's restart), it starts there and the entry is used up. A gapless join into it doesn't seek; a cut or a crossfade starts it there (`inAt`). No migration.
 **Consequences.** A track removed from the library leaves an entry until 200 newer ones push it out. A database restore doesn't touch it.
 
 ## ADR-255 — Fallback playback: index, then transcode on first play
@@ -1879,19 +1879,19 @@ The tests need fixtures and the engine's tap.
 **Decision.**
 - `.wma .aif .aiff .aifc .ape .wv` move from `UNSUPPORTED_EXT` to `FALLBACK_EXT`: scanned like any track (music-metadata reads their tags; magic bytes are checked). ALAC is found by the scanner's codec (`ALAC`) in `.m4a`. `.mpc .dsf .dff .tta .ac3 .amr .mka .webm .weba .spx .mid .midi` stay unsupported. Issues recorded as `unsupported` for the fallback extensions before 4.4 are dropped at start so the scan reads them.
 - `nusic-media://track/<id>` asks `src/main/player/fallback.ts`; for a fallback track it serves `userData/cache/fallback/<id>-<size>-<mtime>.{flac,opus}`, making it first. Both decks play it unchanged. WMA (lossy unless music-metadata names it lossless) becomes Opus 160 kb/s in Ogg; the rest FLAC. Tags are not copied: the library has them.
-- The transcode is vetted like the analyzer's input (ADR-230): the real path inside its root, magic bytes for the extension, the demuxer forced, `-nostdin`, `-protocol_whitelist file,pipe`, `-map 0:a:0` (cover art is never decoded), the tool environment, a 60 s stall timer and a 30 min cap, through `runTool`. Concurrent requests share one run; it writes `*.part` and renames.
+- The transcode is vetted like the analyzer's input (ADR-230): the real path inside its root, magic bytes for the extension, the demuxer forced, `-nostdin`, `-protocol_whitelist file,pipe`, `-map 0:a:0` (cover art is never decoded), the tool environment, a 60 s stall timer and a 30 min cap, through `runTool`. Concurrent requests for one file share one run; it writes `*.part` and renames. At most two transcodes run at once, the newest request first, so the track just chosen never waits behind ones skipped past; one Chromium gave up on still finishes and is cached. A transcode needs room for about the original's size above `downloads.diskFloorMb`, else the play fails with its own notice.
 **Consequences.** The first play of a long file waits for its transcode (seconds for a typical track). Tag edits that change the file make a new cache key.
 
 ## ADR-256 — The fallback cache
 
 **Context.** §4.4: LRU-capped at 2 GB by default.
-**Decision.** `playback.fallbackCacheMb` (app, 256–65536, default 2048). Each serve touches the file's mtime; after a transcode, the least recently touched files go until the cache fits, never the new one. `*.part` files left by a crash are swept at start.
-**Consequences.** A file being served when it is evicted stays readable on POSIX; on Windows the delete fails and the next eviction retries. The cache can exceed the cap by one transcode while it is written.
+**Decision.** `playback.fallbackCacheMb` (app, 256–65536, default 2048). Each serve touches the file's mtime. Before a transcode, the least recently touched files go until the cache plus the original's size fits; after it, until the cache fits, never the new one. `*.part` files left by a crash are swept at start, and the cache is trimmed then and whenever the cap is lowered.
+**Consequences.** A file being served when it is evicted stays readable on POSIX; on Windows the delete fails and the next eviction retries. Transcodes in progress count toward the cap but are never evicted.
 
 ## ADR-257 — Without ffmpeg: listed, and said so on play
 
 **Context.** §4.4: without ffmpeg, the track stays listed as unsupported with an explanation.
-**Decision.** Main checks `tools.resolve('ffmpeg')` at start and whenever tools change. While it fails, Folders' "Couldn't import" list (`library.issues`, and each root's count) adds the fallback tracks with reason `needs_ffmpeg` ("Needs ffmpeg to play"), computed from `tracks`, not stored. The tracks stay in the library. Playing one fails, and the notice says ffmpeg is missing and where to install it, instead of the generic one.
+**Decision.** Main checks `tools.resolve('ffmpeg')` at start and whenever tools change, and sends `tools.changed` when the answer flips, so an open Folders view reloads its list. While it fails, Folders' "Couldn't import" list (`library.issues`, and each root's count) adds the fallback tracks with reason `needs_ffmpeg` ("Needs ffmpeg to play"), computed from `tracks`, not stored. The tracks stay in the library. Playing one fails, and the notice says ffmpeg is missing and where to install it, instead of the generic one.
 **Consequences.** The list follows ffmpeg with no rescan. A transcode that fails for a damaged file gets its own notice.
 
 ## ADR-260 — What a play and a skip are
