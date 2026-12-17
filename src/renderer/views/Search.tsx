@@ -1,9 +1,11 @@
-// Search (phase-1 §1.3): instant results grouped into artists, albums and songs, with
-// artist:/album:/year:/genre: filters. The query lives in the UI store; the field is in the
-// sidebar.
+// Search (phase-1 §1.3): instant results grouped into artists, albums, songs and lyrics
+// (phase-4 §4.7), with artist:/album:/year:/genre:/lyrics: filters. The query lives in the UI
+// store; the field is in the sidebar.
 import { t } from '../../shared/i18n';
-import type { SearchResult } from '../../shared/library';
+import type { LyricsHit, SearchResult } from '../../shared/library';
 import { ok } from '../../shared/result';
+import { runCommand } from '../commands';
+import { useTrack } from '../stores/player';
 import { useLibraryData } from '../stores/library';
 import { useSetting } from '../stores/settings';
 import { useUi } from '../stores/ui';
@@ -13,9 +15,9 @@ import { TileGrid } from './TileGrid';
 import { TrackTable } from './TrackTable';
 import styles from './Browse.module.css';
 
-const NONE: SearchResult = { tracks: [], trackTotal: 0, albums: [], artists: [] };
+const NONE: SearchResult = { tracks: [], trackTotal: 0, albums: [], artists: [], lyrics: [] };
 /** Filter syntax, the same in every language; the quoted example is translated. */
-const FILTERS = ['artist:', 'album:', 'year:1990-1999', 'genre:'];
+const FILTERS = ['artist:', 'album:', 'year:1990-1999', 'genre:', 'lyrics:'];
 
 export function Search(): React.JSX.Element {
   const query = useUi((s) => s.search).trim();
@@ -24,7 +26,8 @@ export function Search(): React.JSX.Element {
     query === '' ? Promise.resolve(ok(NONE)) : window.nusic.library.search({ query }),
   );
   const r = result ?? NONE;
-  const empty = r.trackTotal === 0 && r.albums.length === 0 && r.artists.length === 0;
+  const empty =
+    r.trackTotal === 0 && r.albums.length === 0 && r.artists.length === 0 && r.lyrics.length === 0;
   const source = context('search', query);
   return (
     <div className={styles.view} data-ui="search-view">
@@ -100,8 +103,42 @@ export function Search(): React.JSX.Element {
               <TrackTable ids={r.tracks} label={t('nav.songs')} source={source} />
             </section>
           )}
+          {r.lyrics.length > 0 && (
+            <section className={styles.section} aria-labelledby="search-lyrics">
+              <h2 id="search-lyrics" className={styles.sectionTitle}>
+                {t('search.lyrics')}
+              </h2>
+              <ul className={styles.hits} aria-labelledby="search-lyrics">
+                {r.lyrics.map((hit) => (
+                  <Hit key={hit.id} hit={hit} />
+                ))}
+              </ul>
+            </section>
+          )}
         </>
       )}
     </div>
+  );
+}
+
+/** A song whose lyrics hold the words: its title and artist, and the words in context. */
+function Hit({ hit }: { hit: LyricsHit }): React.JSX.Element {
+  const track = useTrack(hit.id);
+  return (
+    <li data-ui="lyrics-hit">
+      <button
+        type="button"
+        className={styles.hit}
+        onClick={() => {
+          runCommand('playback.playTrack', { trackId: hit.id });
+        }}
+      >
+        <span className={styles.hitTitle}>
+          {track?.title ?? t('player.unknownTrack')}
+          {track?.artist && ` · ${track.artist}`}
+        </span>
+        <span className={styles.hitLine}>{hit.line}</span>
+      </button>
+    </li>
   );
 }

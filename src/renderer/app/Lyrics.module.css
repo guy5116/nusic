@@ -1,0 +1,143 @@
+.panel {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--space-unit) * 4);
+}
+
+.header {
+  display: flex;
+  gap: var(--space-unit);
+  align-items: center;
+  padding: 0 calc(var(--space-unit) * 2);
+}
+
+.title {
+  flex: 1;
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: var(--font-size-2xl);
+  font-weight: var(--font-weight-medium);
+}
+
+.source {
+  margin: calc(var(--space-unit) * -3) 0 0;
+  padding: 0 calc(var(--space-unit) * 2);
+  color: var(--text-2);
+  font-size: var(--font-size-sm);
+}
+
+.empty,
+.hint {
+  margin: 0;
+  color: var(--text-2);
+}
+
+.empty {
+  padding: 0 calc(var(--space-unit) * 2);
+}
+
+.hint {
+  font-size: var(--font-size-xs);
+}
+
+.missing,
+.online {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--space-unit) * 3);
+}
+
+.online {
+  padding: 0 calc(var(--space-unit) * 2);
+}
+
+.lines {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.line {
+  display: block;
+  width: 100%;
+  min-height: 1lh;
+  padding: var(--space-unit) calc(var(--space-unit) * 2);
+  border: 0;
+  border-radius: var(--radius-1);
+  background: none;
+  color: var(--text-2);
+  font: inherit;
+  font-size: var(--font-size-lg);
+  text-align: left;
+  cursor: pointer;
+  transition: color var(--dur-fast) var(--ease-out);
+}
+
+.line:hover {
+  background: var(--surface-2);
+}
+
+[data-state='active'] > .line {
+  color: var(--text-0);
+  font-weight: var(--font-weight-strong);
+}
+
+[data-state='past'] > .line {
+  color: var(--text-1);
+}
+
+.plain {
+  padding: 0 calc(var(--space-unit) * 2);
+}
+
+.plainLine {
+  min-height: 1lh;
+  margin: 0;
+  color: var(--text-1);
+  font-size: var(--font-size-lg);
+}
+
+.editor {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--space-unit) * 3);
+  min-width: min(560px, 80vw);
+}
+
+.tapLines {
+  max-height: 50vh;
+  margin: 0;
+  padding: 0;
+  overflow: auto;
+  list-style: none;
+}
+
+.tapLine {
+  display: flex;
+  gap: calc(var(--space-unit) * 3);
+  padding: var(--space-unit) calc(var(--space-unit) * 2);
+  border-radius: var(--radius-1);
+  color: var(--text-2);
+}
+
+.tapLine[data-state='timed'] {
+  color: var(--text-1);
+}
+
+.tapLine[data-state='next'] {
+  background: var(--selection);
+  color: var(--text-0);
+}
+
+.time {
+  flex: none;
+  width: 8ch;
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.buttons {
+  display: flex;
+  gap: calc(var(--space-unit) * 2);
+  justify-content: flex-end;
+}

@@ -15,8 +15,12 @@ interface UiState {
   importOpen: boolean;
   openImport: () => void;
   closeImport: () => void;
-  queueOpen: boolean;
-  toggleQueue: () => void;
+  /** The right panel: Up Next or the lyrics (phase-4 §4.7), one at a time. */
+  panel: 'queue' | 'lyrics' | null;
+  togglePanel: (panel: 'queue' | 'lyrics') => void;
+  /** The tap-to-sync editor's song. */
+  lyricsEdit: number | null;
+  editLyrics: (trackId: number | null) => void;
   /** The smart playlist rule editor (phase-4 §4.5): `id` null for a new one. */
   smartDialog: { id: number | null } | null;
   editSmart: (id?: number) => void;
@@ -45,9 +49,13 @@ export const useUi = create<UiState>()((set) => ({
   closeImport: () => {
     set({ importOpen: false });
   },
-  queueOpen: false,
-  toggleQueue: () => {
-    set((s) => ({ queueOpen: !s.queueOpen }));
+  panel: null,
+  togglePanel: (panel) => {
+    set((s) => ({ panel: s.panel === panel ? null : panel }));
+  },
+  lyricsEdit: null,
+  editLyrics: (lyricsEdit) => {
+    set({ lyricsEdit });
   },
   smartDialog: null,
   editSmart: (id) => {

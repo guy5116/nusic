@@ -201,10 +201,13 @@ test('the now-playing bar shows art, links, hover time and remaining time, and a
   await duration.click();
   await expect(duration).toHaveText('3:00');
 
-  // Lyrics arrive in 4.7 (ADR-070): the toggle is there, disabled.
-  await expect(
-    bar.getByRole('button', { name: 'Lyrics (arrive with lyrics support)' }),
-  ).toBeDisabled();
+  // The lyrics toggle opens the lyrics panel in Up Next's place, and closes it (phase-4 §4.7).
+  const lyrics = bar.getByRole('button', { name: 'Lyrics', exact: true });
+  await lyrics.click();
+  await expect(lyrics).toHaveAttribute('aria-pressed', 'true');
+  await expect(ui.locator('[data-ui="right-panel"]')).toHaveAttribute('data-state', 'lyrics');
+  await lyrics.click();
+  await expect(ui.locator('[data-ui="right-panel"]')).toBeHidden();
 
   // Pausing and resuming the same track leaves the live region alone; the next track is announced.
   const changes = await announcer.evaluateHandle((el) => {

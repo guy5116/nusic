@@ -281,3 +281,42 @@
   font-family: var(--font-mono);
   font-size: var(--font-size-xs);
 }
+
+/* Search's Lyrics group (phase-4 §4.7). */
+.hits {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.hit {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  padding: var(--space-unit) calc(var(--space-unit) * 2);
+  border: 0;
+  border-radius: var(--radius-1);
+  background: none;
+  color: var(--text-1);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.hit:hover {
+  background: var(--surface-2);
+}
+
+.hitTitle {
+  color: var(--text-0);
+}
+
+.hitLine {
+  overflow: hidden;
+  color: var(--text-2);
+  font-size: var(--font-size-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

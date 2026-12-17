@@ -24,6 +24,7 @@ import { openContextMenu, pointIn } from '../ui/ContextMenu';
 import { ScrollContext, useScrollElement, useScrollMargin } from '../ui/scroll';
 import { addToQueue, parseTrackIds, TRACK_IDS_TYPE } from '../views/actions';
 import { rowHeight } from '../views/TrackTable';
+import { LyricsPanel } from './Lyrics';
 import styles from './RightPanel.module.css';
 
 type Entry = QueueSnapshot['manual'][number];
@@ -42,9 +43,9 @@ interface DropLine {
   position: 'before' | 'after';
 }
 
-/** The right-panel slot: Up Next (lyrics join it in 4.7). */
+/** The right-panel slot: Up Next or the lyrics (phase-4 §4.7). */
 export function RightPanel(): React.JSX.Element | null {
-  const open = useUi((s) => s.queueOpen);
+  const open = useUi((s) => s.panel);
   const panel = useRef<HTMLElement>(null);
   const [scroll, setScroll] = useState<HTMLElement | null>(null);
   const attach = useCallback((el: HTMLElement | null) => {
@@ -57,7 +58,13 @@ export function RightPanel(): React.JSX.Element | null {
   const { dropProps, isDropTarget } = useDrop({
     ref: panel,
     getDropOperation: (types) =>
-      types.has(QUEUE_KEYS_TYPE) ? 'move' : types.has(TRACK_IDS_TYPE) ? 'copy' : 'cancel',
+      open !== 'queue'
+        ? 'cancel'
+        : types.has(QUEUE_KEYS_TYPE)
+          ? 'move'
+          : types.has(TRACK_IDS_TYPE)
+            ? 'copy'
+            : 'cancel',
     onDropMove: (e) => {
       setLine(lineAt(panel.current, e.x, e.y));
     },
@@ -84,6 +91,17 @@ export function RightPanel(): React.JSX.Element | null {
     },
   });
   if (!open) return null;
+  if (open === 'lyrics')
+    return (
+      <aside
+        className={styles.panel}
+        data-ui="right-panel"
+        data-state="lyrics"
+        aria-labelledby="panel-title"
+      >
+        <LyricsPanel />
+      </aside>
+    );
   return (
     <aside
       ref={attach}

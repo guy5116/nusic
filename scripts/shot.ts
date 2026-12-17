@@ -2,7 +2,7 @@
 //   [--library <dir> | --no-library]
 //   [--play <trackId>] [--search <query>] [--playlists <n>] [--find <query>] [--palette <query>]
 //   [--playlist-file [--start]] [--edit <n>] [--mini strip,art,text] [--smart] [--review <n>]
-//   [--theme-editor <token>]
+//   [--theme-editor <token>] [--lyrics panel|edit]
 // Launches the app with the generated library (testing.md §7), opens each view and writes PNGs to
 // .artifacts/shots/. The library defaults to tests/fixtures/generated/library-2000 when present.
 import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
@@ -70,6 +70,11 @@ const { values, positionals } = parseArgs({
     review: { type: 'string' },
     /** Opens the theme editor on the theme showing, with this color token's sliders open (`accent`). */
     'theme-editor': { type: 'string' },
+    /**
+     * `panel` opens the lyrics panel a few seconds into the playing song (use with --play);
+     * `edit` opens the tap-to-sync editor and taps three lines.
+     */
+    lyrics: { type: 'string' },
   },
 });
 const views = positionals.length > 0 ? positionals : ['shell'];
@@ -301,11 +306,29 @@ try {
         el.scrollTop = 0;
       });
     }
+    if (values.lyrics === 'panel') {
+      await page.evaluate(() =>
+        window.nusic.commands.dispatch({ id: 'view.toggleLyrics', args: {}, origin: 'menu' }),
+      );
+      await page.locator('[data-ui="lyrics"]').waitFor();
+      await page.waitForTimeout(3000); // a few lines in
+    }
+    if (values.lyrics === 'edit') {
+      await page.evaluate(() =>
+        window.nusic.commands.dispatch({ id: 'lyrics.edit', args: {}, origin: 'menu' }),
+      );
+      const editor = page.locator('[data-ui="lyrics-editor"]');
+      await editor.getByRole('button', { name: 'Start tapping' }).click();
+      for (let i = 0; i < 3; i++) {
+        await page.waitForTimeout(700);
+        await editor.locator('[data-ui="lyrics-tap"]').click();
+      }
+    }
     await page.waitForTimeout(800);
     const name = (suffix: string): string =>
       join(
         outDir,
-        `${view.replaceAll('/', '-')}${suffix}${values.theme ? `-${values.theme}` : ''}${values.scheme ? `-${values.scheme}` : ''}-${String(width)}x${String(height)}.png`,
+        `${view.replaceAll('/', '-')}${values.lyrics ? `-lyrics-${values.lyrics}` : ''}${suffix}${values.theme ? `-${values.theme}` : ''}${values.scheme ? `-${values.scheme}` : ''}-${String(width)}x${String(height)}.png`,
       );
     const main = values['theme-editor'] === undefined ? '' : '-theme-editor';
     await page.screenshot({ path: name(main) });

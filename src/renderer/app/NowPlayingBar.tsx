@@ -44,7 +44,7 @@ const seconds: Intl.NumberFormatOptions = {
 const repeatLabel = { off: 'player.repeatOff', all: 'player.repeatAll', one: 'player.repeatOne' };
 
 export function NowPlayingBar(): React.JSX.Element {
-  const queueOpen = useUi((s) => s.queueOpen);
+  const panel = useUi((s) => s.panel);
   const current = usePlayer((s) => s.queue.current);
   const shuffle = usePlayer((s) => s.queue.shuffle);
   const repeat = usePlayer((s) => s.queue.repeat);
@@ -113,11 +113,10 @@ export function NowPlayingBar(): React.JSX.Element {
       </div>
       <div className={styles.side}>
         <Love id={current} />
-        {/* Lyrics arrive in 4.7 (ADR-070). */}
         <ToggleButton
-          aria-label={t('player.lyricsLater')}
-          isSelected={false}
-          isDisabled
+          aria-label={t('player.lyrics')}
+          isSelected={panel === 'lyrics'}
+          data-ui="now-playing-lyrics"
           onChange={() => {
             runCommand('view.toggleLyrics', {});
           }}
@@ -126,7 +125,7 @@ export function NowPlayingBar(): React.JSX.Element {
         </ToggleButton>
         <ToggleButton
           aria-label={t('player.queue')}
-          isSelected={queueOpen}
+          isSelected={panel === 'queue'}
           onChange={() => {
             runCommand('view.toggleQueue', {});
           }}

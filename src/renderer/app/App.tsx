@@ -6,7 +6,7 @@ import { installKeymap } from '../keymap';
 import { useFind } from '../stores/find';
 import { useOutput } from '../stores/output';
 import { addLinks, linksIn } from '../stores/imports';
-import { showNotice } from '../stores/notices';
+import { usePlayer } from '../stores/player';
 import { useUi } from '../stores/ui';
 import { useEditor } from '../theme/editor';
 import { ContextMenuHost } from '../ui/ContextMenu';
@@ -43,6 +43,7 @@ import { Palette } from './Palette';
 import { PlaylistNameDialog } from './PlaylistNameDialog';
 import { TagEditor } from './TagEditor';
 import { ThemeEditor } from './ThemeEditor';
+import { LyricsEditor } from './Lyrics';
 import { RightPanel } from './RightPanel';
 import { SmartEditor } from './SmartEditor';
 import { Sidebar } from './Sidebar';
@@ -62,7 +63,6 @@ const draggedText = (types: readonly string[]): boolean =>
 
 export function App(): React.JSX.Element {
   const openImport = useUi((s) => s.openImport);
-  const toggleQueue = useUi((s) => s.toggleQueue);
   // The theme editor takes the right-panel slot while it is open (6.2).
   const editingTheme = useEditor((s) => s.open);
   // The title bar style takes effect at the next launch (the window frame is fixed at creation).
@@ -81,7 +81,24 @@ export function App(): React.JSX.Element {
       }),
     [openImport],
   );
-  useEffect(() => onUiCommand('view.toggleQueue', toggleQueue), [toggleQueue]);
+  useEffect(() => {
+    const offQueue = onUiCommand('view.toggleQueue', () => {
+      useUi.getState().togglePanel('queue');
+    });
+    const offLyrics = onUiCommand('view.toggleLyrics', () => {
+      useUi.getState().togglePanel('lyrics');
+    });
+    // The tap-to-sync editor, for the song playing (phase-4 §4.7).
+    const offEdit = onUiCommand('lyrics.edit', () => {
+      const id = usePlayer.getState().queue.current;
+      if (id !== null) useUi.getState().editLyrics(id);
+    });
+    return () => {
+      offQueue();
+      offLyrics();
+      offEdit();
+    };
+  }, []);
   useEffect(
     () =>
       onUiCommand('playlist.newSmart', () => {
@@ -150,14 +167,6 @@ export function App(): React.JSX.Element {
   );
   // keybindings.md: the remappable keymap (Ctrl+F, `/`, Ctrl+Z and the rest; ADR-322).
   useEffect(installKeymap, []);
-  // view.toggleLyrics waits for lyrics (4.7, ADR-070); until then it says so (ADR-329).
-  useEffect(
-    () =>
-      onUiCommand('view.toggleLyrics', () => {
-        showNotice({ level: 'info', messageKey: 'notice.lyricsLater' });
-      }),
-    [],
-  );
   return (
     <Router hook={useHashLocation}>
       <div className={styles.app} data-ui="app">
@@ -169,6 +178,7 @@ export function App(): React.JSX.Element {
         <ImportSheet />
         <PlaylistNameDialog />
         <TagEditor />
+        <LyricsEditor />
         <SmartEditor />
         <Palette />
         <Notices />
