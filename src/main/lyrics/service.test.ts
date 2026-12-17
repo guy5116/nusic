@@ -21,7 +21,7 @@ import { LibraryRepo } from '../library/repo';
 import { Roots, type RootMode } from '../library/roots';
 import { createNetClient, USER_AGENT, type TransportRequest } from '../net/client';
 import { createLrclib } from './lrclib';
-import { ASK_AGAIN_MS, createLyrics } from './service';
+import { ASK_AGAIN_MS, createLyrics, RETRY_FAILED_MS } from './service';
 import { LyricsStore } from './store';
 
 const tags = (over: Partial<Tags> = {}): Tags => ({
@@ -62,7 +62,7 @@ const synced = (text: string): Lyrics => ({ synced: true, lines: [{ ms: 1000, te
 const plain = (text: string): Lyrics => ({ synced: false, lines: [{ ms: null, text }] });
 
 /** An answer from the stubbed LRCLIB: a status and a JSON body. */
-type Answer = { status: number; body?: unknown };
+type Answer = { status: number; body?: unknown; headers?: Record<string, string> };
 
 async function setup(opts: { mode?: RootMode; record?: Partial<ScanRecord> } = {}) {
   const dir = realpathSync.native(mkdtempSync(join(tmpdir(), 'nusic-lyrics-')));
@@ -102,7 +102,7 @@ async function setup(opts: { mode?: RootMode; record?: Partial<ScanRecord> } = {
       const bytes = new TextEncoder().encode(JSON.stringify(a.body ?? {}));
       return Promise.resolve({
         status: a.status,
-        headers: { 'content-type': 'application/json' },
+        headers: { 'content-type': 'application/json', ...a.headers },
         body: (async function* () {
           await Promise.resolve();
           yield bytes;
@@ -217,10 +217,25 @@ describe('lyrics', () => {
     const env = await setup();
     env.answers.push({ status: 503 }, { status: 503 });
     expect(await env.settled()).toMatchObject({ lyrics: null, failed: true });
+    // Not asked again at once (the panel fetches again after every lookup).
+    expect(env.lyrics.get(env.trackId)).toMatchObject({ looking: false, failed: true });
+    env.tick(RETRY_FAILED_MS + 1);
     env.answers.push({ status: 200, body: record({ instrumental: true }) });
     expect(await env.settled()).toMatchObject({ lyrics: null, failed: false });
     expect(env.lyrics.get(env.trackId).looking).toBe(false);
     expect(env.requests).toHaveLength(3); // the outage was retried once
+  });
+
+  it('pauses lookups for as long as a rate limit asks', async () => {
+    const env = await setup();
+    env.answers.push({ status: 429, headers: { 'retry-after': '3600' } });
+    expect(await env.settled()).toMatchObject({ failed: true });
+    env.tick(RETRY_FAILED_MS + 1);
+    expect(env.lyrics.get(env.trackId).looking).toBe(false);
+    env.tick(3600 * 1000);
+    env.answers.push({ status: 200, body: record() });
+    expect(await env.settled()).toMatchObject({ source: 'lrclib', failed: false });
+    expect(env.requests).toHaveLength(2);
   });
 
   it('shows the file’s own synced lyrics without asking, and asks for unsynced ones', async () => {

@@ -23,6 +23,8 @@ import type { LyricsStore } from './store';
 const log = logger('lyrics');
 /** LRCLIB is asked again after this long when it had nothing synced (it fills in over time). */
 export const ASK_AGAIN_MS = 30 * 24 * 60 * 60 * 1000;
+/** After a lookup that failed, LRCLIB is not asked for that song again for this long. */
+export const RETRY_FAILED_MS = 10 * 60 * 1000;
 
 export interface LyricsDeps {
   sqlite: Database.Database;
@@ -60,7 +62,10 @@ export function createLyrics(deps: LyricsDeps) {
   );
   const setSig = deps.sqlite.prepare('UPDATE tracks SET lrc_sig = ? WHERE id = ?');
   const looking = new Set<number>();
-  const failed = new Set<number>();
+  /** Songs whose last lookup failed, and when. */
+  const failed = new Map<number, number>();
+  /** A Retry-After longer than the client waits: no lookups until then. */
+  let pausedUntil = 0;
 
   const online = (): LyricsView['online'] =>
     !deps.setting('lyrics.online') ? 'off' : deps.setting('network.offline') ? 'offline' : 'on';
@@ -131,7 +136,8 @@ export function createLyrics(deps: LyricsDeps) {
         durationMs: t.durationMs,
       });
       if (!r.ok) {
-        failed.add(t.id);
+        failed.set(t.id, now());
+        if (r.error.retryAfterMs !== undefined) pausedUntil = now() + r.error.retryAfterMs;
         log.info('LRCLIB did not answer', r.error.code);
         return;
       }
@@ -165,6 +171,8 @@ export function createLyrics(deps: LyricsDeps) {
         !best?.lyrics.synced &&
         best?.source !== 'user' &&
         (asked === undefined || now() - asked.at > ASK_AGAIN_MS) &&
+        now() - (failed.get(trackId) ?? -Infinity) > RETRY_FAILED_MS &&
+        now() >= pausedUntil &&
         !looking.has(trackId)
       )
         void lookUp({ ...t, artist });
