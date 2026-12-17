@@ -90,7 +90,8 @@ interface Setup {
 
 /** A library of `n` made-up songs under a real root folder. */
 function setup(n = 12, more: Partial<ImportsDeps> = {}): Setup {
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'nusic-imports-')));
+  // Native, as the app's own realpath: on Windows only it expands 8.3 names (C:\Users\RUNNER~1).
+  const dir = realpathSync.native(mkdtempSync(join(tmpdir(), 'nusic-imports-')));
   const root = join(dir, 'Music');
   mkdirSync(root);
   const opened = openDatabase({

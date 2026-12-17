@@ -373,12 +373,16 @@ describe('browse and search on a small library', () => {
 describe('50,000-track library', () => {
   let s: Search;
   let statements: ReturnType<typeof timeStatements>;
-  beforeAll(() => {
-    const sqlite = open();
-    load(sqlite, planRecords(planLibrary(50_000)));
-    statements = timeStatements(sqlite);
-    s = new Search(sqlite);
-  }, 120_000);
+  beforeAll(
+    () => {
+      const sqlite = open();
+      load(sqlite, planRecords(planLibrary(50_000)));
+      statements = timeStatements(sqlite);
+      s = new Search(sqlite);
+      // Building the library is setup, not the measured search: Windows runners write it slowly.
+    },
+    process.platform === 'win32' ? 300_000 : 120_000,
+  );
 
   it('searches in ≤ 50 ms, including CJK substrings and diacritic-insensitive queries', () => {
     const queries: [string, number][] = [
