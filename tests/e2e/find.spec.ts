@@ -180,9 +180,10 @@ test('an import looks for the songs it lacks, and downloads the matched one into
   });
   await ui.getByRole('button', { name: 'Choose a file…' }).click();
   const draft = ui.locator('[data-ui="import-draft"]');
-  await expect(
-    draft.getByRole('checkbox', { name: 'Look for the songs you don’t have on YouTube' }),
-  ).toBeChecked();
+  const label = 'Look for the songs you don’t have on YouTube';
+  await expect(draft.getByRole('checkbox', { name: label })).not.toBeChecked();
+  await draft.getByText(label).click();
+  await expect(draft.getByRole('checkbox', { name: label })).toBeChecked();
   await draft.getByRole('button', { name: 'Import', exact: true }).click();
   await expect.poll(() => ui.evaluate(() => window.location.hash)).toMatch(/^#\/playlist\/\d+$/u);
   const playlist = Number((await ui.evaluate(() => window.location.hash)).split('/').pop());

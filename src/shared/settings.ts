@@ -440,10 +440,12 @@ export const settingList = [
     hidden: true,
   }),
   defineSetting({
-    // The import screen's "Look for the rest on YouTube" starts ticked (phase-3 §3.2, ADR-160).
+    // Whether the import screen's "Look on YouTube" starts ticked (phase-3 §3.2, ADR-160). Off:
+    // it sends titles and artists off the device, and onboarding doesn't disclose it yet
+    // (security.md checklist).
     id: 'import.search',
     schema: z.boolean(),
-    default: true,
+    default: false,
     scope: 'app',
     category: 'import',
     labelKey: 'set.importSearch.label',

@@ -289,7 +289,7 @@
   },
     "importSearch": {
       "label": "Look for imported songs on YouTube",
-      "desc": "When you import a playlist, songs you don’t have are looked for on YouTube. You can change it for each import."
+      "desc": "Start each import with “Look for the songs you don’t have on YouTube” ticked. Their titles and artists are sent to YouTube. You can change it for each import."
     },
     "autoThreshold": {
       "label": "Accept matches from",

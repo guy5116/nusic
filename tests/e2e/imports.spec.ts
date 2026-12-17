@@ -113,12 +113,10 @@ test('a CSV becomes a playlist in its order, with ghost rows for songs the libra
   await ui.locator('[data-ui="import-column-title"] button').click();
   await ui.getByRole('option', { name: 'Lied' }).click();
   await expect(start).toBeEnabled();
-  // Looking on YouTube is on by default (3.2); this import stays with the library.
-  const label = 'Look for the songs you don’t have on YouTube';
-  const search = draft.getByRole('checkbox', { name: label });
-  await expect(search).toBeChecked();
-  await draft.getByText(label).click();
-  await expect(search).not.toBeChecked();
+  // Looking on YouTube (3.2) is off unless ticked: this import stays with the library.
+  await expect(
+    draft.getByRole('checkbox', { name: 'Look for the songs you don’t have on YouTube' }),
+  ).not.toBeChecked();
   await start.click();
 
   // One playlist opens, filling in.
