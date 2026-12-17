@@ -63,7 +63,7 @@ Register schemes before `app.ready`.
 
 `nusic-media` handler:
 
-1. Resolve the ID to a database row, then to an absolute path. `realpath` it and assert it is inside a registered root (or `userData/covers` for `art`, ADR-056; the app cache for `thumb`, `preview`). Unknown IDs and escapes return 404.
+1. Resolve the ID to a database row, then to an absolute path. `realpath` it and assert it is inside a registered root (or `userData/covers` for `art`, ADR-056; the app cache for `thumb`, `preview`). A `track` in a format Chromium can't decode is served from its transcode in `userData/cache/fallback`, made on first request (ADR-255). Unknown IDs and escapes return 404.
 2. Implement HTTP Range by hand. Parse a single `bytes=` range and open `fs.createReadStream(path, { start, end })`. Return 206 with `Content-Range`, `Accept-Ranges: bytes`, `Content-Length` and the right `Content-Type`. An unsatisfiable range gets 416 with `Content-Range: bytes */<size>`. A multi-range request gets 200 with the full body. HEAD gets the same headers and no body.
 
    Chromium's media loader only sends open-ended `bytes=N-` requests: one at load, one for the file's tail, and one per seek outside its buffer. It aborts the previous request each time, so a cancelled response body must close its file stream.
@@ -153,8 +153,8 @@ Files are written atomically and carry a schema version with migrations. Secrets
 Graph (built in Phase 1 with pass-through placeholders so later phases only add nodes):
 
 ```
-deck ─► trackGain ─► fade ─┐ (every deck)          preview ┐ (ducks the mix while it plays, ADR-143)
-deck ─► trackGain ─► fade ─┴─► mix ─► normalization gain ─┴─► EQ chain ─► balance / mono ─► master gain
+deck ─► trackGain ─► fade ─┐ (every deck)  preview ┐ (ducks the mix while it plays, ADR-143)
+deck ─► trackGain ─► fade ─┴─► mix ─► sleep gain ─┴─► EQ chain ─► balance / mono ─► master gain
                                 └─► worklet tap ─► gain 0 ─► destination                        │
                       destination ◄─ ceiling ◄─ safety limiter ◄────────────────────────────────┘
                                  ▲
@@ -163,7 +163,9 @@ deck ─► trackGain ─► fade ─┴─► mix ─► normalization gain ─
 
 The EQ chain is a preamp gain and up to 32 biquads, rebuilt only when the filter count or types change (otherwise their values ramp). Balance / mono is a mono stage, a stereo stage, then one gain per side (ADR-244). The ceiling is a `WaveShaperNode`, linear below 0.97, that keeps every sample under 0.99 where the limiter overshoots (ADR-245). Main sends `output.apply { sinkId, eq, balance, mono }` whenever the device, its preset or those settings change; the engine reports its output devices with `output.devices` (ADR-243).
 
-Each deck carries two gain stages before the mix, because two tracks sound together during a crossfade: `trackGain` is the track's normalization gain and `fade` belongs to the transport (crossfades, the handoff ramp). `normalization` stays a whole-mix pass-through (ADR-222). Main computes each track's gain (phase-4 §4.2) and sends it with the track, as `gainDb` on the item in `player.load` and in `player.next`'s next item. `player.next` also carries the playing track's gain, which changes mid-track only with a normalization setting; the engine then ramps that deck (ADR-237). The worklet tap is a side branch on the mix: it captures frames for the handoff and reports onsets to tests (ADR-221).
+Each deck carries two gain stages before the mix, because two tracks sound together during a crossfade: `trackGain` is the track's normalization gain and `fade` belongs to the transport (crossfades, the handoff ramp). The whole-mix stage after the mix, a pass-through placeholder until 4.4, is the sleep timer's fade (ADR-252); a preview joins after it. Main computes each track's gain (phase-4 §4.2) and sends it with the track, as `gainDb` on the item in `player.load` and in `player.next`'s next item. `player.next` also carries the playing track's gain, which changes mid-track only with a normalization setting; the engine then ramps that deck (ADR-237). The worklet tap is a side branch on the mix: it captures frames for the handoff and reports onsets to tests (ADR-221).
+
+Playback speed (0.5–2×, phase-4 §4.4) is the elements' `playbackRate` with `preservesPitch`. A BufferDeck can't keep the pitch, so a speed other than 1× moves the track back to an element at the same position and no run decodes or hands off until 1× again: gapless joins become the short fallback crossfade meanwhile (ADR-250). An A–B loop is the transport's own: nothing follows while it is set, and a timer seeks back to A at B (ADR-251). Formats Chromium can't decode reach both decks already transcoded, through `nusic-media://` (ADR-255).
 
 ```ts
 interface Deck {

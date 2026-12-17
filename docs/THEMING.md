@@ -93,6 +93,9 @@ Structural elements carry `data-ui="<name>"` and, where useful, `data-state="<st
 | `now-playing-art` | Art in the now-playing bar (holds an `art` element) | |
 | `now-playing-love` | The Loved toggle in the bar (`aria-pressed`) | |
 | `now-playing-lyrics` | The lyrics toggle in the bar (`aria-pressed`) | |
+| `now-playing-speed` | Wraps the playback speed menu button; shows the speed when not 1× | `off` (1×), `on` |
+| `now-playing-ab-loop` | The A–B loop toggle | `off`, `a` (A set), `on` |
+| `now-playing-sleep` | Wraps the sleep timer menu button; shows the time left | `off`, `track` (after this track), `timer` |
 | `now-playing-title`, `now-playing-artist` | Track title (a link to its album) and artists (each a link to the artist) in the bar | |
 | `now-playing-elapsed`, `now-playing-duration` | Time on either side of the seek bar; the right one is a toggle | elapsed: `exact`, `approximate` (after a seek in VBR MP3 or Vorbis, ADR-046); duration: `total`, `remaining` |
 | `now-playing-seek` | The seek bar's area | |
