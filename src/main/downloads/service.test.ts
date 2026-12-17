@@ -553,6 +553,23 @@ describe.skipIf(!ffmpegDir)('imports', () => {
     expect(s.rootsAsked).toContain(5);
   });
 
+  // YouTube Music playlists and albums come in as any playlist link does (phase-3 §3.5, ADR-190).
+  it('a YouTube Music playlist previews its songs and queues them into a new playlist', async () => {
+    const s = setup({ deno: true });
+    const ytm = 'https://music.youtube.com/playlist?list=nusic-ytm';
+    expect(await s.lookUp(ytm)).toEqual({ ok: true, value: {} });
+    const [p] = s.previews;
+    expect(p).toMatchObject({ source: 'youtube-music', title: 'Late Night Drive', skipped: 0 });
+    const urls = p?.entries.map((e) => e.url) ?? [];
+    expect(urls).toEqual([
+      'https://www.youtube.com/watch?v=nusicYtm001',
+      'https://www.youtube.com/watch?v=nusicYtm002',
+      'https://music.youtube.com/watch?v=nusicYtm003',
+    ]);
+    await s.start(ytm, { playlist: { name: 'Late Night Drive' } }, urls);
+    expect(s.jobs().map((j) => j.url)).toEqual(urls);
+  });
+
   it('a bot check during a look-up pauses the site; look-ups wait for it no longer', async () => {
     const s = setup();
     const r = await s.lookUp(link('busy'));

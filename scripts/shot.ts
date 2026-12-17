@@ -5,7 +5,7 @@
 //   [--theme-editor <token>] [--lyrics panel|edit] [--art-color accent|surfaces]
 //   [--desktop-palette <file>] [--desktop-palette-dialog] [--custom-css <file>|hostile]
 //   [--safe-mode] [--suffix <name>] [--plays <n>] [--doctor <check>[+preview|+spectrum]]
-//   [--watch] [--manifest] [--spotify off|waiting|connected]
+//   [--watch] [--manifest] [--spotify off|waiting|connected] [--sources]
 // Launches the app with the generated library (testing.md §7), opens each view and writes PNGs to
 // .artifacts/shots/. The library defaults to tests/fixtures/generated/library-2000 when present.
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -21,6 +21,7 @@ import { installFakeYtdlp } from '../tests/fixtures/fake-tools/install';
 import { hostileCss } from '../tests/fixtures/hostile';
 import { csv, songs } from '../tests/fixtures/playlists';
 import { seedPlays } from '../tests/fixtures/plays';
+import { installFakeSources, LB_LISTS, LB_TOKEN } from '../tests/fixtures/sources';
 import { answerCallback, CLIENT_ID, installFakeSpotify } from '../tests/fixtures/spotify';
 
 const { values, positionals } = parseArgs({
@@ -112,6 +113,11 @@ const { values, positionals } = parseArgs({
      * playlists.
      */
     spotify: { type: 'string' },
+    /**
+     * Shows the other sources' cards (`imports` view, 3.5) against fake Deezer and ListenBrainz
+     * APIs (tests/fixtures/sources.ts), with ListenBrainz connected and two playlists picked.
+     */
+    sources: { type: 'boolean', default: false },
   },
 });
 const views = positionals.length > 0 ? positionals : ['shell'];
@@ -283,6 +289,7 @@ try {
   if (values.watch) await watchShot(app, page);
   if (values.manifest) await manifestShot(app, page);
   if (values.spotify !== undefined) await installFakeSpotify(app);
+  if (values.sources) await installFakeSources(app);
   if (values.play) {
     await page.evaluate(
       (trackId) =>
@@ -421,6 +428,7 @@ try {
       await page.locator('[data-ui="palette-input"]').fill(values.palette);
     }
     if (values.spotify !== undefined) await spotifyCard(app, page, values.spotify);
+    if (values.sources) await sourceCards(page);
     if (values.edit !== undefined) {
       const rows = page.locator('[data-ui="track-row"]');
       await rows.first().click();
@@ -549,6 +557,27 @@ async function spotifyCard(app: ElectronApplication, page: Page, state: string):
   }
   await card.evaluate((el) => {
     el.scrollIntoView({ block: 'end' });
+  });
+}
+
+/** The other sources' cards, ListenBrainz connected with two playlists picked. */
+async function sourceCards(page: Page): Promise<void> {
+  await page.evaluate(
+    (token) => window.nusic.scrobble.signIn({ service: 'listenbrainz', token }),
+    LB_TOKEN,
+  );
+  await page.evaluate(() =>
+    window.nusic.commands.dispatch({
+      id: 'import.fromSource',
+      args: { source: 'listenbrainz' },
+      origin: 'palette',
+    }),
+  );
+  const rows = page.locator('[data-ui="listenbrainz-playlist"]');
+  await rows.first().waitFor();
+  for (const l of LB_LISTS.slice(0, 2)) await rows.getByText(l.title, { exact: true }).click();
+  await page.locator('[data-ui="source-youtube-music"]').evaluate((el) => {
+    el.scrollIntoView({ block: 'start' });
   });
 }
 

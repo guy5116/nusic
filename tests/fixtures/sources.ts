@@ -211,3 +211,61 @@ export function listenbrainzAnswer(url: URL, authorization: string | undefined):
     return { status: 404, body: { code: 404, error: 'Cannot find playlist' } };
   return { status: 200, body: { playlist: jspfOf(l, true) } };
 }
+
+// --- E2E and screenshots ----------------------------------------------------------------------
+
+/** Every GET the app makes of Deezer and ListenBrainz here, answered as for the right token. */
+export function sourceRoutes(): Record<string, Reply> {
+  const deezer = [
+    `/playlist/${DEEZER_ID}`,
+    ...[0, 1000].map((i) => `/playlist/${DEEZER_ID}/tracks?index=${String(i)}&limit=1000`),
+  ].map((p) => `https://api.deezer.com${p}`);
+  const lb = [
+    '/1/validate-token',
+    ...['', '/createdfor'].map(
+      (k) => `/1/user/${encodeURIComponent(LB_USER)}/playlists${k}?count=100&offset=0`,
+    ),
+    ...LB_LISTS.map((l) => `/1/playlist/${l.id}`),
+  ].map((p) => `https://api.listenbrainz.org${p}`);
+  const pairs: [string, Reply][] = [
+    ...deezer.map((u): [string, Reply] => [`GET ${u}`, deezerAnswer(new URL(u))]),
+    ...lb.map((u): [string, Reply] => [
+      `GET ${u}`,
+      listenbrainzAnswer(new URL(u), `Token ${LB_TOKEN}`),
+    ]),
+  ];
+  return Object.fromEntries(pairs);
+}
+
+/** What these helpers need of Playwright's ElectronApplication. */
+interface App {
+  evaluate<R, A>(fn: (electron: typeof import('electron'), arg: A) => R, arg: A): Promise<R>;
+}
+
+/**
+ * Answers the app's HTTPS requests from `sourceRoutes`, in its net client's own session so
+ * nothing else changes. ListenBrainz refuses a request without the token; any other Deezer
+ * playlist has no data.
+ */
+export async function installFakeSources(app: App): Promise<void> {
+  await app.evaluate(
+    ({ session }, { routes, token }) => {
+      session.fromPartition('nusic-net', { cache: false }).protocol.handle('https', (req) => {
+        const url = new URL(req.url);
+        const refused =
+          url.host === 'api.listenbrainz.org' && req.headers.get('authorization') !== token;
+        const r = refused
+          ? { status: 401, body: { code: 401, error: 'Invalid authorization token.' } }
+          : (routes[`${req.method} ${req.url}`] ??
+            (url.host === 'api.deezer.com'
+              ? { status: 200, body: { error: { message: 'no data', code: 800 } } }
+              : { status: 404 }));
+        return new Response(r.body === undefined ? null : JSON.stringify(r.body), {
+          status: r.status,
+          headers: { 'content-type': 'application/json' },
+        });
+      });
+    },
+    { routes: sourceRoutes(), token: `Token ${LB_TOKEN}` },
+  );
+}
