@@ -64,12 +64,13 @@ useEditor.subscribe((s) => {
   setPreview(s.open && s.draft ? { id: s.id, file: s.draft, scheme: s.scheme } : null);
 });
 
-// The editor and Up Next share the right-panel slot: opening one closes the other.
+// The editor, Up Next and the lyrics share the right-panel slot: opening one closes the others.
 useEditor.subscribe((s, before) => {
-  if (s.open && !before.open && useUi.getState().queueOpen) useUi.getState().toggleQueue();
+  const panel = useUi.getState().panel;
+  if (s.open && !before.open && panel !== null) useUi.getState().togglePanel(panel);
 });
 useUi.subscribe((s, before) => {
-  if (s.queueOpen && !before.queueOpen) closeEditor();
+  if (s.panel !== null && s.panel !== before.panel) closeEditor();
 });
 
 /** The draft differs from the theme as it was opened (or last saved). */
