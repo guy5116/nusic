@@ -11,7 +11,9 @@ import {
   parseDeepLink,
   raisesWindow,
   SafeLinkSchema,
+  relaunchArgs,
   sentArgv,
+  wantsSafeMode,
   wantsStatus,
 } from './cli';
 
@@ -118,6 +120,28 @@ describe('wantsStatus', () => {
     expect(wantsStatus(['nusic', '--', '--status'])).toBe(false);
     expect(wantsStatus(['nusic', '--status', deep])).toBe(false);
     expect(parseArgv(['nusic', '--status'])).toEqual([]);
+  });
+});
+
+describe('safe mode (phase-6 §6.4)', () => {
+  it('is --safe-mode before --, and never with a deep link', () => {
+    expect(wantsSafeMode(['nusic', '--safe-mode'])).toBe(true);
+    expect(wantsSafeMode(['electron', 'out/main/index.js', '--safe-mode'])).toBe(true);
+    expect(wantsSafeMode(['nusic', '--', '--safe-mode'])).toBe(false);
+    expect(wantsSafeMode(['nusic', '--safe-mode', deep])).toBe(false);
+    expect(parseArgv(['nusic', '--safe-mode'])).toEqual([]);
+  });
+
+  it('restarts with --safe-mode added before --, or with it taken out', () => {
+    expect(relaunchArgs(['nusic'], true)).toEqual(['--safe-mode']);
+    expect(relaunchArgs(['electron', 'out/main/index.js', '--', 'x'], true)).toEqual([
+      'out/main/index.js',
+      '--safe-mode',
+      '--',
+      'x',
+    ]);
+    expect(relaunchArgs(['nusic', '--safe-mode', '--next'], false)).toEqual(['--next']);
+    expect(wantsSafeMode(['nusic', ...relaunchArgs(['nusic', '--safe-mode'], true)])).toBe(true);
   });
 });
 

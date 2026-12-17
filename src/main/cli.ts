@@ -102,6 +102,22 @@ export function wantsStatus(argv: readonly string[]): boolean {
   return ownArgs(argv)?.includes('--status', 1) ?? false;
 }
 
+/** `--safe-mode` starts with the default theme, no custom CSS and integrations off (6.4). */
+export function wantsSafeMode(argv: readonly string[]): boolean {
+  return ownArgs(argv)?.includes(SAFE_MODE, 1) ?? false;
+}
+const SAFE_MODE = '--safe-mode';
+
+/** The arguments to restart with, in safe mode or out of it: these, `--safe-mode` added or not. */
+export function relaunchArgs(argv: readonly string[], safe: boolean): string[] {
+  const args = argv.slice(1).filter((a) => a !== SAFE_MODE);
+  if (safe) {
+    const end = args.indexOf('--');
+    args.splice(end === -1 ? args.length : end, 0, SAFE_MODE);
+  }
+  return args;
+}
+
 /**
  * Whether a second launch that leads to no command raises the window (phase-5 §5.1). Never for
  * `--status`, nor for a deep link: one that is refused does nothing at all (ADR-331).
