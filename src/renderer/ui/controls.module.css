@@ -342,6 +342,15 @@
   gap: calc(var(--space-unit) * 2);
 }
 
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
 .label {
   color: var(--text-1);
   font-size: var(--font-size-sm);
@@ -389,6 +398,10 @@
 .input[data-focused] {
   border-color: var(--focus-ring);
   box-shadow: 0 0 0 1px var(--focus-ring);
+}
+
+.input[data-invalid] {
+  border-color: var(--danger);
 }
 
 /* Where a context menu opens: the pointer, or the focused item (ContextMenu.tsx). */

@@ -1,0 +1,95 @@
+.editor {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--space-unit) * 4);
+}
+
+.root,
+.group {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--space-unit) * 2);
+}
+
+.group {
+  padding: calc(var(--space-unit) * 3);
+  border-radius: var(--radius-1);
+  background: var(--surface-2);
+  box-shadow: 0 0 0 1px var(--hairline);
+}
+
+.groupHead {
+  display: flex;
+  gap: calc(var(--space-unit) * 2);
+  align-items: flex-end;
+  justify-content: space-between;
+}
+
+.groupHead > :first-child {
+  min-width: 16em;
+}
+
+/* Field, condition, value, remove: a row that reads as a sentence. Its labels are for screen
+   readers only (`labelHidden`). */
+.rule {
+  display: grid;
+  grid-template-columns: minmax(9em, 1fr) minmax(9em, 1fr) minmax(10em, 1.4fr) auto;
+  gap: calc(var(--space-unit) * 2);
+  align-items: center;
+}
+
+.value {
+  min-width: 0;
+}
+
+.span {
+  display: grid;
+  grid-template-columns: 5em 1fr;
+  gap: calc(var(--space-unit) * 2);
+}
+
+.add {
+  display: flex;
+  gap: calc(var(--space-unit) * 2);
+}
+
+.hint {
+  margin: 0;
+  color: var(--text-2);
+  font-size: var(--font-size-sm);
+}
+
+.options {
+  display: grid;
+  grid-template-columns: 1.2fr 1fr 1fr;
+  gap: calc(var(--space-unit) * 4);
+  align-items: end;
+  padding-top: calc(var(--space-unit) * 3);
+  border-top: 1px solid var(--hairline);
+}
+
+.limit {
+  display: flex;
+  gap: calc(var(--space-unit) * 3);
+  align-items: flex-end;
+}
+
+.limit > :last-child:not(:first-child) {
+  width: 6em;
+}
+
+.count {
+  margin: 0;
+  color: var(--text-1);
+  font-size: var(--font-size-sm);
+}
+
+.count:empty {
+  display: none;
+}
+
+.buttons {
+  display: flex;
+  gap: calc(var(--space-unit) * 2);
+  justify-content: flex-end;
+}

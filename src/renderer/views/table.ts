@@ -64,6 +64,8 @@ const FIXED: Partial<Record<ColumnId, number>> = {
   track: 56,
   duration: 72,
   plays: 64,
+  rating: 88,
+  loved: 56,
   added: 120,
 };
 const FLEX: Partial<Record<ColumnId, { weight: number; min: number }>> = {

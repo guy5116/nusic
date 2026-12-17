@@ -114,12 +114,15 @@ export function Select<T extends string>({
   options,
   onChange,
   ui,
+  labelHidden = false,
 }: {
   label: string;
   value: T;
   options: readonly { value: T; label: string }[];
   onChange: (value: T) => void;
   ui?: string;
+  /** The label is for screen readers only (a row whose columns say what each field is). */
+  labelHidden?: boolean;
 }): React.JSX.Element {
   return (
     <AriaSelect
@@ -131,7 +134,7 @@ export function Select<T extends string>({
       className={cls('field')}
       data-ui={ui}
     >
-      <Label className={cls('label')}>{label}</Label>
+      <Label className={cls(labelHidden ? 'srOnly' : 'label')}>{label}</Label>
       <AriaButton className={cls('input', 'selectButton')}>
         <SelectValue className={cls('selectValue')} />
         <CaretDownIcon aria-hidden />
@@ -350,14 +353,17 @@ export function ListItem(props: Omit<ListBoxItemProps, 'className'>): React.JSX.
 export function TextField({
   label,
   placeholder,
+  labelHidden = false,
   ...props
 }: Omit<TextFieldProps, 'className' | 'children'> & {
   label: string;
   placeholder?: string;
+  /** The label is for screen readers only. */
+  labelHidden?: boolean;
 }): React.JSX.Element {
   return (
     <AriaTextField {...props} className={cls('field')}>
-      <Label className={cls('label')}>{label}</Label>
+      <Label className={cls(labelHidden ? 'srOnly' : 'label')}>{label}</Label>
       <Input className={cls('input')} {...(placeholder === undefined ? {} : { placeholder })} />
     </AriaTextField>
   );

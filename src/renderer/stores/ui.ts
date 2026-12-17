@@ -17,6 +17,10 @@ interface UiState {
   closeImport: () => void;
   queueOpen: boolean;
   toggleQueue: () => void;
+  /** The smart playlist rule editor (phase-4 §4.5): `id` null for a new one. */
+  smartDialog: { id: number | null } | null;
+  editSmart: (id?: number) => void;
+  closeSmart: () => void;
   /** The tag editor's songs (phase-4 §4.6). */
   tagIds: number[] | null;
   editTags: (ids: number[]) => void;
@@ -44,6 +48,13 @@ export const useUi = create<UiState>()((set) => ({
   queueOpen: false,
   toggleQueue: () => {
     set((s) => ({ queueOpen: !s.queueOpen }));
+  },
+  smartDialog: null,
+  editSmart: (id) => {
+    set({ smartDialog: { id: id ?? null } });
+  },
+  closeSmart: () => {
+    set({ smartDialog: null });
   },
   tagIds: null,
   editTags: (ids) => {

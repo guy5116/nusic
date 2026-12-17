@@ -95,6 +95,8 @@ const ghost: TrackRow = {
   discNo: null,
   durationMs: null,
   plays: 0,
+  rating: 0,
+  loved: false,
   addedAt: 0,
 };
 
@@ -128,9 +130,22 @@ function cellText(r: TrackRow, c: ColumnId): string {
       return r.durationMs === null ? '' : formatTime(r.durationMs / 1000);
     case 'plays':
       return String(r.plays);
+    case 'rating':
+      // Symbols; `cellLabel` says them in words.
+      return '★'.repeat(r.rating) + '☆'.repeat(r.rating > 0 ? 5 - r.rating : 0);
+    case 'loved':
+      return r.loved ? '♥' : '';
     case 'added':
       return dateFormat.format(r.addedAt);
   }
+}
+
+/** What a screen reader hears for a cell drawn with symbols. */
+function cellLabel(r: TrackRow, c: ColumnId): string | undefined {
+  if (c === 'rating')
+    return r.rating > 0 ? t('menu.stars', { count: r.rating }) : t('menu.noRating');
+  if (c === 'loved') return r.loved ? t('player.love') : undefined;
+  return undefined;
 }
 
 const cls = (...names: (string | false)[]): string =>
@@ -684,6 +699,7 @@ const Row = memo(function Row({
           key={c}
           role={c === 'title' ? 'rowheader' : 'gridcell'}
           aria-colindex={ci + 1}
+          aria-label={row ? cellLabel(row, c) : undefined}
           className={cls('cell', NUMERIC.has(c) && 'numeric')}
         >
           {c === 'title' && current && (

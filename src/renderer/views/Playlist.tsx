@@ -1,5 +1,6 @@
 // A playlist's page (phase-1 §1.6): the songs in the playlist's order, reordered by drag or
-// Alt+↑/↓, removed with Delete, and added by dropping songs on it. Every edit is a command.
+// Alt+↑/↓, removed with Delete, and added by dropping songs on it. Every edit is a command. A smart
+// playlist (phase-4 §4.5) shows what its rules match now, in their order, and takes no edits.
 import { DotsThreeIcon } from '@phosphor-icons/react';
 import { useMemo, useRef } from 'react';
 import { isTextDropItem, useDrop } from 'react-aria-components';
@@ -40,12 +41,15 @@ export function PlaylistPage({ id }: { id: number }): React.JSX.Element | null {
   if (p === null) return <Missing />;
   const source = context('playlist', p.name);
   const missing = ids.filter((track) => track === 0).length;
+  const smart = p.kind === 'smart';
   return (
     <div className={styles.view} data-ui="playlist-view">
       <header className={styles.hero}>
         <Art hash={p.art} size={256} className={styles.heroArt ?? ''} />
         <div className={styles.heroText}>
-          <span className={styles.kicker}>{t('playlist.kicker')}</span>
+          <span className={styles.kicker}>
+            {t(smart ? 'playlist.smartKicker' : 'playlist.kicker')}
+          </span>
           <h1 className={styles.title}>{p.name}</h1>
           <p className={styles.meta}>
             {t('browse.songs', { count: p.count })}
@@ -66,7 +70,15 @@ export function PlaylistPage({ id }: { id: number }): React.JSX.Element | null {
           </div>
         </div>
       </header>
-      {ids.length === 0 ? (
+      {smart ? (
+        ids.length === 0 ? (
+          <p className={styles.dropZone} data-ui="playlist-empty">
+            {t('playlist.smartEmpty')}
+          </p>
+        ) : (
+          <TrackTable ids={ids} label={p.name} source={source} />
+        )
+      ) : ids.length === 0 ? (
         <EmptyDrop add={edit.add} />
       ) : (
         <TrackTable

@@ -39,6 +39,7 @@ import { Palette } from './Palette';
 import { PlaylistNameDialog } from './PlaylistNameDialog';
 import { TagEditor } from './TagEditor';
 import { RightPanel } from './RightPanel';
+import { SmartEditor } from './SmartEditor';
 import { Sidebar } from './Sidebar';
 import { Titlebar } from './Titlebar';
 import styles from './App.module.css';
@@ -74,6 +75,13 @@ export function App(): React.JSX.Element {
     [openImport],
   );
   useEffect(() => onUiCommand('view.toggleQueue', toggleQueue), [toggleQueue]);
+  useEffect(
+    () =>
+      onUiCommand('playlist.newSmart', () => {
+        useUi.getState().editSmart();
+      }),
+    [],
+  );
   useEffect(
     () =>
       onUiCommand('nav.go', ({ view }) => {
@@ -145,6 +153,7 @@ export function App(): React.JSX.Element {
         <ImportSheet />
         <PlaylistNameDialog />
         <TagEditor />
+        <SmartEditor />
         <Palette />
         <Notices />
         <ContextMenuHost />

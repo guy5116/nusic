@@ -1,7 +1,7 @@
 // The sidebar's playlists (phase-1 §1.6, ADR-075): a virtualized listbox with one tab stop.
 // Enter or a click opens a playlist; Alt+↑/↓ or a drag reorders; F2 renames; Delete deletes;
-// songs dropped on a playlist are added to it.
-import { PlaylistIcon, PlusIcon } from '@phosphor-icons/react';
+// songs dropped on a playlist are added to it. Smart playlists (phase-4 §4.5) take no songs.
+import { PlaylistIcon, PlusIcon, SparkleIcon } from '@phosphor-icons/react';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { isTextDropItem, useDrop } from 'react-aria-components';
@@ -31,6 +31,7 @@ interface DropAt {
 export function SidebarPlaylists({ current }: { current: number | null }): React.JSX.Element {
   const list = usePlaylists((s) => s.list);
   const askName = useUi((s) => s.askName);
+  const editSmart = useUi((s) => s.editSmart);
   const [, navigate] = useLocation();
   const pane = useRef<HTMLDivElement>(null);
   const [itemH] = useState(() => rowHeight('--sidebar-row-height'));
@@ -138,7 +139,7 @@ export function SidebarPlaylists({ current }: { current: number | null }): React
       ?.closest<HTMLElement>('[role="option"][data-index]');
     const p = row && el.contains(row) ? list[Number(row.dataset.index)] : undefined;
     if (!row || !p) return null;
-    if (songs) return { id: p.id, position: 'into' };
+    if (songs) return p.kind === 'smart' ? null : { id: p.id, position: 'into' };
     const box = row.getBoundingClientRect();
     return { id: p.id, position: r.top + y < box.top + box.height / 2 ? 'before' : 'after' };
   };
@@ -182,15 +183,26 @@ export function SidebarPlaylists({ current }: { current: number | null }): React
         <h2 id="playlists-heading" className={styles.sectionTitle}>
           {t('nav.playlists')}
         </h2>
-        <Button
-          variant="icon"
-          aria-label={t('nav.newPlaylist')}
-          onPress={() => {
-            askName({ kind: 'create' });
-          }}
-        >
-          <PlusIcon />
-        </Button>
+        <div className={styles.sectionActions}>
+          <Button
+            variant="icon"
+            aria-label={t('nav.newSmart')}
+            onPress={() => {
+              editSmart();
+            }}
+          >
+            <SparkleIcon />
+          </Button>
+          <Button
+            variant="icon"
+            aria-label={t('nav.newPlaylist')}
+            onPress={() => {
+              askName({ kind: 'create' });
+            }}
+          >
+            <PlusIcon />
+          </Button>
+        </div>
       </div>
       {list.length === 0 && <p className={styles.hint}>{t('nav.noPlaylists')}</p>}
       <div
@@ -232,6 +244,7 @@ export function SidebarPlaylists({ current }: { current: number | null }): React
                 data-index={it.index}
                 data-ui="sidebar-playlist"
                 data-state={active ? 'active' : 'idle'}
+                data-kind={p.kind}
                 data-drop={drop?.id === p.id ? drop.position : undefined}
                 className={styles.playlist}
                 style={{ transform: `translateY(${String(it.start)}px)` }}
@@ -244,7 +257,11 @@ export function SidebarPlaylists({ current }: { current: number | null }): React
                   menu(p, { x: e.clientX, y: e.clientY });
                 }}
               >
-                <PlaylistIcon className={styles.icon} aria-hidden />
+                {p.kind === 'smart' ? (
+                  <SparkleIcon className={styles.icon} aria-hidden />
+                ) : (
+                  <PlaylistIcon className={styles.icon} aria-hidden />
+                )}
                 <span className={styles.playlistName}>{p.name}</span>
               </div>
             );

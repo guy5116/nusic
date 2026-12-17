@@ -1,4 +1,5 @@
 import {
+  HeartIcon,
   PauseIcon,
   PlayIcon,
   QueueIcon,
@@ -11,11 +12,12 @@ import {
   SpeakerHighIcon,
   SpeakerSlashIcon,
 } from '@phosphor-icons/react';
-import { Fragment, useState } from 'react';
+import { Fragment, useEffect, useState } from 'react';
 import { ToggleButton as AriaToggleButton } from 'react-aria-components';
 import { Link } from 'wouter';
 import { t } from '../../shared/i18n';
 import { runCommand } from '../commands';
+import { ensureRows, rowOf, useLibrary } from '../stores/library';
 import { usePlayer, useTrack } from '../stores/player';
 import { useSetting } from '../stores/settings';
 import { useUi } from '../stores/ui';
@@ -110,6 +112,7 @@ export function NowPlayingBar(): React.JSX.Element {
         <Progress />
       </div>
       <div className={styles.side}>
+        <Love id={current} />
         {/* Lyrics arrive in 4.7 (ADR-070). */}
         <ToggleButton
           aria-label={t('player.lyricsLater')}
@@ -136,6 +139,28 @@ export function NowPlayingBar(): React.JSX.Element {
         {announcement}
       </div>
     </footer>
+  );
+}
+
+/** Loved or not (keybindings.md: Ctrl+L), from the track's library row. */
+function Love({ id }: { id: number | null }): React.JSX.Element {
+  const rows = useLibrary((s) => s.rows); // re-render as rows arrive or change
+  useEffect(() => {
+    if (id !== null) ensureRows([id]);
+  }, [id, rows]);
+  const loved = id !== null && (rowOf(id)?.loved ?? false);
+  return (
+    <ToggleButton
+      aria-label={t('player.love')}
+      isSelected={loved}
+      isDisabled={id === null}
+      data-ui="now-playing-love"
+      onChange={() => {
+        runCommand('track.love', {});
+      }}
+    >
+      <HeartIcon weight={loved ? 'fill' : 'regular'} />
+    </ToggleButton>
   );
 }
 

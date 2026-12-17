@@ -81,6 +81,10 @@
   padding-left: calc(var(--space-unit) * 3);
 }
 
+.sectionActions {
+  display: flex;
+}
+
 .sectionTitle {
   margin: 0;
   color: var(--text-2);

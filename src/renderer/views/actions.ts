@@ -60,12 +60,14 @@ const MENU_PLAYLISTS = 25;
 
 /**
  * "Add to playlist": a new playlist, then the most recently changed playlists. Every playlist
- * takes songs dropped on it in the sidebar. `withIds` supplies the tracks.
+ * takes songs dropped on it in the sidebar. `withIds` supplies the tracks. Smart playlists fill
+ * themselves, so they are not offered.
  */
 function addToPlaylistMenu(withIds: WithIds): Submenu {
   const lists = usePlaylists
     .getState()
-    .list.toSorted((a, b) => b.updatedAt - a.updatedAt)
+    .list.filter((p) => p.kind !== 'smart')
+    .toSorted((a, b) => b.updatedAt - a.updatedAt)
     .slice(0, MENU_PLAYLISTS);
   return {
     id: 'addTo',
@@ -88,6 +90,35 @@ function addToPlaylistMenu(withIds: WithIds): Submenu {
       })),
     ],
   };
+}
+
+/** Love (or unlove) and 0–5 stars for `ids`; `row` says what a single track has now. */
+function rateMenu(ids: readonly number[], row?: TrackRow): MenuEntry[] {
+  const trackIds = ids.slice(0, CONTEXT_MAX);
+  const loved = row?.loved ?? false;
+  return [
+    {
+      id: 'love',
+      label: t(loved ? 'menu.unlove' : 'menu.love'),
+      run: () => {
+        runCommand('track.love', { trackIds, loved: !loved });
+      },
+    },
+    {
+      id: 'rating',
+      label: t('menu.rating'),
+      entries: ([5, 4, 3, 2, 1, 0] as const).map((rating) => ({
+        id: `rating-${String(rating)}`,
+        label:
+          rating === 0
+            ? t('menu.noRating')
+            : `${'★'.repeat(rating)}  ${t('menu.stars', { count: rating })}`,
+        run: () => {
+          runCommand('track.rate', { trackIds, rating });
+        },
+      })),
+    },
+  ];
 }
 
 /** Play, play next, add to queue and add to playlist, plus "go to" for a single track. */
@@ -118,6 +149,8 @@ export function trackMenu(ids: readonly number[], play: () => void, row?: TrackR
         useUi.getState().editTags([...ids]);
       },
     },
+    'separator',
+    ...rateMenu(ids, row),
   ];
   if (!row) return entries;
   const { albumId, artistId } = row;
@@ -209,12 +242,26 @@ export function collectionMenu(list: ListSource, ctx: ContextSource): MenuEntry[
   ];
 }
 
-/** A playlist's menu (sidebar and its page): play it, then rename, duplicate, export, delete. */
-export function playlistMenu(p: Pick<PlaylistRow, 'id' | 'name'>): MenuEntry[] {
+/**
+ * A playlist's menu (sidebar and its page): play it, then edit a smart one's rules, rename,
+ * duplicate, export, delete.
+ */
+export function playlistMenu(p: Pick<PlaylistRow, 'id' | 'name' | 'kind'>): MenuEntry[] {
   const { id, name } = p;
   return [
     ...collectionMenu({ kind: 'playlist', id }, context('playlist', name)),
     'separator',
+    ...(p.kind === 'smart'
+      ? [
+          {
+            id: 'rules',
+            label: t('playlist.editRules'),
+            run: () => {
+              useUi.getState().editSmart(id);
+            },
+          },
+        ]
+      : []),
     {
       id: 'rename',
       label: t('playlist.rename'),
