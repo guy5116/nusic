@@ -1,6 +1,5 @@
 // Drizzle schema (docs/spec/data-model.md). FTS5 tables and their sync live in raw SQL
-// (migrations/0001_fts.sql and the repositories). The matcher's tables (match_candidates,
-// match_cache, channel_trust) arrive with 3.2 and 3.3.
+// (migrations/0001_fts.sql and the repositories).
 import { sql } from 'drizzle-orm';
 import {
   blob,
@@ -396,8 +395,9 @@ export const excludedSources = sqliteTable(
 
 /**
  * Playlist imports (phase-3 §3.1, data-model.md §Downloads and imports): one session per playlist
- * read from a file or a pasted list. `status` is `matching`, `done` or `canceled`; `playlist_id`
- * is the local playlist it fills, null once the user deletes it (ADR-151).
+ * read from a file or a pasted list. `status` is `matching` (the library check), `searching`
+ * (YouTube, 3.2), `done` or `canceled`; `playlist_id` is the local playlist it fills, null once
+ * the user deletes it (ADR-151). `search`: songs the library lacks are looked for on YouTube.
  */
 export const importSessions = sqliteTable('import_sessions', {
   id: text('id').primaryKey(),
@@ -407,6 +407,7 @@ export const importSessions = sqliteTable('import_sessions', {
   status: text('status').notNull(),
   createdAt: integer('created_at').notNull(),
   playlistId: integer('playlist_id').references(() => playlists.id, { onDelete: 'set null' }),
+  search: integer('search', { mode: 'boolean' }).notNull().default(false),
 });
 
 /** One entry of an imported playlist, in its order. `raw_json` is what the file said (ADR-151). */
@@ -426,7 +427,8 @@ export const importItems = sqliteTable(
     durationMs: integer('duration_ms'),
     isrc: text('isrc'),
     status: text('status', {
-      enum: ['pending', 'owned', 'auto', 'review', 'not_found', 'skipped', 'done'],
+      // `search`: not in the library, waiting for its YouTube search (3.2).
+      enum: ['pending', 'owned', 'search', 'auto', 'review', 'not_found', 'skipped', 'done'],
     })
       .notNull()
       .default('pending'),
@@ -436,3 +438,47 @@ export const importItems = sqliteTable(
   // Resume reads a session's pending items in order; the view counts them by status.
   (t) => [index('import_items_session_idx').on(t.sessionId, t.status, t.position)],
 );
+
+/**
+ * An import item's best candidates (matching.md §1 step 4), best first by `id`: the score and its
+ * breakdown (`explain_json`, the matcher's `Explain`) for the review screen (3.3).
+ */
+export const matchCandidates = sqliteTable(
+  'match_candidates',
+  {
+    id: integer('id').primaryKey(),
+    importItemId: integer('import_item_id')
+      .notNull()
+      .references(() => importItems.id, { onDelete: 'cascade' }),
+    url: text('url').notNull(),
+    title: text('title').notNull(),
+    channel: text('channel'),
+    album: text('album'),
+    durationMs: integer('duration_ms'),
+    /** `song` (an art track) or `video`. */
+    resultType: text('result_type', { enum: ['song', 'video'] }).notNull(),
+    score: real('score').notNull(),
+    explainJson: text('explain_json').notNull(),
+  },
+  // An item's candidates; and the items a finished download (by its watch URL) fills.
+  (t) => [
+    index('match_candidates_item_idx').on(t.importItemId),
+    index('match_candidates_url_idx').on(t.url),
+  ],
+);
+
+/** One YouTube search's results by normalized query, for 30 days (matching.md §1 step 3). */
+export const matchCache = sqliteTable('match_cache', {
+  queryNorm: text('query_norm').primaryKey(),
+  resultsJson: text('results_json').notNull(),
+  fetchedAt: integer('fetched_at').notNull(),
+});
+
+/** Accepts and rejects per channel (matching.md §4); 3.3's review screen writes them. */
+export const channelTrust = sqliteTable('channel_trust', {
+  channelId: text('channel_id').primaryKey(),
+  name: text('name').notNull(),
+  accepted: integer('accepted').notNull().default(0),
+  rejected: integer('rejected').notNull().default(0),
+  updatedAt: integer('updated_at').notNull(),
+});
