@@ -124,6 +124,7 @@ Flipped with `@electron/fuses` in electron-builder's `afterPack`. `npm run fuses
 - User and theme CSS load as constructable stylesheets adopted on `document`.
 - **Security prompts are immune to styling.** Consent screens, the cookie warning, deep-link and local-source confirmations, remote pairing and delete confirmations use native `dialog.showMessageBox`, or render inside a closed shadow root with `all: initial` and their own stylesheet. A theme must not be able to hide or disguise them (tested with a hostile theme fixture).
 - Safe mode (`--safe-mode`, or offered after repeated crashes) loads the default theme with no custom CSS.
+- **Profiles are data too.** A `.nusicprofile` is JSON of at most 1 MiB, read bounded and checked with `ProfileFileSchema`. Only `profile`-scope settings that pass their own schemas are taken from it; app, library and device settings (tool paths, network options, integrations, hidden settings) in a file are ignored (ADR-430).
 
 ## 8. Safety beyond security
 

@@ -145,11 +145,13 @@ defineSetting({
 | Scope | Stored in | Meaning |
 |---|---|---|
 | `app` | `userData/settings.json` | This machine: window state, tool paths, network, integrations |
-| `profile` | `userData/profiles/<name>.json` | Theme, layout, balance and mono, playback behavior. Switchable as a bundle (Phase 6) |
+| `profile` | `userData/profiles/<name>.json` | Theme, layout, balance and mono, playback behavior, key bindings. Switchable as a bundle (Phase 6, ADR-430–432) |
 | `library` | `meta` table in the library database | Travels with a portable library: naming template, grouping rules |
 | `device` | `device_profiles` table | Per audio output device: EQ preset, volume cap (ADR-240, ADR-243) |
 
 Files are written atomically and carry a schema version with migrations. Secrets never go in settings; they live in a `safeStorage`-encrypted file. The settings UI, search, reset-to-default and import/export are generated from this registry.
+
+**Profiles** (phase-6 §6.6). The profile in use is the hidden app setting `profiles.active`; switching rebinds the `profile` scope to another file. A profile is exported and imported as a `.nusicprofile` (`ProfileFileSchema`, `src/shared/profile.ts`), and only `profile`-scope settings that pass their own schemas are ever read from one (`profileSettings`), so a profile never changes app, library or device settings (ADR-430). `profiles.schedule` (app scope) switches at times of day (ADR-432).
 
 ## 7. Audio engine
 

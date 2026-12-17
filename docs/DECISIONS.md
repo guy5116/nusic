@@ -3164,6 +3164,60 @@ Commands that read a setting to change it use the stored value (`SettingsStore.s
 **Decision.** It builds on 6.1–6.4 and the settings registry; layout state is settings, with no migration. The generated settings page gains a Window category and editors for the sidebar links and fonts; 6.6 may restyle them.
 **Consequences.** For the maintainer: confirm the reordering.
 
+## ADR-430 — Profiles: one exchange format in `src/shared`, holding profile settings only
+
+**Context.** §6.6: profiles bundle every `profile`-scope setting; importing a profile (or a theme) never changes `app`-scope settings. Profile files are data, checked and size-capped like theme packs. Milestone 5.7 (backups) may export "the profile-scope settings" and should use the same format.
+**Decision.**
+- **Stored:** each profile is `userData/profiles/<name>.json` in the settings store's own format (`{ schemaVersion, values }`), as architecture.md §6 had it; `Default.json` is the one every install had, so nothing migrates.
+- **Exchanged:** a `.nusicprofile` (`PROFILE_EXT`) is JSON checked by `ProfileFileSchema` (`src/shared/profile.ts`): `{ kind: "nusic-profile", format: 1, name, settings }`. A file over 1 MiB (`PROFILE_FILE_MAX`) is refused before it is parsed, and it is read through one handle, never past the cap (`readCapped`). Another `kind` or `format`, a name that isn't a profile name, or `settings` that isn't an object refuses the file.
+- **What a profile may hold** is `profileSettings()` (`src/shared/settings.ts`): the entries that name a `profile`-scope setting and pass that setting's schema. Every other entry (app, library and device settings, hidden ones, unknown IDs, values that fail) is dropped, so a file can't change them. No `profile`-scope setting is `hidden` (main-only), and a test holds that.
+- **For 5.7:** backups should write profile settings as `ProfileFile` and read them back through `ProfileFileSchema` and `profileSettings()`, not a format of their own.
+**Consequences.** A file from a newer format is refused rather than half-read. A value a newer Nusic widened is dropped back to its default instead of refusing the whole profile. An imported profile may bind keys (`keys.bindings` is profile scope); commands with consequences still ask natively (ADR-415).
+
+## ADR-431 — Profile names, switching and the commands
+
+**Context.** §6.6: profiles are named ("Work", "Party", "Night") and switchable from the palette or the tray. A name becomes a file name, on every OS.
+**Decision.**
+- **Names:** `ProfileNameSchema`: 1–40 characters that the path sanitizer (naming.md §2) leaves as they are, so no separator, device name, leading dot or trailing space; unique ignoring case (Windows and macOS file names do). An import whose name is taken gets ` 2`, ` 3`, …. `Default` always exists, shows translated, and can't be deleted. At most 100 profiles are listed.
+- **In use:** `profiles.active`, a hidden `app` setting; at launch the saved one if its file is there, else Default. Switching rebinds the store's `profile` scope to that file, and every profile setting is announced as for a library or device rebind, so windows, the engine and the player follow at once.
+- **Commands** (main unless noted): `profile.switch {name}`; `profile.new` (UI) asks a name, then `profile.create {name}` saves the profile in use under it and switches to it; `profile.delete {name?}` asks natively (ADR-415), switches to Default first if needed, moves the file to the OS trash and drops its schedule entries; `profile.import` and `profile.export {name?}` use main's own dialogs, and import switches to the new profile with a notice. Deep links, the CLI and the remote can't run them (architecture.md §5).
+- **Where:** the Settings page's profile bar, a palette entry per profile, and a Profile submenu in the tray once there are two or more. Windows learn the list through `profiles.get` and `profiles.changed` (UI only).
+**Consequences.** No rename: delete and save as new cover it. A file put in `profiles/` by hand shows up as a profile at the next list; one whose name isn't valid is ignored.
+
+## ADR-432 — The schedule: times of day, on this machine
+
+**Context.** §6.6: "with an optional schedule"; the spec says nothing more.
+**Decision.** `profiles.schedule` (app scope, at most 24 entries) is a list of `{ at: "HH:MM", profile }`. The entry in effect is the latest at or before now, else yesterday's last. Main checks every 30 s and switches only when the entry in effect changes, so a switch by hand holds until the next time; it also applies at launch and when the schedule is edited. A profile that no longer exists is skipped. A scheduled switch shows a notice. It is app scope because a profile that switched profiles would fight the schedule, and a profile import must not bring one.
+**Consequences.** No weekdays; each time applies every day. A launch inside a scheduled span switches to that span's profile even if another was chosen by hand before quitting.
+
+## ADR-433 — EQ isn't in a profile; balance and mono are
+
+**Context.** §6.6 lists "EQ" among what a profile bundles. ADR-240 made the EQ preset per device, as the safer reading (an EQ made for headphones harms speakers).
+**Decision.** ADR-240 stands: profiles carry `output.balance` and `output.mono`, the playback, layout, appearance and keyboard settings, and nothing of `device` scope. Switching a profile never changes the EQ.
+**Consequences.** For the maintainer: confirm, or a profile-scope EQ override would be needed.
+
+## ADR-434 — The Settings page: search, changed from default, and import and export as profiles
+
+**Context.** §6.6 and ADR-327: the page is generated from `defineSetting`; it adds search, "changed from default" with a reset on every setting, and import and export. 6.5 and 5.6 added rows of their own there.
+**Decision.**
+- The page keeps its route and its generated rows, custom rows included. Above them: the profile bar (`data-ui="profiles"`) and a search field (`settings-search`, sticky). The search keeps settings whose label, description or category contains every word typed, case and accents aside (the palette's `contains`); empty categories hide, and `settings-empty` says when nothing matches. A jump from the palette clears the search.
+- **Changed from default** compares the value in effect with the default as JSON; a changed setting shows `setting-changed` with **Reset**, which calls `settings.reset`. In safe mode, a setting that safe mode resets shows as unchanged.
+- **Import and export** are the profile's: settings that aren't in a profile aren't exported. `app` settings hold this machine's paths, integrations and network options; `library` settings travel with the library; `device` settings belong to the device. Backups (5.7) cover the rest.
+- **The schedule** has its own row editor (a time field, a profile, a remove button).
+**Consequences.** Searching matches words, not scattered letters. A value equal to its default but saved shows as unchanged.
+
+## ADR-435 — Safe mode with profiles; a rebind waits for writes
+
+**Context.** Safe mode (6.4, ADR-412, ADR-420) reads some settings as their defaults and keeps what is saved. Profiles switch the stored values under it. `SettingsStore.rebind` swapped the backend outside the write queue, so a write begun before a switch could be saved into the new profile.
+**Decision.** Safe mode reads flagged settings as their defaults whichever profile is in use; switching profiles in safe mode works and still shows the defaults. Creating or exporting a profile copies what is saved (`SettingsStore.snapshot`), never the defaults showing, so no saved profile changes. `rebind` now runs in the store's write queue.
+**Consequences.** Unit and E2E tests switch profiles in safe mode and compare every profile file before and after.
+
+## ADR-436 — Milestone 6.6 was built ahead of order
+
+**Context.** Rule 2. 6.6 was assigned on a branch from `8e0a441` (rebased onto `2aefa9e`, which adds 7.1) while earlier milestones are open; the maintainer allowed parallel milestones.
+**Decision.** It builds on 6.1–6.5 and the settings registry, with no migration and no new dependency.
+**Consequences.** For the maintainer: confirm the reordering.
+
 ## ADR-440 — Stage view is an overlay in the main window, the rest of the app inert beneath it (7.1)
 
 **Context.** Phase-7 §7.1: "A full-window now-playing view (F11 or double-click the art)". keybindings.md binds F11 and defines a `stage` context. A route would unmount the view the user came from; a second window would need its own preload and theme engine (the mini player's).
