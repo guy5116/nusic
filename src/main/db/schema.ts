@@ -45,6 +45,24 @@ export const scanIssues = sqliteTable(
   (t) => [uniqueIndex('scan_issues_root_path_uq').on(t.rootId, t.relPath)],
 );
 
+/**
+ * Files whose songs the user removed from the library while the file stayed (phase-4 §4.9,
+ * ADR-200): scans and the watcher leave them out until the user brings them back.
+ */
+export const removedFiles = sqliteTable(
+  'removed_files',
+  {
+    rootId: integer('root_id')
+      .notNull()
+      .references(() => libraryRoots.id, { onDelete: 'cascade' }),
+    relPath: text('rel_path').notNull(),
+    size: integer('size').notNull(),
+    mtimeMs: integer('mtime_ms').notNull(),
+    at: integer('at').notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.rootId, t.relPath] })],
+);
+
 export const artists = sqliteTable('artists', {
   id: integer('id').primaryKey(),
   name: text('name').notNull(),
