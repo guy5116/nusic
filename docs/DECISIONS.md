@@ -2241,16 +2241,17 @@ A `REACHED_BY` entry is either a per-item palette entry (`palette: …`), or the
 **Decision.**
 - A deep link is exactly `nusic://import` (or `nusic:import`), optionally with a trailing `/`, at most one query parameter, `url`, and nothing else: no path below `import`, user, password, port or fragment, and no repeated or other parameter. It is checked with a strict zod object, and is at most 4,096 characters.
 - `url`, and `--add <url>`, must be http(s), have no credentials and not be a live-stream host (`screenUrl`; its local-address check still waits for the look-up), and hold no whitespace, control, format (bidi overrides, zero-width), private-use, surrogate or line-separator character, nor U+FFFD from a broken percent-encoding.
-- A link that fails any check does nothing at all, not even an empty sheet, and is not logged.
+- A link that fails any check does nothing at all, not even an empty sheet or a raised window, and is not logged. (Before, a second launch that ran no command always raised the window, so a refused link could pull Nusic out of the tray, and the focus could set off the clipboard check, as often as the browser allowed.)
+- A command that needs the window, such as the import sheet or a draft, shows it first, also from the tray or minimized, after the rate limit. Before, the sheet could open in a hidden window.
 **Consequences.** A web page can open the sheet with a link the user can read as it is, and nothing more; the dispatcher's rate limit (3 in 10 s) still applies. Unit tests cover the hostile fixtures, a list of refusals and a fast-check property; an E2E test sends every hostile fixture to a running Nusic and finds two waiting cards and no request, dialog or playback.
 
 ## ADR-332 — `--status` reads a status file and never starts Nusic
 
 **Context.** phase-5 §5.3: "`--status` prints now-playing JSON for status bars and scripts." Single-instance forwarding is one-way: Electron 45.7's `second-instance` has no reply. The control socket that could answer is optional (ADR-337). A status bar runs the command every second or two, so it must not start Nusic.
 **Decision.**
-- The running Nusic writes `userData/status.json` (atomically): track ID, playing, title, artist, position, length, and when the position was read. It is written when any of these change or the position jumps by 2 s or more (a seek), not on every engine report. It is removed at launch, so a status from the last run is never read. No file paths.
-- `--status` takes the single-instance lock. If it can't, Nusic runs: it reads the file, moves a playing position on by the time since, and prints one line, `{"running":true,"state":"playing"|"paused"|"stopped",…}`. If it can, nothing runs: it prints `{"running":false,"state":"stopped"}` and exits without starting. The running Nusic ignores a forwarded `--status` and does not raise its window. A `nusic://` URL in the same argv wins over `--status`.
-**Consequences.** Answering costs one short process start. On Windows Nusic is a GUI-subsystem program, so `--status` prints only when its output is captured (a pipe or a script), not in an interactive console; this is unverified on Windows. Title and artist are on disk while Nusic runs, in userData, like the session files.
+- The running Nusic writes `userData/status.json` (atomically): track ID, playing, title, artist, position, length, and when the position was read. It is written when any of these change or the position jumps by 2 s or more (a seek), not on every engine report. It is removed at launch and at quit, so a status from the last run is never read. No file paths.
+- `--status` takes the single-instance lock. If it can't, Nusic runs: it reads the file, moves a playing position on by the time since, and prints one line, `{"running":true,"state":"playing"|"paused"|"stopped",…}`. If it can, nothing runs: it releases the lock at once, so a real launch meanwhile still starts, prints `{"running":false,"state":"stopped"}` and exits without starting. The running Nusic ignores a forwarded `--status` and does not raise its window. A `nusic://` URL in the same argv wins over `--status`.
+**Consequences.** Answering costs one short process start: about 220 ms on the dev machine (Linux, unpackaged e2e build, five runs). On Windows Nusic is a GUI-subsystem program, so `--status` prints only when its output is captured (a pipe or a script), not in an interactive console; this is unverified on Windows. Title and artist are on disk while Nusic runs (after a crash, until the next launch), in userData, like the session files.
 
 ## ADR-333 — `--import <file>` names its file through `import.chooseFile`, from the cli origin only
 
@@ -2264,8 +2265,9 @@ A `REACHED_BY` entry is either a per-item palette entry (`palette: …`), or the
 **Decision.**
 - The UI preload adds `window.nusic.dropFiles(files)`. It turns the dropped File objects into paths with `webUtils.getPathForFile` and sends them on a new `drop.files` channel (zod: 1–100 paths of at most 4,096 characters), so the page never holds a path. Files the page made itself have no path and send nothing.
 - Main sorts the paths: folders, the folders of songs (any audio extension the scanner knows), and the first playlist file (the open dialog's extensions). Anything else, and a second playlist file, is left out and counted. Nested folders are added once, outermost.
+- The channel is exposed to the page like any other, so a compromised page can send paths of its own. Before it looks at any path, main skips UNC paths (on Windows even a `stat` would connect to the named host) and paths with control or bidi characters (they could disguise what the dialog shows).
 - Then it asks in a native dialog listing each folder and the file (home shown as `~`), Cancel by default. Only after Add are the folders added as watched library folders and the file read into a draft. A folder that overlaps a library folder is refused with the usual notice.
-**Consequences.** A compromised renderer can at most make main ask about a path; the user sees the path. Copying loose files into the managed folder (rather than watching their folder) belongs with 5.4's watch folders, which "offer new audio files for import".
+**Consequences.** A compromised renderer can at most make main `stat` a local path and ask about it; the user sees the path. Copying loose files into the managed folder (rather than watching their folder) belongs with 5.4's watch folders, which "offer new audio files for import".
 
 ## ADR-335 — The Windows installer registers `nusic://`; the app no longer does
 
@@ -2283,7 +2285,7 @@ A `REACHED_BY` entry is either a per-item palette entry (`palette: …`), or the
 
 **Context.** §5.3 offers an optional fast path: a socket at `$XDG_RUNTIME_DIR/nusic/control.sock` (0600) or a named pipe, speaking JSON lines, limited to the `cli` origin's commands.
 **Decision.** Not built. Single-instance forwarding carries every CLI command, and `--status` answers from the status file (ADR-332), so nothing needs it. It would be a new local listener open to every program of the user.
-**Consequences.** Each CLI call starts a short-lived process, fast enough for key binds and a status bar polling every second or two. Add the socket if a user needs lower latency, under the `cli` allowlist.
+**Consequences.** Each CLI call starts a short-lived process (about 220 ms, ADR-332), fast enough for key binds and a status bar polling every second or two. Add the socket if a user needs lower latency, under the `cli` allowlist.
 
 ## ADR-338 — `library.play` plays what the library search finds
 
