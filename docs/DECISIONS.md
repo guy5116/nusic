@@ -1292,7 +1292,7 @@ A look-up that meets a bot check or HTTP 429 pauses the site's bucket and sends 
 
 **Context.** §2.6: "results are cached like matcher queries". The matcher's cache (`match_cache`, data-model.md) is owned by 3.2, and a migration now would collide with 4.2's `0008`.
 **Decision.** Results are cached in main's memory, keyed by the normalized query (NFC, case and spacing folded), newest 100 kept, for the session. A cache hit costs no request; "in library" is computed again on every answer. Thumbnails follow ADR-138.
-**Consequences.** A restart searches again. When 3.2 adds `match_cache`, Find music should use it with the matcher's lifetime; flagged for STATUS.md.
+**Consequences.** A restart searches again. When 3.2 adds `match_cache`, Find music should use it with the matcher's lifetime; flagged for STATUS.md. Superseded by ADR-161.
 
 ## ADR-143 — Preview clips: 15 seconds, offered IDs only, a deck that ducks the mix
 
@@ -1389,6 +1389,75 @@ Variant markers (Live, Acoustic, Part 2…) stay in the title, so a live version
 **Context.** The export arrives as a zip. No zip library is approved, and its field names are documented but couldn't be checked against a real export here.
 **Decision.** The user unzips it and picks `Playlist1.json` (every playlist: `playlists[].name`, `items[].track.{trackName, artistName, albumName}`, `localTrack.uri`) or `YourLibrary.json` (saved songs, `tracks[].{track, artist, album}`, made into a "Liked Songs" playlist). Podcast episodes and audiobooks are counted as left out. The schemas are lenient (unknown fields pass), and a file that matches neither is refused as malformed.
 **Consequences.** `[manual]`: import the maintainer's own export once and confirm the field names.
+
+## ADR-160 — Import matching: the library pass, then a search loop, chosen per import
+
+**Context.** matching.md §1 runs library check, search and scoring per item. 3.1's sessions already match against the library in batches (ADR-151, ADR-152), and searches are slow: a few a minute under the rate budget.
+**Decision.**
+- Two passes. The library pass stays as 3.1 built it (ADR-152's `matchLocal`, now sharing the matcher's title normalization), so every ghost row shows at once. Songs it doesn't own wait as item status `search`; the session is `searching` until none is left. A second loop then searches one item at a time, oldest session first, and saves each verdict with up to five scored candidates (`match_candidates`, with the explain JSON) in one transaction. An `auto` pick whose video is in the library already makes the item `owned`.
+- Whether to search is the user's choice per import: a checkbox on the draft, defaulting to the `import.search` setting (on). `import.start` without `search` searches nothing, so no path reaches YouTube without that choice. An entry without an artist isn't searched (`not_found`).
+- A missing yt-dlp or offline mode stops the loop with one notice; it starts again when yt-dlp is installed, offline mode is turned off, or the next import or launch. A bot check or 429 pauses the site (2.3's backoff) and the loop retries after a minute. A quit mid-item loses at most that item's unfinished search.
+**Consequences.** New statuses in data-model.md (`search`, `searching`) and the `import_sessions.search` column (migration 0010). The list shows owned, downloaded, found, to-review and not-found counts. The review UI is 3.3's; review items are classified and stored.
+
+## ADR-161 — `match_cache` is shared by the matcher and Find music (supersedes ADR-142)
+
+**Context.** ADR-142 kept Find music's results in memory until 3.2's cache existed; matching.md §1 caches searches for 30 days.
+**Decision.** One search path in the downloads service: each query is looked up in `match_cache` by normalized query (fetched in the last 30 days); the rest go to yt-dlp in one run, one budget token and one Network Activity row per target, and each page that came back is cached as the parsed candidates (zod-checked on read). Pages are told apart by their `id`, the query (`pagesByQuery`). Rows older than 30 days are deleted at launch. Offline mode refuses only when something must be fetched.
+**Consequences.** A repeated Find music query or a re-imported playlist costs no request, across restarts. Thumbnails are still fetched per answer (ADR-138). A cached page can be up to 30 days stale.
+
+## ADR-162 — Scoring where matching.md leaves room
+
+**Context.** matching.md §2–§5 leave some readings open.
+**Decision.**
+- Every dash part after the first is a suffix segment, not only the last; "radio edit" counts as the marker `edit`; a trailing ` ft. X` outside brackets moves X into the artists.
+- A video title's `Artist - ` prefix is stripped only when it names a source artist; an art track's title is never stripped. Anything else after a dash is a segment as usual.
+- Artist similarity is the better of token-set Jaro–Winkler and Jaro–Winkler with spaces removed, so `LittleMixVEVO` (cleaned to `LittleMix`) matches "Little Mix". The art track's last credit is compared by whole-word prefix.
+- Source type 0.7 needs a verified channel whose cleaned name scores ≥ 0.9 against a source artist.
+- The soft penalty is 0.25 once, however many markers differ. A hard reject scores 0 and records why.
+- Different scripts: each title's scripts are detected by Unicode script; when both have letters and share no script, the title is left out and only a length within 5 s corroborates `auto` (an ISRC-led hit or album does not).
+- Candidates are ranked by the class they would get, then score, so a corroborated 0.96 beats an uncorroborated 1.0. Q2 and Q3 run only while nothing reaches review; Q0 and Q1 always run until something reaches auto.
+- Each component stores what it compared (title, artist name, length difference, source kind, album) for 3.3's review screen.
+**Consequences.** Recorded here for the golden set to confirm or tune; each has a unit test.
+
+## ADR-163 — Channel trust: 0.05 per net rejection after the first, at most 0.15
+
+**Context.** matching.md §4 subtracts "up to 0.15 for channels the user has repeatedly rejected" without a formula; the counts come from 3.3's review screen.
+**Decision.** `distrust = min(0.15, 0.05 × max(0, rejected − accepted − 1))`, by channel ID, read once per search loop. 3.2 creates `channel_trust` and reads it; 3.3 writes it.
+**Consequences.** One rejection costs nothing; four net rejections cost the full 0.15. Trust never raises a score.
+
+## ADR-164 — Matched songs download only when the user asks, and fill their ghost rows
+
+**Context.** 3.2 must let `auto` items be queued through 2.3's queue. Downloading on its own would start network transfers and file writes the user didn't ask for ("own your files"), and the legal notice (ADR-104) must come first.
+**Decision.** `import.download` (a button on the session, and a palette entry per session with matches) queues the session's `auto` picks in playlist order, each its own song (no playlist group), through the normal start path: screening, notice, tools, managed folder, the queue's own de-duplication. When a YouTube job finishes, or the duplicate guard finds the video in the library, the downloads service reports `(videoId, trackId)`; every `auto` item whose chosen candidate is that video becomes `done`, its ghost row becomes the track, and the first one's ID and score go on `track_sources`. `match_candidates.url` is indexed for this.
+**Consequences.** Nothing downloads without a press. A pick downloaded from Find music or a link also fills the item. Items still `auto` after a cancel can be queued again.
+
+## ADR-165 — Synthetic candidates for the 200-track criterion
+
+**Context.** The `[auto]` criterion imports `playlists.ts`'s 200-track CSV against recorded candidates, but its songs are made up: nothing on YouTube could be recorded for them.
+**Decision.** `tests/fixtures/candidates.ts` generates the pages, in the shape yt-dlp 2026.12.12 prints with only the fields `parseSearch` reads, keyed by the exact queries the matcher asks. Each song gets a planned outcome in a fixed cycle (owned; found by ISRC, by Q1 next to a live upload and a cover, or by Q2; review for a length 8 s off or a fan upload; not found with only karaoke and nightcore versions, or nothing). The fake yt-dlp answers any search from `$HOME/searches.json` when it exists. Real recorded candidates live only in the golden set.
+**Consequences.** The test proves the plumbing and the rules on known shapes, not accuracy on real data; that is the golden set's job.
+
+## ADR-166 — The golden set's format and scripts
+
+**Context.** testing.md §6 describes the workflow but not the file or the metrics' edge cases.
+**Decision.**
+- `tests/fixtures/golden/<playlist>.json`: the yt-dlp version, and per item the import item, every query's page (all four queries and Q1 without its hint), a `label` (video ID, `"none"`, or null) and `labeledBy`. A candidate keeps the matcher's fields only: ID, title, channel and its ID, length, art-track flag, credits, verified flag, and the first 80 characters of the last credit; no other description text.
+- `golden:record -- <playlist> --ytdlp <path>` reads any format the import view does, paces itself with the app's rate budget (240/h by default), saves after each item, resumes, and stops at a bot check or 429. Drafts are the matcher's own pick, or `"none"`.
+- `golden:eval` replays offline. Precision is right auto picks over all auto picks, where an auto pick for a `"none"` item is wrong. Coverage is items whose labeled video is among the kept candidates of an auto or review verdict, over items with a video. Only human labels count. It also reports Q1 without the hint, and exits 1 below the bar.
+- The `[auto]` test (`scripts/lib/golden.test.ts`) is skipped until 150 items are human-labeled.
+**Consequences.** Recording a 150-item set takes about an hour at the default rate. The maintainer labels by editing the JSON; a labeling screen is not built.
+
+## ADR-167 — Match thresholds are settings
+
+**Context.** matching.md §5: "Thresholds are settings and are tuned on the golden set."
+**Decision.** `matching.autoThreshold` (0.86, 0.5–1) and `matching.reviewThreshold` (0.62, 0.3–1), read for each item searched. Review is clamped to at most auto.
+**Consequences.** Tuning changes later searches only; stored verdicts stay.
+
+## ADR-168 — MusicBrainz aliases for different scripts are deferred
+
+**Context.** matching.md §6: "Where an ISRC or MusicBrainz ID is known, use MusicBrainz aliases as extra title variants."
+**Decision.** Not built in 3.2. It costs a MusicBrainz request per such item on top of the YouTube searches, and §6 already requires the length to corroborate, so aliases could only move items from review to auto. The safer reading keeps them in review.
+**Consequences.** Romanized imports against native-script uploads land in review unless their lengths agree. For the maintainer: confirm, or schedule it once the golden set shows how many items it would move.
 
 ## ADR-220 — Main decides each join; the engine makes it and reports `advanced`
 

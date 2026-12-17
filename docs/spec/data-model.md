@@ -123,18 +123,20 @@ download_jobs(id TEXT PK, parent_id, url, source_kind, status, stage, progress,
               position REAL, title, artist, log_tail)              -- ADR-110
 
 import_sessions(id TEXT PK, source_kind, source_ref, name,
-                status 'matching'|'done'|'canceled', created_at,
-                playlist_id → playlists ON DELETE SET NULL)        -- ADR-151
+                status 'matching'|'searching'|'done'|'canceled', created_at,
+                playlist_id → playlists ON DELETE SET NULL,
+                search BOOL)                                       -- ADR-151, ADR-160
 
 import_items(id, session_id → import_sessions ON DELETE CASCADE, position, raw_json,
              norm_title, norm_artists, album, duration_ms, isrc,
-             status 'pending'|'owned'|'auto'|'review'|'not_found'|'skipped'|'done',
-             chosen_candidate_id, track_id)
+             status 'pending'|'search'|'owned'|'auto'|'review'|'not_found'|'skipped'|'done',
+             chosen_candidate_id, track_id)                     -- 'search': waits for YouTube
 
 match_candidates(id, import_item_id → import_items ON DELETE CASCADE, url, title, channel,
                  album, duration_ms, result_type, score, explain_json)
+  -- indexed by item and by url (a finished download finds its items, ADR-164)
 
-match_cache(query_norm PK, results_json, fetched_at)           -- 30-day TTL
+match_cache(query_norm PK, results_json, fetched_at)           -- 30-day TTL; Find music too (ADR-161)
 channel_trust(channel_id PK, name, accepted, rejected, updated_at)
 
 excluded_sources(kind, source_id, reason, at, PRIMARY KEY(kind, source_id))
