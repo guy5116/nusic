@@ -28,6 +28,7 @@ const ctx = (on: Partial<KeyContext> = {}): KeyContext => ({
   vim: false,
   modalOpen: false,
   review: false,
+  themeEditor: false,
   ...on,
 });
 const press = (
@@ -245,6 +246,12 @@ describe('matching', () => {
     expect(matchKeys(keymap, ['ctrl+f'], ctx({ textInput: true }))).toMatchObject({
       command: 'nav.search',
     });
+    // Ctrl+Z undoes theme edits in the theme editor, library edits elsewhere, text in a field.
+    expect(matchKeys(keymap, ['ctrl+z'], ctx())).toMatchObject({ command: 'edit.undo' });
+    expect(matchKeys(keymap, ['ctrl+z'], ctx({ themeEditor: true }))).toMatchObject({
+      command: 'theme.undo',
+    });
+    expect(matchKeys(keymap, ['ctrl+z'], ctx({ themeEditor: true, textInput: true }))).toBe('none');
     expect(matchKeys(keymap, ['left'], ctx())).toMatchObject({ args: { by: -5 } });
     expect(matchKeys(keymap, ['left'], ctx({ listFocus: true }))).toBe('none');
   });

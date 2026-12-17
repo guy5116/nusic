@@ -12,6 +12,7 @@ export const CONTEXT_KEYS = [
   'vim',
   'modalOpen',
   'review',
+  'themeEditor',
 ] as const;
 export type ContextKey = (typeof CONTEXT_KEYS)[number];
 export type KeyContext = Readonly<Record<ContextKey, boolean>>;
@@ -296,7 +297,10 @@ export const DEFAULT_KEYMAP: readonly Binding[] = [
   { key: 's', command: 'player.shuffle', when: `${typing} && !review` },
   { key: 'r', command: 'player.repeat', when: typing },
   { key: 'ctrl+,', command: 'nav.go', args: { view: 'settings' }, when: 'always' },
-  { key: 'ctrl+z', command: 'edit.undo', when: notTyping },
+  { key: 'ctrl+z', command: 'edit.undo', when: '!textInput && !themeEditor' },
+  // In the theme editor the undo keys are its own (ADR-392); text fields keep theirs.
+  { key: 'ctrl+z', command: 'theme.undo', when: 'themeEditor && !textInput' },
+  { key: 'ctrl+shift+z', command: 'theme.redo', when: 'themeEditor && !textInput' },
   { key: 'delete', command: 'list.remove', when: onSelection },
   { key: 'alt+up', command: 'list.moveUp', when: inList },
   { key: 'alt+down', command: 'list.moveDown', when: inList },

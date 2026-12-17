@@ -2243,11 +2243,12 @@ A `REACHED_BY` entry is either a per-item palette entry (`palette: …`), or the
 
 **Context.** phase-6 §6.2 has the editor save themes and import and export `.nusictheme` packs. 6.1 left a hook for user themes in the map `schemesOf` and `resolveTokens` take (ADR-386).
 **Decision.**
-- **Storage:** `userData/themes/<id>/theme.json`, plus the files a pack brought. The ID is the name made ASCII and lower-case with `-` between words (`Café Noir` → `cafe-noir`). A built-in theme's ID, one in use, or a Windows device name gets `-2`, `-3`, …. The ID never changes; renaming changes only `name`.
+- **Storage:** `userData/themes/<id>/theme.json`, plus the files a pack brought. The ID is the name made ASCII and lower-case with `-` between words (`Café Noir` → `cafe-noir`). A built-in theme's ID, one in use, a folder already in `themes/` (one that failed to load, say) or a Windows device name gets `-2`, `-3`, …. The ID never changes; renaming changes only `name`.
 - **Loading:** main reads every folder at startup and checks each `theme.json` with `ThemeFileSchema`; a folder that fails is skipped and logged. Leftovers of an import cut short (`.import-*`) are removed.
 - **Windows:** `themes.list` (UI and mini player) and the `themes.changed` event carry every user theme. The renderer checks them again with zod and puts them after the built-in ones. React's first render waits for them, as for the settings (ADR-385), so a saved user theme paints first.
 - **Saving:** a theme opened from a built-in one is saved as a new theme that `extends` it; a user theme is saved over in place. There is no "save as copy": exporting and importing a theme makes one, assets included. A saved theme may name only asset files its folder already has, so a command can't point a theme at a file it doesn't hold.
-- **Deleting** asks in a native dialog (security.md §7). The folder is removed, and the default theme shows if it was the one showing.
+- **Deleting** asks in a native dialog (security.md §7) and moves the folder to the OS trash (`shell.trashItem`; product principles). The default theme shows if it was the one showing.
+- **Failures** (a folder that can't be written, a full disk) return `THEME_WRITE`. Import, export and delete say why in a notice, since the palette and menus don't show a command's result.
 **Consequences.** Themes made in the editor extend built-in ones, so an exported theme looks the same everywhere. A pack that extends a user theme's ID resolves against whatever theme has that ID on the importing machine, or shows Nightshift.
 
 ## ADR-391 — `.nusictheme` packs: checked in main, flat, nothing executable
@@ -2258,9 +2259,11 @@ A `REACHED_BY` entry is either a per-item palette entry (`palette: …`), or the
 - **A pack is flat.** Every entry must be `theme.json`, `custom.css`, or an image named the way `ThemeFileSchema` names assets (`[a-z0-9][a-z0-9_-]*.(png|jpg|webp|svg)`). A folder, or any other name or type (`.js`, `.html`, a second JSON file, `.PNG`), refuses the pack.
 - **Checks after extracting into a staging folder:**
   - `theme.json` parses with `ThemeFileSchema`, and every file it names is there;
-  - every PNG, JPEG and WebP has a readable header, with both sides at most 8192 px;
-  - every SVG is `<svg>` text with no `<script>`, `<foreignObject>`, `<iframe>`, `<embed>`, `<object>`, `on…=` handlers, `javascript:`, DOCTYPE or entities;
-  - `custom.css` has no `@import`, `javascript:`, `expression(`, `-moz-binding` or `behavior:`.
+  - every PNG, JPEG and WebP starts with its type's signature (so a GIF, animated or not, can't pass as `bg.png`) and has a readable header, with both sides at most 8192 px;
+  - every SVG is `<svg>` text with no `script`, `foreignObject`, `iframe`, `embed`, `object`, `handler` or `listener` element under any namespace prefix, no `on…=` handler (prefixed or not), no `…script:` URL, no XHTML namespace, no character reference (`&#`), DOCTYPE or entity;
+  - `custom.css` has no `@import`, `…script:`, `expression(`, `-moz-binding`, `behavior:` or backslash.
+
+  The checks read the text, so anything that could spell a banned word another way is refused with it: character references in SVG (`jav&#x61;script:`) and CSS escapes (`@\69mport`). A pack writes those characters as themselves.
 
   Files the theme doesn't name are dropped.
 - **Image headers are read in main.** `imageSize` moved from the tasks window to `src/shared/`. It reads fixed header fields with bounds checks and decodes no pixels, the same kind of work as the zip reader main already runs on hostile archives. security.md threat 4 is about decoding, which stays in the tasks window. SVG has no pixel size to check; Chromium rasterizes it at the size drawn.
@@ -2272,7 +2275,7 @@ A `REACHED_BY` entry is either a per-item palette entry (`palette: …`), or the
 
 **Context.** CLAUDE.md: every user action is a command. `view.setTheme` checked its ID against the built-in themes in shared code, which can't know the user's.
 **Decision.**
-- `theme.edit`, `theme.undo` and `theme.redo` run in the UI. They have no default keys: Ctrl+Z is `edit.undo` (keybindings.md), and the editor has buttons.
+- `theme.edit`, `theme.undo` and `theme.redo` run in the UI. A new `when` context, `themeEditor` (focus is in the editor), gives Ctrl+Z and Ctrl+Shift+Z to `theme.undo` and `theme.redo` there, and keeps `edit.undo` from reverting a library edit (a tag edit rewrites files) while the user means a theme edit. In the editor's text fields `textInput` holds, so neither fires and the field's own undo works. The editor also has buttons.
 - `theme.save` (`{ id: ThemeId | null, file: ThemeFile }`) runs in main. The dispatcher checks the file with `ThemeFileSchema` again; main saves it and shows it. The palette doesn't offer it (`REACHED_BY`: `theme.edit`).
 - `theme.import`, `theme.export` and `theme.delete` run in main through native open, save and confirm dialogs. Export and delete act on the theme showing unless given an ID. Import shows the new theme, with a notice.
 - `view.setTheme` takes any ID `ThemeIdSchema` allows; main refuses one that names no theme.
@@ -2290,7 +2293,7 @@ A `REACHED_BY` entry is either a per-item palette entry (`palette: …`), or the
 - **Contrast:** `checkContrast` (ADR-384) runs after every change over tokens.css's values merged with the draft's. The failing pairs are listed with their ratios, and their tokens' rows are marked.
 - **Undo:** up to 200 steps; edits of one field within a second are one step (a slider's drag, typing). Revert returns to the theme as opened, as one more undoable step.
 - **When the theme showing changes** (another one picked, a new theme saved, this one deleted), the editor starts over on it, and unsaved changes are dropped with a notice. Saving marks the draft saved before main answers: main's `settings.changed` and the command's reply don't arrive in a fixed order (seen in E2E), and the change must not find unsaved edits to drop.
-**Consequences.** Layout tokens stay out of the editor (ADR-382). Assets and `custom.css` can't be added in the editor; they come with packs.
+**Consequences.** Layout tokens stay out of the editor (ADR-382). Assets and `custom.css` can't be added in the editor; they come with packs. The mini player shows the saved theme while the editor is open; the draft lives in the main window, and sending it to the mini player would take a new IPC event for a window that is rarely open beside the editor. It shows the draft once saved.
 
 ## ADR-394 — The token inspector reads the page's own stylesheets
 

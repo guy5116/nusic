@@ -15,6 +15,7 @@ A binding fires only when its `when` expression is true. Expressions combine con
 | `vim` | Vim mode is enabled |
 | `modalOpen` | A dialog or sheet is open |
 | `review` | The review queue is open (ADR-170) |
+| `themeEditor` | Focus is in the theme editor (ADR-392) |
 
 Defaults: single-letter and Space bindings require `!textInput && !modalOpen`. Arrow and Ctrl+arrow bindings require `!textInput`. The palette (Ctrl+K) works everywhere.
 
@@ -40,7 +41,8 @@ Defaults: single-letter and Space bindings require `!textInput && !modalOpen`. A
 | Cycle repeat | R | `!textInput && !modalOpen` |
 | Stage view | F11 | always |
 | Settings | Ctrl+, | always |
-| Undo | Ctrl+Z | `!textInput` |
+| Undo | Ctrl+Z | `!textInput && !themeEditor` |
+| Undo / redo a theme edit | Ctrl+Z / Ctrl+Shift+Z | `themeEditor && !textInput` |
 | Remove from queue | Delete | `listFocus && hasSelection` |
 | Remove from playlist / delete playlist | Delete | a playlist's track list / the sidebar playlists (ADR-075, ADR-079) |
 | Move up / down in a playlist, Up Next or the sidebar playlists | Alt+↑ / Alt+↓ | `listFocus` |

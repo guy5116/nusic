@@ -175,14 +175,14 @@ A `.nusictheme` file is a zip of `theme.json`, an optional `custom.css` and the 
 - has a path that is absolute or uses `..`, a link or a special file;
 - holds a folder or any file but `theme.json`, `custom.css` and `png`, `jpg`, `webp` or `svg` images named like `bg.png` (lower case);
 - has a `theme.json` that `ThemeFileSchema` refuses, or that names a file the pack lacks;
-- has script: `<script>`, event handlers, `javascript:`, `<foreignObject>` or entities in an SVG, `@import` or `javascript:` in the CSS;
-- has an image that is unreadable or over 8192 pixels a side.
+- has script: script elements, event handlers, `javascript:`, `<foreignObject>`, XHTML, character references (`&#…;`) or entities in an SVG; `@import`, `javascript:` or backslash escapes in the CSS (write characters as themselves);
+- has an image that is unreadable, isn't the type its name says, or is over 8192 pixels a side.
 
-User themes are saved in `themes/<id>/` in the app's data folder, one folder each.
+User themes are saved in `themes/<id>/` in the app's data folder, one folder each. Deleting one moves its folder to the trash.
 
 ### The theme editor
 
-**Theme editor…** in the app menu (or `theme.edit`) opens it beside the app, on the theme showing; the whole app shows the draft while it is open. A built-in theme is saved as a new theme that extends it; a user theme is saved over. Every value goes through `ThemeFileSchema` before the page sees it; one it refuses stays in its field, marked, and changes nothing. Colors have lightness, chroma, hue and opacity sliders, and **Generate**, **Harmonize** and **Randomize** run the palette generator. The contrast check runs after every change. **Inspect** names the tokens that style the next element clicked (or the focused one, with Enter). Undo and redo are `theme.undo` and `theme.redo`.
+**Theme editor…** in the app menu (or `theme.edit`) opens it beside the app, on the theme showing; the whole app shows the draft while it is open. A built-in theme is saved as a new theme that extends it; a user theme is saved over. Every value goes through `ThemeFileSchema` before the page sees it; one it refuses stays in its field, marked, and changes nothing. Colors have lightness, chroma, hue and opacity sliders, and **Generate**, **Harmonize** and **Randomize** run the palette generator. The contrast check runs after every change. **Inspect** names the tokens that style the next element clicked (or the focused one, with Enter). Undo and redo are `theme.undo` and `theme.redo`: Ctrl+Z and Ctrl+Shift+Z while focus is in the editor (outside its text fields), or the buttons at its top.
 
 Built-in themes: **Nightshift** (the default; it sets no tokens, so it is exactly `tokens.css`), **Paper** (light), **Terminal**, **Vapor**, **Oxide** (high contrast, AAA) and **Follow System** (Paper when the system is light, Nightshift when dark). Pick one, built-in or your own, from the app menu (**Theme**), the palette, the `view.setTheme` command or the `appearance.theme` setting; the window restyles without reloading.
 
