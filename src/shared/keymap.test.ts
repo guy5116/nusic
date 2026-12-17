@@ -128,7 +128,7 @@ describe('when expressions', () => {
     expect(whenRequires('vim && listFocus && !textInput', 'listFocus')).toBe(true);
     expect(whenRequires('listFocus && hasSelection', 'listFocus')).toBe(true);
     expect(whenRequires('!textInput && !modalOpen', 'listFocus')).toBe(false);
-    expect(CONTEXT_KEYS).toHaveLength(7);
+    expect(CONTEXT_KEYS).toHaveLength(8); // the six of keybindings.md, review (3.3) and themeEditor (6.2)
   });
 });
 
