@@ -120,6 +120,8 @@ export interface EditorDeps {
   notify: (n: EventPayload<'app.notice'>) => void;
   /** Rescans a root; files marked changed are read again. */
   rescan: (rootId: number) => Promise<unknown>;
+  /** A stored cover's original bytes, for an edit that embeds it (ADR-294). */
+  cover: (hash: string) => Promise<Pick<Picture, 'data' | 'mime'> | null>;
   /** Auto-tag: MusicBrainz's tags for a track (phase-2 §2.4's rule), or null. */
   enrich: (
     info: Enriched['info'],
@@ -334,9 +336,10 @@ export function createTagEditor(deps: EditorDeps): TagEditor {
 
   async function apply(edits: readonly TagEdit[]): Promise<Result<object>> {
     const have = rows(edits.map((e) => e.trackId));
+    const tagsOf = (e: TagEdit): boolean => Object.keys(e.set).length > 0 || e.cover !== undefined;
     const todo = edits.flatMap((e) => {
       const r = have.get(e.trackId);
-      const tags = Object.keys(e.set).length > 0;
+      const tags = tagsOf(e);
       if (!r || (tags && !taggable(r.rel)) || (e.rename && !validRename(r.rel, e.rename)))
         return [];
       return tags || e.rename ? [{ e, r }] : [];
@@ -361,7 +364,7 @@ export function createTagEditor(deps: EditorDeps): TagEditor {
     await mkdir(deps.undoDir, { recursive: true });
     const fh = await open(join(deps.undoDir, snapshot), 'wx', 0o600);
     deps.undoLog.push({
-      kind: kindOf(todo.map(({ e }) => ({ before: Object.keys(e.set).length > 0 }))),
+      kind: kindOf(todo.map(({ e }) => ({ before: tagsOf(e) }))),
       payload: { snapshot, trackIds: todo.map(({ r }) => r.id) },
     });
     const entry = deps.undoLog.newest();
@@ -376,8 +379,14 @@ export function createTagEditor(deps: EditorDeps): TagEditor {
           continue;
         }
         let before: TagSnapshot | null = null;
-        if (Object.keys(e.set).length > 0) {
-          const w = await write(root.path, r.rel, { props: toProps(e.set), pictures: null });
+        if (tagsOf(e)) {
+          const cover = e.cover === undefined ? null : await deps.cover(e.cover);
+          if (e.cover !== undefined && !cover) {
+            failed++;
+            continue;
+          }
+          const pictures = cover && [{ ...cover, type: 'FrontCover', description: '' }];
+          const w = await write(root.path, r.rel, { props: toProps(e.set), pictures });
           if (!w.ok) {
             log.warn('a tag write failed', w.error.code);
             failed++;

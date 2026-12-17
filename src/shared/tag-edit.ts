@@ -2,6 +2,7 @@
 // the fields it edits, the edit it sends, the case fixer, tags from a file name and a file name
 // from tags. Every value is text the UI renders as text (security.md threat 1).
 import { z } from 'zod';
+import { CoverHashSchema } from './covers';
 import { previewPath, templateFor, type TrackInfo } from './naming';
 import { tagText } from './sanitize';
 import { MAX_TAG_LENGTH, RelPathSchema } from './scanner-protocol';
@@ -55,11 +56,16 @@ export type EditTrack = z.output<typeof EditTrackSchema>;
 export const TagChangesSchema = TagValuesSchema.partial().strict();
 export type TagChanges = z.output<typeof TagChangesSchema>;
 
-/** One track's edit as the preview showed it: new values and, if renamed, its new path. */
+/**
+ * One track's edit as the preview showed it: new values and, if renamed, its new path. `cover`
+ * (a stored cover's hash) replaces every embedded picture with that front cover: the Doctor's
+ * art fix (ADR-294); the editor itself sends none.
+ */
 export const TagEditSchema = z.object({
   trackId: z.number().int().positive(),
   set: TagChangesSchema,
   rename: RelPathSchema.nullable(),
+  cover: CoverHashSchema.optional(),
 });
 export type TagEdit = z.output<typeof TagEditSchema>;
 

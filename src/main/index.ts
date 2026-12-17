@@ -1,5 +1,6 @@
 // Lifecycle, single-instance lock, argv → commands (architecture.md §1, §5).
 import { readFileSync, rmSync, statSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
 import { availableParallelism } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -732,6 +733,13 @@ async function start(): Promise<void> {
     confirm,
     notify,
     rescan: (rootId) => lib.scanner.enqueue(rootId),
+    // A stored cover's original bytes, for the Doctor's art fix (ADR-294); the hash is schema-checked.
+    cover: async (hash) => {
+      const mime: unknown = sqlite.prepare('SELECT mime FROM covers WHERE hash = ?').pluck().get(hash);
+      if (typeof mime !== 'string') return null;
+      const data = await readFile(join(userData, 'covers', hash)).catch(() => null);
+      return data && { data, mime };
+    },
     enrich: (info, durationS, group) => musicbrainz.enrich(info, durationS, group),
     acoustid: createAcoustid({ tools, http, userData }),
   });

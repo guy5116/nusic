@@ -35,6 +35,10 @@ import { createTaglibTagWriter } from './taglib-tag-writer';
 
 const audio = join(import.meta.dirname, '../../../tests/fixtures/generated/audio');
 const md5 = (p: string): string => createHash('md5').update(readFileSync(p)).digest('hex');
+const COVER = (() => {
+  const data = readFileSync(join(audio, 'cover.jpg'));
+  return { data, hash: createHash('sha256').update(data).digest('hex') };
+})();
 
 /** The scanner utility, run in this process. */
 const scannerChild = (): ScannerChild => {
@@ -121,6 +125,8 @@ async function setup(o: { answer?: boolean; autoTag?: boolean } = {}) {
     },
     notify: (n) => notices.push(n),
     rescan: (id) => scanner.enqueue(id),
+    cover: (hash) =>
+      Promise.resolve(hash === COVER.hash ? { data: COVER.data, mime: 'image/jpeg' } : null),
     enrich,
     acoustid: { status: () => Promise.resolve('no-key'), identify: () => Promise.resolve(null) },
   });
@@ -183,6 +189,24 @@ describe('the tag editor', () => {
     expect(env.editor.load(ids, false).map((t) => t.values)).toEqual(before.map((t) => t.values));
     expect(env.notices.at(-1)?.messageKey).toBe('notice.undo.tags');
     expect(readdirSync(env.undoDir)).toEqual([]); // its snapshot went with its entry
+  });
+
+  it("embeds a stored cover for the Doctor's art fix and takes it out again on undo", async () => {
+    const env = await setup();
+    const id = env.id('In/one.flac');
+    const cover = (): unknown =>
+      env.sqlite.prepare('SELECT cover_hash FROM tracks WHERE id = ?').pluck().get(id);
+    const before = cover();
+    expect(before).not.toBe(COVER.hash);
+    const edit = { trackId: id, set: {}, rename: null, cover: COVER.hash };
+    expect(await dispatch('tags.apply', { edits: [edit] }, 'menu')).toEqual(ok({}));
+    expect(cover()).toBe(COVER.hash);
+    const saved = env.notices.find((n) => n.messageKey === 'notice.tags.saved');
+    await dispatch('edit.undo', { entry: saved?.undo }, 'menu');
+    expect(cover()).toBe(before);
+    // A cover that isn't stored writes nothing.
+    await dispatch('tags.apply', { edits: [{ ...edit, cover: '0'.repeat(64) }] }, 'menu');
+    expect(cover()).toBe(before);
   });
 
   it('asks before changing a watched folder, naming the files, and writes nothing on No', async () => {
