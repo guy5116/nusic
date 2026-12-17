@@ -46,6 +46,7 @@ import type { Result } from '../result';
 import { IssueReasonSchema } from '../scanner-protocol';
 import { ScrobbleStatusSchema, SignInSchema } from '../scrobble';
 import { SmartRulesSchema } from '../smart';
+import { ListenBrainzPlaylistsSchema } from '../sources';
 import { SpotifyPlaylistsSchema, SpotifySignInSchema, SpotifyStatusSchema } from '../spotify';
 import { StatsPeriodSchema, StatsSchema } from '../stats';
 import {
@@ -405,6 +406,12 @@ export const requests = {
   'spotify.signIn': { input: SpotifySignInSchema, output: empty, windows: ['ui'] },
   /** The connected account's playlists, for the picker. */
   'spotify.playlists': { input: empty, output: SpotifyPlaylistsSchema, windows: ['ui'] },
+  /** The ListenBrainz account connected for scrobbling: its playlists, for import (3.5). */
+  'listenbrainz.playlists': {
+    input: empty,
+    output: ListenBrainzPlaylistsSchema,
+    windows: ['ui'],
+  },
   /** Auto-tag's proposals, never written: the editor shows them in its diff (phase-4 §4.6). */
   'tags.lookup': {
     input: z.object({

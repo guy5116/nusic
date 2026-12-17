@@ -47,7 +47,7 @@ const CredsSchema = {
     user: z.string(),
   }),
 };
-type Creds = { [S in ScrobbleService]: z.output<(typeof CredsSchema)[S]> };
+export type Creds = { [S in ScrobbleService]: z.output<(typeof CredsSchema)[S]> };
 const secretName = (s: ScrobbleService): string => `scrobble.${s}`;
 const BATCH: Record<ScrobbleService, number> = {
   listenbrainz: listenbrainz.LISTENBRAINZ_BATCH,
@@ -94,6 +94,8 @@ export interface Scrobbler {
   stop(): void;
   /** Resolves when no send is running (tests). */
   idle(): Promise<void>;
+  /** The stored connection, for the import sources that read with it (3.5, ADR-192). */
+  credentials<S extends ScrobbleService>(s: S): Creds[S] | null;
 }
 
 interface Row {
@@ -483,5 +485,6 @@ export function createScrobbler(deps: ScrobblerDeps): Scrobbler {
     async idle() {
       for (const s of SCROBBLE_SERVICES) await svc[s].sending;
     },
+    credentials: <S extends ScrobbleService>(s: S) => svc[s].creds as Creds[S] | null,
   };
 }

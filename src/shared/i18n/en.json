@@ -24,7 +24,11 @@
       "pasteList": "Import a pasted list",
       "start": "Import the playlist file",
       "discard": "Discard the playlist file",
-      "download": "Download an import’s matched songs"
+      "download": "Download an import’s matched songs",
+      "fromSource": "Import from another source",
+      "deezer": "Read a Deezer playlist",
+      "lastfmLoved": "Import loved tracks from Last.fm",
+      "listenbrainz": "Read ListenBrainz playlists"
     },
     "nav": {
       "go": "Go to view",
@@ -625,7 +629,7 @@
     "pasted": "Pasted list",
     "files": {
       "title": "Import playlists",
-      "body": "Bring in playlists from a CSV, Spotify’s account data, M3U or M3U8, XSPF or JSPF, a list of songs, or your Spotify account. Each becomes a playlist here, in the same order. Songs you have are matched from your library, and nothing in the file is opened or downloaded. Songs you don’t have stay in the playlist, greyed out, and can be looked for on YouTube.",
+      "body": "Bring in playlists from a CSV, Spotify’s account data, Apple Music or iTunes, M3U or M3U8, XSPF or JSPF, a list of songs, or the services below. Each becomes a playlist here, in the same order. Songs you have are matched from your library, and nothing in the file is opened or downloaded. Songs you don’t have stay in the playlist, greyed out, and can be looked for on YouTube.",
       "choose": "Choose a file…",
       "paste": "Or paste a list",
       "pastePlaceholder": "One song per line, as Artist - Title. A CSV or M3U pasted here works too.",
@@ -641,7 +645,11 @@
         "xspf": "XSPF playlist",
         "jspf": "JSPF playlist",
         "text": "List of songs",
-        "spotify-api": "Spotify"
+        "spotify-api": "Spotify",
+        "itunes": "Apple Music library",
+        "deezer": "Deezer",
+        "lastfm": "Last.fm",
+        "listenbrainz": "ListenBrainz"
       },
       "songs_one": "{{count, number}} song",
       "songs_other": "{{count, number}} songs",
@@ -772,7 +780,7 @@
       "credentials": "Links with a user name or password can't be imported.",
       "local": "That link points to this computer or your local network. Allow local network sources in Settings to import it.",
       "unresolved": "Couldn't find that site.",
-      "streaming": "{{app}} never downloads from streaming services such as Spotify, Apple Music, Tidal or Deezer."
+      "streaming": "{{app}} never downloads from streaming services such as Spotify, Apple Music, Tidal or Deezer. To bring in a playlist from one, use Import playlists."
     },
     "tool": {
       "notInstalled": "That tool isn't installed.",
@@ -947,6 +955,22 @@
       "busy": "{{app}} is still reading from Spotify.",
       "unreadable": "Spotify doesn’t let apps read this playlist.",
       "notWaiting": "No Spotify sign-in is waiting."
+    },
+    "sources": {
+      "busy": "{{app}} is still reading a playlist.",
+      "deezerLink": "That isn’t a Deezer playlist link. Copy the playlist’s address from deezer.com, such as https://www.deezer.com/playlist/1234567. Open a short link in your browser first.",
+      "deezerMissing": "Deezer has no public playlist at that link. Private playlists can’t be read.",
+      "deezerSlow": "Deezer asked {{app}} to slow down. Try again in a few seconds.",
+      "deezerUnreachable": "Couldn’t reach Deezer. Check your connection and try again.",
+      "lastfmNotConnected": "Connect Last.fm on the Scrobbling page first.",
+      "lastfmRefused": "Last.fm refused the request. Sign in again on the Scrobbling page.",
+      "lastfmSlow": "Last.fm asked {{app}} to slow down. Try again in a few minutes.",
+      "lastfmUnreachable": "Couldn’t reach Last.fm. Check your connection and try again.",
+      "noLoved": "This Last.fm account hasn’t loved any tracks yet.",
+      "listenbrainzNotConnected": "Connect ListenBrainz on the Scrobbling page first.",
+      "listenbrainzToken": "ListenBrainz no longer accepts your token. Enter it again on the Scrobbling page.",
+      "listenbrainzSlow": "ListenBrainz asked {{app}} to slow down. Try again in a few minutes.",
+      "listenbrainzUnreachable": "Couldn’t reach ListenBrainz. Check your connection and try again."
     }
   },
   "notice": {
@@ -1121,6 +1145,12 @@
       "full_one": "{{names}} wasn’t read: one import holds at most 100,000 songs. Read it on its own after this one.",
       "full_other": "{{names}} weren’t read: one import holds at most 100,000 songs. Read them on their own after this one.",
       "linkCopied": "Spotify sign-in link copied. Paste it into your browser to finish signing in."
+    },
+    "sources": {
+      "gone_one": "{{count, number}} playlist is gone from ListenBrainz or private, so it wasn’t read.",
+      "gone_other": "{{count, number}} playlists are gone from ListenBrainz or private, so they weren’t read.",
+      "full_one": "{{names}} wasn’t read: one import holds at most 100,000 songs. Read it on its own after this one.",
+      "full_other": "{{names}} weren’t read: one import holds at most 100,000 songs. Read them on their own after this one."
     }
   },
   "dialog": {
@@ -1761,7 +1791,10 @@
       "accent": "accent",
       "surfaces": "accent and surfaces",
       "listenbrainz": "ListenBrainz",
-      "lastfm": "Last.fm"
+      "lastfm": "Last.fm",
+      "youtube-music": "YouTube Music",
+      "apple": "Apple Music or iTunes",
+      "deezer": "Deezer"
     }
   },
   "settings": {
@@ -2598,5 +2631,50 @@
     "reading": "Reading from Spotify…",
     "callback": "{{app}} has Spotify’s answer. You can close this tab.",
     "copyLink": "Copy sign-in link"
+  },
+  "sources": {
+    "scrobbleNote": "Connecting there also turns scrobbling on. Switch it off there if you only want to import.",
+    "youtubeMusic": {
+      "title": "YouTube Music",
+      "text": "Paste a YouTube Music playlist or album link into Import. {{app}} downloads its songs with yt-dlp, as it does any link. Choose New playlist under Add to playlist to keep them together.",
+      "paste": "Paste a link…"
+    },
+    "apple": {
+      "title": "Apple Music and iTunes",
+      "text": "In Apple Music or iTunes, choose File › Library › Export Library… for all your playlists, or select one playlist and choose File › Library › Export Playlist…, as XML or as text. Then choose that file here.",
+      "choose": "Choose a file…"
+    },
+    "deezer": {
+      "title": "Deezer",
+      "text": "Paste the link of a public Deezer playlist. {{app}} reads its title and songs, never audio.",
+      "link": "Playlist link",
+      "placeholder": "https://www.deezer.com/playlist/…",
+      "sends": "Sends the playlist’s number to api.deezer.com. No account is needed, and private playlists can’t be read.",
+      "read": "Read playlist"
+    },
+    "lastfm": {
+      "title": "Last.fm loved tracks",
+      "off": "Reads the songs you loved on Last.fm, through the account you connect on the Scrobbling page with your own API key.",
+      "connected": "Read the songs {{user}} loved on Last.fm.",
+      "sends": "Asks ws.audioscrobbler.com for the list, signed with your key. Last.fm keeps no album or length for them, so more of them wait for review.",
+      "connect": "Connect Last.fm…",
+      "read": "Read loved tracks",
+      "playlist": "Loved on Last.fm"
+    },
+    "listenbrainz": {
+      "title": "ListenBrainz playlists",
+      "off": "Reads your ListenBrainz playlists, and those made for you, through the account you connect on the Scrobbling page with your token.",
+      "connected": "Playlists of {{user}}",
+      "sends": "Asks api.listenbrainz.org for your playlists and their songs, with your token.",
+      "connect": "Connect ListenBrainz…",
+      "loading": "Loading your playlists…",
+      "none": "This account has no playlists yet.",
+      "retry": "Try again",
+      "by": "by {{creator}}",
+      "madeFor": "Made for you by {{creator}}",
+      "read_one": "Read {{count, number}} playlist",
+      "read_other": "Read {{count, number}} playlists",
+      "reading": "Reading from ListenBrainz…"
+    }
   }
 }

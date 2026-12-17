@@ -6,7 +6,9 @@
 // the signature against the live service with the maintainer's own key (ADR-301).
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
+import { ITEMS_MAX, MBID, type ImportItem } from '../../shared/playlist-import';
 import { err, ok, type Result } from '../../shared/result';
+import { tagText } from '../../shared/sanitize';
 import type { Scrobble } from '../../shared/scrobble';
 import type { NetClient } from '../net/client';
 import { failed, later, post, type SendOutcome } from './send';
@@ -74,12 +76,14 @@ async function call(
   method: string,
   params: Readonly<Record<string, string>>,
   key: LastfmKey,
+  maxBytes?: number,
 ): Promise<{ ok: true; body: unknown } | { ok: false; outcome: SendOutcome }> {
   const r = await post(http, {
     url: LASTFM_API,
     purpose: 'lastfm',
     headers: { 'content-type': 'application/x-www-form-urlencoded' },
     body: signedBody(method, params, key),
+    ...(maxBytes === undefined ? {} : { maxBytes }),
   });
   if (!r.ok) return { ok: false, outcome: failed(r.error) };
   const e = ErrorSchema.safeParse(r.body);
@@ -168,3 +172,81 @@ function outcomeError(o: SendOutcome): Result<never> {
 /** The page where the user allows Nusic's request token, for their browser. */
 export const authUrl = (apiKey: string, token: string): string =>
   `${LASTFM_AUTH}?${new URLSearchParams({ api_key: apiKey, token }).toString()}`;
+
+// Loved tracks, for import (phase-3 §3.5, ADR-192): `user.getLovedTracks`, newest first, signed
+// with the session the Scrobbling page stored, as every other call here.
+
+/** Loved tracks asked per page; a page of 1,000 is about 700 KB. */
+export const LOVED_PAGE = 1000;
+const LovedTrack = z.object({
+  name: z.string().optional(),
+  mbid: z.string().optional(),
+  artist: z.object({ name: z.string().optional() }).optional(),
+});
+const LovedSchema = z.object({
+  lovedtracks: z.object({
+    // One track comes back as an object, several as an array.
+    track: z.union([LovedTrack, z.array(LovedTrack.nullable().catch(null))]).optional(),
+    '@attr': z.object({ totalPages: z.coerce.number().int().nonnegative() }).optional(),
+  }),
+});
+
+/** A loved track as an import entry: title, artist and the recording's MBID when it has one. */
+function lovedItem(t: z.output<typeof LovedTrack> | null): ImportItem | null {
+  const title = tagText(t?.name ?? '');
+  if (!title) return null;
+  const artist = tagText(t?.artist?.name ?? '');
+  const mbid = (t?.mbid ?? '').toLowerCase();
+  return {
+    title,
+    artists: artist ? [artist] : [],
+    album: null,
+    durationMs: null,
+    isrc: null,
+    mbid: MBID.test(mbid) ? mbid : null,
+    location: null,
+  };
+}
+
+/**
+ * The user's loved tracks, page after page (`pace` runs before each request), up to ITEMS_MAX.
+ * `SOURCE_LASTFM_REFUSED` when Last.fm refuses the stored sign-in or the request.
+ */
+export async function lovedTracks(
+  http: Pick<NetClient, 'request'>,
+  key: LastfmKey,
+  session: string,
+  user: string,
+  pace: () => Promise<void>,
+): Promise<Result<{ items: ImportItem[]; skipped: number }>> {
+  const items: ImportItem[] = [];
+  let skipped = 0;
+  for (let page = 1, pages = 1; page <= pages && items.length < ITEMS_MAX; page++) {
+    await pace();
+    const params = { user, limit: String(LOVED_PAGE), page: String(page), sk: session };
+    const r = await call(http, 'user.getLovedTracks', params, key, 4 * 1024 * 1024);
+    if (!r.ok) return lovedError(r.outcome);
+    const p = LovedSchema.safeParse(r.body);
+    if (!p.success) return err('NET_BAD_BODY', 'error.net.badBody');
+    const tracks = [p.data.lovedtracks.track ?? []].flat();
+    if (tracks.length === 0) break;
+    for (const t of tracks) {
+      const i = lovedItem(t);
+      if (i) items.push(i);
+      else skipped++;
+    }
+    pages = p.data.lovedtracks['@attr']?.totalPages ?? page;
+  }
+  return ok({
+    items: items.slice(0, ITEMS_MAX),
+    skipped: skipped + Math.max(0, items.length - ITEMS_MAX),
+  });
+}
+
+function lovedError(o: SendOutcome): Result<never> {
+  if (o.kind === 'auth' || o.kind === 'refused')
+    return err('SOURCE_LASTFM_REFUSED', 'error.sources.lastfmRefused');
+  if (o.kind === 'later' && o.offline) return err('NET_OFFLINE', 'error.net.offline');
+  if (o.kind === 'later' && o.rateLimited) return err('SOURCE_SLOW', 'error.sources.lastfmSlow');
+  return err('SOURCE_UNREACHABLE', 'error.sources.lastfmUnreachable');
+}

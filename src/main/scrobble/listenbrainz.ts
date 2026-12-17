@@ -3,10 +3,14 @@
 // never in a URL. Listens are `import`ed in batches; `listened_at` is when playback started.
 import { z } from 'zod';
 import { APP_NAME } from '../../shared/constants';
-import { err, ok, type Result } from '../../shared/result';
+import { LISTS_MAX, MBID, type ParsedList } from '../../shared/playlist-import';
+import { err, ok, type AppError, type Result } from '../../shared/result';
+import { tagText } from '../../shared/sanitize';
 import type { Scrobble } from '../../shared/scrobble';
+import type { ListenBrainzPlaylist } from '../../shared/sources';
+import { jspfList } from '../import/formats';
 import { APP_VERSION } from '../flavor';
-import type { NetClient } from '../net/client';
+import type { NetClient, NetError } from '../net/client';
 import { failed, post, type SendOutcome } from './send';
 
 export const LISTENBRAINZ_API = 'https://api.listenbrainz.org/1';
@@ -83,4 +87,101 @@ export async function validateToken(
   if (!r.ok) return err(r.error.code, r.error.messageKey);
   const user = r.value.user_name;
   return r.value.valid && user ? ok(user) : err('SCROBBLE_BAD_TOKEN', 'error.scrobble.badToken');
+}
+
+// Playlists, for import (phase-3 §3.5, ADR-193; checked on 2026-12-17 against playlist.html and
+// the live API). Lists come without their recordings; each playlist is then read as JSPF. The
+// token, sent when listing, shows the user's private playlists too.
+
+/** Playlists asked per page. */
+const PLAYLISTS_PAGE = 100;
+const ListedSchema = z.object({
+  playlists: z.array(
+    z
+      .object({
+        playlist: z.object({
+          title: z.string().optional(),
+          identifier: z.string(),
+          creator: z.string().optional(),
+        }),
+      })
+      .nullable()
+      .catch(null),
+  ),
+  playlist_count: z.number().int().nonnegative().optional(),
+});
+const PLAYLIST_URL = /\/playlist\/([0-9a-f-]{36})\/?$/u;
+
+/** A failed read as the user should see it. */
+export function readError(e: NetError): AppError {
+  if (e.code === 'NET_OFFLINE') return { code: e.code, messageKey: e.messageKey };
+  if (e.status === 401 || e.status === 403)
+    return { code: 'SOURCE_LISTENBRAINZ_TOKEN', messageKey: 'error.sources.listenbrainzToken' };
+  if (e.code === 'NET_RATE_LIMITED')
+    return { code: 'SOURCE_SLOW', messageKey: 'error.sources.listenbrainzSlow' };
+  return { code: 'SOURCE_UNREACHABLE', messageKey: 'error.sources.listenbrainzUnreachable' };
+}
+
+/**
+ * The user's own playlists (`GET /1/user/{user}/playlists`) and those made for them
+ * (`…/playlists/createdfor`), up to LISTS_MAX; `pace` runs before each request.
+ */
+export async function userPlaylists(
+  http: Pick<NetClient, 'json'>,
+  token: string,
+  user: string,
+  pace: () => Promise<void>,
+): Promise<Result<ListenBrainzPlaylist[], NetError>> {
+  const out: ListenBrainzPlaylist[] = [];
+  const seen = new Set<string>();
+  for (const createdFor of [false, true]) {
+    for (let offset = 0; out.length < LISTS_MAX; offset += PLAYLISTS_PAGE) {
+      await pace();
+      const path = `/user/${encodeURIComponent(user)}/playlists${createdFor ? '/createdfor' : ''}`;
+      const r = await http.json(
+        {
+          url: `${LISTENBRAINZ_API}${path}?count=${String(PLAYLISTS_PAGE)}&offset=${String(offset)}`,
+          purpose: 'listenbrainz',
+          headers: auth(token),
+        },
+        ListedSchema,
+      );
+      if (!r.ok) return r;
+      for (const e of r.value.playlists) {
+        const id = PLAYLIST_URL.exec(e?.playlist.identifier ?? '')?.[1]?.toLowerCase();
+        if (!e || !id || !MBID.test(id) || seen.has(id)) continue;
+        seen.add(id);
+        out.push({
+          id,
+          name: tagText(e.playlist.title ?? '') || id,
+          creator: tagText(e.playlist.creator ?? '', 200) || null,
+          createdFor,
+        });
+      }
+      const total = r.value.playlist_count ?? 0;
+      if (r.value.playlists.length === 0 || offset + PLAYLISTS_PAGE >= total) break;
+    }
+  }
+  return ok(out.slice(0, LISTS_MAX));
+}
+
+/** One playlist's recordings, as JSPF (`GET /1/playlist/{mbid}`); 404 when it is gone or private. */
+export async function playlistSongs(
+  http: Pick<NetClient, 'json'>,
+  token: string,
+  id: string,
+): Promise<Result<ParsedList, NetError>> {
+  if (!MBID.test(id)) return err('NET_BAD_URL', 'error.net.badUrl');
+  const r = await http.json(
+    {
+      url: `${LISTENBRAINZ_API}/playlist/${id}`,
+      purpose: 'listenbrainz',
+      headers: auth(token),
+      maxBytes: 16 * 1024 * 1024,
+    },
+    z.unknown(),
+  );
+  if (!r.ok) return r;
+  const list = jspfList(r.value);
+  return list ? ok(list) : err('NET_BAD_BODY', 'error.net.badBody');
 }

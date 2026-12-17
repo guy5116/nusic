@@ -46,7 +46,7 @@ export async function post(
     ...req,
     method: 'POST',
     timeoutMs: 20_000,
-    maxBytes: 256 * 1024,
+    maxBytes: req.maxBytes ?? 256 * 1024,
     headers: { accept: 'application/json', ...req.headers },
   });
   if (!r.ok) return r;

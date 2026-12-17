@@ -14,8 +14,9 @@ import {
   SLEEP_MINUTES,
   SPEEDS,
 } from './player';
-import { CsvMappingSchema, LISTS_MAX, LOCATION_MAX, PASTE_MAX } from './playlist-import';
+import { CsvMappingSchema, LISTS_MAX, LOCATION_MAX, MBID, PASTE_MAX } from './playlist-import';
 import { ScrobbleServiceSchema } from './scrobble';
+import { ImportSourceSchema } from './sources';
 import { SmartRulesSchema } from './smart';
 import { SpotifyReadSchema } from './spotify';
 import { ACCEPT_MIN } from './review';
@@ -1392,6 +1393,43 @@ export const commandList = [
     id: 'spotify.read',
     titleKey: 'cmd.spotify.read',
     args: SpotifyReadSchema,
+    target: 'main',
+    when: 'always',
+    needsVisibleUi: false,
+  }),
+  defineCommand({
+    // Opens Import playlists at another source's card (phase-3 §3.5): YouTube Music, Apple
+    // Music, Deezer, Last.fm or ListenBrainz.
+    id: 'import.fromSource',
+    titleKey: 'cmd.import.fromSource',
+    args: z.object({ source: ImportSourceSchema }),
+    target: 'ui',
+    when: 'always',
+    needsVisibleUi: true,
+  }),
+  defineCommand({
+    // Reads a public Deezer playlist, by its link, into an import draft (ADR-191).
+    id: 'import.deezer',
+    titleKey: 'cmd.import.deezer',
+    args: z.object({ link: z.string().trim().min(1).max(URL_MAX) }),
+    target: 'main',
+    when: 'always',
+    needsVisibleUi: false,
+  }),
+  defineCommand({
+    // Reads the loved tracks of the Last.fm account connected for scrobbling (ADR-192).
+    id: 'import.lastfmLoved',
+    titleKey: 'cmd.import.lastfmLoved',
+    args: none,
+    target: 'main',
+    when: 'always',
+    needsVisibleUi: false,
+  }),
+  defineCommand({
+    // Reads the ListenBrainz playlists chosen in the picker (ADR-193).
+    id: 'import.listenbrainz',
+    titleKey: 'cmd.import.listenbrainz',
+    args: z.object({ ids: z.array(z.string().regex(MBID)).min(1).max(LISTS_MAX) }),
     target: 'main',
     when: 'always',
     needsVisibleUi: false,

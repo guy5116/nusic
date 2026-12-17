@@ -148,6 +148,7 @@ import { createTagEditor } from './tags/editor';
 import { createLrclib } from './lyrics/lrclib';
 import { createLyrics } from './lyrics/service';
 import { createScrobbler, type Scrobbler } from './scrobble/service';
+import { createSources } from './sources/service';
 import { createSpotify } from './spotify/service';
 import { LyricsStore } from './lyrics/store';
 import { createTaglibTagWriter } from './tags/taglib-tag-writer';
@@ -1200,6 +1201,20 @@ async function start(): Promise<void> {
   onMainCommand('spotify.copySignInLink', () => spotify.copySignInLink());
   onMainCommand('spotify.disconnect', () => spotify.disconnect());
   onMainCommand('spotify.read', ({ ids, liked }) => spotify.read(ids, liked));
+  // Other sources (phase-3 §3.5): a public Deezer playlist, Last.fm loved tracks and ListenBrainz
+  // playlists, read into an import draft; the last two with the Scrobbling page's connections.
+  const sources = createSources({
+    http,
+    lastfm: () => scrobbles.credentials('lastfm'),
+    listenbrainz: () => scrobbles.credentials('listenbrainz'),
+    notify,
+    draft: (format, source, lists) => {
+      imports.fromLists(format, source, lists);
+    },
+  });
+  onMainCommand('import.deezer', ({ link }) => sources.deezer(link));
+  onMainCommand('import.lastfmLoved', () => sources.lastfmLoved());
+  onMainCommand('import.listenbrainz', ({ ids }) => sources.listenbrainz(ids));
 
   // Folders and portability (phase-5 §5.4): watch folders, the portable library's commands,
   // device sync and the library manifest. Their state is one request; one event says it changed.
@@ -1422,6 +1437,7 @@ async function start(): Promise<void> {
     'spotify.status': () => ok(spotify.status()),
     'spotify.signIn': (input) => spotify.signIn(input),
     'spotify.playlists': () => spotify.playlists(),
+    'listenbrainz.playlists': () => sources.listenbrainzPlaylists(),
     'tags.load': async ({ ids, albums }) =>
       ok({ tracks: tagEditor.load(ids, albums), acoustid: await tagEditor.autoTagState() }),
     'tags.lookup': async ({ items }) => {
