@@ -4,9 +4,10 @@
 //   [--playlist-file [--start]] [--edit <n>] [--mini strip,art,text] [--smart] [--review <n>]
 //   [--theme-editor <token>] [--lyrics panel|edit] [--art-color accent|surfaces]
 //   [--desktop-palette <file>] [--desktop-palette-dialog] [--suffix <name>] [--plays <n>]
+//   [--doctor <check>[+preview|+spectrum]]
 // Launches the app with the generated library (testing.md §7), opens each view and writes PNGs to
 // .artifacts/shots/. The library defaults to tests/fixtures/generated/library-2000 when present.
-import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
@@ -14,6 +15,7 @@ import type { ElectronApplication, Page } from '@playwright/test';
 import { MINI_LAYOUTS, MINI_SIZES, type MiniLayout } from '../src/shared/windows';
 import { launch, uiWindow, windowByUrl } from '../tests/e2e/launch';
 import { reviewPages } from '../tests/fixtures/candidates';
+import { doctorLibrary, GONE } from '../tests/fixtures/doctor';
 import { installFakeYtdlp } from '../tests/fixtures/fake-tools/install';
 import { csv, songs } from '../tests/fixtures/playlists';
 import { seedPlays } from '../tests/fixtures/plays';
@@ -87,6 +89,12 @@ const { values, positionals } = parseArgs({
     suffix: { type: 'string', default: '' },
     /** Writes a generated history of about n plays over the library (the `stats` view shows it). */
     plays: { type: 'string' },
+    /**
+     * Adds a library with one of each problem the Library Doctor finds (tests/fixtures/doctor.ts)
+     * and waits for its checks; the `doctor` view opens this check. `+preview` opens its fix's
+     * preview, `+spectrum` the first spectrogram.
+     */
+    doctor: { type: 'string' },
   },
 });
 const views = positionals.length > 0 ? positionals : ['shell'];
@@ -96,9 +104,12 @@ if (!width || !height) throw new Error('--size must look like 1440x900');
 const outDir = join(import.meta.dirname, '../.artifacts/shots');
 mkdirSync(outDir, { recursive: true });
 const defaultLibrary = join(import.meta.dirname, '../tests/fixtures/generated/library-2000');
+const doctorDir =
+  values.doctor === undefined ? undefined : mkdtempSync(join(tmpdir(), 'nusic-shot-doctor-'));
+if (doctorDir) doctorLibrary(doctorDir);
 const library = values['no-library']
   ? undefined
-  : (values.library ?? (existsSync(defaultLibrary) ? defaultLibrary : undefined));
+  : (doctorDir ?? values.library ?? (existsSync(defaultLibrary) ? defaultLibrary : undefined));
 
 /** Adds `dir` as a watched folder through the real command and waits for its first scan. */
 async function addLibrary(app: ElectronApplication, ui: Page, dir: string): Promise<void> {
@@ -173,6 +184,7 @@ try {
     );
   }
   if (values.plays) await seedPlays(app, page, Number(values.plays));
+  if (doctorDir) await doctorReady(page, doctorDir);
   if (values.play) {
     await page.evaluate(
       (trackId) =>
@@ -334,6 +346,19 @@ try {
       await group.getByRole('button', { name: 'Add rule' }).click();
       await group.getByRole('textbox', { name: 'Value' }).last().fill('Neon');
     }
+    if (values.doctor !== undefined && view === 'doctor') {
+      const [check = 'missing', extra] = values.doctor.split('+');
+      await page.locator(`[data-ui="doctor-check"][data-check="${check}"]`).click();
+      await page.locator('[data-ui="doctor-finding"]').first().waitFor();
+      if (extra === 'spectrum') {
+        await page.locator('[data-ui="doctor-spectrum-show"]').first().click();
+        await page.locator('[data-ui="doctor-spectrum"] img').first().waitFor();
+      }
+      if (extra === 'preview') {
+        await page.locator('[data-ui="doctor-fix"]').click();
+        await page.locator('[data-ui="doctor-preview"]').waitFor();
+      }
+    }
     if (values['theme-editor'] !== undefined) {
       await page.evaluate(() =>
         window.nusic.commands.dispatch({ id: 'theme.edit', args: {}, origin: 'menu' }),
@@ -369,7 +394,7 @@ try {
     const name = (suffix: string): string =>
       join(
         outDir,
-        `${view.replaceAll('/', '-')}${values.lyrics ? `-lyrics-${values.lyrics}` : ''}${suffix}${values.suffix ? `-${values.suffix}` : ''}${values.theme ? `-${values.theme}` : ''}${values.scheme ? `-${values.scheme}` : ''}-${String(width)}x${String(height)}.png`,
+        `${view.replaceAll('/', '-')}${values.lyrics ? `-lyrics-${values.lyrics}` : ''}${values.doctor ? `-${values.doctor.replace('+', '-')}` : ''}${suffix}${values.suffix ? `-${values.suffix}` : ''}${values.theme ? `-${values.theme}` : ''}${values.scheme ? `-${values.scheme}` : ''}-${String(width)}x${String(height)}.png`,
       );
     const main = values['theme-editor'] === undefined ? '' : '-theme-editor';
     await page.screenshot({ path: name(main) });
@@ -389,6 +414,21 @@ try {
   }
 } finally {
   await app.close();
+}
+
+/** Deletes the fixture's missing file, then waits for the Doctor's reading and the analysis. */
+async function doctorReady(ui: Page, dir: string): Promise<void> {
+  rmSync(join(dir, GONE));
+  await ui.evaluate(() =>
+    window.nusic.commands.dispatch({ id: 'doctor.check', args: {}, origin: 'menu' }),
+  );
+  for (const deadline = Date.now() + 120_000; Date.now() < deadline;) {
+    const s = await ui.evaluate(() => window.nusic.doctor.summary({}));
+    const missing = s.ok ? s.value.counts.find((c) => c.id === 'missing')?.count : 0;
+    if (s.ok && !s.value.probe.running && s.value.analyzing === 0 && missing === 1) return;
+    await new Promise((res) => setTimeout(res, 300));
+  }
+  throw new Error('the Doctor did not finish within 120 s');
 }
 
 async function miniShots(app: ElectronApplication, page: Page, layouts: string[]): Promise<void> {
