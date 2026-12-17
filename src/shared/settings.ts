@@ -8,6 +8,7 @@ import { DEFAULT_ALBUM_TEMPLATE, DEFAULT_SINGLES_TEMPLATE, parseTemplate } from 
 import { OutputSelectionSchema } from './output';
 import { ART_STRENGTHS } from './theme/art';
 import { EMPTY_PALETTE_MAP, PaletteMapSchema } from './theme/desktop';
+import { SYNC_FORMATS, WATCH_FOLDERS_MAX, WatchFolderSchema } from './portability';
 import { DEFAULT_THEME, ThemeIdSchema } from './theme/theme';
 import { ToolBinarySchema } from './tools';
 import { MINI_LAYOUTS } from './windows';
@@ -788,6 +789,70 @@ export const settingList = [
     category: 'output',
     labelKey: 'set.mono.label',
     descriptionKey: 'set.mono.desc',
+  }),
+  defineSetting({
+    // Folders such as ~/Downloads whose new songs are offered for import (phase-5 §5.4, ADR-340).
+    // Paths: added through main's folder picker only (ADR-032).
+    id: 'watch.folders',
+    schema: z.array(WatchFolderSchema).max(WATCH_FOLDERS_MAX),
+    default: [],
+    scope: 'app',
+    category: 'library',
+    labelKey: 'set.watchFolders.label',
+    descriptionKey: 'set.watchFolders.desc',
+    hidden: true,
+  }),
+  defineSetting({
+    // The portable library to open at launch, '' for the one in the profile (ADR-342). Set by
+    // the portable-library commands, through main's folder picker only.
+    id: 'library.portablePath',
+    schema: z.string().max(4096),
+    default: '',
+    scope: 'app',
+    category: 'library',
+    labelKey: 'set.portablePath.label',
+    descriptionKey: 'set.portablePath.desc',
+    hidden: true,
+  }),
+  defineSetting({
+    // Device sync's folder (phase-5 §5.4, ADR-346), chosen through main's folder picker only.
+    id: 'sync.destination',
+    schema: z.string().max(4096),
+    default: '',
+    scope: 'app',
+    category: 'sync',
+    labelKey: 'set.syncDestination.label',
+    descriptionKey: 'set.syncDestination.desc',
+    hidden: true,
+  }),
+  defineSetting({
+    // The playlists device sync copies; IDs belong to the library, so the choice travels with it.
+    id: 'sync.playlists',
+    schema: z.array(z.number().int().positive()).max(1000),
+    default: [],
+    scope: 'library',
+    category: 'sync',
+    labelKey: 'set.syncPlaylists.label',
+    descriptionKey: 'set.syncPlaylists.desc',
+  }),
+  defineSetting({
+    id: 'sync.format',
+    schema: z.enum(SYNC_FORMATS),
+    default: 'original',
+    scope: 'app',
+    category: 'sync',
+    labelKey: 'set.syncFormat.label',
+    descriptionKey: 'set.syncFormat.desc',
+  }),
+  defineSetting({
+    // MP3 tags as ID3v2.3, which older car stereos and players read (phase-5 §5.4).
+    id: 'sync.id3v23',
+    schema: z.boolean(),
+    default: false,
+    scope: 'app',
+    category: 'sync',
+    labelKey: 'set.syncId3v23.label',
+    descriptionKey: 'set.syncId3v23.desc',
   }),
 ] as const;
 

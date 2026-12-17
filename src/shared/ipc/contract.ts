@@ -15,6 +15,7 @@ import { PreviewSchema, URL_MAX } from '../import';
 import { LyricsViewSchema } from '../lyrics';
 import { DEVICES_MAX, OutputApplySchema, OutputDeviceSchema, OutputViewSchema } from '../output';
 import { DraftSchema, SESSIONS_LISTED, SessionRowSchema } from '../playlist-import';
+import { PortabilityStateSchema } from '../portability';
 import { ReviewItemSchema, ReviewListSchema, ReviewThumbsSchema } from '../review';
 import {
   AlbumDetailSchema,
@@ -261,6 +262,8 @@ export const requests = {
     output: z.object({ roots: z.array(RootInfoSchema), tracks: int, hasManaged: z.boolean() }),
     windows: ['ui'],
   },
+  /** Watch folders, the portable library, device sync and a manifest read (phase-5 §5.4). */
+  'portability.state': { input: empty, output: PortabilityStateSchema, windows: ['ui'] },
   /** The tasks window's thumbnails (or failure) for the cover main sent it. */
   'covers.done': { input: CoverResultSchema, output: empty, windows: ['tasks'] },
   /** The tasks window's square cover for a download's thumbnail (phase-2 §2.4 step 4). */
@@ -596,6 +599,8 @@ export const events = {
   'scrobble.changed': { payload: ScrobbleStatusSchema, windows: ['ui'] },
   /** Tool status or install progress changed; fetch `tools.status` again. */
   'tools.changed': { payload: empty, windows: ['ui'] },
+  /** Watch folders, offers, sync progress or a manifest changed; fetch `portability.state`. */
+  'portability.changed': { payload: empty, windows: ['ui'] },
   /** Download jobs that changed: a new state, or progress while downloading. */
   'downloads.changed': {
     payload: z.object({ jobs: z.array(DownloadJobSchema).max(10_000) }),

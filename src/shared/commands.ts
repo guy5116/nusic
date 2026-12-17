@@ -922,8 +922,89 @@ const theme = [
   }),
 ] as const;
 
+/** Folders and portability (phase-5 §5.4). Folders and files come from main's own dialogs. */
+const watchId = z.string().regex(/^[0-9a-f]{8}$/);
+const offerIds = z
+  .array(z.string().regex(/^[0-9a-f]{12}$/))
+  .min(1)
+  .max(1000);
+const inMain = { target: 'main', when: 'always', needsVisibleUi: false } as const;
+const portability = [
+  defineCommand({ id: 'watch.addFolder', titleKey: 'cmd.watch.addFolder', args: none, ...inMain }),
+  defineCommand({
+    id: 'watch.removeFolder',
+    titleKey: 'cmd.watch.removeFolder',
+    args: z.object({ id: watchId }),
+    ...inMain,
+  }),
+  defineCommand({
+    // The folder's rule: offer new songs, or import them at once (ADR-340).
+    id: 'watch.setAuto',
+    titleKey: 'cmd.watch.setAuto',
+    args: z.object({ id: watchId, auto: z.boolean() }),
+    ...inMain,
+  }),
+  defineCommand({
+    // These offers, or every one waiting.
+    id: 'watch.import',
+    titleKey: 'cmd.watch.import',
+    args: z.object({ ids: offerIds.optional() }),
+    ...inMain,
+  }),
+  defineCommand({
+    id: 'watch.dismiss',
+    titleKey: 'cmd.watch.dismiss',
+    args: z.object({ ids: offerIds.optional() }),
+    ...inMain,
+  }),
+  // The portable library (ADR-342): each asks natively, then restarts into the library chosen.
+  defineCommand({
+    id: 'library.createPortable',
+    titleKey: 'cmd.library.createPortable',
+    args: none,
+    ...inMain,
+  }),
+  defineCommand({
+    id: 'library.openPortable',
+    titleKey: 'cmd.library.openPortable',
+    args: none,
+    ...inMain,
+  }),
+  defineCommand({
+    id: 'library.useLocal',
+    titleKey: 'cmd.library.useLocal',
+    args: none,
+    ...inMain,
+  }),
+  // Device sync (ADR-346): the chosen playlists to the chosen folder, in the chosen format.
+  defineCommand({
+    id: 'sync.chooseFolder',
+    titleKey: 'cmd.sync.chooseFolder',
+    args: none,
+    ...inMain,
+  }),
+  defineCommand({ id: 'sync.run', titleKey: 'cmd.sync.run', args: none, ...inMain }),
+  defineCommand({ id: 'sync.cancel', titleKey: 'cmd.sync.cancel', args: none, ...inMain }),
+  // The library manifest (ADR-348): export, then read one back, preview it and rebuild.
+  defineCommand({ id: 'manifest.export', titleKey: 'cmd.manifest.export', args: none, ...inMain }),
+  defineCommand({ id: 'manifest.open', titleKey: 'cmd.manifest.open', args: none, ...inMain }),
+  defineCommand({
+    id: 'manifest.rebuild',
+    titleKey: 'cmd.manifest.rebuild',
+    args: z.object({ token: z.string().regex(/^[0-9a-f]{32}$/) }),
+    ...inMain,
+  }),
+  defineCommand({
+    id: 'manifest.discard',
+    titleKey: 'cmd.manifest.discard',
+    args: none,
+    ...inMain,
+  }),
+] as const;
+
 export const commandList = [
   ...player,
+  ...portability,
   ...playlists,
   ...tools,
   ...list,

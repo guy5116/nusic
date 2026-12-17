@@ -86,4 +86,7 @@ export const REACHED_BY: Readonly<Record<string, string>> = {
   'matches.search': 'review.searchAgain',
   'matches.preview': 'review.preview',
   'lyrics.save': 'lyrics.edit',
+  'watch.removeFolder': 'palette: a watch folder',
+  'watch.setAuto': 'palette: a watch folder (Import new songs at once / Offer new songs)',
+  'manifest.rebuild': 'manifest.open',
 };

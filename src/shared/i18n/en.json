@@ -64,7 +64,10 @@
       "addFolder": "Add a folder to the library…",
       "removeFolder": "Remove folder from the library",
       "rescan": "Rescan library folders",
-      "play": "Play the songs a search finds"
+      "play": "Play the songs a search finds",
+      "createPortable": "Create a portable library…",
+      "openPortable": "Open a portable library…",
+      "useLocal": "Use the library on this computer"
     },
     "playlist": {
       "create": "New playlist",
@@ -195,6 +198,25 @@
       "remove": "Remove missing songs from the library",
       "trash": "Move files to the trash",
       "remux": "Write seek headers into MP3s"
+    },
+    "watch": {
+      "addFolder": "Watch a folder for new songs…",
+      "removeFolder": "Stop watching a folder",
+      "setAuto": "Import a watch folder's new songs at once",
+      "import": "Import the new songs from watch folders",
+      "dismiss": "Dismiss the new songs from watch folders",
+      "offer": "Offer a watch folder's new songs instead"
+    },
+    "sync": {
+      "chooseFolder": "Choose the device folder…",
+      "run": "Sync playlists to the device",
+      "cancel": "Stop syncing"
+    },
+    "manifest": {
+      "export": "Export the library manifest…",
+      "open": "Rebuild from a library manifest…",
+      "rebuild": "Rebuild from the manifest",
+      "discard": "Discard the manifest"
     }
   },
   "set": {
@@ -477,6 +499,30 @@
     "customCssFile": {
       "label": "Custom stylesheet",
       "desc": "A CSS file of your own, applied over the theme and reloaded whenever it changes."
+    },
+    "watchFolders": {
+      "label": "Watch folders",
+      "desc": "Folders whose new songs are offered for import."
+    },
+    "portablePath": {
+      "label": "Portable library",
+      "desc": "The portable library opened at launch."
+    },
+    "syncDestination": {
+      "label": "Device folder",
+      "desc": "Where device sync copies playlists."
+    },
+    "syncPlaylists": {
+      "label": "Playlists to sync",
+      "desc": "The playlists device sync copies."
+    },
+    "syncFormat": {
+      "label": "Format on the device",
+      "desc": "Keep each file as it is, or convert it to MP3. MP3 files at or below the bitrate are copied as they are."
+    },
+    "syncId3v23": {
+      "label": "MP3 tags as ID3v2.3",
+      "desc": "For car stereos and older players that can't read newer tags."
     }
   },
   "titlebar": {
@@ -532,10 +578,10 @@
       "playlistNew": "A new playlist for each playlist link"
     },
     "format": {
+      "320": "MP3 320 kbps",
       "label": "Save as",
       "v0": "MP3 V0",
       "v2": "MP3 V2",
-      "320": "MP3 320 kbps",
       "original": "Original",
       "hint": "MP3 plays everywhere. Converting YouTube’s Opus or AAC to MP3 loses a little quality and takes more space; V2 is smaller, 320 kbps a constant rate. Original keeps the stream as it is."
     },
@@ -823,6 +869,41 @@
       "nothing": "Nothing to fix: those problems are gone already.",
       "ffmpeg": "ffmpeg couldn’t read the file.",
       "checks": "The Library Doctor couldn’t read the library. Try again."
+    },
+    "watch": {
+      "gone": "That watch folder is no longer watched.",
+      "notAudio": "“{{name}}” isn't a song {{app}} can import.",
+      "unreadable": "“{{name}}” couldn't be read.",
+      "changed": "“{{name}}” changed while it was being imported. It will be offered again.",
+      "failed": "“{{name}}” couldn't be imported.",
+      "tooMany": "{{app}} watches at most 20 folders.",
+      "exists": "That folder is watched already.",
+      "inLibrary": "That folder is part of your library, or holds part of it. Choose a folder outside it, such as Downloads."
+    },
+    "portable": {
+      "missing": "The portable library in {{folder}} isn't there. Is the drive connected?",
+      "readOnlyEmpty": "{{folder}} can't be written, and there is no library in it yet.",
+      "locked": "This library is open on {{host}}. Close {{app}} there first.",
+      "oneFolder": "A portable library holds only its own folder. Put the music in it instead.",
+      "removeRoot": "This folder is the portable library itself. To leave it, use the library on this computer.",
+      "exists": "There is a library in that folder already. Open it instead.",
+      "cantCreate": "{{app}} can't write in that folder.",
+      "notLibrary": "There is no portable library in that folder."
+    },
+    "sync": {
+      "noFolder": "The device folder isn't there. Is the device connected?",
+      "inLibrary": "The device folder can't be part of your library. Choose a folder outside it.",
+      "running": "A sync is running already.",
+      "noPlaylists": "Choose at least one playlist to sync.",
+      "failed": "The sync stopped because of an error."
+    },
+    "manifest": {
+      "unreadable": "That file couldn't be read.",
+      "tooLarge": "That file is too large to be a library manifest.",
+      "invalid": "That file isn't a library manifest {{app}} can read.",
+      "exportFailed": "The manifest couldn't be saved.",
+      "gone": "That manifest is no longer open. Open it again.",
+      "saveFailed": "The playlists couldn't be saved. Nothing was changed."
     }
   },
   "notice": {
@@ -958,6 +1039,27 @@
       "remuxed_other": "Added seek headers to {{count, number}} MP3s.",
       "remuxFailed_one": "{{count, number}} MP3 was left as it was: it changed, or its audio didn’t copy exactly.",
       "remuxFailed_other": "{{count, number}} MP3s were left as they were: they changed, or their audio didn’t copy exactly."
+    },
+    "watch": {
+      "offered_one": "A new song is in {{folder}}. Import it from Library folders.",
+      "offered_other": "{{count, number}} new songs are in {{folder}}. Import them from Library folders.",
+      "imported_one": "Imported a song from a watch folder.",
+      "imported_other": "Imported {{count, number}} songs from watch folders."
+    },
+    "portable": {
+      "readOnly": "This portable library's folder can't be written, so {{app}} opened a copy and won't save changes. If the drive comes from Windows, turn off Fast Startup there (or shut Windows down fully) and connect it again.",
+      "network": "This portable library is on a network share. {{app}} uses a slower, safer way of saving there, and only one computer can have it open."
+    },
+    "sync": {
+      "done_one": "Sync finished: {{written, number}} file written.",
+      "done_other": "Sync finished: {{written, number}} files written.",
+      "doneSome": "Sync finished: {{written, number}} written, {{failed, number}} couldn't be copied.",
+      "canceled": "Sync stopped. Files written: {{written, number}}."
+    },
+    "manifest": {
+      "exported_one": "Exported the manifest of {{count, number}} downloaded song.",
+      "exported_other": "Exported the manifest of {{count, number}} downloaded songs.",
+      "rebuilt": "Rebuilding from the manifest. Songs queued to download: {{queued, number}}. Playlists made: {{playlists, number}}."
     }
   },
   "dialog": {
@@ -981,6 +1083,37 @@
       "skipped_one": "Leave out {{count, number}} other item",
       "skipped_other": "Leave out {{count, number}} other items",
       "yes": "Add"
+    },
+    "portable": {
+      "title": "The portable library can't be opened",
+      "retry": "Try again",
+      "useLocal": "Use the library on this computer",
+      "quit": "Quit"
+    },
+    "portableStale": {
+      "title": "Take over the portable library?",
+      "detail": "{{host}} opened this library and hasn't been heard from for {{minutes, number}} minutes. Take it over only if {{app}} isn't running there any more; two computers writing to it at once can damage it.",
+      "yes": "Take over",
+      "unknownHost": "Another computer"
+    },
+    "portableLost": {
+      "title": "Another computer took over this library",
+      "detail": "{{app}} stopped writing to it and will quit. Open it again when the other computer has closed it."
+    },
+    "portableCreate": {
+      "message": "Make “{{name}}” a portable library?",
+      "detail": "{{app}} keeps the library's database and covers in a .nusic folder there and reads the music in the folder. Play counts and playlists of the library on this computer stay here. {{app}} restarts to open it.",
+      "yes": "Create and restart"
+    },
+    "portableOpen": {
+      "message": "Open the portable library in “{{name}}”?",
+      "detail": "{{app}} restarts to open it. The library on this computer stays as it is.",
+      "yes": "Open and restart"
+    },
+    "portableLeave": {
+      "message": "Use the library on this computer?",
+      "detail": "{{app}} restarts with the library in its profile. The portable library stays on its drive, ready to open again.",
+      "yes": "Restart"
     }
   },
   "nav": {
@@ -1020,7 +1153,8 @@
     "scrobbling": "Scrobbling",
     "doctor": "Library Doctor",
     "customCss": "Custom stylesheet…",
-    "stopCustomCss": "Stop using {{name}}"
+    "stopCustomCss": "Stop using {{name}}",
+    "sync": "Sync and export"
   },
   "diagnostics": {
     "title": "Diagnostics",
@@ -1583,9 +1717,11 @@
       "import": "Import",
       "desktop": "Desktop",
       "lyrics": "Lyrics",
-      "scrobbling": "Scrobbling"
+      "scrobbling": "Scrobbling",
+      "sync": "Device sync"
     },
     "value": {
+      "320": "320 kbps",
       "custom": "Custom",
       "native": "System",
       "none": "None",
@@ -1598,7 +1734,6 @@
       "original": "Original",
       "v0": "V0",
       "v2": "V2",
-      "320": "320 kbps",
       "gyan": "gyan.dev",
       "auto": "Automatic",
       "lightPanel": "Light panel",
@@ -1608,11 +1743,15 @@
       "text": "Text",
       "never": "Never",
       "managed": "In the {{app}} folder",
-      "all": "In every folder"
+      "all": "In every folder",
+      "mp3-320": "MP3 320 kbps",
+      "mp3-192": "MP3 192 kbps",
+      "mp3-128": "MP3 128 kbps"
     },
     "openShortcuts": "Open Keyboard shortcuts",
     "ownView": "Change it where it is shown.",
-    "openSound": "Open Sound"
+    "openSound": "Open Sound",
+    "openSync": "Open Sync and export"
   },
   "shortcuts": {
     "title": "Keyboard shortcuts",
@@ -2293,5 +2432,61 @@
       "detail": "Shift was held as {{app}} started. Safe mode uses the default theme, without theme or custom stylesheets, and with integrations off. Your settings are kept.",
       "yes": "Restart in safe mode"
     }
+  },
+  "manifest": {
+    "filter": "Library manifest",
+    "title": "Library manifest",
+    "body": "A file listing where each downloaded song came from, with its tags and playlists. No music is in it. On another computer, rebuild from it and {{app}} downloads the songs again.",
+    "export": "Export manifest…",
+    "open": "Rebuild from a manifest…",
+    "preview_one": "{{file}} lists {{count, number}} downloaded song.",
+    "preview_other": "{{file}} lists {{count, number}} downloaded songs.",
+    "lists_one": "Rebuilding makes {{count, number}} playlist.",
+    "lists_other": "Rebuilding makes {{count, number}} playlists.",
+    "owned": "{{owned, number}} are in your library already.",
+    "toDownload": "{{count, number}} will be downloaded from {{hosts}}, at the download queue's usual pace.",
+    "nothing": "Every song is in your library already.",
+    "rebuild": "Rebuild",
+    "discard": "Cancel"
+  },
+  "sync": {
+    "title": "Sync and export",
+    "device": "Sync to a device",
+    "body": "Copy playlists to a folder, a USB stick or a phone, each with an M3U8 file. Only what changed is copied again.",
+    "destination": "Device folder",
+    "noDestination": "No folder chosen",
+    "choose": "Choose folder…",
+    "playlists": "Playlists",
+    "noPlaylists": "No playlists yet.",
+    "run": "Sync now",
+    "cancel": "Stop",
+    "progress": "Copying {{done, number}} of {{total, number}}",
+    "last": "Last sync: {{written, number}} written, {{unchanged, number}} unchanged, {{failed, number}} couldn't be copied."
+  },
+  "watch": {
+    "title": "Watch folders",
+    "body": "New songs that land in these folders, such as Downloads, are offered for import. {{app}} copies them into your library and leaves the originals where they are.",
+    "add": "Watch a folder…",
+    "none": "No watch folders.",
+    "auto": "Import new songs at once",
+    "remove": "Stop watching {{name}}",
+    "unavailable": "Not available",
+    "offers": "New songs",
+    "importAll": "Import all",
+    "dismissAll": "Dismiss all",
+    "import": "Import {{name}}",
+    "dismiss": "Dismiss {{name}}",
+    "importing": "Importing…",
+    "importOne": "Import"
+  },
+  "portable": {
+    "title": "Portable library",
+    "body": "Keep a library on a drive you carry between computers, Linux and Windows alike. Its database and covers travel with the music in a .nusic folder.",
+    "current": "This library is portable: it lives in {{name}} ({{path}}) and opens from any computer.",
+    "readOnly": "Read-only: the folder can't be written, so changes aren't saved.",
+    "network": "On a network share: saving is slower, and one computer at a time can open it.",
+    "create": "Create a portable library…",
+    "open": "Open a portable library…",
+    "useLocal": "Use the library on this computer"
   }
 }
