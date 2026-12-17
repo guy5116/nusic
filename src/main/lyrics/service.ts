@@ -17,7 +17,7 @@ import type { Root } from '../library/roots';
 import { fsyncFolder } from '../util/atomic';
 import { logger } from '../util/logger';
 import { isInside } from '../util/paths';
-import type { Lrclib } from './lrclib';
+import { SKIPPED, type Lrclib } from './lrclib';
 import type { LyricsStore } from './store';
 
 const log = logger('lyrics');
@@ -66,6 +66,8 @@ export function createLyrics(deps: LyricsDeps) {
   const failed = new Map<number, number>();
   /** A Retry-After longer than the client waits: no lookups until then. */
   let pausedUntil = 0;
+  /** The song the panel (or editor) last asked about: the only one worth a lookup. */
+  let shown = 0;
 
   const online = (): LyricsView['online'] =>
     !deps.setting('lyrics.online') ? 'off' : deps.setting('network.offline') ? 'offline' : 'on';
@@ -132,12 +134,12 @@ export function createLyrics(deps: LyricsDeps) {
   async function lookUp(t: TrackRow & { artist: string }): Promise<void> {
     looking.add(t.id);
     try {
-      const r = await deps.lrclib.get({
-        title: t.title,
-        artist: t.artist,
-        album: t.album,
-        durationMs: t.durationMs,
-      });
+      const r = await deps.lrclib.get(
+        { title: t.title, artist: t.artist, album: t.album, durationMs: t.durationMs },
+        // Still the song the panel shows, when the request's turn comes.
+        () => shown === t.id && online() === 'on',
+      );
+      if (!r.ok && r.error.code === SKIPPED) return;
       if (!r.ok) {
         failed.set(t.id, now());
         if (r.error.retryAfterMs !== undefined) pausedUntil = now() + r.error.retryAfterMs;
@@ -160,6 +162,7 @@ export function createLyrics(deps: LyricsDeps) {
   return {
     /** The lyrics a song shows now; starts an LRCLIB lookup when it may and should. */
     get(trackId: number): LyricsView {
+      shown = trackId;
       const all = deps.store.get(trackId);
       const best = pickLyrics(
         all.flatMap((x) => (x.lyrics ? [{ source: x.source, lyrics: x.lyrics }] : [])),

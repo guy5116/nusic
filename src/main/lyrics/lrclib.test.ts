@@ -2,7 +2,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { ok } from '../../shared/result';
 import type { NetError } from '../net/client';
-import { createLrclib, lrclibUrl, recordLyrics } from './lrclib';
+import { createLrclib, lrclibUrl, recordLyrics, SKIPPED } from './lrclib';
 
 const q = { title: 'Ünder & Over', artist: 'A/B', album: null, durationMs: 0 };
 
@@ -49,6 +49,24 @@ describe('LRCLIB', () => {
     expect(sleep.mock.calls).toEqual([[500]]);
     json.mockResolvedValueOnce({ ok: false, error: { code: 'NET_FAILED', messageKey: 'x' } });
     expect((await l.get(q)).ok).toBe(false);
+  });
+
+  it('waits out a long Retry-After, and skips a request no longer wanted', async () => {
+    let clock = 0;
+    const sleep = vi.fn((ms: number) => {
+      clock += ms;
+      return Promise.resolve();
+    });
+    const limited: { ok: false; error: NetError } = {
+      ok: false,
+      error: { code: 'NET_RATE_LIMITED', messageKey: 'x', status: 429, retryAfterMs: 60_000 },
+    };
+    const json = vi.fn(() => Promise.resolve(limited));
+    const l = createLrclib({ http: { json }, now: () => clock, sleep });
+    expect((await l.get(q)).ok).toBe(false);
+    expect(await l.get(q, () => false)).toMatchObject({ ok: false, error: { code: SKIPPED } });
+    expect(json).toHaveBeenCalledTimes(1);
+    expect(sleep.mock.calls).toEqual([[60_000]]);
   });
 
   it('sends one request at a time, even when asked for several at once', async () => {
