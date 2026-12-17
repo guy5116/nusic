@@ -21,6 +21,7 @@ import { runCommand } from '../commands';
 import { useSetting } from '../stores/settings';
 import { Button, Checkbox, Select, TextAreaField, TextField } from '../ui/controls';
 import styles from './Imports.module.css';
+import { SpotifyCard } from './Spotify';
 
 const dateFormat = new Intl.DateTimeFormat(i18n.language, {
   dateStyle: 'medium',
@@ -92,6 +93,7 @@ export function Imports(): React.JSX.Element {
               {t('import.files.read')}
             </Button>
           </form>
+          <SpotifyCard />
         </section>
       )}
 
@@ -136,7 +138,8 @@ function SessionItem({ session: s }: { session: SessionRow }): React.JSX.Element
         <span className={styles.sessionMeta}>
           {[
             t(`import.files.format.${s.format}`),
-            s.source || t('import.files.pastedSource'),
+            // A Spotify session's source is the playlist's URI, kept for linking (ADR-183).
+            ...(s.format === 'spotify-api' ? [] : [s.source || t('import.files.pastedSource')]),
             dateFormat.format(s.createdAt),
           ].join(' · ')}
         </span>

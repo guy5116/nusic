@@ -1,0 +1,178 @@
+/* Spotify import (Spotify.tsx): a card on the Import playlists page. */
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--space-unit) * 3);
+  width: 100%;
+  box-sizing: border-box;
+  padding: calc(var(--space-unit) * 6);
+  border: 1px solid var(--surface-3);
+  border-radius: var(--radius-2);
+  background: var(--surface-1);
+}
+
+.title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: var(--font-size-2xl);
+  font-weight: var(--font-weight-medium);
+}
+
+.subheading {
+  margin: calc(var(--space-unit) * 2) 0 0;
+  color: var(--text-0);
+  font-size: var(--font-size-md);
+  font-weight: var(--font-weight-strong);
+}
+
+.text,
+.hint,
+.note {
+  max-width: 68ch;
+  margin: 0;
+  line-height: 1.55;
+}
+
+.text {
+  color: var(--text-1);
+}
+
+.hint {
+  color: var(--text-2);
+  font-size: var(--font-size-sm);
+}
+
+.note {
+  padding: calc(var(--space-unit) * 3);
+  border-left: 3px solid var(--accent);
+  border-radius: var(--radius-1);
+  background: var(--surface-2);
+  color: var(--text-1);
+  font-size: var(--font-size-sm);
+}
+
+.warning {
+  margin: 0;
+  padding: calc(var(--space-unit) * 3);
+  border-left: 3px solid var(--warning);
+  border-radius: var(--radius-1);
+  background: var(--surface-2);
+}
+
+.steps {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--space-unit) * 1.5);
+  margin: calc(var(--space-unit) * 2) 0 0;
+  padding-left: calc(var(--space-unit) * 6);
+  color: var(--text-1);
+  line-height: 1.55;
+}
+
+.uri {
+  padding: 1px calc(var(--space-unit) * 1.5);
+  border-radius: var(--radius-1);
+  background: var(--surface-2);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-sm);
+  user-select: all;
+}
+
+.link {
+  color: var(--accent);
+}
+
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--space-unit) * 3);
+  max-width: 480px;
+}
+
+.actions,
+.account {
+  display: flex;
+  gap: calc(var(--space-unit) * 3);
+  align-items: center;
+}
+
+.status {
+  margin: 0;
+  font-weight: var(--font-weight-medium);
+}
+
+.problem {
+  margin: 0;
+  color: var(--warning);
+  font-weight: var(--font-weight-medium);
+}
+
+.error {
+  margin: 0;
+  color: var(--danger);
+  font-size: var(--font-size-sm);
+}
+
+.liked {
+  display: flex;
+  gap: calc(var(--space-unit) * 4);
+  align-items: center;
+  justify-content: space-between;
+  padding: calc(var(--space-unit) * 2) calc(var(--space-unit) * 3);
+  border-radius: var(--radius-1);
+  background: var(--surface-2);
+}
+
+.likedText {
+  display: flex;
+  flex-direction: column;
+}
+
+.pane {
+  max-height: 360px;
+  overflow: auto;
+  border-radius: var(--radius-1);
+  background: var(--surface-2);
+}
+
+.sizer {
+  position: relative;
+}
+
+.row {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: flex;
+  align-items: center;
+  box-sizing: border-box;
+  width: 100%;
+  height: 44px;
+  padding: 0 calc(var(--space-unit) * 3);
+}
+
+.row > * {
+  flex: 1;
+  min-width: 0;
+}
+
+.name {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.ellipsis {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.meta {
+  color: var(--text-2);
+  font-size: var(--font-size-xs);
+}
+
+.row[data-state='unreadable'] .meta {
+  color: var(--warning);
+}

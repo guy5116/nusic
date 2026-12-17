@@ -29,6 +29,7 @@ import { Imports } from '../views/Imports';
 import { Review } from '../views/Review';
 import { firstField, Scrobbling } from '../views/Scrobbling';
 import { Doctor } from '../views/Doctor';
+import { SPOTIFY_FIELD } from '../views/Spotify';
 import { Gallery } from '../views/Gallery';
 import { LibraryFolders } from '../views/LibraryFolders';
 import { SyncView } from '../views/Portability';
@@ -134,6 +135,25 @@ export function App(): React.JSX.Element {
           const field = document.querySelector<HTMLInputElement>(firstField(service));
           if (field) field.focus();
           else if (tries > 0)
+            requestAnimationFrame(() => {
+              focus(tries - 1);
+            });
+        };
+        focus(30);
+      }),
+    [],
+  );
+  // Import playlists, at the Spotify card's Client ID field or its picker (phase-3 §3.4).
+  useEffect(
+    () =>
+      onUiCommand('spotify.connect', () => {
+        window.location.hash = '#/imports';
+        const focus = (tries: number): void => {
+          const card = document.querySelector<HTMLElement>('[data-ui="spotify"]');
+          const field = document.querySelector<HTMLInputElement>(SPOTIFY_FIELD);
+          card?.scrollIntoView({ block: 'nearest' });
+          if (field) field.focus();
+          else if (!card && tries > 0)
             requestAnimationFrame(() => {
               focus(tries - 1);
             });
