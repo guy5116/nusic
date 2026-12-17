@@ -46,6 +46,7 @@ import type { Result } from '../result';
 import { IssueReasonSchema } from '../scanner-protocol';
 import { ScrobbleStatusSchema, SignInSchema } from '../scrobble';
 import { SmartRulesSchema } from '../smart';
+import { SpotifyPlaylistsSchema, SpotifySignInSchema, SpotifyStatusSchema } from '../spotify';
 import { StatsPeriodSchema, StatsSchema } from '../stats';
 import {
   AcoustidStateSchema,
@@ -395,6 +396,15 @@ export const requests = {
    * secret store only (ADR-300). Last.fm then waits for the user to allow access in the browser.
    */
   'scrobble.signIn': { input: SignInSchema, output: empty, windows: ['ui'] },
+  /** Spotify import's connection (phase-3 §3.4); later changes arrive as `spotify.changed`. */
+  'spotify.status': { input: empty, output: SpotifyStatusSchema, windows: ['ui'] },
+  /**
+   * Connects Spotify with the user's own Client ID (or the stored one), which main keeps in the
+   * secret store only, then opens Spotify's sign-in in the browser (ADR-181, ADR-182).
+   */
+  'spotify.signIn': { input: SpotifySignInSchema, output: empty, windows: ['ui'] },
+  /** The connected account's playlists, for the picker. */
+  'spotify.playlists': { input: empty, output: SpotifyPlaylistsSchema, windows: ['ui'] },
   /** Auto-tag's proposals, never written: the editor shows them in its diff (phase-4 §4.6). */
   'tags.lookup': {
     input: z.object({
@@ -597,6 +607,8 @@ export const events = {
   },
   /** A scrobbling service connected, disconnected, sent or failed to. */
   'scrobble.changed': { payload: ScrobbleStatusSchema, windows: ['ui'] },
+  /** Spotify connected, signed in, expired or disconnected. */
+  'spotify.changed': { payload: SpotifyStatusSchema, windows: ['ui'] },
   /** Tool status or install progress changed; fetch `tools.status` again. */
   'tools.changed': { payload: empty, windows: ['ui'] },
   /** Watch folders, offers, sync progress or a manifest changed; fetch `portability.state`. */

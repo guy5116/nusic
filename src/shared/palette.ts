@@ -89,4 +89,5 @@ export const REACHED_BY: Readonly<Record<string, string>> = {
   'watch.removeFolder': 'palette: a watch folder',
   'watch.setAuto': 'palette: a watch folder (Import new songs at once / Offer new songs)',
   'manifest.rebuild': 'manifest.open',
+  'spotify.read': 'spotify.connect',
 };

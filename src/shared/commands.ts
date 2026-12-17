@@ -17,6 +17,7 @@ import {
 import { CsvMappingSchema, LISTS_MAX, LOCATION_MAX, PASTE_MAX } from './playlist-import';
 import { ScrobbleServiceSchema } from './scrobble';
 import { SmartRulesSchema } from './smart';
+import { SpotifyReadSchema } from './spotify';
 import { ACCEPT_MIN } from './review';
 import { ART_STRENGTHS } from './theme/art';
 import { ThemeFileSchema, ThemeIdSchema } from './theme/theme';
@@ -1343,6 +1344,44 @@ export const commandList = [
     id: 'scrobble.cancelSignIn',
     titleKey: 'cmd.scrobble.cancelSignIn',
     args: none,
+    target: 'main',
+    when: 'always',
+    needsVisibleUi: false,
+  }),
+  defineCommand({
+    // Opens Import playlists at the Spotify card (phase-3 §3.4): the Client ID field, or the
+    // playlist picker once connected. The Client ID goes to main as `spotify.signIn`, never as a
+    // command arg (ADR-181).
+    id: 'spotify.connect',
+    titleKey: 'cmd.spotify.connect',
+    args: none,
+    target: 'ui',
+    when: 'always',
+    needsVisibleUi: true,
+  }),
+  defineCommand({
+    // Stops waiting for Spotify's sign-in in the browser; its listener closes.
+    id: 'spotify.cancelSignIn',
+    titleKey: 'cmd.spotify.cancelSignIn',
+    args: none,
+    target: 'main',
+    when: 'always',
+    needsVisibleUi: false,
+  }),
+  defineCommand({
+    // Forgets the Client ID and the tokens.
+    id: 'spotify.disconnect',
+    titleKey: 'cmd.spotify.disconnect',
+    args: none,
+    target: 'main',
+    when: 'always',
+    needsVisibleUi: false,
+  }),
+  defineCommand({
+    // Reads the playlists chosen in the picker, and Liked Songs, into an import draft.
+    id: 'spotify.read',
+    titleKey: 'cmd.spotify.read',
+    args: SpotifyReadSchema,
     target: 'main',
     when: 'always',
     needsVisibleUi: false,

@@ -138,6 +138,7 @@ import { createTagEditor } from './tags/editor';
 import { createLrclib } from './lyrics/lrclib';
 import { createLyrics } from './lyrics/service';
 import { createScrobbler, type Scrobbler } from './scrobble/service';
+import { createSpotify } from './spotify/service';
 import { LyricsStore } from './lyrics/store';
 import { createTaglibTagWriter } from './tags/taglib-tag-writer';
 import { deviceSettingsBackend, librarySettingsBackend } from './settings/db-backends';
@@ -1155,6 +1156,32 @@ async function start(): Promise<void> {
   app.on('will-quit', () => {
     imports.stop();
   });
+  // Spotify import (phase-3 §3.4): off until the user connects their own app; titles and artists
+  // only, read into an import draft as a file would be (ADR-180 to ADR-186).
+  const spotify = createSpotify({
+    http,
+    secrets,
+    openExternal: (url) => {
+      openExternalSafe(url);
+    },
+    isOffline: () => settings.get('network.offline'),
+    changed: (status) => {
+      emit('spotify.changed', status);
+    },
+    notify,
+    draft: (lists, source) => {
+      imports.fromLists('spotify-api', source, lists);
+    },
+  });
+  void spotify.start();
+  app.on('will-quit', () => {
+    spotify.stop();
+  });
+  onMainCommand('spotify.cancelSignIn', () => {
+    spotify.cancelSignIn();
+  });
+  onMainCommand('spotify.disconnect', () => spotify.disconnect());
+  onMainCommand('spotify.read', ({ ids, liked }) => spotify.read(ids, liked));
 
   // Folders and portability (phase-5 §5.4): watch folders, the portable library's commands,
   // device sync and the library manifest. Their state is one request; one event says it changed.
@@ -1374,6 +1401,9 @@ async function start(): Promise<void> {
     'stats.get': ({ period }) => ok(stats.get(period, Date.now())),
     'scrobble.status': () => ok(scrobbles.status()),
     'scrobble.signIn': (input) => scrobbles.signIn(input),
+    'spotify.status': () => ok(spotify.status()),
+    'spotify.signIn': (input) => spotify.signIn(input),
+    'spotify.playlists': () => spotify.playlists(),
     'tags.load': async ({ ids, albums }) =>
       ok({ tracks: tagEditor.load(ids, albums), acoustid: await tagEditor.autoTagState() }),
     'tags.lookup': async ({ items }) => {

@@ -130,3 +130,26 @@ describe('dynamic color (phase-6 §6.3)', () => {
     expect(parseInput('covers.palette', { hash: '../covers/x' }).ok).toBe(false);
   });
 });
+
+describe('Spotify import (phase-3 §3.4)', () => {
+  const from = (kind: 'ui' | 'mini' | 'engine' | 'tasks') => ({
+    isMainFrame: true,
+    origin: 'nusic-app://nusic',
+    kind,
+  });
+  it('answers the UI window only', () => {
+    for (const channel of ['spotify.status', 'spotify.signIn', 'spotify.playlists'] as const) {
+      expect(checkSender(from('ui'), channel, allowed).ok).toBe(true);
+      for (const other of ['mini', 'engine', 'tasks'] as const)
+        expect(checkSender(from(other), channel, allowed).ok).toBe(false);
+    }
+  });
+  it('takes a bounded Client ID and nothing else', () => {
+    const signIn = (v: unknown): boolean => parseInput('spotify.signIn', v).ok;
+    expect(signIn({ clientId: '0123456789abcdef0123456789abcdef' })).toBe(true);
+    expect(signIn({ liked: true })).toBe(true);
+    expect(signIn({ clientId: 'x'.repeat(101) })).toBe(false);
+    expect(signIn({ clientId: 42 })).toBe(false);
+    expect(signIn({ clientId: '   ' })).toBe(false);
+  });
+});

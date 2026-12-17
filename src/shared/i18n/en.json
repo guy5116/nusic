@@ -217,6 +217,12 @@
       "open": "Rebuild from a library manifest…",
       "rebuild": "Rebuild from the manifest",
       "discard": "Discard the manifest"
+    },
+    "spotify": {
+      "connect": "Import from Spotify",
+      "cancelSignIn": "Cancel Spotify sign-in",
+      "disconnect": "Disconnect Spotify",
+      "read": "Read Spotify playlists"
     }
   },
   "set": {
@@ -599,7 +605,7 @@
     "pasted": "Pasted list",
     "files": {
       "title": "Import playlists",
-      "body": "Bring in playlists from a CSV, Spotify’s account data, M3U or M3U8, XSPF or JSPF, or a list of songs. Each becomes a playlist here, in the same order. Songs you have are matched from your library, and nothing in the file is opened or downloaded. Songs you don’t have stay in the playlist, greyed out, and can be looked for on YouTube.",
+      "body": "Bring in playlists from a CSV, Spotify’s account data, M3U or M3U8, XSPF or JSPF, a list of songs, or your Spotify account. Each becomes a playlist here, in the same order. Songs you have are matched from your library, and nothing in the file is opened or downloaded. Songs you don’t have stay in the playlist, greyed out, and can be looked for on YouTube.",
       "choose": "Choose a file…",
       "paste": "Or paste a list",
       "pastePlaceholder": "One song per line, as Artist - Title. A CSV or M3U pasted here works too.",
@@ -614,7 +620,8 @@
         "m3u": "M3U playlist",
         "xspf": "XSPF playlist",
         "jspf": "JSPF playlist",
-        "text": "List of songs"
+        "text": "List of songs",
+        "spotify-api": "Spotify"
       },
       "songs_one": "{{count, number}} song",
       "songs_other": "{{count, number}} songs",
@@ -904,6 +911,21 @@
       "exportFailed": "The manifest couldn't be saved.",
       "gone": "That manifest is no longer open. Open it again.",
       "saveFailed": "The playlists couldn't be saved. Nothing was changed."
+    },
+    "spotify": {
+      "clientId": "That isn’t a Client ID. Copy it from your app’s page in the Developer Dashboard: 32 letters and digits.",
+      "timeout": "Spotify sign-in stopped waiting after 5 minutes.",
+      "failed": "Couldn’t start Spotify sign-in.",
+      "canceled": "Spotify sign-in was canceled.",
+      "refused": "Spotify refused the sign-in.",
+      "revoked": "Spotify ended {{app}}’s session. Connect again.",
+      "notConnected": "Spotify isn’t connected.",
+      "rateLimited": "Spotify asked {{app}} to slow down. Try again in a few minutes.",
+      "unreachable": "Couldn’t reach Spotify. Check your connection and try again.",
+      "notListed": "Spotify refused this account. Add it under User Management on your app’s page in the Developer Dashboard, then connect again.",
+      "noLiked": "Allow Liked Songs first: Spotify asks once more, for your saved songs.",
+      "busy": "{{app}} is still reading from Spotify.",
+      "unreadable": "Spotify doesn’t let apps read this playlist."
     }
   },
   "notice": {
@@ -1060,6 +1082,16 @@
       "exported_one": "Exported the manifest of {{count, number}} downloaded song.",
       "exported_other": "Exported the manifest of {{count, number}} downloaded songs.",
       "rebuilt": "Rebuilding from the manifest. Songs queued to download: {{queued, number}}. Playlists made: {{playlists, number}}."
+    },
+    "spotify": {
+      "timeout": "Spotify sign-in stopped waiting: it wasn’t finished within 5 minutes. Connect again when you’re ready.",
+      "denied": "Spotify sign-in was refused in the browser, so nothing was connected.",
+      "failed": "Spotify sign-in didn’t finish. Check the Client ID and the redirect URI in the Developer Dashboard, then connect again.",
+      "notListed": "Spotify refused this account. Add it under User Management on your app’s page in the Developer Dashboard (up to five people), then connect again.",
+      "expired": "Spotify ended {{app}}’s session. Connect again on Import playlists to read your playlists.",
+      "disconnected": "Disconnected from Spotify. {{app}} forgot your Client ID and sign-in.",
+      "unreadable_one": "Spotify doesn’t let apps read {{names}}. Copy its songs into a playlist of your own in Spotify, then import that one.",
+      "unreadable_other": "Spotify doesn’t let apps read {{names}}. Copy their songs into playlists of your own in Spotify, then import those."
     }
   },
   "dialog": {
@@ -2491,5 +2523,39 @@
     "create": "Create a portable library…",
     "open": "Open a portable library…",
     "useLocal": "Use the library on this computer"
+  },
+  "spotify": {
+    "title": "Spotify",
+    "intro": "Bring in your Spotify playlists by their titles and artists, as a playlist file would. {{app}} reads playlist details only, never audio, through an app you create in Spotify’s Developer Dashboard.",
+    "premium": "Spotify lets apps like this in only through a developer account with Premium, and each app only for you and up to five people you add, for personal, non-commercial use. Without Premium, import Spotify’s account data instead: request it on Spotify’s privacy page, unzip it, then choose Playlist1.json with Choose a file.",
+    "sends": "Sends to accounts.spotify.com and api.spotify.com: your sign-in, then requests for your playlists and their songs. Nothing about your library leaves this computer.",
+    "setup": "Set up once",
+    "step1": "Create an app in Spotify’s Developer Dashboard.",
+    "dashboard": "Open the Developer Dashboard",
+    "step2": "Add this redirect URI to it, exactly:",
+    "step3": "Choose Web API, save, and paste the app’s Client ID below. No client secret is needed.",
+    "step4": "To import for someone else, add their Spotify account under User Management first.",
+    "clientId": "Client ID",
+    "connect": "Connect",
+    "waiting": "Finish signing in to Spotify in your browser. {{app}} waits up to 5 minutes.",
+    "cancel": "Cancel",
+    "connectedAs": "Connected as {{user}}",
+    "disconnect": "Disconnect",
+    "expired": "Spotify ended {{app}}’s session. Connect again to read your playlists.",
+    "reconnect": "Connect again",
+    "weakStorage": "Your system has no keyring {{app}} can use, so your Client ID and sign-in would only be obfuscated on disk, not encrypted.",
+    "playlists": "Your playlists",
+    "loading": "Loading your playlists…",
+    "none": "This account has no playlists yet.",
+    "retry": "Try again",
+    "liked": "Liked Songs",
+    "likedHint": "Your saved songs. Spotify asks once more before {{app}} may read them.",
+    "allowLiked": "Allow Liked Songs…",
+    "by": "by {{owner}}",
+    "ownedHint": "Made by Spotify, so apps can’t read it. Copy its songs into a playlist of your own in Spotify, then import that.",
+    "read_one": "Read {{count, number}} playlist",
+    "read_other": "Read {{count, number}} playlists",
+    "reading": "Reading from Spotify…",
+    "callback": "{{app}} has Spotify’s answer. You can close this tab."
   }
 }
