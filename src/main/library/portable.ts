@@ -307,7 +307,9 @@ export function registerPortableCommands(d: PortableCommandDeps): void {
 
 /**
  * Rewrites the lock every beat while the library is open. If another computer took it over
- * (this one slept past the stale limit), `lost` is called once and the beats stop.
+ * (this one slept past the stale limit), `lost` is called once and the beats stop. A beat still
+ * writing (a slow share, or a Windows rename waiting out a reader) makes the next one skip, so
+ * beats never pile up on the file.
  */
 export function heartbeat(
   dataDir: string,
@@ -316,7 +318,10 @@ export function heartbeat(
   lost: () => void,
   now: () => number = Date.now,
 ): () => void {
+  let beating = false;
   const timer = setInterval(() => {
+    if (beating) return;
+    beating = true;
     void (async () => {
       const lock = await readLock(dataDir);
       if (lock && (lock.host !== me.host || lock.pid !== me.pid)) {
@@ -328,7 +333,9 @@ export function heartbeat(
       await writeLock(dataDir, me, now()).catch((e: unknown) => {
         log.warn('portable library lock not refreshed', e);
       });
-    })();
+    })().finally(() => {
+      beating = false;
+    });
   }, everyMs);
   timer.unref();
   return () => {
