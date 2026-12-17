@@ -87,6 +87,16 @@ Structural elements carry `data-ui="<name>"` and, where useful, `data-state="<st
 | `lyrics-tap-line` | A line in it | `timed`, `next`, `waiting` |
 | `lyrics-tap` | Its Tap button | |
 | `lyrics-hit` | A song in Search's Lyrics group | |
+| `stats` | The Stats page (`#/stats`) | |
+| `stats-period` | Its period choice | |
+| `stats-summary` | The tiles: `stats-plays`, `stats-time`, `stats-current`, `stats-longest` (each a `dt` label and a `dd` value) | |
+| `stats-imported-note` | "Includes N plays from imported history" | |
+| `stats-heatmap` | The weekday × hour table; each cell has `data-level` 0 (no plays) to 4 (the busiest hour) | |
+| `stats-tracks`, `stats-artists`, `stats-albums` | A top list | |
+| `stats-imported` | A top row's count of imported plays | |
+| `scrobbling` | The Scrobbling page (`#/scrobbling`) | |
+| `scrobble-listenbrainz`, `scrobble-lastfm` | A service's card | `off`, `waiting` (Last.fm sign-in open in the browser), `connected`, `rejected` |
+| `scrobble-pending` | What waits to be sent, and why the last send failed | |
 | `queue-context` | "Playing from …" under the Up Next title | |
 | `queue-section` | An Up Next section | `now`, `manual` (Next in queue), `context` (Next from …) |
 | `queue-item` | A row in Up Next; `data-drop` is `before` or `after` while a drag hovers it | `playing` on the now-playing row, else `idle`, `selected` |

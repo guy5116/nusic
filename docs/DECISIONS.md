@@ -2084,6 +2084,88 @@ The tests need fixtures and the engine's tap.
 - `lyrics.save` (target `main`, args `trackId` and the lyrics, validated by `LyricsSchema`, then cleaned in main as file lyrics are, since the renderer is not trusted) stores the `user` source and writes the sidecar per ADR-284. The palette reaches it through `lyrics.edit`.
 **Consequences.** ADR-070's and ADR-329's follow-ups are done. Tap accuracy is limited by the engine's 200 ms reports smoothed with the clock; good enough to tap along, not for word timing. Word-level sync and the full-screen view belong to Phase 7.
 
+## ADR-300 — Scrobbling is off per service until the user connects it; credentials live in the secret store only (4.9)
+
+**Context.** phase-4 §4.9: scrobbling is opt-in, to ListenBrainz with the user's token and to Last.fm with the user's own key and secret. services.md lists both as off, with the credentials in `safeStorage`. Onboarding (7.6) will ask about scrobbling; ADR-283 set the pattern for a service before then: a setting off by default, and a disclosure where the user turns it on.
+**Decision.**
+- Two settings, `scrobble.listenbrainz` and `scrobble.lastfm` (app scope, off by default). Their descriptions say what is sent and where. Connecting a service turns its setting on; turning it off pauses sending (listens are not queued while off); disconnecting turns it off.
+- A Scrobbling page (`#/scrobbling`) shows each service with what it sends (title, artists, album, length, track number and when the song was played, to the named host, under the user's account) above its sign-in fields. On Linux with the `basic_text` backend it warns that credentials would only be obfuscated (security.md §5).
+- Credentials reach main through the `scrobble.signIn` IPC request (UI window only, zod-validated), never as command args, so no key binding, palette entry, CLI or deep link can carry them. Main checks them with the service first and stores them only then, as one secret per service (`scrobble.listenbrainz`: token and user name; `scrobble.lastfm`: key, secret, session and user name). They are never in settings, the database, events or logs; the UI sees only the user name.
+- Every credential value main loads or receives is registered with the logger (`redactValue`), which removes it from every line in any shape. The logger also redacts `Token <uuid>`, `sk` and `api_sig`. `logger.test.ts` and the scrobbler's tests (which scan every log line they produce) check this.
+- `scrobble.disconnect` deletes the secret and the scrobbles waiting for that service, and says how many were dropped. Nothing else asks for confirmation: no file or play changes.
+**Consequences.** Nothing is sent to either service until the user enters credentials on that page. Turning the setting on in Settings without connecting sends nothing. Onboarding can later offer the same page.
+
+## ADR-301 — The two APIs as checked, and Last.fm's sign-in through the browser (4.9)
+
+**Context.** Rule 9: check integrations against current references. ListenBrainz's documentation (core.html, json.html, api/index.html, api-usage.html) was read on 2026-12-17. last.fm's API pages all answered HTTP 402 to the fetch that day, so Last.fm follows its published API as known, checked live where possible.
+**Decision.**
+- ListenBrainz: `GET /1/validate-token` (200 with `valid` and `user_name`) checks a token; `POST /1/submit-listens` with `Authorization: Token <token>`, `listen_type` `single` for one listen and `import` for several, `listened_at` in seconds at playback start, and `track_metadata` with `artist_name`, `track_name`, `release_name` and `additional_info` (`media_player` and `submission_client` without a version, their versions in their own fields, `duration_ms`, `tracknumber`, `recording_mbid`, `isrc`; keys without data left out, as the docs ask). 401 means the token is refused.
+- Last.fm: every call is a POST to `https://ws.audioscrobbler.com/2.0/` with a form body and `format=json`, signed with `api_sig` (every field but `format` and `callback`, sorted by name, name then value, then the secret; MD5 of the UTF-8, in hex). So the key, signature and session key never sit in a URL. Sign-in: `auth.getToken`, then the user's browser opens `https://www.last.fm/api/auth/?api_key=…&token=…` (through `openExternalSafe`; Nusic itself never contacts www.last.fm), then main asks `auth.getSession` every 3 s for up to 3 minutes until the user has allowed it. Errors come back as `{"error": n}`; checked live on 2026-12-17, a made-up key answers 403 with error 10, and ListenBrainz answers 401 to a made-up token.
+- `tests/net/scrobble.net.test.ts` (opt-in) checks both refusals without credentials, and, with the maintainer's own credentials in the environment, a real token's user and a real key's signature. It never scrobbles.
+**Consequences.** The Last.fm request token is in the URL handed to the browser; that is the documented desktop flow, and the token is useless without the user's approval and the secret. Confirm the Last.fm details against its documentation when it can be read, and run the net test with real credentials (maintainer).
+
+## ADR-302 — The scrobble queue: written with the listen, deleted once taken (4.9)
+
+**Context.** phase-4 §4.9: `scrobble_queue` for offline use; never lose or duplicate a scrobble across restarts. ADR-260 defines a listen and its time (`ListenClock`); ADR-260's consequences suggest a stricter scrobble rule on top.
+**Decision.**
+- The rule (`isScrobble`): the track's library length is over 30 s and the listen lasted at least half of it or 4 minutes. The listen's time is ADR-260's: time heard, so seeking ahead never makes a scrobble. An unknown length never scrobbles.
+- When a listen is recorded, `createListening` calls the scrobbler inside the same transaction: for each service that is on and connected, a row with the scrobble's payload (fixed then: a later tag edit or removal doesn't change it) is inserted. The listen and its scrobbles are written together or not at all. A listen in progress at a crash is lost for both (ADR-260).
+- A row is deleted only after the service answered 2xx, in one transaction. Each service has one sender at a time, so no row is ever in two requests at once. A row survives quit, crash, offline mode and outages, and is sent at the next start or when the network setting changes.
+- The one window left is a crash between the service's answer and the delete: the row is sent again with the same `listened_at`. That cannot be closed without an idempotency key, which neither API has; Last.fm treats a repeat of the same track and timestamp as the same scrobble, and ListenBrainz's documentation does not say.
+- Listens imported as history (3.7) are never scrobbled: they don't pass through `record`.
+**Consequences.** `service.test.ts` covers three listens queued offline, a restart, one batch sent, a failed send kept across another restart and sent once, and nothing sent again after.
+
+## ADR-303 — Sending: batches, pacing, backoff, refusals (4.9)
+
+**Context.** services.md: batching and an offline queue for ListenBrainz, standard rules for Last.fm. ListenBrainz asks for at most one call a second and takes up to 1,000 listens a request; Last.fm takes 50 scrobbles a call.
+**Decision.**
+- Batches of up to 100 listens (ListenBrainz) and 50 (Last.fm), oldest first, at least 1 s apart per service, through the net client (purposes `listenbrainz` and `lastfm`, visible in Network Activity). The client already waits out short `Retry-After`s on 429.
+- Outcomes: a 2xx removes the batch. A 401 or 403 (or a Last.fm credentials error, 4, 9, 10, 13, 14, 15, 26) marks the service refused: sending stops, the rows stay, one warning notice says to connect again. Any other 4xx, or a Last.fm error outside those and 8, 11, 16 and 29, refuses the batch: its rows are sent again one at a time (`attempts`), and a single scrobble refused on its own is dropped and logged, since the service will never take it. Offline mode stops quietly. Anything else (no answer, 5xx, 429, Last.fm 8, 11, 16, 29) waits 30 s, doubling to 30 minutes, kept in memory: a restart tries at once.
+- Last.fm's per-scrobble answer: code 5 (daily limit) holds that row for an hour; codes 1 to 4 (artist or track ignored, timestamp too old or new) are Last.fm's final word and the row goes. A 2xx body Nusic can't read counts as taken: sending again could count it twice.
+- No "now playing" updates: only finished listens are sent (fewer requests; add one per track start if asked).
+**Consequences.** One bad scrobble can't block the queue. A long outage costs one request per backoff step. A refused session keeps scrobbles until the user reconnects or disconnects.
+
+## ADR-304 — What a scrobble carries (4.9)
+
+**Context.** The library splits artist credits into rows (`track_artists`, roles primary, featured and remixer). Both services take one artist string.
+**Decision.** The artist is the credits as tags write them: primary artists joined with " & ", then " feat. " and the featured artists joined with ", "; remixers are left out. The title, album, album artist, length (ms to ListenBrainz, s to Last.fm), track number, MusicBrainz recording ID and ISRC come from the library when present and well-formed; a song without a title or artist is not scrobbled. `ScrobbleSchema` validates the payload when it is queued and again when it is read back; an unreadable row is dropped and logged.
+**Consequences.** The Stats page and the library show credits joined with ", "; scrobbles use the "&"/"feat." form both services parse into artists.
+
+## ADR-305 — The scrobbling commands (4.9)
+
+**Context.** Every action is a command with a palette route (ADR-328), but credentials must not travel as command args (ADR-300).
+**Decision.** `scrobble.connect` (`ui`, one palette entry per service) opens the Scrobbling page with that service's first field focused. `scrobble.disconnect` (`main`, one entry per service) forgets it. Submitting the sign-in form is the `scrobble.signIn` request. The Scrobbling page is in the app menu, the palette's views and a button on the Stats page. No default keys.
+**Consequences.** The orphan test passes without `REACHED_BY` entries: both commands take only an enum.
+
+## ADR-306 — The Stats page: what is counted and how (4.9)
+
+**Context.** phase-4 §4.9: a local-only dashboard of top tracks, artists and albums by period, listening time, streaks and an hour-of-day heatmap, imported history included and labelled. Lists over 200 rows must be virtualized.
+**Decision.**
+- Computed in main from `plays` only (`src/main/library/stats.ts`), on request; no service is asked. A play is a `completed` row (ADR-260). Listening time sums every listen's `ms_listened`, skips included. Periods are the last 7, 30 or 365 days, or all time; 30 days is shown first.
+- Songs still in the library are grouped by ID and shown as the library has them now; history whose song is gone (or imported and never matched) is grouped by its snapshot (title and artists, ignoring ASCII case). Artists: a play counts for the song's first credited artist (not a remixer); artist names are unique once normalized, so a gone song's snapshot joins the library artist of the same name. Albums: by library album, else by the snapshot's album and artists; no album name, no album row.
+- Imported plays (`source` other than `local`) are included everywhere, counted in the total ("Includes N plays from imported history") and on each top row ("N imported").
+- Streaks count local calendar days with a play, over all time: the longest run, and the run ending today or yesterday (a streak isn't broken before the day is over). The heatmap counts the period's plays by local weekday and hour, Monday first, in five levels drawn from tokens (`--accent` mixed into `--surface-2`), so themes restyle it.
+- Each top list holds at most 100 rows (`TOP_MAX`), under the 200-row line, so it is not virtualized; it shows 10 with "Show all".
+**Consequences.** Hours and days follow the computer's time zone now, not the one where the music was played. A play of a song whose tags changed counts under the new tags.
+
+## ADR-307 — "Remove from library" and "Delete file" wait for 4.8's removal core (4.9)
+
+**Context.** phase-4 §4.9 also asks for the deletion wording everywhere: "Remove from library" (database only) and "Delete file" (OS trash, confirmation, undo toast, optional "don't download again"). Neither action exists yet for tracks. Milestone 4.8 (Doctor), built at the same time, needs the same core for its batch fixes (missing files, duplicates), which must be previewed and undoable: `LibraryRepo.removeTrack` with ghosts (data-model.md), the `library_remove` and `trash` undo kinds, keeping a removed file from coming back on the next scan, and `excluded_sources`.
+**Decision.** 4.9 does not build that core: two copies, built in parallel, would conflict when merged. Once 4.8's removal and trash land, the track context menu and palette get "Remove from library" and "Delete file…" with the spec's wording, the confirmation and undo notice, and the "don't download again" checkbox (pre-ticked for a linked-playlist track) writing `excluded_sources`.
+**Consequences.** This part of §4.9 is open: STATUS.md should list it for after 4.8 merges. Stats keep working when tracks are removed: plays keep their snapshot.
+
+## ADR-308 — Generated listening history for E2E and screenshots (4.9)
+
+**Context.** The Stats page needs a play history to show, and no IPC writes plays (history import is 3.7).
+**Decision.** `tests/fixtures/plays.ts` plans a deterministic history (400 days, evening-heavy hours, a Zipf-like spread over songs, skips, imported plays, songs gone from the library) and writes it through the running app's own `better-sqlite3` from `app.evaluate`, into its `library.sqlite`, as a second connection (WAL). `npm run shot -- stats --plays N` and `tests/e2e/stats.spec.ts` use it. No product code changes for tests.
+**Consequences.** The seeding works only where E2E can evaluate in main (unpackaged and e2e flavors), which is where it runs.
+
+## ADR-309 — Milestone 4.9 was built alongside 4.8
+
+**Context.** Rule 2 works milestones in order; the maintainer allowed parallel milestones (STATUS.md).
+**Decision.** 4.9 was built on c6b6e8e while 4.8 was being built, sharing nothing but ADR-307's boundary. Its migration is 0021.
+**Consequences.** Merge 4.8 first if both are ready, then the deletion actions (ADR-307).
+
 ## ADR-310 — The mini player is a third sandboxed renderer with its own preload and engine port
 
 **Context.** phase-5 §5.1 asks for a mini player window with three layouts, titled exactly `Nusic Mini`. architecture.md §1 gives the UI and the mini player "own preload" and shows the engine feeding both; the code so far loaded the UI's preload into a mini window and brokered one port, engine ↔ UI.

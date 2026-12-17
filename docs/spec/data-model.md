@@ -117,12 +117,14 @@ plays(id, track_id → tracks ON DELETE SET NULL, track_snapshot_json,
       started_at, ms_listened, completed, skipped, output_device,
       source 'local'|'import:spotify'|'import:lastfm'|'import:listenbrainz')
 
-scrobble_queue(id, service, payload_json, attempts, next_attempt_at, created_at)
+scrobble_queue(id, service 'listenbrainz'|'lastfm', payload_json, attempts, next_attempt_at, created_at)
 ```
 
 A local `plays` row is one listen of at least 2 s, or a play of a shorter track; `completed` means it counted as a play, `skipped` that it was a skip. `play_count`, `skip_count` and `last_played_at` (the play's `started_at`) change only for plays and skips (ADR-260).
 
 `track_snapshot_json` (title, artists, album) keeps stats meaningful after a track is removed, and lets imported history attach to a track that arrives later.
+
+A `scrobble_queue` row is one listen for one service, written in the transaction that records the play; `payload_json` (`ScrobbleSchema` in `src/shared/scrobble.ts`) is fixed then. It is deleted once the service has taken it. `attempts` counts the times the service refused it as part of a batch (it is then sent alone), and `next_attempt_at` holds it back, for Last.fm's daily limit (ADR-302, ADR-303).
 
 ## Downloads and imports
 
