@@ -1,0 +1,3 @@
+# A song an import matched (3.2): its ID is the candidate's, so the download fills its row. Edited from song.
+out {"_type": "video", "id": "nusic-match", "title": "Nusic Test Band - Song of Tests (Official Video) [feat. Guest Singer] 4K", "duration": 3.0, "channel": "Nusic Test Band", "uploader": "Nusic Test Band", "webpage_url": "https://www.youtube.com/watch?v=nusic-match", "extractor": "youtube", "_version": {"version": "2026.12.12"}}
+exit 0

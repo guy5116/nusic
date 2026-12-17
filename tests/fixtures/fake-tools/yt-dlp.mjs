@@ -20,7 +20,8 @@
 //   exit <code>
 //   once <line>   runs <line> only the first time this scenario file runs for this link
 // Every run appends "<pid> <mode> <args…>" to $HOME/fake-yt-dlp.log, and each sleep "<pid> sleep",
-// so tests see what ran and that a cancel left no process behind.
+// so tests see what ran and that a cancel left no process behind. A search with
+// $HOME/searches.json present is answered from that file instead (see below).
 import { spawn } from 'node:child_process';
 import {
   appendFileSync,
@@ -58,6 +59,17 @@ async function main() {
     appendFileSync(join(home, 'fake-yt-dlp.log'), `${line}\n`);
   };
   log(`${process.pid} ${mode} ${args.join(' ')}`);
+  // Recorded candidates (3.2): with $HOME/searches.json, a { query: entries[] } map, every
+  // search target is answered from it, an unknown query with no entries.
+  const recorded = join(home, 'searches.json');
+  if (mode === 'search' && existsSync(recorded)) {
+    const pages = JSON.parse(readFileSync(recorded, 'utf8'));
+    for (const target of args.filter((a) => a.startsWith('ytsearch'))) {
+      const query = target.slice(target.indexOf(':') + 1);
+      await write(process.stdout, JSON.stringify({ id: query, entries: pages[query] ?? [] }));
+    }
+    return;
+  }
   // `once` lines run on the first run of this scenario for this link only.
   const marker = join(home, `fake-${name}-${n}.${mode}.ran`);
   const first = !existsSync(marker);

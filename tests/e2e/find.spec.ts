@@ -1,12 +1,23 @@
 // Find music (phase-2 §2.6) against the fake yt-dlp, which replays a search captured from the
-// real one (ok.search, ADR-144). Nothing reaches the network: net.request is replaced so any
-// attempt is recorded and fails (the thumbnails), and DNS answers from a table.
-import { existsSync, mkdtempSync, readdirSync, readFileSync } from 'node:fs';
+// real one (ok.search, ADR-144), and an import's songs looked for on the same search (3.2), from
+// synthetic candidates (tests/fixtures/candidates.ts, ADR-165). Nothing reaches the network:
+// net.request is replaced so any attempt is recorded and fails (the thumbnails), and DNS answers
+// from a table.
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test, type ElectronApplication, type Locator, type Page } from '@playwright/test';
 import { APP_NAME } from '../../src/shared/constants';
+import { plan } from '../fixtures/candidates';
 import { installFakeDeno, installFakeYtdlp, provideFfmpeg } from '../fixtures/fake-tools/install';
+import { csv, songs } from '../fixtures/playlists';
 import { engineWindow, launch, uiWindow } from './launch';
 
 let app: ElectronApplication;
@@ -152,4 +163,46 @@ test('a preview plays a clip on the preview deck, ducking the mix, until stopped
   await expect
     .poll(() => engine.evaluate(() => window.nusicEngineDebug.state().mix))
     .toBeGreaterThan(0.95);
+});
+
+test('an import looks for the songs it lacks, and downloads the matched one into its row', async () => {
+  // Not found (nothing answers), found (its ISRC finds the art track), to review (8 s longer).
+  const list = songs(3, 3);
+  mkdirSync(join(userData, 'toolhome'), { recursive: true });
+  writeFileSync(join(userData, 'toolhome', 'searches.json'), JSON.stringify(plan(list).searches));
+  const file = join(userData, 'Road Trip.csv');
+  writeFileSync(file, csv(list));
+  await app.evaluate(({ dialog }, f) => {
+    dialog.showOpenDialog = () => Promise.resolve({ canceled: false, filePaths: [f] });
+  }, file);
+  await ui.evaluate(() => {
+    window.location.hash = '#/imports';
+  });
+  await ui.getByRole('button', { name: 'Choose a file…' }).click();
+  const draft = ui.locator('[data-ui="import-draft"]');
+  await expect(
+    draft.getByRole('checkbox', { name: 'Look for the songs you don’t have on YouTube' }),
+  ).toBeChecked();
+  await draft.getByRole('button', { name: 'Import', exact: true }).click();
+  await expect.poll(() => ui.evaluate(() => window.location.hash)).toMatch(/^#\/playlist\/\d+$/u);
+  const playlist = Number((await ui.evaluate(() => window.location.hash)).split('/').pop());
+
+  await ui.evaluate(() => {
+    window.location.hash = '#/imports';
+  });
+  const session = ui.locator('[data-ui="import-session"]');
+  await expect(session).toHaveAttribute('data-state', 'done', { timeout: 30_000 });
+  await expect(session).toContainText('1 found · 1 to review · 1 not found');
+  expect(runs('search')).toHaveLength(3 + 1 + 2); // up to three searches each, until one fits
+  await session.getByRole('button', { name: 'Download 1 matched song' }).click();
+  await expect(session).toContainText('1 downloaded · 1 to review · 1 not found', {
+    timeout: 30_000,
+  });
+  await expect(session.getByRole('button', { name: /Download/u })).toHaveCount(0);
+  const got = await ui.evaluate((id) => window.nusic.playlists.get({ id }), playlist);
+  expect(got.ok && got.value.playlist?.trackIds.map((t) => t !== null)).toEqual([
+    false,
+    true,
+    false,
+  ]);
 });
