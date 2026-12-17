@@ -34,6 +34,11 @@ export interface AnalysisQueue {
   status(): AnalysisStatus;
   /** At quit: running analyses are killed and stay pending. */
   stop(): void;
+  /**
+   * Nusic is about to replace or move library files: running analyses stop and none start
+   * until `fn` settles. Windows can't replace a file ffmpeg has open (ADR-449).
+   */
+  writing<T>(fn: () => Promise<T>): Promise<T>;
 }
 
 /** A track to analyze, as the queue read it. */
@@ -77,8 +82,10 @@ export function createAnalysis(deps: AnalysisDeps): AnalysisQueue {
        WHERE analysis_error = 'ANALYSIS_MISSING'`,
     )
     .run();
-  const running = new Map<number, AbortController>();
+  const running = new Map<number, { ac: AbortController; done: Promise<void> }>();
   let stopped = false;
+  /** Writes under way (`writing`): nothing starts meanwhile. */
+  let holds = 0;
   /** ffmpeg is missing or refused: wait for the next kick (the tools changed). */
   let noTool = false;
 
@@ -122,8 +129,7 @@ export function createAnalysis(deps: AnalysisDeps): AnalysisQueue {
 
   function start(t: Todo): void {
     const ac = new AbortController();
-    running.set(t.id, ac);
-    deps
+    const done = deps
       .analyze(t, ac.signal)
       .then(
         (r) => {
@@ -138,10 +144,11 @@ export function createAnalysis(deps: AnalysisDeps): AnalysisQueue {
         running.delete(t.id);
         pump();
       });
+    running.set(t.id, { ac, done });
   }
 
   function pump(): void {
-    if (stopped || noTool || deps.paused() !== null) return;
+    if (stopped || noTool || holds > 0 || deps.paused() !== null) return;
     const free = deps.workers() - running.size;
     if (free > 0) for (const t of next(free)) start(t);
   }
@@ -167,7 +174,19 @@ export function createAnalysis(deps: AnalysisDeps): AnalysisQueue {
     },
     stop() {
       stopped = true;
-      for (const ac of running.values()) ac.abort();
+      for (const r of running.values()) r.ac.abort();
+    },
+    async writing(fn) {
+      holds++;
+      try {
+        const now = [...running.values()];
+        for (const r of now) r.ac.abort();
+        await Promise.all(now.map((r) => r.done)); // their ffmpeg has exited
+        return await fn();
+      } finally {
+        holds--;
+        pump();
+      }
     },
   };
 }

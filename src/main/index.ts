@@ -975,7 +975,8 @@ async function start(): Promise<void> {
   const undoLog = new UndoLog(sqlite, Date.now);
   const tagEditor = createTagEditor({
     sqlite,
-    writer: tagWriter,
+    // Every write of a library file waits for analysis to let go of it (ADR-449).
+    writer: { write: (...a) => analysisQueue.writing(() => tagWriter.write(...a)) },
     roots,
     undoLog,
     undoDir: join(userData, 'undo'),
@@ -1078,7 +1079,7 @@ async function start(): Promise<void> {
     repo: new LibraryRepo(sqlite),
     undoLog,
     ask,
-    trash: (path) => osShell.trashItem(path),
+    trash: (path) => analysisQueue.writing(() => osShell.trashItem(path)),
     notify,
     changed: (gone) => {
       if (gone.size > 0) player.dropTracks(gone);
@@ -1100,16 +1101,17 @@ async function start(): Promise<void> {
   });
   // The Library Doctor (phase-4 §4.8): checks over the library; fixes only from its preview. The
   // prober utility reads the files (ADR-291); the checks run on a worker thread.
+  const prober = createProber(() =>
+    utilityProcess.fork(join(import.meta.dirname, 'prober.js'), [], {
+      serviceName: `${APP_NAME} prober`,
+    }),
+  );
   const doctorChecks = checksOffThread(dbFile, join(import.meta.dirname, 'doctor-checks.js'));
   const doctor = createDoctor({
     sqlite,
     checks: doctorChecks,
     removal,
-    prober: createProber(() =>
-      utilityProcess.fork(join(import.meta.dirname, 'prober.js'), [], {
-        serviceName: `${APP_NAME} prober`,
-      }),
-    ),
+    prober: { ...prober, splice: (f) => analysisQueue.writing(() => prober.splice(f)) },
     undoLog,
     tools,
     userData,

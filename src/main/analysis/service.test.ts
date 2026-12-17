@@ -188,3 +188,20 @@ it('resumes after a restart: what was running at quit runs again', async () => {
   second.queue.stop();
   sqlite.close();
 });
+
+it('lets go of every file while Nusic writes one, then picks the canceled ones up again', async () => {
+  const sqlite = db();
+  const { queue, started } = setup(sqlite);
+  queue.kick();
+  expect(started).toEqual([6, 5]);
+  let during: number | null = null;
+  const written = await queue.writing(() => {
+    during = queue.status().running; // ffmpeg is gone before the write starts
+    queue.kick(); // nothing starts meanwhile
+    return Promise.resolve('done');
+  });
+  expect(written).toBe('done');
+  expect(during).toBe(0);
+  expect(started).toEqual([6, 5, 6, 5]); // the canceled ones were never marked
+  expect(row(sqlite, 6)).toMatchObject({ analysisError: null, analyzedMtime: null });
+});

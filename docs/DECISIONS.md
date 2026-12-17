@@ -3257,3 +3257,9 @@ Commands that read a setting to change it use the stored value (`SettingsStore.s
 # Decisions
 
 Short ADRs: context → decision → consequences. Add new ones at the bottom. When a decision changes a spec file, update that file in the same commit.
+
+## ADR-449 — Loudness analysis lets go of files Nusic is about to write
+
+**Context.** Windows CI failed "undo takes the seek header out" with "1 MP3 changed since". The Doctor's remux makes the file change, the rescan queues it for loudness analysis (4.2), and ffmpeg opens it. On Windows a file another process holds open without delete sharing can't be renamed over, moved or sent to the trash; `renameOver` retries for 2 s, and a decode can take longer. Users would hit this too: Undo right after a fix, or a tag edit or trash while the first analysis backlog runs.
+**Decision.** The analysis queue gains `writing(fn)`: it cancels running analyses, waits until their ffmpeg has exited, starts nothing while `fn` runs, then carries on. Canceled tracks stay pending and run again. Main wraps the three writers of library files with it: the tag writer, the Doctor's splice (remux and its undo) and the trash.
+**Consequences.** A write can cost up to two in-flight analyses (they restart). Other programs that hold a file (an overlay, an antivirus scan) are still covered only by `renameOver`'s retry. A new writer of library files should go through `writing` too.
