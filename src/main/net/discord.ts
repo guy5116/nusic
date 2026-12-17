@@ -4,10 +4,15 @@
 // network: Discord itself shows the activity to the user's friends. It lives in src/main/net
 // because it opens a socket.
 import { randomUUID } from 'node:crypto';
+import { lstat } from 'node:fs/promises';
 import { connect, type Socket } from 'node:net';
 import { join } from 'node:path';
+import { z } from 'zod';
 
 export const OP = { handshake: 0, frame: 1, close: 2, ping: 3, pong: 4 } as const;
+
+/** The parts of Discord's frames Nusic reads; the rest (READY's user, errors) is only logged. */
+const Inbound = z.object({ cmd: z.string().optional(), evt: z.string().nullable().optional() });
 
 /** Larger frames are refused: Discord's are a few KB (READY carries the user). */
 const MAX_FRAME = 64 * 1024;
@@ -155,7 +160,12 @@ export function discordPresence(deps: PresenceDeps) {
     retry.unref();
   }
 
-  function open(path: string): Promise<Socket | null> {
+  async function open(path: string): Promise<Socket | null> {
+    // Without XDG_RUNTIME_DIR the sockets sit in a shared /tmp: only this user's own counts.
+    if (process.platform !== 'win32') {
+      const st = await lstat(path).catch(() => null);
+      if (!st?.isSocket() || st.uid !== process.getuid?.()) return null;
+    }
     return new Promise((resolve) => {
       const s = connect(path);
       const fail = (): void => {
@@ -203,7 +213,7 @@ export function discordPresence(deps: PresenceDeps) {
       }
       pending = got.rest;
       for (const { op, payload } of got.frames) {
-        const p = (payload ?? {}) as { evt?: unknown; cmd?: unknown; data?: unknown };
+        const p = Inbound.safeParse(payload).data ?? {};
         if (op === OP.ping) send(OP.pong, payload);
         else if (op === OP.close) {
           deps.log.warn(`discord closed the connection: ${JSON.stringify(payload).slice(0, 200)}`);
@@ -215,7 +225,7 @@ export function discordPresence(deps: PresenceDeps) {
           flush();
         } else if (op === OP.frame && p.evt === 'ERROR')
           deps.log.warn(
-            `discord refused ${String(p.cmd)}: ${JSON.stringify(p.data).slice(0, 200)}`,
+            `discord refused ${String(p.cmd)}: ${JSON.stringify(payload).slice(0, 200)}`,
           );
       }
     });
