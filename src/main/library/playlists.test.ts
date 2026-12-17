@@ -317,6 +317,10 @@ describe('playlist commands', () => {
       playlist_delete: undo,
       tag_edit: () => undefined,
       file_move: () => undefined,
+      library_remove: () => undefined,
+      trash: () => undefined,
+      doctor_ignore: () => undefined,
+      remux: () => undefined,
       review: () => undefined,
     });
   });

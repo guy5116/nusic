@@ -5,6 +5,7 @@ import type Database from 'better-sqlite3';
 import type { CoverRecord, ScanJob, ScanRecord, Tags } from '../../shared/scanner-protocol';
 import { LyricsStore } from '../lyrics/store';
 import { albumIdentity, normalize, sortKey, splitArtists } from './text';
+import { LINK_TABLES, OWNED_TABLES, type Removed, type Row } from './undo';
 
 export interface BatchCounts {
   added: number;
@@ -373,5 +374,134 @@ export class LibraryRepo {
     const lrc = r.lrc?.lyrics ?? null;
     if (id !== undefined || t.lyrics || lrc)
       this.lyrics.set(trackId, { tag: t.lyrics ?? 'drop', lrc: lrc ?? 'drop' }, now);
+  }
+
+  /**
+   * Removes songs from the library, the only way tracks are deleted (data-model.md §Playlists).
+   * A playlist item of one moves to the copy `keep` names, or becomes a ghost (`removed`) that
+   * shows what it was. Returns everything `restoreTracks` needs to put them back.
+   */
+  removeTracks(ids: readonly number[], keep: ReadonlyMap<number, number> = new Map()): Removed {
+    const db = this.db;
+    const list = JSON.stringify(ids);
+    const IN = '(SELECT value FROM json_each(@list))';
+    const rows = (sql: string, extra: object = {}): Row[] =>
+      db.prepare(sql).all({ list, ...extra }) as Row[];
+    return db.transaction((): Removed => {
+      const removed: Removed = {
+        tracks: rows(`SELECT * FROM tracks WHERE id IN ${IN}`),
+        owned: OWNED_TABLES.flatMap((t) =>
+          rows(`SELECT * FROM ${t} WHERE track_id IN ${IN}`).map((r): Removed['owned'][number] => [
+            t,
+            r,
+          ]),
+        ),
+        albums: rows(`SELECT * FROM albums WHERE id IN (SELECT album_id FROM tracks
+          WHERE id IN ${IN} UNION SELECT album_id FROM album_overrides WHERE track_id IN ${IN})`),
+        artists: rows(`SELECT * FROM artists WHERE id IN (SELECT artist_id FROM track_artists
+          WHERE track_id IN ${IN} UNION SELECT a.album_artist_id FROM albums a JOIN tracks t
+          ON t.album_id = a.id WHERE t.id IN ${IN})`),
+        links: LINK_TABLES.flatMap((t) =>
+          (
+            rows(`SELECT id, track_id FROM ${t} WHERE track_id IN ${IN}`) as {
+              id: number;
+              track_id: number;
+            }[]
+          ).map((r): Removed['links'][number] => {
+            const to = t === 'playlist_items' ? keep.get(r.track_id) : undefined;
+            return [t, r.id, r.track_id, to ?? null];
+          }),
+        ),
+      };
+      const move = db.prepare('UPDATE playlist_items SET track_id = ? WHERE id = ?');
+      for (const [t, item, , to] of removed.links)
+        if (t === 'playlist_items' && to) move.run(to, item);
+      db.prepare(
+        `UPDATE playlist_items SET ghost_reason = 'removed', ghost_json = (
+        SELECT json_object('title', t.title, 'artists', json((SELECT json_group_array(a.name
+          ORDER BY ta.position) FROM track_artists ta JOIN artists a ON a.id = ta.artist_id
+          WHERE ta.track_id = t.id AND ta.role = 'primary')),
+        'album', (SELECT title FROM albums WHERE id = t.album_id), 'durationMs', t.duration_ms)
+        FROM tracks t WHERE t.id = playlist_items.track_id) WHERE track_id IN ${IN}`,
+      ).run({ list });
+      for (const sql of [
+        `DELETE FROM tracks_fts WHERE rowid IN ${IN}`,
+        `DELETE FROM tracks_tri WHERE rowid IN ${IN}`,
+        `DELETE FROM lyrics_fts WHERE rowid IN ${IN}`,
+        `DELETE FROM tracks WHERE id IN ${IN}`,
+      ])
+        db.prepare(sql).run({ list });
+      this.pruneOrphans();
+      return removed;
+    })();
+  }
+
+  /**
+   * Undo of `removeTracks`: the rows go back with their IDs, and links still cut (or still on the
+   * kept copy) are made again. A song whose ID or path was taken since stays out; returns the IDs
+   * put back. `present` says whether a song's file is there; one that isn't is marked missing.
+   */
+  restoreTracks(r: Removed, now: number, present: (row: Row) => boolean): number[] {
+    const db = this.db;
+    const columns = new Map<string, Set<string>>();
+    const insert = (table: string, row: Row): boolean => {
+      let cols = columns.get(table);
+      if (!cols) {
+        const info = db.prepare(`SELECT name FROM pragma_table_info(?)`).pluck().all(table);
+        cols = new Set(info as string[]);
+        columns.set(table, cols);
+      }
+      const keys = Object.keys(row).filter((k) => cols.has(k));
+      const values = Object.fromEntries(keys.map((k) => [k, row[k]]));
+      const sql = `INSERT OR IGNORE INTO ${table} (${keys.join(', ')})
+        VALUES (${keys.map((k) => `@${k}`).join(', ')})`;
+      return db.prepare(sql).run(values).changes > 0;
+    };
+    return db.transaction((): number[] => {
+      for (const a of r.artists) if (insert('artists', a)) this.s.names.run('artist', a.id, a.name);
+      for (const a of r.albums) if (insert('albums', a)) this.s.names.run('album', a.id, a.title);
+      const back = new Set<number>();
+      for (const t of r.tracks) {
+        const row: Row = {
+          ...t,
+          // Its waveform wasn't kept, nor perhaps its cover: both are made again.
+          analyzed_mtime: null,
+          cover_hash: null,
+          art_sig: null,
+          missing_since: present(t) ? null : (t.missing_since ?? now),
+        };
+        if (insert('tracks', row)) back.add(Number(t.id));
+      }
+      for (const [table, row] of r.owned) if (back.has(Number(row.track_id))) insert(table, row);
+      const relink = {
+        playlist_items: db.prepare(`UPDATE playlist_items SET track_id = @track,
+          ghost_json = NULL, ghost_reason = NULL WHERE id = @id
+          AND (track_id IS NULL AND ghost_reason = 'removed' OR track_id IS @keep)`),
+        plays: db.prepare('UPDATE plays SET track_id = @track WHERE id = @id AND track_id IS NULL'),
+        import_items: db.prepare(
+          'UPDATE import_items SET track_id = @track WHERE id = @id AND track_id IS NULL',
+        ),
+      };
+      for (const [table, id, track, keep] of r.links)
+        if (back.has(track))
+          relink[table].run(table === 'playlist_items' ? { id, track, keep } : { id, track });
+      for (const id of back) {
+        const t = db
+          .prepare(
+            `SELECT t.title, t.genres_json AS genres, coalesce(a.title, '') AS album,
+            (SELECT coalesce(group_concat(r.name, ', ' ORDER BY ta.position), '')
+              FROM track_artists ta JOIN artists r ON r.id = ta.artist_id
+              WHERE ta.track_id = t.id) AS artists
+            FROM tracks t LEFT JOIN albums a ON a.id = t.album_id WHERE t.id = ?`,
+          )
+          .get(id) as { title: string; genres: string; album: string; artists: string };
+        const genres = (JSON.parse(t.genres) as string[]).join(', ');
+        this.s.ftsInsert.run(id, t.title, t.artists, t.album, genres);
+        this.s.triInsert.run(id, t.title, t.artists, t.album);
+        this.lyrics.reindex(id);
+      }
+      this.s.staleAlbumCovers.run();
+      return [...back];
+    })();
   }
 }

@@ -1,7 +1,7 @@
 // The undo log (data-model.md §Undo): newest entry first, kept 30 days or 500 entries, whichever
 // comes first, across restarts. Payloads are zod-validated JSON. Milestone 1.6 writes the
-// playlist kinds, 4.6 tag edits and file moves, 3.3 review decisions; library removals join with
-// their milestone.
+// playlist kinds, 4.6 tag edits and file moves, 3.3 review decisions, 4.8 (the Doctor) library
+// removals, trashed files, ignored findings and seek headers.
 // `edit.undo` takes the newest entry and hands it to its kind's handler (registerUndo).
 import type Database from 'better-sqlite3';
 import { z } from 'zod';
@@ -66,6 +66,56 @@ export const ReviewUndoSchema = z.object({
 });
 export type ReviewUndo = z.output<typeof ReviewUndoSchema>;
 
+/** Tables whose rows go with a track (ON DELETE CASCADE). Waveforms are measured again. */
+export const OWNED_TABLES = [
+  'track_artists',
+  'track_sources',
+  'track_lyrics',
+  'album_overrides',
+] as const;
+/** Tables whose rows stay and lose their link to a removed track (ON DELETE SET NULL). */
+export const LINK_TABLES = ['playlist_items', 'plays', 'import_items'] as const;
+/** A row as SQLite gives it: column → value. Columns are checked against the table on restore. */
+const RowSchema = z.record(
+  z.string().regex(/^[a-z][a-z0-9_]{0,63}$/),
+  z.union([z.string(), z.number(), z.null()]),
+);
+export type Row = z.output<typeof RowSchema>;
+
+/**
+ * Songs removed from the library, whole (data-model.md §Undo `library_remove`): their rows, the
+ * rows that went with them, their albums and artists in case those were pruned, and every link
+ * that was cut, as `[table, row, track, the duplicate kept instead or null]`.
+ */
+export const RemovedSchema = z.object({
+  tracks: z.array(RowSchema).max(EDIT_MAX),
+  owned: z.array(z.tuple([z.enum(OWNED_TABLES), RowSchema])),
+  albums: z.array(RowSchema),
+  artists: z.array(RowSchema),
+  links: z.array(
+    z.tuple([
+      z.enum(LINK_TABLES),
+      z.number().int().positive(),
+      z.number().int().positive(),
+      z.number().int().positive().nullable(),
+    ]),
+  ),
+});
+export type Removed = z.output<typeof RemovedSchema>;
+
+/** Seek headers the Doctor wrote (ADR-293): each file, and the SHA-256 of the frame it put in. */
+export const RemuxUndoSchema = z.object({
+  files: z
+    .array(
+      z.object({
+        trackId: z.number().int().positive(),
+        sha: z.string().regex(/^[0-9a-f]{64}$/),
+      }),
+    )
+    .max(EDIT_MAX),
+});
+export type RemuxUndo = z.output<typeof RemuxUndoSchema>;
+
 export const UndoEntrySchema = z.discriminatedUnion('kind', [
   /** Items of a playlist before an edit: restoring the snapshot reverts it. */
   z.object({
@@ -79,6 +129,19 @@ export const UndoEntrySchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('file_move'), payload: FilesUndoSchema }),
   /** Songs accepted or skipped in the review queue. */
   z.object({ kind: z.literal('review'), payload: ReviewUndoSchema }),
+  /** Songs whose files were gone, removed from the library (the Doctor, 4.8). */
+  z.object({ kind: z.literal('library_remove'), payload: RemovedSchema }),
+  /** Files moved to the OS trash, with their songs: these come back; the files stay there. */
+  z.object({
+    kind: z.literal('trash'),
+    payload: RemovedSchema.extend({ paths: z.array(z.string().max(4096)).max(EDIT_MAX) }),
+  }),
+  /** Doctor findings set aside (ADR-296): `[check, key]`. */
+  z.object({
+    kind: z.literal('doctor_ignore'),
+    payload: z.object({ keys: z.array(z.tuple([z.string().max(50), z.string().max(300)])) }),
+  }),
+  z.object({ kind: z.literal('remux'), payload: RemuxUndoSchema }),
 ]);
 export type UndoEntry = z.output<typeof UndoEntrySchema>;
 

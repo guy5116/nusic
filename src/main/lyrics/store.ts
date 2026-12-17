@@ -95,7 +95,8 @@ export class LyricsStore {
     })();
   }
 
-  private reindex(trackId: number): void {
+  /** Rebuilds a track's search entry and flags from its stored lyrics. */
+  reindex(trackId: number): void {
     const all = this.get(trackId).flatMap((x) => (x.lyrics ? [x.lyrics] : []));
     const texts = [...new Set(all.map(lyricsText))];
     this.s.ftsDelete.run(trackId);

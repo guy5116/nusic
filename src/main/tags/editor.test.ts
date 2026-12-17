@@ -135,6 +135,10 @@ async function setup(o: { answer?: boolean; autoTag?: boolean } = {}) {
     playlist_delete: () => undefined,
     tag_edit: (e) => editor.undo(e.payload),
     file_move: (e) => editor.undo(e.payload),
+    library_remove: () => undefined,
+    trash: () => undefined,
+    doctor_ignore: () => undefined,
+    remux: () => undefined,
     review: () => undefined,
   });
   const id = (rel: string): number =>
