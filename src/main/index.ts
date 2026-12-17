@@ -2,7 +2,7 @@
 import { createHash } from 'node:crypto';
 import { readFileSync, rmSync, statSync } from 'node:fs';
 import { readFile, realpath } from 'node:fs/promises';
-import { availableParallelism } from 'node:os';
+import { availableParallelism, release as osRelease } from 'node:os';
 import { basename, join } from 'node:path';
 import {
   app,
@@ -32,6 +32,7 @@ import {
 } from '../shared/constants';
 import { DEV_STYLE_NONCE } from '../shared/dev';
 import { t } from '../shared/i18n';
+import { ALBUM_SORTS } from '../shared/library';
 import { IMPORT_EXTENSIONS } from '../shared/playlist-import';
 import {
   EVENT_CHANNEL,
@@ -45,7 +46,7 @@ import { settingById } from '../shared/settings';
 import { guessMap, PALETTE_ROLES } from '../shared/theme/desktop';
 import { DEFAULT_THEME } from '../shared/theme/theme';
 import type { UserCss } from '../shared/theme/css';
-import { MINI_SIZES, type WindowKind } from '../shared/windows';
+import type { Chrome, WindowKind } from '../shared/windows';
 import { analyzeFile } from './analysis/analyze';
 import { resolveMode, trackGainDb } from './analysis/gain';
 import { createAnalysis, type AnalysisQueue } from './analysis/service';
@@ -168,12 +169,15 @@ import type { ToolManager } from './tools/manager';
 import { rotatingFileSink } from './util/log-file';
 import { addLogSink, logger } from './util/logger';
 import { isInside } from './util/paths';
+import { backdropsHere, chromeOf } from './windows/chrome';
 import {
   createEngineWindow,
   createMiniWindow,
   createUiWindow,
+  miniSize,
   tasksWindow,
 } from './windows/create';
+import { registerLayoutCommands } from './commands/layout';
 import { getWindow } from './windows/registry';
 import { answered, coverDecoded, coverSwatches, decodeCover, squareArt } from './windows/tasks';
 
@@ -913,6 +917,7 @@ async function start(): Promise<void> {
     platform: process.platform,
     flavor: FLAVOR,
     safeMode,
+    window: madeChrome,
   });
   /** The library manifest (phase-5 §5.4); made after the downloads, which call it back. */
   let manifestFilled = (_kind: string, _sourceId: string, _trackId: number): void => undefined;
@@ -1409,7 +1414,12 @@ async function start(): Promise<void> {
     'library.trackSummaries': (input) => ok({ tracks: trackSummaries(sqlite, input.ids) }),
     'library.roots': () => ok(lib.roots()),
     'library.issues': ({ offset, limit }) => ok(lib.issues(offset, limit)),
-    'library.list': ({ source }) => ok({ ids: reader.list(source) }),
+    'library.list': ({ source }) =>
+      ok(
+        source.kind === 'all' && source.groups && ALBUM_SORTS.has(source.sort.by)
+          ? reader.songsByAlbum(source.sort)
+          : { ids: reader.list(source) },
+      ),
     'library.rows': ({ ids }) => ok({ rows: reader.rows(ids) }),
     'library.find': ({ ids, by, text }) => ok({ id: reader.find(ids, by, text) }),
     'library.albums': () => ok({ albums: reader.albums() }),
@@ -1490,6 +1500,10 @@ async function start(): Promise<void> {
   onMainCommand('app.leaveSafeMode', () => {
     if (safeMode) restart(false);
   });
+  onMainCommand('app.restart', () => {
+    restart(safeMode);
+  });
+  registerLayoutCommands(settings);
   onMainCommand('mini.toggle', () => {
     const mini = getWindow('mini');
     if (mini) mini.close();
@@ -1683,8 +1697,25 @@ async function start(): Promise<void> {
   await runActions(parseArgv(process.argv, process.cwd()), false);
 }
 
+/** The UI window's chrome as it was made (ADR-425); the page shows a change as waiting. */
+let madeChrome: Chrome = chromeOf('custom', 'solid', ['solid', 'artBlur']);
+
 function openUi(mode: Parameters<typeof createUiWindow>[1] = 'normal'): BrowserWindow {
-  const ui = createUiWindow(settings.get('window.titlebar'), mode);
+  madeChrome = chromeOf(
+    settings.get('window.titlebar'),
+    settings.get('window.backdrop'),
+    backdropsHere(
+      process.platform,
+      osRelease(),
+      process.env,
+      app.commandLine.getSwitchValue('ozone-platform'),
+    ),
+  );
+  const ui = createUiWindow(madeChrome, mode);
+  // The UI scale is the page's zoom, set on every load (ADR-424).
+  ui.webContents.on('did-finish-load', () => {
+    ui.webContents.setZoomFactor(settings.get('window.uiScale') / 100);
+  });
   track('ui', ui);
   watchUi(ui);
   listenForShift(ui);
@@ -1719,7 +1750,11 @@ async function checkClipboard(): Promise<void> {
 
 /** The mini player: a sandboxed renderer like the UI, with its own preload and port. */
 function openMini(): BrowserWindow {
-  const mini = createMiniWindow(settings.get('mini.layout'), settings.get('mini.alwaysOnTop'));
+  const mini = createMiniWindow(
+    settings.get('mini.layout'),
+    settings.get('mini.alwaysOnTop'),
+    settings.get('window.uiScale') / 100,
+  );
   track('mini', mini);
   watchUi(mini);
   mini.on('closed', () => {
@@ -1731,10 +1766,15 @@ function openMini(): BrowserWindow {
 
 /** A layout or on-top change applies to an open mini player at once. */
 function miniSetting(id: string): void {
+  // The zoom is the origin's, so the mini player's content scales with the UI's (ADR-424).
+  if (id === 'window.uiScale') getWindow('ui')?.webContents.setZoomFactor(settings.get(id) / 100);
   const mini = getWindow('mini');
   if (!mini) return;
-  if (id === 'mini.layout') {
-    const { width, height } = MINI_SIZES[settings.get('mini.layout')];
+  if (id === 'mini.layout' || id === 'window.uiScale') {
+    const { width, height } = miniSize(
+      settings.get('mini.layout'),
+      settings.get('window.uiScale') / 100,
+    );
     mini.setContentSize(width, height);
   }
   if (id === 'mini.alwaysOnTop') mini.setAlwaysOnTop(settings.get('mini.alwaysOnTop'));

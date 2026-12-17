@@ -1,6 +1,7 @@
 import { BrowserWindow } from 'electron';
 import { APP_NAME, APP_ORIGIN, MINI_WINDOW_TITLE } from '../../shared/constants';
-import { MINI_SIZES, type MiniLayout } from '../../shared/windows';
+import { MINI_SIZES, type Chrome, type MiniLayout } from '../../shared/windows';
+import { BACKGROUND, windowChrome } from './chrome';
 import { devServerUrl } from '../security/origins';
 import { logger } from '../util/logger';
 import { getWindow, hardenedPreferences, registerWindow } from './registry';
@@ -23,9 +24,6 @@ function load(win: BrowserWindow, page: Parameters<typeof pageUrl>[0], query = '
   });
 }
 
-// Matches --surface-0 (tokens.css) so the first frame is not a white flash.
-const BACKGROUND = '#130e0b';
-
 /** `sinkId`: the output device the engine's context starts on ('' is the system default). */
 export function createEngineWindow(sinkId: string): BrowserWindow {
   const win = new BrowserWindow({
@@ -44,7 +42,7 @@ export function createEngineWindow(sinkId: string): BrowserWindow {
 }
 
 export function createUiWindow(
-  titlebar: 'custom' | 'native' | 'none',
+  chrome: Chrome,
   /** Start minimized (phase-5 §5.1): hidden in the tray, or minimized without one (ADR-312). */
   mode: 'normal' | 'hidden' | 'minimized' = 'normal',
 ): BrowserWindow {
@@ -55,8 +53,7 @@ export function createUiWindow(
     minWidth: 760,
     minHeight: 520,
     show: false,
-    frame: titlebar === 'native',
-    backgroundColor: BACKGROUND,
+    ...windowChrome(chrome),
     webPreferences: hardenedPreferences('ui'),
   });
   registerWindow('ui', win);
@@ -77,10 +74,15 @@ export function createUiWindow(
  * `Nusic Mini` so compositor rules can float or pin it. Wayland ignores always-on-top and
  * position requests from apps (platform-notes.md).
  */
-export function createMiniWindow(layout: MiniLayout, alwaysOnTop: boolean): BrowserWindow {
+export function createMiniWindow(
+  layout: MiniLayout,
+  alwaysOnTop: boolean,
+  /** The UI scale: the mini player shares the UI's origin, so its zoom too (ADR-424). */
+  scale: number,
+): BrowserWindow {
   const win = new BrowserWindow({
     title: MINI_WINDOW_TITLE,
-    ...MINI_SIZES[layout],
+    ...miniSize(layout, scale),
     useContentSize: true,
     frame: false,
     alwaysOnTop,
@@ -100,6 +102,12 @@ export function createMiniWindow(layout: MiniLayout, alwaysOnTop: boolean): Brow
   });
   load(win, 'mini').catch(() => undefined);
   return win;
+}
+
+/** The mini player's content size for its layout at this UI scale. */
+export function miniSize(layout: MiniLayout, scale: number): { width: number; height: number } {
+  const { width, height } = MINI_SIZES[layout];
+  return { width: Math.round(width * scale), height: Math.round(height * scale) };
 }
 
 const TASKS_IDLE_MS = 60_000;
