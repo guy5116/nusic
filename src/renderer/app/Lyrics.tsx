@@ -88,8 +88,9 @@ export function LyricsPanel(): React.JSX.Element {
       </header>
       {view?.source && (
         <p className={styles.source} data-ui="lyrics-source">
-          {t(`lyrics.source.${view.source}`)}
-          {lyrics && !lyrics.synced && ` · ${t('lyrics.unsynced')}`}
+          {lyrics && !lyrics.synced
+            ? t('lyrics.unsynced', { source: t(`lyrics.source.${view.source}`) })
+            : t(`lyrics.source.${view.source}`)}
         </p>
       )}
       {id === null ? (

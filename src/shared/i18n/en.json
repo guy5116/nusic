@@ -1113,7 +1113,8 @@
     "exactWords": "exact words",
     "none": "Nothing in your library matches “{{query}}”.",
     "showing": "Showing the first {{shown, number}} of {{total, number}} songs.",
-    "lyrics": "Lyrics"
+    "lyrics": "Lyrics",
+    "lyricsHit": "{{title}} · {{artist}}"
   },
   "playlist": {
     "kicker": "Playlist",
@@ -1838,7 +1839,7 @@
     "offline": "Offline mode is on, so lyrics aren’t looked up online.",
     "online": "Find lyrics online",
     "onlineHint": "Asks lrclib.net, a free lyrics database, sending the song’s title, artist, album and length.",
-    "unsynced": "Not synced",
+    "unsynced": "{{source}} · Not synced",
     "source": {
       "user": "Synced by you",
       "tag": "From the song’s tags",

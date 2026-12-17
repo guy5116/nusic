@@ -134,8 +134,9 @@ function Hit({ hit }: { hit: LyricsHit }): React.JSX.Element {
         }}
       >
         <span className={styles.hitTitle}>
-          {track?.title ?? t('player.unknownTrack')}
-          {track?.artist && ` · ${track.artist}`}
+          {track?.artist
+            ? t('search.lyricsHit', { title: track.title, artist: track.artist })
+            : (track?.title ?? t('player.unknownTrack'))}
         </span>
         <span className={styles.hitLine}>{hit.line}</span>
       </button>
