@@ -6,6 +6,7 @@ import { readdir, readFile, rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { imageSize } from '../../shared/image-size';
 import { err, ok, type Result } from '../../shared/result';
+import { cssProblem } from '../../shared/theme/css';
 import { ThemeFileSchema, type ThemeFile } from '../../shared/theme/theme';
 import { extractZip, listZip, type ZipLimits } from '../tools/zip';
 
@@ -49,7 +50,7 @@ function zipProblem(detail: string | undefined): PackProblem {
  * refusing it anyway keeps a pack plain data. The checks are on the text, so they also refuse
  * what could spell script another way: SVG elements with a namespace prefix (`<s:script>`), the
  * XHTML namespace, character references (`jav&#x61;script:`), and CSS escapes (`@\69mport`).
- * A pack writes characters as themselves.
+ * A pack writes characters as themselves. CSS gets the user stylesheet's check (`cssProblem`).
  */
 const SVG_SCRIPT = new RegExp(
   [
@@ -63,7 +64,6 @@ const SVG_SCRIPT = new RegExp(
     .join('|'),
   'i',
 );
-const CSS_SCRIPT = /@import|script\s*:|expression\s*\(|-moz-binding|behavior\s*:|\\/i;
 /** Each image type's signature, so a file is the type its name says (a GIF is none of them). */
 const MAGIC: Record<string, (b: Buffer) => boolean> = {
   png: (b) =>
@@ -116,7 +116,9 @@ export async function readPack(archive: string, dest: string): Promise<Result<Th
         // Entities can expand without bound; the playlist parser refuses them too (ADR-150).
         if (!/<svg[\s>]/i.test(text) || /<!doctype|<!entity/i.test(text)) return refuse('image');
       } else if (name === CUSTOM_CSS) {
-        if (CSS_SCRIPT.test(bytes.toString('utf8'))) return refuse('script');
+        // The check user stylesheets get too (6.4): @import, url() but app images, escapes.
+        const problem = cssProblem(bytes.toString('utf8'));
+        if (problem) return refuse(problem === 'size' ? 'size' : 'script');
       } else if (name !== THEME_JSON) {
         const size = imageSize(bytes);
         const typed = MAGIC[name.slice(name.lastIndexOf('.') + 1)]?.(bytes) ?? false;
