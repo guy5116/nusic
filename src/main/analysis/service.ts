@@ -59,6 +59,7 @@ export function createAnalysis(deps: AnalysisDeps): AnalysisQueue {
       WHERE ${TODO} ORDER BY added_at DESC, id DESC LIMIT ?`),
     done: sqlite.prepare(`UPDATE tracks SET lufs = @lufs, true_peak = @truePeak,
       silence_start_ms = @silenceStartMs, silence_end_ms = @silenceEndMs,
+      clip_count = @clipCount, hf_db = @hfDb,
       analyzed_mtime = @mtime, analysis_error = NULL WHERE id = @id`),
     peaks: sqlite.prepare(`INSERT INTO waveforms (track_id, peaks, version) VALUES (?, ?, ?)
       ON CONFLICT(track_id) DO UPDATE SET peaks = excluded.peaks, version = excluded.version`),

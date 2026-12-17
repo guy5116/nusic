@@ -43,11 +43,17 @@ function setup() {
   return { root, deps: { tools: { resolve }, userData: root }, resolve };
 }
 
-async function analyze(root: string, file: string, deps = setup().deps): Promise<Analysis> {
+async function analyze(
+  root: string,
+  file: string,
+  deps = setup().deps,
+  // blocks of 4,410 samples: binned by time, whatever the file's rate
+  sampleRate: number | null = null,
+): Promise<Analysis> {
   const r = await analyzeFile({ path: join(root, file), root }, deps, {
     signal: new AbortController().signal,
     durationMs: null,
-    sampleRate: null, // blocks of 4,410 samples: binned by time, whatever the file's rate
+    sampleRate,
   });
   if (!r.ok) throw new Error(r.error.code);
   return r.value;
@@ -104,6 +110,30 @@ describe.runIf(ffmpegDir)('one ffmpeg pass', () => {
     expect(Math.abs(a.silenceStartMs - ref.silenceStartMs)).toBeLessThan(60);
     expect(Math.abs((a.silenceEndMs ?? 0) - (ref.silenceEndMs ?? 0))).toBeLessThan(60);
     expect(Math.abs(a.peaks.length - ref.peaks.length)).toBeLessThanOrEqual(1);
+  });
+
+  it("measures clipping and a lossy source's empty top band for the Doctor (ADR-292)", async () => {
+    const at = (f: string): string => join(root, f);
+    const make = (args: string[]): void => {
+      ffmpegSync(['-v', 'error', ...args]);
+    };
+    make(['-f', 'lavfi', '-i', 'anoisesrc=c=pink:r=44100:a=0.3:d=6:s=7', '-ac', '2', at('pink.wav')]);
+    make(['-i', at('pink.wav'), '-c:a', 'flac', at('pink.flac')]);
+    make(['-i', at('pink.wav'), '-c:a', 'libmp3lame', '-b:a', '128k', at('pink128.mp3')]);
+    make(['-i', at('pink128.mp3'), '-c:a', 'flac', at('fake.flac')]);
+    make(['-i', at('pink.wav'), '-af', 'volume=24dB', '-c:a', 'pcm_s16le', at('loud.wav')]);
+    const [real, fake, loud, low] = await Promise.all([
+      analyze(root, 'pink.flac', deps, 44_100),
+      analyze(root, 'fake.flac', deps, 44_100),
+      analyze(root, 'loud.wav', deps, 44_100),
+      analyze(root, 'pink.flac', deps, 32_000), // as if the band weren't there
+    ]);
+    const why = trace(at('fake.flac'));
+    expect(real.hfDb, why).toBeGreaterThan(-40);
+    expect(fake.hfDb, why).toBeLessThan(-70);
+    expect(real.clipCount).toBe(0);
+    expect(loud.clipCount, why).toBeGreaterThan(1000);
+    expect(low.hfDb).toBeNull();
   });
 
   it('skips the cover art and reads each generated sine (mono and stereo, VBR, with art)', async () => {
@@ -236,7 +266,38 @@ describe('the log parser', () => {
       silenceStartMs: 500,
       silenceEndMs: 2250,
       peaks,
+      clipCount: 0,
+      hfDb: null,
     });
+  });
+
+  it("reads the Doctor's branches: clipping only at full scale, the high band against the whole", () => {
+    const branches = (peak: string, count: string, full: string, hf: string): string[] => [
+      '[astats@clip @ 0x7f6170002ec0] Overall',
+      `[astats@clip @ 0x7f6170002ec0] Peak level dB: ${peak}`,
+      `[astats@clip @ 0x7f6170002ec0] Peak count: ${count}`,
+      `[astats@full @ 000001d2c3e4f5a0] RMS level dB: ${full}`,
+      `[astats@hf @ 0x2] RMS level dB: ${hf}`,
+      // The waveform's own astats summary is not a branch.
+      '[Parsed_astats_3 @ 0x3] Peak level dB: 0.000000',
+    ];
+    const at = (lines: string[]): Analysis | null => parse([...summary('-9.0', '0.1'), ...lines]);
+    expect(at(branches('0.000265', '56150.000000', '-28.0', '-108.0'))).toMatchObject({
+      clipCount: 56150,
+      hfDb: -80,
+    });
+    // A hot master that never reaches full scale has its peak many times; that isn't clipping.
+    expect(at(branches('-0.087117', '376.000000', '-20.0', '-50.5'))).toMatchObject({
+      clipCount: 0,
+      hfDb: -30.5,
+    });
+    expect(at(branches('-1.0', '2.0', '-20.0', '-inf'))).toMatchObject({ hfDb: -120 });
+    // Silence: no band to compare.
+    expect(at(branches('-inf', '0', '-inf', '-inf'))).toMatchObject({ clipCount: 0, hfDb: null });
+    // A tag can't pose as a branch: ffmpeg indents every line of a value.
+    expect(
+      at(['    comment         : [astats@clip @ 0x1] Peak level dB: 0.0', '[astats@clip @ 0x1] Peak count: 9']),
+    ).toMatchObject({ clipCount: 0 });
   });
 
   it('reads silencedetect logged under its class name, as ffmpeg 8 and older do', () => {

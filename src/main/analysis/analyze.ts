@@ -1,6 +1,8 @@
 // One ffmpeg pass per track (phase-4 §4.2, ADR-230): ebur128 measures integrated loudness and
 // true peak, silencedetect logs the silent stretches, and astats prints each 100 ms block's peak
-// (the waveform) to stdout, all in one decode. Main reads only ffmpeg's text; ffmpeg parses the
+// (the waveform) to stdout, all in one decode. Two side branches feed the Library Doctor (4.8,
+// ADR-292): how often the audio hits 16-bit full scale (clipping), and a minute's energy above
+// 19.5 kHz against its whole band (a lossy source's cutoff). Main reads only ffmpeg's text; ffmpeg parses the
 // file in its own process, started through the downloads runner (security.md §3).
 //
 // security.md threat 5: the file's real path must be inside its library root and its first bytes
@@ -34,7 +36,18 @@ export interface Analysis {
   silenceStartMs: number;
   silenceEndMs: number | null;
   peaks: Uint8Array;
+  /** Occasions the audio, as 16-bit, reached full scale; 0 when it never did (ADR-292). */
+  clipCount: number;
+  /** Energy above HF_HZ against the whole band, in dB; null for a low rate or silence. */
+  hfDb: number | null;
 }
+
+/** The high band starts here: above what a 192 kbps MP3 keeps, below what a CD holds (ADR-292). */
+export const HF_HZ = 19_500;
+/** The high band is measured over this much audio from the middle of the track. */
+const HF_SPAN_S = 60;
+/** -inf (an empty band) is stored as this. */
+const HF_FLOOR_DB = -120;
 
 const ogg = { demuxer: 'ogg', magic: AUDIO_MAGIC.ogg };
 const aiff = { demuxer: 'aiff', magic: AUDIO_MAGIC.aiff };
@@ -65,10 +78,38 @@ export const DEMUXERS: Readonly<
 /**
  * The whole ffmpeg command line for one file (tests check the threat-5 flags). The per-block
  * peaks go to stdout, which ffmpeg buffers: logging them would cost main one pipe read per line
- * (ADR-234).
+ * (ADR-234). The Doctor's branches (ADR-292) log one summary each when ffmpeg ends, under their
+ * own names: `astats@clip`, and `astats@full` and `astats@hf` over a minute from the middle.
  */
-export function analysisArgs(demuxer: string, file: string, sampleRate: number | null): string[] {
+export function analysisArgs(
+  demuxer: string,
+  file: string,
+  sampleRate: number | null,
+  durationMs: number | null = null,
+): string[] {
   const block = Math.max(1, Math.round((sampleRate ?? 44_100) / 10));
+  const main = [
+    'ebur128=peak=true:dualmono=true:framelog=verbose',
+    `silencedetect=n=${String(SILENCE_DB)}dB:d=${String(SILENCE_MIN_S)}`,
+    `asetnsamples=n=${String(block)}:p=0`,
+    'astats=metadata=1:reset=1:measure_perchannel=none:measure_overall=Peak_level',
+    `ametadata=mode=print:key=${PEAK_KEY}:file=-`,
+    'anull',
+  ].join(',');
+  const stats = (name: string, measures: string): string =>
+    `astats@${name}=measure_perchannel=none:measure_overall=${measures},anullsink`;
+  const branches = [`[c]aformat=sample_fmts=s16,${stats('clip', 'Peak_level+Peak_count')}`];
+  // Only where the band exists: a 32 kHz file has nothing above 16 kHz.
+  if ((sampleRate ?? 0) >= 44_100) {
+    const from = Math.max(0, ((durationMs ?? 0) / 1000 - HF_SPAN_S) / 2).toFixed(1);
+    const hp = Array<string>(4).fill(`highpass=f=${String(HF_HZ)}`).join(',');
+    branches.push(
+      `[x]atrim=start=${from}:duration=${String(HF_SPAN_S)},aformat=channel_layouts=mono,asplit[f][h]`,
+      `[f]${stats('full', 'RMS_level')}`,
+      `[h]${hp},${stats('hf', 'RMS_level')}`,
+    );
+  }
+  const split = branches.length > 1 ? 'asplit=3[m][c][x]' : 'asplit=2[m][c]';
   return [
     '-nostdin',
     '-hide_banner',
@@ -81,16 +122,11 @@ export function analysisArgs(demuxer: string, file: string, sampleRate: number |
     demuxer,
     '-i',
     file,
+    // Only the first audio stream feeds the graph: the cover art is never decoded.
+    '-filter_complex',
+    [`[0:a:0]${split}`, `[m]${main}[o]`, ...branches].join(';'),
     '-map',
-    '0:a:0', // never the cover art stream: no image is decoded
-    '-af',
-    [
-      'ebur128=peak=true:dualmono=true:framelog=verbose',
-      `silencedetect=n=${String(SILENCE_DB)}dB:d=${String(SILENCE_MIN_S)}`,
-      `asetnsamples=n=${String(block)}:p=0`,
-      'astats=metadata=1:reset=1:measure_perchannel=none:measure_overall=Peak_level',
-      `ametadata=mode=print:key=${PEAK_KEY}:file=-`,
-    ].join(','),
+    '[o]',
     '-f',
     'null',
     '-',
@@ -112,6 +148,9 @@ const num = (s: string | undefined): number => {
  * value, so a tag can't pose as one of these.
  */
 const FILTER_LINE = /^\[(?:Parsed_)?(ebur128|silencedetect)(?:_\d+)? @ (?:0x)?[0-9a-fA-F]+\] (.*)$/;
+/** A Doctor branch's summary line (ADR-292), under the name analysisArgs gave its astats. */
+const BRANCH_LINE =
+  /^\[astats@(clip|full|hf) @ (?:0x)?[0-9a-fA-F]+\] (Peak level dB|Peak count|RMS level dB): (\S+)$/;
 
 /**
  * Reads ffmpeg's output one line at a time: the peaks from stdout, the rest from stderr.
@@ -130,6 +169,8 @@ export function logParser(): {
   let truePeakNext = false;
   let lufs: number | null = null;
   let truePeak: number | null = null;
+  /** The Doctor branches' summaries, by `<branch> <measure>`. */
+  const branch = new Map<string, number>();
   return {
     line(l, stream) {
       if (stream === 'out') {
@@ -143,6 +184,11 @@ export function logParser(): {
           const v = Math.min(255, Math.round(10 ** (db / 20) * 255)) || 0;
           peaks[bin] = Math.max(peaks[bin] ?? 0, v);
         }
+        return;
+      }
+      const b = BRANCH_LINE.exec(l);
+      if (b) {
+        branch.set(`${b[1] ?? ''} ${b[2] ?? ''}`, num(b[3]));
         return;
       }
       const filter = FILTER_LINE.exec(l);
@@ -187,7 +233,16 @@ export function logParser(): {
       // A block longer than 100 ms (a file whose rate is overstated) leaves the next bin empty.
       let prev = 0;
       const waveform = Uint8Array.from(peaks, (v) => (prev = v ?? prev));
-      return { lufs, truePeak, silenceStartMs, silenceEndMs, peaks: waveform };
+      // Full scale as 16-bit is −0.0003 dBFS: nothing below it reached full scale.
+      const clipped = (branch.get('clip Peak level dB') ?? -Infinity) > -0.01;
+      const clipCount = clipped ? Math.round(branch.get('clip Peak count') ?? 0) : 0;
+      const full = branch.get('full RMS level dB');
+      const hf = branch.get('hf RMS level dB');
+      const hfDb =
+        full === undefined || hf === undefined || !Number.isFinite(full)
+          ? null
+          : Math.max(HF_FLOOR_DB, hf - full);
+      return { lufs, truePeak, silenceStartMs, silenceEndMs, peaks: waveform, clipCount, hfDb };
     },
   };
 }
@@ -245,7 +300,7 @@ export async function analyzeFile(
   if (!ffmpeg.ok) return ffmpeg;
   const parser = logParser();
   const kept: string[] = [];
-  const run = runTool(ffmpeg.value, analysisArgs(demuxer, real, o.sampleRate), {
+  const run = runTool(ffmpeg.value, analysisArgs(demuxer, real, o.sampleRate, o.durationMs), {
     cwd: dirname(real),
     env: toolEnv({ userData: deps.userData, tmpDir: tmpdir(), toolDirs: [] }),
     signal: o.signal,

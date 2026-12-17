@@ -19,6 +19,8 @@ const RESULT: Analysis = {
   silenceStartMs: 120,
   silenceEndMs: 4000,
   peaks: Uint8Array.from([0, 128, 255]),
+  clipCount: 3,
+  hfDb: -25,
 };
 
 function db(): Database.Database {
@@ -75,7 +77,8 @@ const row = (sqlite: Database.Database, id: number) =>
     .prepare(
       `SELECT lufs, true_peak AS truePeak, silence_start_ms AS silenceStartMs,
        silence_end_ms AS silenceEndMs, analyzed_mtime AS analyzedMtime,
-       analysis_error AS analysisError FROM tracks WHERE id = ?`,
+       analysis_error AS analysisError, clip_count AS clipCount, hf_db AS hfDb
+       FROM tracks WHERE id = ?`,
     )
     .get(id);
 
@@ -103,6 +106,8 @@ it('takes the playing track and Up Next first, then the newest additions, with N
     silenceEndMs: 4000,
     analyzedMtime: 100,
     analysisError: null,
+    clipCount: 3,
+    hfDb: -25,
   });
   expect(sqlite.prepare('SELECT peaks, version FROM waveforms WHERE track_id = 2').get()).toEqual({
     peaks: Buffer.from([0, 128, 255]),

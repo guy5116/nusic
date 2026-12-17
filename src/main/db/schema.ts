@@ -89,7 +89,12 @@ export const tracks = sqliteTable(
     relPath: text('rel_path').notNull(),
     size: integer('size').notNull(),
     mtimeMs: integer('mtime_ms').notNull(),
+    /** SHA-256 of the audio frames only, computed by the Doctor (4.8); valid while `probed_mtime` is `mtime_ms`. */
     audioHash: text('audio_hash'),
+    /** `mtime_ms` when the Doctor's prober last read the file (ADR-291); any other value: read it again. */
+    probedMtime: integer('probed_mtime'),
+    /** An MP3's first frame: `xing`, `info`, `vbri` or `none` (no seek header, ADR-018); null for others. */
+    mp3Header: text('mp3_header', { enum: ['xing', 'info', 'vbri', 'none'] }),
     durationMs: integer('duration_ms'),
     container: text('container'),
     codec: text('codec'),
@@ -121,6 +126,10 @@ export const tracks = sqliteTable(
     analyzedMtime: integer('analyzed_mtime'),
     /** Why that run failed; null after a success. */
     analysisError: text('analysis_error'),
+    /** Times the decoded audio hit 16-bit full scale; null when analyzed before 4.8 (ADR-292). */
+    clipCount: integer('clip_count'),
+    /** Energy above 19.5 kHz against the whole band, dB, from a minute mid-track (ADR-292). */
+    hfDb: real('hf_db'),
     encDelay: integer('enc_delay'),
     encPadding: integer('enc_padding'),
     coverHash: text('cover_hash'),
@@ -155,6 +164,8 @@ export const tracks = sqliteTable(
       uniqueIndex('tracks_root_path_uq').on(t.rootId, t.relPath),
       index('tracks_album_idx').on(t.albumId),
       index('tracks_size_duration_idx').on(t.size, t.durationMs),
+      // Exact duplicates (phase-4 §4.8).
+      index('tracks_audio_hash_idx').on(t.audioHash),
       index('tracks_by_title').on(t.sortKey, t.id).where(present),
       index('tracks_by_artist')
         .on(t.artistSort, ...albumOrder)
@@ -523,3 +534,14 @@ export const channelTrust = sqliteTable('channel_trust', {
   rejected: integer('rejected').notNull().default(0),
   updatedAt: integer('updated_at').notNull(),
 });
+
+/** Doctor findings the user set aside (phase-4 §4.8, ADR-296): a check and the finding's key. */
+export const doctorIgnored = sqliteTable(
+  'doctor_ignored',
+  {
+    check: text('check').notNull(),
+    key: text('key').notNull(),
+    at: integer('at').notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.check, t.key] })],
+);
