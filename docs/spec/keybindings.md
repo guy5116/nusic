@@ -14,6 +14,7 @@ A binding fires only when its `when` expression is true. Expressions combine con
 | `stage` | The Stage view is open |
 | `vim` | Vim mode is enabled |
 | `modalOpen` | A dialog or sheet is open |
+| `review` | The review queue is open (ADR-170) |
 
 Defaults: single-letter and Space bindings require `!textInput && !modalOpen`. Arrow and Ctrl+arrow bindings require `!textInput`. The palette (Ctrl+K) works everywhere.
 
@@ -35,7 +36,7 @@ Defaults: single-letter and Space bindings require `!textInput && !modalOpen`. A
 | Love current track | Ctrl+L | always |
 | Toggle queue panel | Ctrl+Shift+Q | always |
 | Toggle lyrics panel | Ctrl+Shift+L | always |
-| Shuffle | S | `!textInput && !modalOpen` |
+| Shuffle | S | `!textInput && !modalOpen && !review` |
 | Cycle repeat | R | `!textInput && !modalOpen` |
 | Stage view | F11 | always |
 | Settings | Ctrl+, | always |
@@ -44,6 +45,7 @@ Defaults: single-letter and Space bindings require `!textInput && !modalOpen`. A
 | Remove from playlist / delete playlist | Delete | a playlist's track list / the sidebar playlists (ADR-075, ADR-079) |
 | Move up / down in a playlist, Up Next or the sidebar playlists | Alt+↑ / Alt+↓ | `listFocus` |
 | Rename playlist | F2 | sidebar playlists |
+| Review queue: pick candidate 1–5 / accept / skip / next song / preview | 1–5 / Enter / S / N / P | `review && !textInput && !modalOpen` (ADR-170) |
 | Move / extend / select all / clear in a track list | ↑ ↓ PageUp PageDown Ctrl+Home Ctrl+End (Shift extends) / Ctrl+A / Escape | `listFocus` |
 
 ## 3. Vim mode (optional)

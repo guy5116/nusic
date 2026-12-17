@@ -1461,6 +1461,54 @@ Variant markers (Live, Acoustic, Part 2…) stay in the title, so a live version
 **Decision.** Not built in 3.2. It costs a MusicBrainz request per such item on top of the YouTube searches, and §6 already requires the length to corroborate, so aliases could only move items from review to auto. The safer reading keeps them in review.
 **Consequences.** Romanized imports against native-script uploads land in review unless their lengths agree. For the maintainer: confirm, or schedule it once the golden set shows how many items it would move.
 
+## ADR-170 — The review queue's keys: a `review` context, and S skips there instead of shuffling
+
+**Context.** phase-3 §3.3 gives the queue 1–5, S, N, Enter and P. S is already Shuffle and Enter belongs to whatever control has focus (ADR-322), and keybindings.md §4 forbids two bindings for one key in one scope.
+**Decision.**
+- A `review` context key is true while the review view is on screen. The queue's keys use `review && !textInput && !modalOpen`, and Shuffle's S adds `!review`.
+- The keys run UI commands (`review.pick`, `review.accept`, `review.skip`, `review.next`, `review.preview`, plus `review.searchAgain`, `review.acceptAbove`, `review.skipNotFound`) that act on what is on screen. Those call main commands with explicit IDs (`matches.accept`, `matches.skip`, `matches.search`, `matches.preview`, `matches.acceptAbove`, `matches.skipNotFound`), so the palette, CLI and remote get a stable API.
+- The view takes focus when it opens. The candidate, Accept, Skip, Next and Preview buttons don't take focus when pressed, so Enter keeps accepting after a click. The search field is a text field: typing there never runs a queue key.
+**Consequences.** S doesn't shuffle on the review screen. Remapping works per context as for every binding.
+
+## ADR-171 — What the queue holds, and in what order
+
+**Context.** matching.md says what goes to review; it doesn't say whether "not found" items belong to the queue, or the order.
+**Decision.** The queue holds every `review` and `not_found` item of every session that isn't canceled, oldest session first, each in playlist order. `/review/<session>` shows one session; the import card's "N to review" link opens it. Not-found items include imports that didn't look on YouTube, so the user can search for them by hand. The list stops at 10,000 rows (`REVIEW_LISTED`) and says so; the bulk actions still reach every row.
+**Consequences.** Skipped items leave the queue and stay ghost rows. For the maintainer: confirm that not-found items from imports without searching belong here.
+
+## ADR-172 — Candidate thumbnails: the URL stays in main, the UI gets the image cache's
+
+**Context.** The review screen shows a thumbnail per candidate. The UI may load only `nusic-media://` URLs (security.md), and `match_candidates` has no thumbnail column.
+**Decision.** The matcher stores the candidate's thumbnail URL in `explain_json` with the channel ID. `review.item` strips both before the item reaches the UI. `review.thumbs(item)` fetches each through the downloads service's thumbnail cache (the network client, purpose `thumbnail`, its host allowlist) and returns cache URLs, or null for a placeholder. Main keeps the last 500 answers in memory. No migration.
+**Consequences.** Candidates stored before 3.3 have no thumbnail and show the placeholder.
+
+## ADR-173 — Accepting a candidate, and when channel trust moves
+
+**Context.** §3.3: "accept and reject decisions update `channel_trust`". The screen has no "reject" button; ADR-163 reads the counts.
+**Decision.**
+- Accept marks the item `auto` with the chosen candidate, to download with the session's matched songs (ADR-164). If the video is already in the library, the item is `owned` at once and its ghost row becomes the track.
+- Accept adds one to the chosen candidate's channel's `accepted`. When the item was in review and the user picked a candidate other than the matcher's top one, from a different channel, that top candidate's channel gets one `rejected`. That is the only rejection: skipping says nothing about any channel, and a not-found item has no pick to reject.
+- Bulk accept counts each item the same way, with the top candidate.
+**Consequences.** Trust needs real choices to move. A user who picks the matcher's top candidate every time never debits anyone.
+
+## ADR-174 — Every review decision can be undone
+
+**Context.** "Batch operations show a preview and can be undone."
+**Decision.** Accept, skip and both bulk actions write one `review` undo entry each: the new status and, per item, the old status, the chosen candidate and the channels credited and debited. Ctrl+Z, or the notice's Undo, puts back items still in the state the decision left them and reverses their trust. An accept that made an item `owned` (its ghost row already filled) isn't undoable. The bulk buttons show how many songs they will change.
+**Consequences.** Once an accepted song has downloaded (`done`), undo leaves it alone and says nothing could be undone.
+
+## ADR-175 — Accept every song above a score
+
+**Context.** §3.3: "accept all above a chosen score".
+**Decision.** A slider from 0.5 to 1 (0.8 by default) picks the score. The button accepts every waiting `review` or `not_found` item, in the screen's scope, whose best stored candidate scores at least that and wasn't rejected by a hard rule. Not-found items qualify only when their best candidate clears the bar, which can happen once thresholds are tuned down.
+**Consequences.** Scores below 0.5 can't be bulk-accepted.
+
+## ADR-176 — Search again replaces the candidates and never accepts
+
+**Context.** The queue offers "search again" in the user's words. The matcher would auto-accept a strong result.
+**Decision.** The query is trimmed, cleaned like Find music's and runs through the matcher's search: its lane, the rate budget and `match_cache` (ADR-161). Results are scored against the import item, with channel trust, and replace its candidates. The item becomes `review` when a candidate clears the review threshold and `not_found` otherwise; it never becomes `auto` on its own. A search that returns nothing keeps the old candidates and says so.
+**Consequences.** A search not cached in the last 30 days costs one request from the hourly budget, and the screen says so.
+
 ## ADR-220 — Main decides each join; the engine makes it and reports `advanced`
 
 **Context.** §4.1 needs boundaries on the audio clock, so the engine must start the next track without a round trip through main. But the queue, shuffle, repeat and settings live in main (architecture.md §8).

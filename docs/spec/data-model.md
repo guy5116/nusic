@@ -174,6 +174,7 @@ album_overrides(track_id PK → tracks ON DELETE CASCADE, album_id → albums)
 | `file_move` | track IDs + the name of a snapshot holding the old and new relative paths (ADR-270) | Moves files back |
 | `playlist_edit` | snapshot ID | Restores the snapshot |
 | `playlist_delete` | the playlist row and its items (ADR-076) | Reinserts the playlist, with its old ID when free |
+| `review` | the new status and, per import item, its old status, the chosen candidate and the channels credited and debited (ADR-174) | Puts back items still as the decision left them, and reverses their channel trust |
 | `library_remove` | full row JSON | Reinserts rows and un-ghosts playlist items |
 | `trash` | original path | Not automatic: shows where the file went in the OS trash |
 
