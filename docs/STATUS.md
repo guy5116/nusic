@@ -23,7 +23,7 @@ _Last updated: 2026-12-16_
 - **Phase 4:** 4.1 (gapless and crossfade, ADR-220–228) and 4.2 (analysis and normalization, ADR-230–238) are built, ahead of order.
 - **Phase 5:** 5.2 (palette and keybindings) is built (ADR-320–329), ahead of order.
 - **Phase 6:** 6.1 (theme engine) is done, and on main (ADR-380–388), ahead of order (ADR-388).
-- **Parallel tracks:** the maintainer allowed anything that speeds things up. 3.4 and 5.6 are being built; 5.4 is in review; each merges only on green CI.
+- **Parallel tracks:** the maintainer allowed anything that speeds things up. 5.6 is being built; 3.4 is in review; each merges only on green CI.
 
 ## Decisions for the maintainer
 
@@ -267,6 +267,14 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
   - **Fixed on the way:** type-to-find swallowed a Space pressed within 800 ms of a letter; it now ends at any other key or a click.
   - **Verified:** check passes (792 tests after the rebase), and the full E2E passes (82, 3 skipped), including the `[local]` keyboard walkthrough in `tests/e2e/keys.spec.ts`.
   - **Not verified:** Windows key handling (Meta counted as Ctrl, AltGr).
+- **5.4, folders and portability** (ADR-340–349).
+  - **Watch folders (ADR-340, 341):** new songs in a watched folder are offered; a per-folder switch imports them at once. Each file is realpath-checked inside its folder, checked by magic bytes, copied (never moved) to staging, read by the scanner utility and filed like a download.
+  - **Portable library (ADR-342–345):** database and covers in the folder's `.nusic/`, its path reset on every open, its own queue and resume points. A lock file names the host and PID with a 30-second heartbeat; a stale lock is taken over only after a native prompt. A newer schema is refused. A network share gets a rollback journal with exclusive locking, and a notice. A read-only library opens from a copy in the profile, so edits are dropped; the notice says so.
+  - **Device sync (ADR-346, 347):** `/sync` copies chosen playlists to a folder, each with a relative M3U8. Incremental; MP3 transcode or remux with ID3v2.3 on request, ffmpeg locked down as in 4.4. Each folder is made one level at a time and realpath-checked inside the destination; a destination inside or around a library folder is refused; a file Nusic didn't write is never replaced.
+  - **Manifest (ADR-348):** a zod-checked JSON (64 MiB cap) of each downloaded song's source, tags and playlists, with no paths and no audio. Rebuild previews, then makes the playlists with placeholder rows and queues downloads per site under the rate budget; each finished download fills its row.
+  - **Not built (ADR-349):** importing loose files dropped on the window, deleting from the device what left its playlists, watching subfolders.
+  - **Verified:** 1,343 unit tests after the rebase; E2E for folders, sync, the library, desktop, security, downloads, import and custom CSS (41). Sync screenshot read after the rebase.
+  - **Not verified:** Windows as a whole; syncing to a phone over MTP. Mapped drive letters on Windows aren't detected as network shares (ADR-343).
 - **6.4, custom CSS and safe mode** (ADR-410–417).
   - **Stylesheets (ADR-410, 411):** the user's stylesheet (one chosen file, live reload) and a theme pack's `custom.css`. Main reads and checks the file; windows get only its text, never its path, and check it again at the IPC boundary. Refused: over 256 KB, any backslash (so escapes can't respell anything), `@import`, old engines' script features, string-URL functions such as `image-set("…")`, and any `url()` but `nusic-media:` or `data:`. A refused file keeps the last good text and shows a notice. The CSP is unchanged and stays the last word. Four sheets are adopted on `document`, the user's last.
   - **Security prompts (ADR-415):** every one is a native dialog, so no stylesheet can hide or disguise it; shadow roots were not enough (a page-level overlay can still cover one). `tests/e2e/custom-css.spec.ts` triggers each prompt with a hostile theme pack and a hostile stylesheet live. This closes the criterion 6.2 deferred.
@@ -447,7 +455,7 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
 
 ## In progress (exact next step)
 
-- On main (76884bd, green on Ubuntu and Windows): Phases 0–1, 2.1–2.7, 3.1–3.3, 4.1–4.7, 5.1–5.3 and 6.1–6.3. Merge `m4.9-stats` → `m4.8-doctor` → `m6.4-custom-css` once CI is green.
+- On main (76884bd, green on Ubuntu and Windows): Phases 0–1, 2.1–2.7, 3.1–3.3, 4.1–4.7, 5.1–5.3 and 6.1–6.3. Merge `m4.9-stats` → `m4.8-doctor` → `m6.4-custom-css` → `m5.4-folders` once CI is green.
 
 ## Next up
 
@@ -502,6 +510,8 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
   - **Vim `d d`** can delete a sidebar playlist (after a confirm).
   - **ADR-327:** a generated Settings page until 6.6.
   - **ADR-329:** the lyrics key says lyrics are coming, until 4.7.
+- 5.4 choices to confirm: watch folders offer by default (ADR-340), a read-only library opens from a copy (ADR-344), what was left out (ADR-349).
+- `[manual]` 5.4: a portable library on a hibernated NTFS drive, on a Windows drive letter, and on a network share.
 - 6.4 choices to confirm: the settings safe mode turns off (ADR-412), Shift pressed rather than held (ADR-414), built ahead of order (ADR-417).
 - `[manual]` 6.4: holding Shift from launch on Windows and macOS.
 - `[local]` 6.4: restarting into and out of safe mode from the AppImage, pacman, NSIS and portable builds (E2E stands in for the relaunch).
