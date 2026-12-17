@@ -4,7 +4,7 @@
 import { useLayoutEffect, useRef, type RefObject } from 'react';
 import { onUiCommand } from './commands';
 import { useUi } from './stores/ui';
-import { addToQueue, playNext } from './views/actions';
+import { addToQueue, deleteFiles, playNext, removeFromLibrary } from './views/actions';
 
 export type ListMove = 'next' | 'previous' | 'first' | 'last';
 
@@ -12,7 +12,10 @@ export interface ListActions {
   /** Moves focus (and the selection, as the arrow keys do). */
   move: (to: ListMove) => void;
   hasSelection: () => boolean;
-  /** The selected rows' tracks: Q, Shift+Q, Edit tags, and "Add to playlist" in the palette. */
+  /**
+   * The selected rows' tracks: Q, Shift+Q, Edit tags, Remove from library, Delete file, and "Add
+   * to playlist" in the palette.
+   */
   tracks?: () => number[];
   /** Delete: out of Up Next or the playlist, or the focused playlist itself. */
   remove?: () => void;
@@ -108,5 +111,17 @@ onUiCommand(
   'list.editTags',
   withList((l) => {
     useUi.getState().editTags(l.tracks?.() ?? []);
+  }),
+);
+onUiCommand(
+  'list.removeFromLibrary',
+  withList((l) => {
+    removeFromLibrary(l.tracks?.() ?? [], 'keybinding');
+  }),
+);
+onUiCommand(
+  'list.deleteFile',
+  withList((l) => {
+    deleteFiles(l.tracks?.() ?? [], 'keybinding');
   }),
 );

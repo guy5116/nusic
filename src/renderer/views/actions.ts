@@ -41,6 +41,18 @@ export function addToQueue(ids: readonly number[], origin: Origin = 'menu'): voi
   if (ids.length > 0) runCommand('queue.add', { trackIds: ids.slice(0, CONTEXT_MAX) }, origin);
 }
 
+/** "Remove from library": the database only; the files stay (phase-4 §4.9). */
+export function removeFromLibrary(ids: readonly number[], origin: Origin = 'menu'): void {
+  if (ids.length > 0)
+    runCommand('track.removeFromLibrary', { trackIds: ids.slice(0, CONTEXT_MAX) }, origin);
+}
+
+/** "Delete file…": to the OS trash, after main's native confirmation. */
+export function deleteFiles(ids: readonly number[], origin: Origin = 'menu'): void {
+  if (ids.length > 0)
+    runCommand('track.deleteFile', { trackIds: ids.slice(0, CONTEXT_MAX) }, origin);
+}
+
 export const goTo = (view: string): void => {
   runCommand('nav.go', { view });
 };
@@ -122,7 +134,30 @@ function rateMenu(ids: readonly number[], row?: TrackRow): MenuEntry[] {
   ];
 }
 
-/** Play, play next, add to queue and add to playlist, plus "go to" for a single track. */
+/** The deletion wording everywhere (phase-4 §4.9): the database only, or the file to the trash. */
+function removeMenu(ids: readonly number[]): MenuEntry[] {
+  return [
+    {
+      id: 'removeFromLibrary',
+      label: t('menu.removeFromLibrary'),
+      run: () => {
+        removeFromLibrary(ids);
+      },
+    },
+    {
+      id: 'deleteFile',
+      label: t('menu.deleteFile'),
+      run: () => {
+        deleteFiles(ids);
+      },
+    },
+  ];
+}
+
+/**
+ * Play, play next, add to queue and add to playlist, rating, "go to" for a single track, and the
+ * two ways out of the library.
+ */
 export function trackMenu(ids: readonly number[], play: () => void, row?: TrackRow): MenuEntry[] {
   const entries: MenuEntry[] = [
     { id: 'play', label: t('menu.play'), run: play },
@@ -153,7 +188,7 @@ export function trackMenu(ids: readonly number[], play: () => void, row?: TrackR
     'separator',
     ...rateMenu(ids, row),
   ];
-  if (!row) return entries;
+  if (!row) return [...entries, 'separator', ...removeMenu(ids)];
   const { albumId, artistId } = row;
   return [
     ...entries,
@@ -174,6 +209,8 @@ export function trackMenu(ids: readonly number[], play: () => void, row?: TrackR
         if (artistId !== null) goTo(`artist/${String(artistId)}`);
       },
     },
+    'separator',
+    ...removeMenu(ids),
   ];
 }
 

@@ -6,7 +6,7 @@
 //   [--desktop-palette <file>] [--desktop-palette-dialog] [--custom-css <file>|hostile]
 //   [--safe-mode] [--suffix <name>] [--plays <n>] [--doctor <check>[+preview|+spectrum]]
 //   [--watch] [--manifest] [--spotify off|waiting|connected] [--sources] [--set <id>=<json>]...
-//   [--panel queue|lyrics]
+//   [--panel queue|lyrics] [--song-menu]
 // Launches the app with the generated library (testing.md §7), opens each view and writes PNGs to
 // .artifacts/shots/. The library defaults to tests/fixtures/generated/library-2000 when present.
 import {
@@ -112,6 +112,8 @@ const { values, positionals } = parseArgs({
      * preview, `+spectrum` the first spectrogram.
      */
     doctor: { type: 'string' },
+    /** Opens the first song's menu: a song table's row, or the Stats page's first top song. */
+    'song-menu': { type: 'boolean', default: false },
     /** Watches a new folder and drops two generated songs into it, so they are offered (5.4). */
     watch: { type: 'boolean', default: false },
     /** Opens a small library manifest, so Sync and export shows its preview (5.4). */
@@ -561,11 +563,17 @@ try {
         await editor.locator('[data-ui="lyrics-tap"]').click();
       }
     }
+    if (values['song-menu']) {
+      const button = page.locator('[data-ui="stats-song-menu"]').first();
+      if (view === 'stats') await button.click();
+      else await page.locator('[data-ui="track-row"]').first().click({ button: 'right' });
+      await page.locator('[data-ui="context-menu"]').waitFor();
+    }
     await page.waitForTimeout(800);
     const name = (suffix: string): string =>
       join(
         outDir,
-        `${view.replaceAll('/', '-')}${values.lyrics ? `-lyrics-${values.lyrics}` : ''}${values.doctor ? `-${values.doctor.replace('+', '-')}` : ''}${suffix}${values.suffix ? `-${values.suffix}` : ''}${values.theme ? `-${values.theme}` : ''}${values.scheme ? `-${values.scheme}` : ''}-${String(width)}x${String(height)}.png`,
+        `${view.replaceAll('/', '-')}${values.lyrics ? `-lyrics-${values.lyrics}` : ''}${values.doctor ? `-${values.doctor.replace('+', '-')}` : ''}${values['song-menu'] ? '-song-menu' : ''}${suffix}${values.suffix ? `-${values.suffix}` : ''}${values.theme ? `-${values.theme}` : ''}${values.scheme ? `-${values.scheme}` : ''}-${String(width)}x${String(height)}.png`,
       );
     const main = values['theme-editor'] === undefined ? '' : '-theme-editor';
     await page.screenshot({ path: name(main) });

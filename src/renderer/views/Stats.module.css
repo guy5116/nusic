@@ -169,6 +169,15 @@
   border-bottom: 1px solid var(--hairline);
 }
 
+/* Top songs: a menu button at the end of each row still in the library. */
+.withMenu {
+  grid-template-columns: 2.2em minmax(0, 1fr) auto auto;
+}
+
+.withMenu > :last-child {
+  align-self: center;
+}
+
 .rank {
   color: var(--text-2);
   font-variant-numeric: var(--numerals);

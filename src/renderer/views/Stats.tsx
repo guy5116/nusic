@@ -1,6 +1,7 @@
 // The listening dashboard (phase-4 §4.9, ADR-306): plays, listening time, streaks, when you
 // listen, and the top songs, artists and albums of a period. Main computes it from this library's
 // own history; nothing here asks a service. Imported plays are counted and labelled.
+import { DotsThreeIcon } from '@phosphor-icons/react';
 import { useEffect, useState } from 'react';
 import { Link } from 'wouter';
 import { t } from '../../shared/i18n';
@@ -11,7 +12,9 @@ import {
   type TopRow,
 } from '../../shared/stats';
 import { runCommand } from '../commands';
+import { openContextMenu, pointIn } from '../ui/ContextMenu';
 import { Button, Choice } from '../ui/controls';
+import { playList, trackMenu } from './actions';
 import styles from './Stats.module.css';
 
 /** Rows a top list shows before "Show all". */
@@ -78,15 +81,29 @@ function Heatmap({ hours }: { hours: Data['hours'] }): React.JSX.Element {
   );
 }
 
+/** A song still in the library: the song menu, Remove from library and Delete file included. */
+function songMenu(id: number, at: { x: number; y: number }): void {
+  openContextMenu(
+    at,
+    t('table.trackMenu'),
+    trackMenu([id], () => {
+      playList({ kind: 'tracks', name: '' }, [id], 0);
+    }),
+  );
+}
+
 function Top({
   id,
   rows,
   link,
+  menu,
 }: {
   id: 'tracks' | 'artists' | 'albums';
   rows: TopRow[];
   /** The library page of a row that is still in the library. */
   link?: (id: number) => string;
+  /** The menu of a row that is still in the library. */
+  menu?: (id: number, at: { x: number; y: number }) => void;
 }): React.JSX.Element {
   const [all, setAll] = useState(false);
   const shown = all ? rows : rows.slice(0, SHORT);
@@ -100,7 +117,15 @@ function Top({
       ) : (
         <ol className={styles.list}>
           {shown.map((r, i) => (
-            <li key={`${String(r.id)}:${r.name}:${String(i)}`} className={styles.item}>
+            <li
+              key={`${String(r.id)}:${r.name}:${String(i)}`}
+              className={`${styles.item} ${menu ? styles.withMenu : ''}`}
+              onContextMenu={(e) => {
+                if (!menu || r.id === null) return;
+                e.preventDefault();
+                menu(r.id, { x: e.clientX, y: e.clientY });
+              }}
+            >
               <span className={styles.rank}>{i + 1}</span>
               <span className={styles.names}>
                 {link && r.id !== null ? (
@@ -120,6 +145,21 @@ function Top({
                   </span>
                 )}
               </span>
+              {menu &&
+                (r.id === null ? (
+                  <span />
+                ) : (
+                  <Button
+                    variant="icon"
+                    aria-label={t('stats.songMenu', { name: r.name })}
+                    data-ui="stats-song-menu"
+                    onPress={(e) => {
+                      if (r.id !== null) menu(r.id, pointIn(e.target));
+                    }}
+                  >
+                    <DotsThreeIcon weight="bold" />
+                  </Button>
+                ))}
             </li>
           ))}
         </ol>
@@ -223,7 +263,7 @@ export function Stats(): React.JSX.Element {
                 <Heatmap hours={data.hours} />
               </section>
               <div className={styles.tops}>
-                <Top id="tracks" rows={data.tracks} />
+                <Top id="tracks" rows={data.tracks} menu={songMenu} />
                 <Top id="artists" rows={data.artists} link={(id) => `/artist/${String(id)}`} />
                 <Top id="albums" rows={data.albums} link={(id) => `/album/${String(id)}`} />
               </div>

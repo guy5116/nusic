@@ -65,6 +65,21 @@ function RootRow({
         )}
       </div>
       <div className={styles.rootActions}>
+        {root.removed > 0 && (
+          // Songs removed from the library stay out of scans until brought back here (ADR-200).
+          <Button
+            aria-label={t('library.folders.addBackLabel', {
+              count: root.removed,
+              name: root.name,
+            })}
+            data-ui="library-root-add-back"
+            onPress={() => {
+              run('library.addBackRemoved', { rootId: root.id });
+            }}
+          >
+            {t('library.folders.addBack', { count: root.removed })}
+          </Button>
+        )}
         <Button
           variant="icon"
           aria-label={t('library.folders.rescan', { name: root.name })}
