@@ -23,7 +23,7 @@ _Last updated: 2026-12-16_
 - **Phase 4:** 4.1 (gapless and crossfade, ADR-220–228) and 4.2 (analysis and normalization, ADR-230–238) are built, ahead of order.
 - **Phase 5:** 5.2 (palette and keybindings) is built (ADR-320–329), ahead of order.
 - **Phase 6:** 6.1 (theme engine) is done, and on main (ADR-380–388), ahead of order (ADR-388).
-- **Parallel tracks:** the maintainer allowed anything that speeds things up. 4.4 and 5.3 are being built; each merges only on green CI.
+- **Parallel tracks:** the maintainer allowed anything that speeds things up. 5.3, 6.3 and 4.8 are being built; each merges only on green CI.
 
 ## Decisions for the maintainer
 
@@ -267,6 +267,12 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
   - **Fixed on the way:** type-to-find swallowed a Space pressed within 800 ms of a letter; it now ends at any other key or a click.
   - **Verified:** check passes (792 tests after the rebase), and the full E2E passes (82, 3 skipped), including the `[local]` keyboard walkthrough in `tests/e2e/keys.spec.ts`.
   - **Not verified:** Windows key handling (Meta counted as Ctrl, AltGr).
+- **4.4, extras** (ADR-250–257).
+  - **More formats (ADR-255–257):** ALAC, WMA, APE, WavPack and AIFF are indexed as tracks. On first play, ffmpeg transcodes them into a cache (`userData/cache/fallback`, 2 GB cap, least recently used first, at most two transcodes at once, refused if the disk would drop below its floor). Lossless becomes FLAC, WMA becomes Opus 160k. ffmpeg runs through the shared runner with `-protocol_whitelist file,pipe`, the demuxer the file's magic bytes named, and the audio stream only (cover art isn't decoded). Without ffmpeg the songs are still listed, and playing one says why it can't.
+  - **Playback extras:** speed 0.5–2× with pitch kept (the element deck; gapless pauses until 1×, ADR-250), A–B loop (ADR-251), sleep timer (minutes or after this track, with a fade, ADR-252), resume positions (a session file, ADR-254), hearing protection (volume capped at 0.5 after an output device change; break reminder, off by default, ADR-253).
+  - **Verified:** 1,179 unit tests after the rebase; E2E for fallback, gapless (the `[auto]` "speed ≠ 1× switches to the element deck and back without losing position"), now-playing, library and lyrics (25), and keys four times over (36).
+  - **Not verified:** Windows (evicting an open cache file; the no-ffmpeg E2E only empties PATH on POSIX); WMA Lossless and APE (no fixture); WavPack hybrid; the speed shown in MPRIS/SMTC; an ffmpeg without libopus.
+  - **Known limits:** a transcode already running for a skipped song still finishes, so a newly chosen one can wait behind two (ADR-255). Two evictions at once can delete a few extra cache files (nothing is lost). A song larger than the cache cap empties the cache.
 - **4.7, lyrics** (ADR-280–285).
   - **Sources:** the scanner (a utility process) reads lyrics from tags (USLT and SYLT, and the other formats' equivalents) and from a `.lrc` beside the song, with size and line limits. Migration 0016 adds `track_lyrics` (one row per source), `tracks.lrc_sig` and `lyrics_fts`. The watcher wakes for `.lrc` changes too. Which lyrics show: your own first, then synced before unsynced, then tag, `.lrc`, LRCLIB.
   - **LRCLIB (ADR-283):** off by default (`lyrics.online`). The lyrics panel's switch says what is sent until onboarding exists (7.6). Only `/api/get`, only for the song the panel shows, through `src/main/net`, one request at a time 500 ms apart, honoring Retry-After. A miss is asked again after 30 days.
@@ -404,7 +410,7 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
 
 ## In progress (exact next step)
 
-- 4.2, 5.2, 4.1, 3.1, 2.7 and 4.6 are on main (9d5163b, green on Ubuntu and Windows). Merge `m3.2-matcher` → `m5.1-tray-mini` → `m3.3-review-queue` → `m6.2-theme-editor` → `m4.7-lyrics` once CI is green. 3.2, 5.1, 4.5 and 4.3 are on main (3247d55).
+- 4.2, 5.2, 4.1, 3.1, 2.7 and 4.6 are on main (9d5163b, green on Ubuntu and Windows). Merge `m3.2-matcher` → `m5.1-tray-mini` → `m3.3-review-queue` → `m6.2-theme-editor` → `m4.7-lyrics` → `m4.4-extras` once CI is green. 3.2, 5.1, 4.5 and 4.3 are on main (3247d55).
 
 ## Next up
 
@@ -459,6 +465,7 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
   - **Vim `d d`** can delete a sidebar playlist (after a confirm).
   - **ADR-327:** a generated Settings page until 6.6.
   - **ADR-329:** the lyrics key says lyrics are coming, until 4.7.
+- 4.4 choices to confirm: volume capped at 0.5 after an output device change and the break reminder off by default (ADR-253), WMA to Opus 160k (ADR-255), resume from a session file (ADR-254), how the A–B loop behaves (ADR-251), the 2 GB transcode cache (ADR-256), and speed and sleep as fixed lists.
 - 4.7 choices to confirm: ADR-280 (lyrics live in the library database, not the app cache that phase-4 §4.7 and security.md §8 name), ADR-284 (`.lrc` written by default in the Nusic folder only), ADR-283 (the panel's LRCLIB switch stands in for onboarding until 7.6).
 - `[local]` 4.7: tap-to-sync accuracy by feel (positions arrive every 200 ms and are smoothed).
 - 6.2 choices to confirm: ADR-391 (packs unpacked and image size fields read in main, not a utility process; images are still decoded only in sandboxed renderers), ADR-392 (the `themeEditor` key context), ADR-396 (built ahead of order).
@@ -527,7 +534,6 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
 
 ## Known issues
 
-- **Intermittent E2E:** keys.spec "global keys act outside text fields": S sometimes doesn't turn shuffle on, right after M worked twice. Seen twice, only in combined local runs under load; it passes alone (5 of 5). Not yet traced.
 - **Ubuntu packaged CI, once:** `app.close()` hung for 30 s after downloads.spec "several pasted links become cards, then downloads" (3.3's run). Next occurrence: compare the processes still running.
 - Safe mode after three launch crashes (architecture.md §10) waits for 6.4, when there are themes, custom CSS and integrations to turn off.
 - The database restore path does not yet trigger a rescan to reconcile.
