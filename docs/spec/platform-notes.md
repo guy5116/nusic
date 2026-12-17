@@ -53,6 +53,8 @@ Things that behave differently per OS, plus packaging and CI. Items marked *(ver
 - **ASAR integrity** is enforced here (and on macOS), not on Linux.
 - **Firewall:** the first time the LAN remote listens, Windows may prompt. Explain this in the enable dialog.
 - **Paths:** the sanitizer handles reserved names and trailing dots; warn near the 240-character limit.
+- **Deep links:** the NSIS installer registers `nusic://` with `--` before the link, and the uninstaller removes it. The portable build registers nothing (ADR-335).
+- **CLI output:** Nusic is a GUI-subsystem program, so `--status` prints only when its output is captured, not in an interactive console (ADR-332).
 - **Window material:** Mica and Acrylic through `backgroundMaterial` on Windows 11 only.
 - **Child processes:** `windowsHide: true`; kill trees with `taskkill /T /F`.
 - **Tag writes:** replacing a file that another program holds open fails; the tagger retries for 2 s, then reports it. With taglib-wasm (ADR-009), UNC paths and drives mounted after the tagger started are outside its WASI preopens; those writes use buffer mode, up to 128 MB.

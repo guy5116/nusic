@@ -2229,6 +2229,74 @@ A `REACHED_BY` entry is either a per-item palette entry (`palette: …`), or the
 **Decision.** Until 4.7, the UI answers `view.toggleLyrics` with an info notice (`notice.lyricsLater`).
 **Consequences.** 4.7 replaces the handler with the panel toggle. Done in 4.7 (ADR-285).
 
+## ADR-330 — A second launch sends its own argv as single-instance data
+
+**Context.** phase-5 §5.3 runs the CLI through single-instance forwarding. The `argv` Electron 45.7 hands to the running instance's `second-instance` event comes from Chromium's command line, which moves every switch ahead of the values: `nusic --play blue` arrives as `[exe, '--play', '--allow-file-access-from-files', …, 'blue']` (seen on this machine). `--play`, `--add` and `--import` would lose their values, or take another argument's.
+**Decision.** Every launch passes `{ argv: process.argv }` to `requestSingleInstanceLock`. The running instance reads it from the event's `additionalData` through a zod schema (1–256 strings, each at most 32 KiB) and parses that. Data that fails the schema falls back to the forwarded `argv`, where a `nusic://` URL is still found and still wins. A relative `--import` path is resolved against the `workingDirectory` the event gives.
+**Consequences.** Values keep their flags. The data comes from a process of the same user, as argv always did, so it is checked the same way.
+
+## ADR-331 — What a deep link or a command-line link may hold
+
+**Context.** security.md threat 10 and the phase-5 exit criterion: a deep link with a hostile payload produces only the confirmation sheet. The sheet shows the link as text until the user presses Look up (ADR-131), and that text is what the user judges.
+**Decision.**
+- A deep link is exactly `nusic://import` (or `nusic:import`), optionally with a trailing `/`, at most one query parameter, `url`, and nothing else: no path below `import`, user, password, port or fragment, and no repeated or other parameter. It is checked with a strict zod object, and is at most 4,096 characters.
+- `url`, and `--add <url>`, must be http(s), have no credentials and not be a live-stream host (`screenUrl`; its local-address check still waits for the look-up), and hold no whitespace, control, format (bidi overrides, zero-width), private-use, surrogate or line-separator character, nor U+FFFD from a broken percent-encoding.
+- A link that fails any check does nothing at all, not even an empty sheet, and is not logged.
+**Consequences.** A web page can open the sheet with a link the user can read as it is, and nothing more; the dispatcher's rate limit (3 in 10 s) still applies. Unit tests cover the hostile fixtures, a list of refusals and a fast-check property; an E2E test sends every hostile fixture to a running Nusic and finds two waiting cards and no request, dialog or playback.
+
+## ADR-332 — `--status` reads a status file and never starts Nusic
+
+**Context.** phase-5 §5.3: "`--status` prints now-playing JSON for status bars and scripts." Single-instance forwarding is one-way: Electron 45.7's `second-instance` has no reply. The control socket that could answer is optional (ADR-337). A status bar runs the command every second or two, so it must not start Nusic.
+**Decision.**
+- The running Nusic writes `userData/status.json` (atomically): track ID, playing, title, artist, position, length, and when the position was read. It is written when any of these change or the position jumps by 2 s or more (a seek), not on every engine report. It is removed at launch, so a status from the last run is never read. No file paths.
+- `--status` takes the single-instance lock. If it can't, Nusic runs: it reads the file, moves a playing position on by the time since, and prints one line, `{"running":true,"state":"playing"|"paused"|"stopped",…}`. If it can, nothing runs: it prints `{"running":false,"state":"stopped"}` and exits without starting. The running Nusic ignores a forwarded `--status` and does not raise its window. A `nusic://` URL in the same argv wins over `--status`.
+**Consequences.** Answering costs one short process start. On Windows Nusic is a GUI-subsystem program, so `--status` prints only when its output is captured (a pipe or a script), not in an interactive console; this is unverified on Windows. Title and artist are on disk while Nusic runs, in userData, like the session files.
+
+## ADR-333 — `--import <file>` names its file through `import.chooseFile`, from the cli origin only
+
+**Context.** §5.3 lists `--import <file>`. `import.chooseFile` opens the open dialog; architecture.md's `cli` origin did not include it. The palette, menus and keybindings may dispatch any command, so a path argument a renderer could send would let a compromised renderer read any file into a draft (security.md threat 8).
+**Decision.** `import.chooseFile` takes an optional `path`. Main command handlers now receive the origin that passed the allowlist; this handler reads `path` only when the origin is `cli` and refuses it (`CMD_FORBIDDEN`) from any other. The `cli` allowlist gains `import.chooseFile`. Every playlist file, chosen in the dialog or not, must be absolute, end in one of the dialog's extensions and be a regular file under the size cap. The draft opens in the Import playlists view as before; nothing is saved until the user imports it.
+**Consequences.** One command keeps one palette entry. Handlers that don't care ignore the origin.
+
+## ADR-334 — Dropped files and folders reach main as paths from the preload, and are confirmed natively
+
+**Context.** §5.3: "Drag and drop anything: files, folders, URLs, M3U, CSV." Links dropped as text already open the import sheet (ADR-131). Renderers never receive a path they can open (architecture.md §1), and a path that comes from a renderer could have been made up.
+**Decision.**
+- The UI preload adds `window.nusic.dropFiles(files)`. It turns the dropped File objects into paths with `webUtils.getPathForFile` and sends them on a new `drop.files` channel (zod: 1–100 paths of at most 4,096 characters), so the page never holds a path. Files the page made itself have no path and send nothing.
+- Main sorts the paths: folders, the folders of songs (any audio extension the scanner knows), and the first playlist file (the open dialog's extensions). Anything else, and a second playlist file, is left out and counted. Nested folders are added once, outermost.
+- Then it asks in a native dialog listing each folder and the file (home shown as `~`), Cancel by default. Only after Add are the folders added as watched library folders and the file read into a draft. A folder that overlaps a library folder is refused with the usual notice.
+**Consequences.** A compromised renderer can at most make main ask about a path; the user sees the path. Copying loose files into the managed folder (rather than watching their folder) belongs with 5.4's watch folders, which "offer new audio files for import".
+
+## ADR-335 — The Windows installer registers `nusic://`; the app no longer does
+
+**Context.** platform-notes.md: deep links need a scheme handler that only installed packages provide. On Linux electron-builder's `protocols` already adds `MimeType=x-scheme-handler/nusic;` and `executableArgs: ['--']` gives `Exec=… -- %U` (pacman, deb). On Windows the app called `app.setAsDefaultProtocolClient` at every packaged launch, which also registered the portable build's temporary path and was never removed on uninstall. electron-builder's NSIS target does not register protocols itself.
+**Decision.** `electron-builder.config.mjs` builds an NSIS include from `constants.ts`: `customInstall` writes `Software\Classes\nusic` under `SHELL_CONTEXT` (the install's user, or the machine for an all-users install), with `URL Protocol`, the icon and `"<exe>" -- "%1"`; `customUnInstall` deletes the key. `afterPack` writes it to `release/<flavor>/protocol.nsh` for Windows builds, and `nsis.include` points there. The runtime call is gone. The portable build registers nothing.
+**Consequences.** A unit test checks the include's text and the Linux settings. Whether the installer writes and removes the key, and a browser opens Nusic through it, is `[manual]` on Windows: packages are built only by the maintainer.
+
+## ADR-336 — The clipboard check runs on focus, under its own origin
+
+**Context.** §5.3: "Clipboard check (opt-in): only when the window gains focus; never polls; never logs contents; offers the URL, does not resolve it." Electron 45.7's `clipboard.readText` is asynchronous.
+**Decision.** A setting `import.clipboard` (app scope, off). When the main window gains focus and it is on, main reads the clipboard once. If the text, trimmed, is one link that passes ADR-331's checks and the text differs from what the last focus saw, main dispatches `import.openSheet` with a new `clipboard` origin, allowed only that command. The link waits on its card and counts as from outside, so Look up asks natively first (ADR-131). The text is kept in memory only to compare, and never logged.
+**Consequences.** A link still on the clipboard from before Nusic started is offered once, at the first focus of each launch.
+
+## ADR-337 — No control socket yet
+
+**Context.** §5.3 offers an optional fast path: a socket at `$XDG_RUNTIME_DIR/nusic/control.sock` (0600) or a named pipe, speaking JSON lines, limited to the `cli` origin's commands.
+**Decision.** Not built. Single-instance forwarding carries every CLI command, and `--status` answers from the status file (ADR-332), so nothing needs it. It would be a new local listener open to every program of the user.
+**Consequences.** Each CLI call starts a short-lived process, fast enough for key binds and a status bar polling every second or two. Add the socket if a user needs lower latency, under the `cli` allowlist.
+
+## ADR-338 — `library.play` plays what the library search finds
+
+**Context.** §5.3's `--play <query>`; architecture.md's `cli` allowlist names `library.play`, which didn't exist.
+**Decision.** `library.play { query }` (1–200 characters, trimmed) runs the library search (ADR-061: prefixes, then substrings; `artist:` and the other filters work) and plays its songs in the search's order, as a `search` context named after the query, like activating the first result. No match: an info notice, and nothing changes. The palette offers it as "Play the songs matching “…”" above the songs it finds, when there are two or more.
+**Consequences.** `nusic --play "artist:Ann"` plays an artist; the queue's source shows the query.
+
+## ADR-339 — Milestone 5.3 was built ahead of open earlier milestones
+
+**Context.** CLAUDE.md rule 2 works milestones in order. 5.3 was built on the stack tip (Phases 0–1, 2.1–2.7, 3.1–3.3, 4.1–4.3, 4.5, 4.6, 5.1, 5.2, 6.1) while 3.4–4.9 and others are open; the maintainer allowed parallel milestones.
+**Decision.** Nothing in 5.3 needs an open milestone. Copying dropped loose files into the managed folder is left to 5.4 (ADR-334); the control socket is deferred (ADR-337).
+**Consequences.** For the maintainer: confirm the reordering.
+
 ## ADR-380 — Themes override tokens; tokens.css stays Nightshift
 
 **Context.** phase-6 §6.1 asks for tokens in every category (color, typography, shape, space, depth, motion, art), built-in themes and live switching. Nightshift, the default, must not change.

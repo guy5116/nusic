@@ -69,3 +69,36 @@ binds {
 ## Launcher actions
 
 The pacman and deb packages add Play/Pause and Next to Nusic's launcher menu. An AppImage doesn't, since its location is only known once it runs.
+
+## Command line
+
+A running Nusic receives these from a second `nusic` launch; without one, they start it.
+
+| Command                              | Does                                                                                                   |
+| ------------------------------------ | ------------------------------------------------------------------------------------------------------ |
+| `nusic --toggle`, `--next`, `--prev` | Play or pause, next, previous                                                                          |
+| `nusic --play "<search>"`            | Plays the songs a library search finds, in its order                                                   |
+| `nusic --add <link>`                 | Opens the import sheet with the link waiting; nothing is looked up until you press Look up             |
+| `nusic --import <file>`              | Reads a playlist file (CSV, M3U, M3U8, XSPF, JSPF, JSON or a text list) into the Import playlists view |
+| `nusic --status`                     | Prints one line of JSON and exits; never starts Nusic or shows its window                              |
+
+`--status` prints `{"running":true,"state":"playing","trackId":12,"title":"…","artist":"…","position":81.4,"duration":213.6}`, with `state` `playing`, `paused` or `stopped`, and `{"running":false,"state":"stopped"}` when Nusic isn't running. Positions and lengths are in seconds. A Waybar module:
+
+```json
+"custom/nusic": {
+  "exec": "nusic --status | jq -r 'if .state == \"stopped\" then \"\" else \"\\(.artist) – \\(.title)\" end'",
+  "interval": 2,
+  "on-click": "nusic --toggle"
+}
+```
+
+On Windows, Nusic is a windowed program, so `--status` prints only when its output is captured, for example `nusic --status | more` or from a script.
+
+## Links that open Nusic
+
+`nusic://import?url=<link>` opens the import sheet with the link waiting, as `--add` does. Nothing else can be done through a `nusic://` link. The pacman and deb packages and the Windows installer register it; an AppImage and the Windows portable build don't.
+
+## Dropping and the clipboard
+
+- Drop folders, songs or a playlist file on the window. Nusic asks before it adds the folders (a song adds its folder) or reads the playlist file. Links dropped as text open the import sheet.
+- **Offer links from the clipboard** (Settings → Import, off by default): when you switch to Nusic with a link on the clipboard, the import sheet opens showing it. The clipboard is read only at that moment.

@@ -117,15 +117,18 @@ defineCommand({
 - Metadata (id, title, args, target, `when`) lives in `src/shared/commands.ts`. The handler is registered in the owning process.
 - **Main is the dispatcher.** `commands.dispatch(id, args, origin)` validates args, checks the origin's allowlist, then runs the handler locally or forwards it to the engine or UI.
 - If a `ui` command arrives while the UI window is closed and `needsVisibleUi` is true, main creates or shows the window first, then forwards. Otherwise it is dropped with a logged reason.
+- A main handler receives the origin that passed the allowlist. It checks it only for an argument one origin alone may give (ADR-333).
+- The CLI reaches a running Nusic through single-instance forwarding. A second launch sends its own argv as the lock's additional data, because Chromium's forwarded copy moves switches ahead of their values (ADR-330).
 - Origins and what they may dispatch:
 
 | Origin | Allowed commands |
 |---|---|
 | `palette`, `keybinding`, `menu`, `tray` | All |
 | `mpris`, `smtc` | `playback.*`, `queue.next/previous`, `player.seek`. Main assigns this origin to MediaSession actions reported by the engine (ADR-007) |
-| `cli` | `playback.*`, `queue.*`, `library.play`, `import.openSheet`, `window.show` |
+| `cli` | `playback.*`, `queue.*`, `library.play`, `import.openSheet`, `import.chooseFile` (the only origin that may name its file, ADR-333), `window.show` |
 | `mini` | `playback.*`, `queue.next/previous`, `player.*`, `window.show`, `mini.*`. Main assigns this origin to everything the mini player window dispatches (ADR-314) |
 | `deeplink` | `import.openSheet` only (opens a confirmation; see security.md) |
+| `clipboard` | `import.openSheet` only: the opt-in clipboard check (ADR-336) |
 | `remote` | `playback.*`, `queue.add/next/previous`, `library.search`; guests only `party.request` |
 
 ## 6. Settings registry
