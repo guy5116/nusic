@@ -97,7 +97,7 @@ export const settingList = [
   defineSetting({
     // The tray icon is dark on a light panel and light on a dark one; auto follows the system.
     id: 'tray.panel',
-    schema: z.enum(['auto', 'light', 'dark']),
+    schema: z.enum(['auto', 'lightPanel', 'darkPanel']),
     default: 'auto',
     scope: 'app',
     category: 'desktop',

@@ -1278,8 +1278,8 @@
       "320": "320 kbps",
       "gyan": "gyan.dev",
       "auto": "Automatic",
-      "light": "Light panel",
-      "dark": "Dark panel",
+      "lightPanel": "Light panel",
+      "darkPanel": "Dark panel",
       "strip": "Strip",
       "art": "Art",
       "text": "Text"
