@@ -20,7 +20,7 @@ Every host Nusic or its tools contact is listed here, in the net client's allowl
 | Deezer | `api.deezer.com` | Public playlist metadata | None | Caching | On use |
 | GitHub | `github.com`, `api.github.com`, `release-assets.githubusercontent.com` (where release downloads redirect, ADR-090) | Tool downloads and tool update checks (see Tools in phase-2-downloads.md §2.1), app update checks | None | At most daily | Tools: on consent. Updates: notify only |
 | gyan.dev ffmpeg builds (Windows, alternative) | `www.gyan.dev` | ffmpeg download and its version check, when chosen in Tools | None | On install or update, at most daily | On consent |
-| Discord | Local IPC only | Rich Presence | Public application ID | — | Off |
+| Discord | Local IPC only | Rich Presence | Public application ID (empty until the maintainer creates it, ADR-360) | — | Off |
 
 Confirm exact hostnames when implementing each integration; tools may contact additional CDN hosts of the same service.
 

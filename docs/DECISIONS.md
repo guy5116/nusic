@@ -2639,6 +2639,54 @@ A `REACHED_BY` entry is either a per-item palette entry (`palette: …`), or the
 **Decision.** Nothing in 5.4 needs an open milestone. Not built: copying dropped loose files into the managed folder (ADR-334 left it here; the watch-folder import could serve it), deleting from a device what left its playlists, watching subfolders of a watch folder, and saving changes made to a read-only portable library.
 **Consequences.** For the maintainer: confirm the reordering; check a portable library on a Windows NTFS drive and on a network share (`[manual]`, untested here).
 
+## ADR-360 — Discord's application ID is empty until the maintainer creates the app
+
+**Context.** §5.6 Rich Presence needs a public application ID (services.md: the maintainer creates it; public identifiers may ship in constants). None exists yet, and a borrowed ID would show another app's name.
+**Decision.** `DISCORD_APP_ID = ''` in `constants.ts`. While it is empty, `discordAvailable()` is false: the switch is disabled with a note ("Not available in this build…", `data-ui="setting-unavailable"`), `integrationStates` reports Discord as unavailable and off whatever its setting says, and `presenceFor('')` returns null, so nothing ever opens the IPC socket (a test proves the same socket is used once an ID is set).
+**Consequences.** For the maintainer: create a Discord application named Nusic at discord.com/developers (no secret, no OAuth; Rich Presence uses only its ID), put its ID in `DISCORD_APP_ID`, and tick the `[manual]` check that "Listening to Nusic" shows on a real profile.
+
+## ADR-361 — Rich Presence over Discord's local IPC, title and artist only
+
+**Context.** §5.6: off by default, track and artist only, never file names; no npm dependency.
+**Decision.** `src/main/net/discord.ts` speaks the documented framing itself: an 8-byte header (opcode, length; u32 little-endian) and JSON. It tries `discord-ipc-0..9` under `XDG_RUNTIME_DIR`/`TMPDIR`/`/tmp` and the Flatpak and Snap subfolders, or `\\?\pipe\discord-ipc-0..9` on Windows; handshakes `{v:1, client_id}`, waits for READY, answers PING, and sends `SET_ACTIVITY` with `{pid, activity: {type: 2 (Listening), details: title, state: artist}}` and a nonce. Pause or stop sends the clear (`{pid}` only). It connects only when there is something to show, retries every 30 s while there is, and closes when switched off. Fields are clipped to 128 characters. A title equal to the file's name (an untagged track, `repo.ts` falls back to the stem) is dropped, and so is a title when the path is unknown. No album, cover, URL, buttons or timestamps.
+**Consequences.** Tests run the client against a fake IPC server and check the bytes sent hold no folder or file-name part; a fast-check property checks the same of the activity for any path and tags. The pid and nonce are protocol fields, not user data. Discord is local IPC, so it never passes `src/main/net`.
+
+## ADR-362 — One list of integrations for the privacy dashboard
+
+**Context.** §5.7's dashboard shows each integration's state and what it sends.
+**Decision.** `INTEGRATIONS` in `src/shared/integrations.ts`: id, name key, `sendsKey` (the setting's description, which is the disclosure the user read when turning it on) and the boolean setting. `integrationStates(get)` adds `available` and `on`. A test keeps the list equal to the visible `integrations` settings, each off by default.
+**Consequences.** 5.7 adds "when it last connected" itself; nothing records it yet.
+
+## ADR-363 — Track notifications go through the OS service, never through nativeImage
+
+**Context.** §5.6 notifications with art. ADR-015 forbids decoding untrusted image bytes in main, and Electron's `Notification.icon` needs a `nativeImage` or a path that main's Electron decodes. Electron 45 exposes no do-not-disturb state.
+**Decision.** Opt-in (`integrations.notifications`, off). One per new song while it plays, not when a Nusic window has focus, and none for a song that has already changed. The cover is the covers store's own thumbnail re-encoded as JPEG by the tasks window (`squareArt`), written to `userData/cache/notify/<hash>.jpg` (newest two kept) and only named by path. Linux: `org.freedesktop.Notifications.Notify` on the session bus through the in-house client, with `image-path`, `desktop-entry`, low urgency, the previous one replaced, the body escaped as markup. Windows: an Electron Notification with `toastXml` (`ToastGeneric`, `appLogoOverride` image, silent audio), every field XML-escaped and stripped of characters XML forbids. macOS: an Electron Notification without art. Do-not-disturb is the OS's: these services drop or hold notifications under DND and Focus Assist; low urgency is never critical, so it never breaks through.
+**Consequences.** No click action on Linux (it would need a signal listener). Whether DND silences them is `[manual]` on GNOME/KDE/Niri (mako or swaync) and Windows Focus Assist.
+
+## ADR-364 — The now-playing file
+
+**Context.** §5.6: `now-playing.json` and `cover.jpg` in a folder the user chose, atomic, never outside it, no paths, no commands.
+**Decision.** Opt-in (`integrations.nowPlayingFile`, off). The folder is chosen with a native dialog by `integrations.chooseNowPlayingFolder` and stored as its realpath in a hidden setting (`integrations.nowPlayingFolder`) that never reaches a renderer; a folder inside a library root is refused (its cover.jpg would become folder art). Turning the switch on without a folder opens the dialog; cancelling turns it off. The format is `NowPlayingFileSchema` (version 1: state, title, artist, album, duration and position in seconds, `updatedAt` epoch ms, `cover`), written on a song, play/pause or seek change, latest wins. Every write first checks the folder's realpath is unchanged, or stops and warns once (a folder swapped for a symlink is never followed). Files go through `writeFileAtomic`: a fresh temp file then a rename, which replaces a planted symlink instead of writing through it. `cover.jpg` (a 500–1400 px JPEG from the covers store) is rewritten only when the cover changes and removed when the song has none. Turning it off, and quitting, write `stopped`. An unwritable folder warns once.
+**Consequences.** Overlays read a consistent file at any moment. Files of those two names in the chosen folder are replaced; the setting says so.
+
+## ADR-365 — `writeFileAtomic` opens its temp file exclusively and retries the rename on Windows
+
+**Context.** The now-playing folder is the first atomic-write target outside Nusic's own folders, so another program may plant files there.
+**Decision.** The temp file is opened with `wx` (a pre-planted temp path fails instead of being written through) and replaced with `renameOver`, which retries Windows' transient `EPERM`/`EBUSY` (a reader holding the file) for up to 2 s.
+**Consequences.** Every existing caller gets both; their temp names are random, so `wx` never fails in practice.
+
+## ADR-366 — One D-Bus call helper
+
+**Context.** 5.1's tray check asked the bus one question; notifications need a second method with a larger body.
+**Decision.** `busCall` in `src/main/net/dbus.ts` authenticates, says Hello, sends one call and resolves with its reply or null (timeout, refusal, no bus). `Call` takes a pre-marshalled body; `encodeCall` sets `NO_AUTO_START` unless asked (Notify may start the notification daemon). `statusNotifierHost` uses it too.
+**Consequences.** A `[local]` run sent Notify to an unowned name on a real session bus and got `ServiceUnknown` back (a malformed body gets the connection dropped), so the marshalling is accepted.
+
+## ADR-367 — Milestone 5.6 was built ahead of open earlier milestones
+
+**Context.** CLAUDE.md rule 2; the maintainer allowed parallel milestones.
+**Decision.** Built from `04acfbb`. Nothing in 5.6 needs an open milestone. "When it last connected" is left to 5.7.
+**Consequences.** For the maintainer: confirm the reordering.
+
 ## ADR-380 — Themes override tokens; tokens.css stays Nightshift
 
 **Context.** phase-6 §6.1 asks for tokens in every category (color, typography, shape, space, depth, motion, art), built-in themes and live switching. Nightshift, the default, must not change.
