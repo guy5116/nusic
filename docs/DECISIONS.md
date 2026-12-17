@@ -2468,6 +2468,82 @@ A `REACHED_BY` entry is either a per-item palette entry (`palette: …`), or the
 **Decision.** Nothing in 5.3 needs an open milestone. Copying dropped loose files into the managed folder is left to 5.4 (ADR-334); the control socket is deferred (ADR-337).
 **Consequences.** For the maintainer: confirm the reordering.
 
+## ADR-340 — Watch folders offer; only the folder's own rule imports
+
+**Context.** §5.4: new audio in folders such as `~/Downloads` is "offered for import, or auto-imported by rules". Product principle: nothing is changed without an explicit user action.
+**Decision.**
+- Watch folders are a hidden app setting (`watch.folders`, at most 20: ID, real path, rule, added-at time), managed on Library folders and in the palette. A watch folder may not be, hold or sit inside a library folder: those songs are in the library already.
+- Only the folder's top level is watched (chokidar, depth 0, a write must settle for 2 s). A song counts when its extension is one the scanner indexes and its mtime is after the folder was added, so adding a folder never offers what was there.
+- By default a new song is an **offer**: listed under the folder with Import and Dismiss, and told in one notice per folder. The one rule is per folder: **Import new songs at once**. Turning it on imports what is waiting, since the user just asked for that.
+- Imported and dismissed files are remembered per folder (`name␀size␀mtime`, at most 2,000, in `session/watch-handled.json`) and forgotten when the file leaves the folder. A file that changes is offered again.
+**Consequences.** Subfolders of a watch folder are not watched. Richer rules (by extension, by folder pattern) can extend the per-folder rule. Watching starts with the library at launch, and what arrived while the app was closed is offered then.
+
+## ADR-341 — A watch-folder import copies, vets and files like a download
+
+**Context.** §5.4 and security.md: magic bytes are checked before any tool touches a file; tags are parsed in utility processes, never in main.
+**Decision.** Importing a song: its real path must be inside the watch folder and its first bytes must fit its extension (`vet`, as analysis and the fallback transcode do). It is copied, never moved, into its own folder under `userData/watch-staging` (an ID-like name), and the scanner utility reads its tags from there. The naming templates give its place in the managed folder (or the portable library's folder, ADR-342), and `fileInto` files it with the sanitizer, collision and containment rules downloads use; then it is indexed. Imports run one at a time. With no managed folder the offers stay and one notice says so; any other failure is told by file name and the offer dropped.
+**Consequences.** The original stays in the watch folder; the user deletes it when they like. ADR-334's dropped loose files could use the same import, but don't yet (ADR-349). `watch-staging` is cleared at launch.
+
+## ADR-342 — A portable library is the profile's pointer, one folder, and a restart
+
+**Context.** §5.4 portable mode: the database and covers in `<library>/.nusic/`, relative paths, one library from Linux and Windows. data-model.md already has `library_roots.mode = 'portable'` and relative paths.
+**Decision.**
+- The hidden app setting `library.portablePath` points at the library folder. Main reads it from `settings.json` before it opens a database: set, it opens `<folder>/.nusic/library.sqlite`, with backups in `.nusic/backups` and covers in `.nusic/covers`; empty, the profile's library as before. Settings, themes, keys and session stay in the profile: they belong to the computer, not the music.
+- **Create a portable library…** (a folder of music; picking `.nusic` itself means its parent), **Open a portable library…** and **Use the library on this computer** each confirm natively, save the pointer and relaunch.
+- A portable library has exactly one folder, its own, held as a `portable` root. At every open its path is set to where the folder is now; track paths are relative with `/`, so another mount point, drive letter or OS resolves the same rows, stats and all. Adding another folder is refused; so is removing that one.
+- The portable root counts as managed: downloads and watch-folder imports file into it.
+- When the folder can't be claimed (unplugged, locked, read-only and empty), a native dialog offers Try again, Use the library on this computer (which clears the pointer), or Quit. When its database can't be opened (a newer schema, damage), the lock is released and the dialog offers the profile's library (a relaunch) or Quit.
+**Consequences.** Switching libraries costs a restart, which keeps one database per run. Playlists and stats of the profile's library stay there when a portable one is open.
+
+## ADR-343 — On a network share, a rollback journal with exclusive locking
+
+**Context.** §5.4: WAL needs shared memory a network filesystem can't give.
+**Decision.** A portable library on a network share (Linux: a network filesystem in `/proc/self/mounts`, as the 1.1 watcher decides; Windows: a UNC path; macOS: never, best-effort) opens with `locking_mode=EXCLUSIVE` and `journal_mode=DELETE`, the integrity probe included. A notice says saving is slower and one computer at a time can open it.
+**Consequences.** A mapped network drive letter on Windows is not detected and runs WAL: the lock file (ADR-345) still keeps a second computer out.
+
+## ADR-344 — A read-only library opens from a copy
+
+**Context.** §5.4: a read-only folder, such as an NTFS volume Windows left hibernated, "opens read-only, with an explanation". SQLite can't open a WAL database read-only without its `-shm`, and the app writes to its database all the time (scans, plays, settings of the library).
+**Decision.** Main tries to create a file in `.nusic`. If it can't, the library and its WAL are copied into `userData/portable-copy` and that copy opens; no lock is written and nothing is written to the drive. A notice explains, and how to fix it (turn off Fast Startup, or shut Windows down fully, and reconnect). A read-only folder with no library yet is refused.
+**Consequences.** Changes made meanwhile live in the copy and are dropped at the next launch. Downloads and imports into the read-only folder fail, as they would anyway. Covers are read from the drive.
+
+## ADR-345 — The lock: host, PID, a heartbeat, and a prompt to take over
+
+**Context.** §5.4: a lock file with host name, PID and heartbeat; a stale lock (no heartbeat for 2 minutes) taken over after a prompt.
+**Decision.** `.nusic/lock.json` holds `{host, pid, heartbeat}`, written atomically at open and every 30 s. A lock is **stale** when its heartbeat is 2 minutes old or more, or when it names this computer and a PID that no longer runs; a damaged lock reads as stale from an unknown computer. A stale lock is taken over only after a native prompt naming the other computer (Cancel by default). A live lock is refused, naming that computer. Each heartbeat first checks the lock is still this run's: if another computer took it over (this one slept), a dialog says so and the app quits without writing again. The lock is removed at quit, and at once when the database can't be opened.
+**Consequences.** The heartbeat trusts the other computer's clock; a skew of minutes makes a live lock look stale (then the prompt) or a dead one look live (then the 2 minutes). A computer that sleeps past 2 minutes with the library open can lose it.
+
+## ADR-346 — Device sync: incremental, contained, never replacing others' files
+
+**Context.** §5.4 device export: chosen playlists to a folder, optional transcode, ID3v2.3, relative M3U8, incremental; the brief adds containment tested with hostile names.
+**Decision.**
+- The device folder (`sync.destination`, chosen natively, never inside or around a library folder) and the playlists (`sync.playlists`, per library) are settings, as are the format (`original`, or MP3 at 320, 192 or 128 kbps) and ID3v2.3. Sync and export is a view of its own (`/sync`).
+- Files are named by the naming templates through the sanitizer. Each folder is made one at a time, reusing one whose name differs only in case (FAT and phones), and its real path must stay inside the device folder: a link planted there stops the file. Each file is written to a temp name beside its place, flushed and renamed.
+- `.nusic-sync.json` in the device folder records, per track, the file written and what it was written from (size, mtime, format, tag version). The next sync writes only what is new, changed or missing. A file or playlist Nusic didn't write is never replaced: the new one gets a ` (2)` name.
+- One M3U8 per playlist at the top of the folder, its paths relative to it, listing the songs that made it.
+**Consequences.** Songs removed from the chosen playlists stay on the device; nothing is deleted there. Cancel stops between files and keeps what was written.
+
+## ADR-347 — Sync transcodes like the fallback, and copies what it can
+
+**Context.** §5.4's optional transcode "through the shared ffmpeg runner with locked-down args in 4.4 style".
+**Decision.** The source is vetted first (real path inside its library folder, first bytes). ffmpeg runs through `runTool` with `-nostdin`, `-protocol_whitelist file,pipe`, `-f <demuxer>` for the extension, `-map 0:a:0`, the cover stream-copied as an attached picture (`0:v:0?`; if the MP3 muxer refuses it, the song goes without), tags kept, and `-id3v2_version 3` or `4`. An MP3 at or below the chosen bitrate is copied as it is, or remuxed (`-c:a copy`) when ID3v2.3 is asked; other formats are encoded with LAME. With Original, only MP3s are touched, and only for ID3v2.3.
+**Consequences.** Covers are never decoded on the way. An ffmpeg without LAME fails each transcoded file and the sync reports them.
+
+## ADR-348 — The manifest lists sources, tags and playlists; a rebuild previews, then queues
+
+**Context.** §5.4: a JSON file of every downloaded track's source URL, tags and playlist membership; a rebuild queues the downloads under the rate budget; no audio.
+**Decision.**
+- `nusic-manifest` version 1: tracks with a web source in `track_sources` (http or https URL, up to 10 sources), their tags (title, artists, album, album artist, track, disc, year, genres, duration, ISRC), and manual playlists in order, listing only those tracks. No path, no file name, no audio. It is checked against its own schema before it is written.
+- Reading one is capped at 64 MiB and zod-checked whole; anything else is refused. It opens into a preview in Sync and export: how many songs, how many the library has (by source), which sites the rest come from. Nothing happens until Rebuild.
+- Rebuild makes the playlists in one transaction: owned songs as tracks, the rest as `unmatched` ghost rows whose `ghost_json` carries their source. Then the missing songs are queued, one batch per site (the queue keeps a batch's links to its first link's site), through `queueMatched`: the download notice, the managed folder, the DNS screen and the rate budget all apply. Each finished download fills the ghost rows waiting for its source.
+**Consequences.** No migration: the ghost's source lives in `ghost_json`. Songs that were local files are not in the manifest. Smart playlists are not exported.
+
+## ADR-349 — Milestone 5.4 was built ahead of open earlier milestones
+
+**Context.** CLAUDE.md rule 2 works milestones in order. 5.4 was built on the stack tip (Phases 0–1, 2.1–2.7, 3.1–3.3, 4.1–4.7, 5.1–5.3, 6.1, 6.2) while 3.4–3.7, 4.8, 4.9 and others are open; the maintainer allowed parallel milestones.
+**Decision.** Nothing in 5.4 needs an open milestone. Not built: copying dropped loose files into the managed folder (ADR-334 left it here; the watch-folder import could serve it), deleting from a device what left its playlists, watching subfolders of a watch folder, and saving changes made to a read-only portable library.
+**Consequences.** For the maintainer: confirm the reordering; check a portable library on a Windows NTFS drive and on a network share (`[manual]`, untested here).
+
 ## ADR-380 — Themes override tokens; tokens.css stays Nightshift
 
 **Context.** phase-6 §6.1 asks for tokens in every category (color, typography, shape, space, depth, motion, art), built-in themes and live switching. Nightshift, the default, must not change.
