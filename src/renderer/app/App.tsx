@@ -4,6 +4,7 @@ import { useHashLocation } from 'wouter/use-hash-location';
 import { onUiCommand } from '../commands';
 import { installKeymap } from '../keymap';
 import { useFind } from '../stores/find';
+import { useOutput } from '../stores/output';
 import { addLinks, linksIn } from '../stores/imports';
 import { showNotice } from '../stores/notices';
 import { useUi } from '../stores/ui';
@@ -30,6 +31,7 @@ import { PlaylistPage } from '../views/Playlist';
 import { Search } from '../views/Search';
 import { Settings } from '../views/Settings';
 import { Shortcuts } from '../views/Shortcuts';
+import { Sound } from '../views/Sound';
 import { Tools } from '../views/Tools';
 import { Downloads } from '../views/Downloads';
 import { ImportSheet } from './ImportSheet';
@@ -132,6 +134,15 @@ export function App(): React.JSX.Element {
       window.removeEventListener('drop', drop);
     };
   }, []);
+  // The Sound view opens its file picker for an AutoEQ preset (ADR-242).
+  useEffect(
+    () =>
+      onUiCommand('eq.chooseFile', () => {
+        window.location.hash = '#/sound';
+        useOutput.setState((s) => ({ pick: s.pick + 1 }));
+      }),
+    [],
+  );
   // keybindings.md: the remappable keymap (Ctrl+F, `/`, Ctrl+Z and the rest; ADR-322).
   useEffect(installKeymap, []);
   // view.toggleLyrics waits for lyrics (4.7, ADR-070); until then it says so (ADR-329).
@@ -200,6 +211,7 @@ function Content(): React.JSX.Element {
             {(params) => <Settings focus={params['*'].replaceAll('/', '.')} />}
           </Route>
           <Route path="/shortcuts" component={Shortcuts} />
+          <Route path="/sound" component={Sound} />
           {__NUSIC_FLAVOR__ !== 'release' && <Route path="/gallery" component={Gallery} />}
           <Route>
             <Redirect to="/songs" replace />

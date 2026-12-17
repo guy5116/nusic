@@ -5,6 +5,7 @@ import { ArtIdSchema, ArtResultSchema, CoverHashSchema, CoverResultSchema } from
 import { DownloadJobSchema, LOG_KEPT, QueueStateSchema } from '../downloads';
 import { FindResultsSchema } from '../find';
 import { PreviewSchema, URL_MAX } from '../import';
+import { DEVICES_MAX, OutputApplySchema, OutputDeviceSchema, OutputViewSchema } from '../output';
 import { DraftSchema, SESSIONS_LISTED, SessionRowSchema } from '../playlist-import';
 import {
   AlbumDetailSchema,
@@ -187,6 +188,14 @@ export const requests = {
   'player.report': { input: DeckReportSchema, output: empty, windows: ['engine'] },
   /** An OS media control action; main dispatches it with origin `mpris` or `smtc` (ADR-007). */
   'player.mediaAction': { input: MediaActionSchema, output: empty, windows: ['engine'] },
+  /** The engine's `audiooutput` devices: at start and on every `devicechange` (phase-4 §4.3). */
+  'output.devices': {
+    input: z.object({ devices: z.array(OutputDeviceSchema).max(DEVICES_MAX) }),
+    output: empty,
+    windows: ['engine'],
+  },
+  /** The Sound view: devices, the chosen and current one, EQ presets; then `output.changed`. */
+  'output.get': { input: empty, output: OutputViewSchema, windows: ['ui'] },
   /** Display metadata by track ID; unknown IDs are left out. */
   'library.trackSummaries': {
     input: z.object({ ids: z.array(z.number().int().positive()).max(500) }),
@@ -408,6 +417,10 @@ export const events = {
     }),
     windows: ['engine'],
   },
+  /** Main → engine: the output device, EQ, balance and mono (phase-4 §4.3). */
+  'output.apply': { payload: OutputApplySchema, windows: ['engine'] },
+  /** What `output.get` returns changed: a device, the choice, a preset or the EQ. */
+  'output.changed': { payload: OutputViewSchema, windows: ['ui'] },
   'library.scan': { payload: ScanProgressSchema, windows: ['ui'] },
   /** Main → tasks window: decode these original cover bytes and make thumbnails. */
   'covers.decode': {

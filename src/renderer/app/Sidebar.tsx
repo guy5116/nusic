@@ -59,6 +59,7 @@ export function Sidebar(): React.JSX.Element {
             if (key === 'import') runCommand('import.openSheet', {});
             if (key === 'folders') runCommand('nav.go', { view: 'folders' });
             if (key === 'tools') runCommand('nav.go', { view: 'tools' });
+            if (key === 'sound') runCommand('nav.go', { view: 'sound' });
             if (key === 'settings') runCommand('nav.go', { view: 'settings' });
             if (key === 'shortcuts') runCommand('nav.go', { view: 'shortcuts' });
             if (key === 'palette') runCommand('palette.open', {});
@@ -70,6 +71,7 @@ export function Sidebar(): React.JSX.Element {
           <MenuItem id="import">{t('nav.import')}</MenuItem>
           <MenuItem id="folders">{t('nav.folders')}</MenuItem>
           <MenuItem id="tools">{t('nav.tools')}</MenuItem>
+          <MenuItem id="sound">{t('nav.sound')}</MenuItem>
           <MenuItem id="settings">{t('nav.settings')}</MenuItem>
           <MenuItem id="shortcuts">{t('nav.shortcuts')}</MenuItem>
           <MenuItem id="palette">{t('cmd.palette.open')}</MenuItem>

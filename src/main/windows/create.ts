@@ -16,8 +16,8 @@ export function pageUrl(page: 'renderer' | 'engine' | 'tasks' | 'mini'): string 
  * A failed or aborted load (for example a window destroyed mid-load after a crash) must not reach
  * the global unhandled-rejection handler, which would quit the app (architecture.md §10).
  */
-function load(win: BrowserWindow, page: Parameters<typeof pageUrl>[0]): Promise<void> {
-  return win.loadURL(pageUrl(page)).catch((e: unknown) => {
+function load(win: BrowserWindow, page: Parameters<typeof pageUrl>[0], query = ''): Promise<void> {
+  return win.loadURL(pageUrl(page) + query).catch((e: unknown) => {
     log.warn(`${page} load failed`, e);
     throw e;
   });
@@ -26,7 +26,8 @@ function load(win: BrowserWindow, page: Parameters<typeof pageUrl>[0]): Promise<
 // Matches --surface-0 (tokens.css) so the first frame is not a white flash.
 const BACKGROUND = '#130e0b';
 
-export function createEngineWindow(): BrowserWindow {
+/** `sinkId`: the output device the engine's context starts on ('' is the system default). */
+export function createEngineWindow(sinkId: string): BrowserWindow {
   const win = new BrowserWindow({
     show: false,
     title: `${APP_NAME} engine`,
@@ -36,7 +37,9 @@ export function createEngineWindow(): BrowserWindow {
     }),
   });
   registerWindow('engine', win);
-  load(win, 'engine').catch(() => undefined);
+  load(win, 'engine', sinkId === '' ? '' : `?sink=${encodeURIComponent(sinkId)}`).catch(
+    () => undefined,
+  );
   return win;
 }
 

@@ -146,7 +146,15 @@ test('IPC rejects malformed payloads and channels outside the window allowlist',
 
   const engine = await engineWindow(app);
   const keys = await engine.evaluate(() => Object.keys(window.nusic).sort());
-  expect(keys).toEqual(['on', 'player', 'settings']);
+  expect(keys).toEqual(['on', 'output', 'player', 'settings']);
+  expect(await engine.evaluate(() => Object.keys(window.nusic.output))).toEqual(['devices']);
+  // The device list (4.3) is bounded.
+  const forgedDevices = await engine.evaluate(() =>
+    window.nusic.output.devices({
+      devices: Array.from({ length: 65 }, () => ({ id: 'x', label: 'x', group: 'x' })),
+    }),
+  );
+  expect(forgedDevices).toMatchObject({ ok: false, error: { code: 'IPC_INVALID' } });
   expect(await engine.evaluate(() => Object.keys(window.nusic.player).sort())).toEqual([
     'mediaAction',
     'report',

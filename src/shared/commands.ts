@@ -1,5 +1,6 @@
 // Command registry metadata (architecture.md §5). Handlers live in the owning process.
 import { z } from 'zod';
+import { EqEditSchema, FiltersSchema, PRESET_NAME_MAX } from './eq';
 import { QUERY_MAX, VIDEO_ID } from './find';
 import { ChosenOptionsSchema, MAX_ENTRIES, URL_MAX } from './import';
 import { ItemTargetSchema, PlaylistNameSchema } from './library';
@@ -490,11 +491,77 @@ const list = (
   }),
 );
 
+const presetId = z.number().int().positive();
+
+/** EQ and output (phase-4 §4.3); the Sound view and the palette run them. */
+const output = [
+  defineCommand({
+    // null: the system default.
+    id: 'output.select',
+    titleKey: 'cmd.output.select',
+    args: z.object({ deviceId: z.string().min(1).max(200).nullable() }),
+    target: 'main',
+    when: 'always',
+    needsVisibleUi: false,
+  }),
+  defineCommand({
+    // The current device's preset; null turns the EQ off.
+    id: 'eq.select',
+    titleKey: 'cmd.eq.select',
+    args: z.object({ presetId: presetId.nullable() }),
+    target: 'main',
+    when: 'always',
+    needsVisibleUi: false,
+  }),
+  defineCommand({
+    // New filters for the current preset; a built-in one, or another kind, becomes a new preset
+    // of the user's (ADR-241).
+    id: 'eq.edit',
+    titleKey: 'cmd.eq.edit',
+    args: EqEditSchema,
+    target: 'main',
+    when: 'always',
+    needsVisibleUi: false,
+  }),
+  defineCommand({
+    // An AutoEQ file the UI read and parsed (ADR-242): a parametric preset, selected.
+    id: 'eq.import',
+    titleKey: 'cmd.eq.import',
+    args: z.object({
+      name: z.string().min(1).max(PRESET_NAME_MAX),
+      filters: FiltersSchema.min(1),
+      preampDb: z.number().min(-60).max(0),
+    }),
+    target: 'main',
+    when: 'always',
+    needsVisibleUi: false,
+  }),
+  defineCommand({
+    // Opens the Sound view's file picker for a ParametricEQ.txt.
+    id: 'eq.chooseFile',
+    titleKey: 'cmd.eq.chooseFile',
+    args: none,
+    target: 'ui',
+    when: 'always',
+    needsVisibleUi: true,
+  }),
+  defineCommand({
+    // A preset of the user's; devices using it turn their EQ off.
+    id: 'eq.delete',
+    titleKey: 'cmd.eq.delete',
+    args: z.object({ presetId }),
+    target: 'main',
+    when: 'always',
+    needsVisibleUi: false,
+  }),
+] as const;
+
 export const commandList = [
   ...player,
   ...playlists,
   ...tools,
   ...list,
+  ...output,
   defineCommand({
     id: 'palette.open',
     titleKey: 'cmd.palette.open',

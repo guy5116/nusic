@@ -223,6 +223,35 @@
   outline-offset: 2px;
 }
 
+.slider[data-orientation='vertical'] {
+  flex: none;
+  height: 100%;
+}
+
+.slider[data-orientation='vertical'] .track {
+  width: 16px;
+  height: 100%;
+}
+
+.slider[data-orientation='vertical'] .track::before,
+.slider[data-orientation='vertical'] .fill {
+  top: auto;
+  left: 50%;
+  width: 4px;
+  transform: translateX(-50%);
+}
+
+.slider[data-orientation='vertical'] .track::before {
+  top: 0;
+  height: 100%;
+}
+
+/* Vertical sliders are EQ bands: their thumbs draw the curve, so they always show. */
+.slider[data-orientation='vertical'] .thumb {
+  left: 50%;
+  opacity: 1;
+}
+
 .slider[data-disabled] {
   opacity: 0.4;
 }

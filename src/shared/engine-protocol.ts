@@ -1,5 +1,7 @@
 // Messages over the engine ↔ UI MessagePort (architecture.md §4, §7).
 import { z } from 'zod';
+import type { Eq } from './eq';
+import type { OutputApply } from './output';
 import { DeckStateSchema } from './player';
 
 export const PORT_MESSAGE_TYPE = 'nusic:engine-port';
@@ -65,6 +67,8 @@ export interface EngineDebug {
     lastLoad: { ctx: number; wall: number } | null;
     /** Element decks not paused: at most one outside a fade (ADR-227). */
     elementsPlaying: number;
+    /** The context's output device and the last `output.apply` (4.3). */
+    output: { sinkId: string; applied: OutputApply | null };
   };
   /** The next `frames` frames of the mix (mono) on the engine's worklet tap. */
   capture(frames: number): Promise<{ start: number; samples: number[] }>;
@@ -80,6 +84,21 @@ export interface EngineDebug {
     rate: number,
     window: { before: number; after: number },
   ): Promise<{ seam: number; samples: number[]; frames: number[] }>;
+  /**
+   * Two seconds of a tone at `freq` Hz (0: seeded white noise) at amplitude `amp`, rendered at
+   * `rate` through the engine's graph with this EQ, balance and mono (testing.md §4): on both
+   * channels, as a mono file, or on the left channel only. Each output channel's peak over the
+   * whole render, and its RMS over the second half.
+   */
+  renderOutput(o: {
+    eq: Eq | null;
+    balance: number;
+    mono: boolean;
+    freq: number;
+    amp: number;
+    input: 'stereo' | 'mono' | 'left';
+    rate: number;
+  }): Promise<{ peak: number[]; rms: number[] }>;
 }
 
 export type FromEngine =

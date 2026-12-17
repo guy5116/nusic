@@ -196,21 +196,33 @@ export function Choice<T extends string>({
   );
 }
 
-export function Slider(
-  props: Omit<SliderProps<number>, 'className' | 'children'> & { 'aria-label': string },
-): React.JSX.Element {
+export function Slider({
+  origin,
+  ...props
+}: Omit<SliderProps<number>, 'className' | 'children'> & {
+  'aria-label': string;
+  /** The value the fill starts from (an EQ band's 0 dB); the minimum by default. */
+  origin?: number;
+}): React.JSX.Element {
+  const vertical = props.orientation === 'vertical';
   return (
     <AriaSlider {...props} className={cls('slider')}>
       <SliderTrack className={cls('track')}>
-        {({ state }) => (
-          <>
-            <div
-              className={cls('fill')}
-              style={{ width: `${String(state.getThumbPercent(0) * 100)}%` }}
-            />
-            <SliderThumb className={cls('thumb')} />
-          </>
-        )}
+        {({ state }) => {
+          const at = state.getThumbPercent(0) * 100;
+          const from = origin === undefined ? 0 : state.getValuePercent(origin) * 100;
+          const start = `${String(Math.min(at, from))}%`;
+          const size = `${String(Math.abs(at - from))}%`;
+          return (
+            <>
+              <div
+                className={cls('fill')}
+                style={vertical ? { bottom: start, height: size } : { left: start, width: size }}
+              />
+              <SliderThumb className={cls('thumb')} />
+            </>
+          );
+        }}
       </SliderTrack>
     </AriaSlider>
   );

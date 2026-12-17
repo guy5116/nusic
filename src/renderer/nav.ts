@@ -13,6 +13,7 @@ export const VIEWS: readonly [path: string, titleKey: string][] = [
   ['folders', 'nav.folders'],
   ['tools', 'nav.tools'],
   ['diagnostics', 'nav.diagnostics'],
+  ['sound', 'nav.sound'],
   ['settings', 'nav.settings'],
   ['shortcuts', 'nav.shortcuts'],
   ['about', 'nav.about'],

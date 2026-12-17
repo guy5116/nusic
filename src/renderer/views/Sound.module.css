@@ -1,0 +1,177 @@
+/* Sound: output device, EQ, balance (Sound.tsx). */
+.view {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--space-unit) * 6);
+  max-width: 860px;
+  padding: calc(var(--space-unit) * 8) calc(var(--space-unit) * 10);
+}
+
+.heading {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: var(--font-size-3xl);
+  font-weight: 400;
+}
+
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--space-unit) * 2);
+}
+
+.sectionTitle {
+  margin: 0 0 calc(var(--space-unit) * 2);
+  color: var(--text-2);
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.row {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--space-unit) * 4);
+  padding: calc(var(--space-unit) * 4);
+  border-radius: var(--radius-2);
+  background: var(--surface-1);
+}
+
+.label {
+  margin: 0;
+  color: var(--text-1);
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+}
+
+.desc {
+  margin: 0;
+  color: var(--text-2);
+  font-size: var(--font-size-sm);
+}
+
+.row[data-state='missing'] .desc {
+  color: var(--accent);
+}
+
+.value {
+  min-width: 6ch;
+  color: var(--text-1);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-xs);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+.inline {
+  display: flex;
+  gap: calc(var(--space-unit) * 3);
+  align-items: center;
+}
+
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: calc(var(--space-unit) * 4);
+  align-items: flex-start;
+}
+
+.preset {
+  min-width: 240px;
+}
+
+.footer {
+  display: flex;
+  gap: calc(var(--space-unit) * 2);
+  align-items: center;
+}
+
+.footer > p {
+  flex: 1;
+}
+
+/* Graphic EQ */
+.bands {
+  display: grid;
+  grid-template-columns: repeat(10, 1fr);
+  gap: calc(var(--space-unit) * 2);
+  padding: calc(var(--space-unit) * 3) 0;
+}
+
+.band {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--space-unit) * 2);
+  align-items: center;
+}
+
+.bandSlider {
+  display: flex;
+  justify-content: center;
+  height: 180px;
+}
+
+/* Parametric EQ */
+.filters {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--space-unit) * 2);
+}
+
+.filter {
+  display: grid;
+  grid-template-columns: minmax(150px, 1.2fr) repeat(3, 1fr) auto;
+  gap: calc(var(--space-unit) * 3);
+  align-items: end;
+  padding: calc(var(--space-unit) * 2) 0;
+  border-bottom: 1px solid var(--surface-2);
+}
+
+/* As tall as a select (controls.module.css .field), so a filter's fields line up. */
+.number {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--space-unit) * 2);
+}
+
+.number[data-disabled] {
+  opacity: 0.5;
+}
+
+.group {
+  display: flex;
+  overflow: hidden;
+  border: 1px solid var(--surface-3);
+  border-radius: var(--radius-1);
+}
+
+.group[data-focus-within] {
+  border-color: var(--accent);
+}
+
+.input {
+  width: 100%;
+  min-width: 0;
+  padding: calc(var(--space-unit) * 2);
+  border: 0;
+  background: var(--surface-0);
+  color: var(--text-0);
+  font: inherit;
+  font-family: var(--font-mono);
+  text-align: right;
+  outline: none;
+}
+
+.step {
+  width: 2em;
+  border: 0;
+  background: var(--surface-2);
+  color: var(--text-1);
+  font: inherit;
+  cursor: pointer;
+}
+
+.step[data-hovered] {
+  color: var(--text-0);
+}

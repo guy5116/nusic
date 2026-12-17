@@ -126,6 +126,16 @@
     "track": {
       "rate": "Rate the playing song",
       "love": "Love / unlove the playing song"
+    },
+    "output": {
+      "select": "Output device"
+    },
+    "eq": {
+      "select": "Equalizer preset",
+      "edit": "Equalizer mode",
+      "import": "Import an AutoEQ preset…",
+      "chooseFile": "Import an AutoEQ preset…",
+      "delete": "Delete equalizer preset"
     }
   },
   "set": {
@@ -344,6 +354,22 @@
     },
     "globalKey": {
       "desc": "Works while {{app}} is in the background, for example Ctrl+Alt+P. Leave empty for none. On Wayland it needs the GlobalShortcuts portal; media keys and playerctl work without it."
+    },
+    "eqPreset": {
+      "label": "Equalizer",
+      "desc": "The equalizer preset for this output device."
+    },
+    "outputDevice": {
+      "label": "Output device",
+      "desc": "Where {{app}} plays. The system default follows your system’s choice."
+    },
+    "balance": {
+      "label": "Balance",
+      "desc": "Turns the right side down toward the left, or the left side down toward the right."
+    },
+    "mono": {
+      "label": "Mono",
+      "desc": "Plays both channels mixed together on each side."
     }
   },
   "titlebar": {
@@ -641,6 +667,16 @@
       "noTitle": "Choose the column that holds the song titles.",
       "saveFailed": "The import couldn’t be saved, so nothing was added. Try again.",
       "nothingMatched": "This import has no songs found on YouTube to download."
+    },
+    "eq": {
+      "unreadable": "That isn’t an AutoEQ ParametricEQ.txt file: line {{line}} can’t be read.",
+      "empty": "That file has no equalizer filters.",
+      "tooMany": "That file has more than 32 filters.",
+      "tooLarge": "That file is too large to be an AutoEQ preset.",
+      "unknown": "That equalizer preset no longer exists."
+    },
+    "output": {
+      "unknown": "That output device isn’t connected."
     }
   },
   "notice": {
@@ -741,7 +777,8 @@
     "find": "Find music",
     "settings": "Settings",
     "shortcuts": "Keyboard shortcuts",
-    "newSmart": "New smart playlist…"
+    "newSmart": "New smart playlist…",
+    "sound": "Sound"
   },
   "diagnostics": {
     "title": "Diagnostics",
@@ -1305,7 +1342,8 @@
       "text": "Text"
     },
     "openShortcuts": "Open Keyboard shortcuts",
-    "ownView": "Change it where it is shown."
+    "ownView": "Change it where it is shown.",
+    "openSound": "Open Sound"
   },
   "shortcuts": {
     "title": "Keyboard shortcuts",
@@ -1532,6 +1570,55 @@
       "added": "Date added",
       "lastPlayed": "Last played",
       "recentPlays": "Plays in the last 30 days"
+    }
+  },
+  "sound": {
+    "title": "Sound",
+    "output": "Output",
+    "device": "Output device",
+    "systemDefault": "System default",
+    "missing": "“{{label}}” isn’t connected, so {{app}} plays on the system default until it’s back.",
+    "coarse": "{{app}} can’t tell which device the system default is, so the equalizer and volume limit here apply to the system default as a whole. Choose a device to give it settings of its own.",
+    "profileFor": "The equalizer and volume limit here are kept for {{label}}.",
+    "volumeCap": "Volume limit",
+    "percent": "{{n}}%",
+    "eq": "Equalizer",
+    "preset": "Preset",
+    "off": "Off",
+    "mode": "Mode",
+    "graphic": "Graphic",
+    "parametric": "Parametric",
+    "deletePreset": "Delete preset",
+    "preamp": "Preamp: {{db}}",
+    "balance": "Balance",
+    "left": "L",
+    "right": "R",
+    "filterType": "Type",
+    "freq": "Frequency (Hz)",
+    "gain": "Gain (dB)",
+    "q": "Q",
+    "removeFilter": "Remove filter",
+    "addFilter": "Add filter"
+  },
+  "eq": {
+    "preset": {
+      "flat": "Flat",
+      "bassBoost": "Bass boost",
+      "bassCut": "Bass cut",
+      "trebleBoost": "Treble boost",
+      "vocal": "Vocal",
+      "loudness": "Loudness"
+    },
+    "khz": "{{n}}k",
+    "db": "{{value}} dB",
+    "band": "{{freq}} Hz band",
+    "custom": "Custom",
+    "customOf": "{{name}} (custom)",
+    "imported": "AutoEQ preset",
+    "type": {
+      "peaking": "Peak",
+      "lowshelf": "Low shelf",
+      "highshelf": "High shelf"
     }
   }
 }

@@ -30,11 +30,13 @@ import type { SearchResult } from '../../shared/library';
 import { paletteArgs, REACHED_BY } from '../../shared/palette';
 import { settingList } from '../../shared/settings';
 import { BUILTIN_THEMES } from '../../shared/theme/theme';
+import { graphic, GRAPHIC_FREQS } from '../../shared/eq';
 import { onUiCommand } from '../commands';
 import { bindingTitle, keyContext, shortcutOf, useKeymap } from '../keymap';
 import { listAt } from '../lists';
 import { goToTitle, VIEWS } from '../nav';
 import { useDownloads } from '../stores/downloads';
+import { useOutput } from '../stores/output';
 import { ensureRows, rowOf, useLibrary } from '../stores/library';
 import { usePlaylists } from '../stores/playlists';
 import { useUi } from '../stores/ui';
@@ -303,6 +305,40 @@ export function staticEntries(
         dispatch('view.setTheme', { id });
       },
     });
+  // Output devices and EQ presets (4.3), as the Sound view offers them.
+  const output = useOutput.getState().view;
+  if (output) {
+    const entry = (key: string, title: string, run: () => void): void => {
+      out.push({ key, kind: 'command', title, run });
+    };
+    for (const d of [{ id: null, label: t('sound.systemDefault') }, ...output.devices])
+      entry(`output:${d.id ?? ''}`, `${t('cmd.output.select')}: ${d.label}`, () => {
+        dispatch('output.select', { deviceId: d.id });
+      });
+    entry('eq:off', `${t('cmd.eq.select')}: ${t('sound.off')}`, () => {
+      dispatch('eq.select', { presetId: null });
+    });
+    for (const p of output.presets) {
+      const name = p.builtin ? t(`eq.preset.${p.name}`) : p.name;
+      entry(`eq:${String(p.id)}`, `${t('cmd.eq.select')}: ${name}`, () => {
+        dispatch('eq.select', { presetId: p.id });
+      });
+      if (!p.builtin)
+        entry(`eq-delete:${String(p.id)}`, `${t('cmd.eq.delete')}: ${name}`, () => {
+          dispatch('eq.delete', { presetId: p.id });
+        });
+    }
+    // The EQ's mode, as the Sound view switches it.
+    const current = output.presets.find((p) => p.id === output.presetId);
+    if (current?.kind === 'parametric')
+      entry('eq-mode', `${t('cmd.eq.edit')}: ${t('sound.graphic')}`, () => {
+        dispatch('eq.edit', { kind: 'graphic', filters: graphic(GRAPHIC_FREQS.map(() => 0)) });
+      });
+    else
+      entry('eq-mode', `${t('cmd.eq.edit')}: ${t('sound.parametric')}`, () => {
+        dispatch('eq.edit', { kind: 'parametric', filters: current?.filters ?? [] });
+      });
+  }
   return out;
 }
 

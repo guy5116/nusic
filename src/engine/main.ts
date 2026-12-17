@@ -5,9 +5,10 @@
 import type { CommandArgs } from '../shared/commands';
 import { APP_NAME } from '../shared/constants';
 import { portPeer, type FromEngine } from '../shared/engine-protocol';
+import { DEVICES_MAX, type OutputApply } from '../shared/output';
 import { volumeGain, type DeckReport, type DeckState } from '../shared/player';
 import { BufferDeck, MediaElementDeck, trackUrl } from './deck';
-import { createGraph, peakLevel, Tap } from './graph';
+import { createGraph, peakLevel, setBalance, setEq, Tap } from './graph';
 import { createAnchor, reportActions, showPlayback, showTrack } from './media-session';
 import { createPreviewDeck } from './preview';
 import tapModule from './tap.worklet?worker&url';
@@ -22,7 +23,13 @@ const RAMP_SECONDS = 0.015;
 const POSITION_POST_MS = 200;
 const REPORT_EVERY_MS = 5_000;
 
-const ctx = new AudioContext({ latencyHint: 'playback' });
+// The output device main chose is in the page URL, so the context starts on it: never a no-op
+// `setSinkId('')` before a real id, which played silence on Chromium 156 (ADR-011, ADR-243).
+const startSink = new URLSearchParams(location.search).get('sink') ?? '';
+const ctx = new AudioContext({
+  latencyHint: 'playback',
+  ...(startSink === '' ? {} : { sinkId: startSink }),
+});
 const graph = createGraph(ctx);
 const transport = new Transport(ctx, graph.mix, {
   changed: () => {
@@ -181,6 +188,36 @@ window.nusic.on('player.output', (p) => {
   applyOutput();
 });
 
+// Output devices (phase-4 §4.3): main resolves the user's choice and sends `output.apply`.
+// Labels need the `speaker-selection` check (ADR-011).
+async function reportDevices(): Promise<void> {
+  const all = await navigator.mediaDevices.enumerateDevices();
+  const devices = all
+    .filter((d) => d.kind === 'audiooutput')
+    .slice(0, DEVICES_MAX)
+    .map((d) => ({ id: d.deviceId, label: d.label, group: d.groupId }));
+  await window.nusic.output.devices({ devices });
+}
+navigator.mediaDevices.addEventListener('devicechange', () => {
+  void reportDevices();
+});
+void reportDevices();
+
+let sinkWanted = startSink;
+let applied: OutputApply | null = null;
+window.nusic.on('output.apply', (p) => {
+  applied = p;
+  setEq(graph, p.eq);
+  setBalance(graph, p.balance, p.mono);
+  // Only a real change: the same id again would be a no-op setSinkId (ADR-011).
+  if (p.sinkId === sinkWanted) return;
+  sinkWanted = p.sinkId;
+  ctx.setSinkId(p.sinkId).catch((e: unknown) => {
+    // Gone between the list and the switch: the next `devicechange` resolves again.
+    console.error('[engine] output device switch failed', e);
+  });
+});
+
 window.nusic.on('settings.changed', ({ id, value }) => {
   if (typeof value !== 'number') return;
   if (id === 'playback.bufferCapMb') transport.capMb = value;
@@ -269,6 +306,7 @@ if (__NUSIC_FLAVOR__ !== 'release') {
         sampleRate: ctx.sampleRate,
         lastLoad,
         elementsPlaying: transport.elements.filter((e) => e.playing).length,
+        output: { sinkId: typeof ctx.sinkId === 'string' ? ctx.sinkId : 'none', applied },
       };
     },
     capture: async (frames) => {
@@ -291,6 +329,42 @@ if (__NUSIC_FLAVOR__ !== 'release') {
       const out = await off.startRendering();
       const ch = out.getChannelData(0).subarray(seam - around.before, seam + around.after);
       return { seam, samples: Array.from(ch), frames: [a.length, b.length] };
+    },
+    renderOutput: async (o) => {
+      const n = o.rate * 2;
+      const off = new OfflineAudioContext(2, n, o.rate);
+      const g = createGraph(off);
+      setEq(g, o.eq);
+      setBalance(g, o.balance, o.mono);
+      const input = off.createBuffer(o.input === 'stereo' ? 2 : 1, n, o.rate);
+      let seed = 1;
+      const noise = (): number => ((seed = (seed * 16807) % 2147483647) / 2147483647) * 2 - 1;
+      for (let c = 0; c < input.numberOfChannels; c++) {
+        const d = input.getChannelData(c);
+        for (let i = 0; i < n; i++)
+          d[i] = o.amp * (o.freq === 0 ? noise() : Math.sin((2 * Math.PI * o.freq * i) / o.rate));
+      }
+      const src = off.createBufferSource();
+      src.buffer = input;
+      // A left-only stereo signal: a merger leaves the right side silent.
+      if (o.input === 'left') src.connect(off.createChannelMerger(2), 0, 0).connect(g.mix);
+      else src.connect(g.mix);
+      src.start();
+      const out = await off.startRendering();
+      const peak: number[] = [];
+      const rms: number[] = [];
+      for (let c = 0; c < 2; c++) {
+        const d = out.getChannelData(c);
+        let p = 0;
+        let sum = 0;
+        for (let i = 0; i < n; i++) {
+          p = Math.max(p, Math.abs(d[i] ?? 0));
+          if (i >= n / 2) sum += (d[i] ?? 0) ** 2;
+        }
+        peak.push(p);
+        rms.push(Math.sqrt(sum / (n / 2)));
+      }
+      return { peak, rms };
     },
   };
 }

@@ -89,6 +89,8 @@ import { createAcoustid } from './tags/acoustid';
 import { createTagEditor } from './tags/editor';
 import { createTaglibTagWriter } from './tags/taglib-tag-writer';
 import { deviceSettingsBackend, librarySettingsBackend } from './settings/db-backends';
+import { createOutput, type Output } from './output/output';
+import { DEFAULT_KEY } from '../shared/output';
 import { jsonFileBackend, SettingsStore } from './settings/store';
 import { createTools } from './tools/app';
 import type { ToolManager } from './tools/manager';
@@ -169,7 +171,8 @@ const PLAYBACK_SETTINGS = new Set([
   'playback.normalization',
   'playback.targetLufs',
 ]);
-const DEVICE_KEY = 'default'; // the engine reports real output devices from 4.3
+/** EQ and output devices (phase-4 §4.3); created with the settings. */
+let output: Output;
 
 if (!app.requestSingleInstanceLock()) {
   app.quit();
@@ -263,7 +266,8 @@ async function start(): Promise<void> {
       app: jsonFileBackend(join(userData, 'settings.json')),
       profile: jsonFileBackend(join(userData, 'profiles', 'Default.json')),
       library: librarySettingsBackend(sqlite),
-      device: deviceSettingsBackend(sqlite, DEVICE_KEY),
+      // The output module binds the device's own profile once it knows the device (ADR-243).
+      device: deviceSettingsBackend(sqlite, DEFAULT_KEY),
     },
     (id, value) => {
       if (!settingById.get(id)?.hidden) emit('settings.changed', { id, value });
@@ -272,9 +276,20 @@ async function start(): Promise<void> {
       if (PLAYBACK_SETTINGS.has(id)) player.playbackSettingsChanged();
       void desktop?.settingChanged(id);
       miniSetting(id);
+      output.settingChanged(id);
     },
   );
   await settings.load();
+  output = createOutput({
+    sqlite,
+    settings,
+    apply: (p) => {
+      emit('output.apply', p);
+    },
+    publish: (v) => {
+      emit('output.changed', v);
+    },
+  });
 
   const queueFile = jsonFile(join(userData, 'session', 'queue.json'), QueueStateSchema);
   const deckFile = jsonFile(join(userData, 'session', 'deck.json'), DeckMemoSchema);
@@ -692,6 +707,11 @@ async function start(): Promise<void> {
         analysis: analysisQueue.status(),
       });
     },
+    'output.devices': async ({ devices }) => {
+      await output.reported(devices);
+      return ok({});
+    },
+    'output.get': () => ok(output.view()),
     'player.snapshot': () => ok(player.snapshot()),
     'player.report': (input) => {
       player.report(input);
@@ -810,7 +830,7 @@ async function start(): Promise<void> {
 
   watchEngine(
     () => {
-      const engine = createEngineWindow();
+      const engine = createEngineWindow(output.sinkId());
       track('engine', engine);
       return engine;
     },
@@ -903,8 +923,12 @@ function track(kind: 'ui' | 'engine' | 'mini', win: BrowserWindow): void {
   });
   wc.on('did-finish-load', () => {
     ready.add(kind);
-    // The engine gets its track before any queued transport command (crash recovery, §10).
-    if (kind === 'engine') player.engineReady();
+    // The engine gets its output chain and track before any queued transport command
+    // (crash recovery, §10).
+    if (kind === 'engine') {
+      output.push();
+      player.engineReady();
+    }
     if (kind !== 'mini')
       for (const c of pending[kind].splice(0)) wc.send(EVENT_CHANNEL, 'commands.run', c);
     if (kind === 'ui') for (const n of notices.splice(0)) wc.send(EVENT_CHANNEL, 'app.notice', n);

@@ -26,6 +26,13 @@ const valueLabel = (v: unknown): string => {
   return hasKey(`settings.value.${s}`) ? t(`settings.value.${s}`) : s;
 };
 
+/** Settings edited in a view of their own: its route and the link's text. */
+const OWN_VIEWS: Readonly<Record<string, readonly [string, string]>> = {
+  'keys.bindings': ['/shortcuts', 'settings.openShortcuts'],
+  'output.device': ['/sound', 'settings.openSound'],
+  'device.eqPreset': ['/sound', 'settings.openSound'],
+};
+
 /** Literal choices of an enum or a union of literals; null for anything else. */
 function choicesOf(schema: z.ZodType): readonly (string | number)[] | null {
   if (schema instanceof z.ZodEnum) return schema.options;
@@ -111,9 +118,9 @@ function Control({ def }: { def: Setting }): React.JSX.Element {
       <p className={styles.label}>{label}</p>
       <p className={styles.desc}>
         {desc}{' '}
-        {def.id === 'keys.bindings' ? (
-          <Link href="/shortcuts" className={styles.link}>
-            {t('settings.openShortcuts')}
+        {def.id in OWN_VIEWS ? (
+          <Link href={OWN_VIEWS[def.id]?.[0] ?? '/'} className={styles.link}>
+            {t(OWN_VIEWS[def.id]?.[1] ?? '')}
           </Link>
         ) : (
           t('settings.ownView')

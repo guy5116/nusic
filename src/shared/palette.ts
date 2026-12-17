@@ -66,4 +66,9 @@ export const REACHED_BY: Readonly<Record<string, string>> = {
   'find.preview': 'find.open',
   'tags.apply': 'list.editTags',
   'playlist.saveSmart': 'playlist.newSmart; palette: the current playlist',
+  'output.select': 'palette: output devices',
+  'eq.select': 'palette: EQ presets',
+  'eq.edit': 'palette: the EQ mode (graphic or parametric)',
+  'eq.delete': 'palette: EQ presets of the user',
+  'eq.import': 'eq.chooseFile',
 };
