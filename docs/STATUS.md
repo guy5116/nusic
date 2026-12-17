@@ -23,7 +23,7 @@ _Last updated: 2026-12-16_
 - **Phase 4:** 4.1 (gapless and crossfade, ADR-220–228) and 4.2 (analysis and normalization, ADR-230–238) are built, ahead of order.
 - **Phase 5:** 5.2 (palette and keybindings) is built (ADR-320–329), ahead of order.
 - **Phase 6:** 6.1 (theme engine) is done, and on main (ADR-380–388), ahead of order (ADR-388).
-- **Parallel tracks:** the maintainer allowed anything that speeds things up. 4.8, 5.4 and 6.4 are being built; each merges only on green CI.
+- **Parallel tracks:** the maintainer allowed anything that speeds things up. 5.4, 6.4 and 3.4 are being built; each merges only on green CI.
 
 ## Decisions for the maintainer
 
@@ -267,6 +267,13 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
   - **Fixed on the way:** type-to-find swallowed a Space pressed within 800 ms of a letter; it now ends at any other key or a click.
   - **Verified:** check passes (792 tests after the rebase), and the full E2E passes (82, 3 skipped), including the `[local]` keyboard walkthrough in `tests/e2e/keys.spec.ts`.
   - **Not verified:** Windows key handling (Meta counted as Ctrl, AltGr).
+- **4.8, Library Doctor** (ADR-290–299).
+  - **Checks (ADR-290, 292, 297, 298):** a Doctor view (`#/doctor`) with nine: missing files, exact duplicates (audio hash), likely duplicates (normalized tags and duration; no fingerprint), missing or small covers, split albums, suspicious bitrate (an ffmpeg spectrogram drawn on request), clipping, untagged songs, and MP3s without a seek header. They run on a worker thread over a read-only connection (about 0.5 s at 50k tracks); main stays the only writer.
+  - **Reading files (ADR-291):** a new `prober` utility process reads audio hashes and MP3 seek headers; the analyzer adds clipping and the band above 19.5 kHz. Migration 0022 (built as 0020; renumbered after 4.9's 0021 with a later timestamp, so a database that already has 0021 still gets it).
+  - **Fixes:** every fix shows a preview first, then removes, trashes, edits tags or remuxes, and can be undone. Trashing always asks in a native dialog, and so does changing files in a watched folder. The seek-header fix splices one frame in, written like a tag (sibling temp file, fsync, rename), and undo cuts it out byte for byte (ADR-293). The cover fix uses covers already stored; nothing is fetched (ADR-294). Undo of a trash puts the rows back as missing songs; the files stay in the OS trash (ADR-295). Clipped files and suspected transcodes can only be trashed or set aside.
+  - **Verified:** 1,274 unit tests after the rebase; E2E for the Doctor, tags, library, browse, stats, keys, desktop, security and dynamic color (42), and playlists four times over (24). The agent read screenshots of each check, a preview and a spectrogram.
+  - **Not verified:** Windows (the rename retry, `shell.trashItem`, splicing a file another program holds open, the spectrogram); the ffmpeg log format beyond the pinned test build.
+  - **Left:** the spectrogram cache is never pruned. 4.9's "Remove from library" and "Delete file" on the Stats page can now use 4.8's removal core (ADR-307).
 - **4.9, stats and scrobbling** (ADR-300–309). Done except "Remove from library" and "Delete file" on the Stats page, which wait for 4.8's removal core (ADR-307).
   - **Scrobbling (ADR-300–303):** ListenBrainz (the user's token) and Last.fm (the user's own key and secret; sign-in opens last.fm in the user's browser, ADR-301). Both are off until connected on the new Scrobbling page, which says every field each one sends. Credentials live only in the secret store; the logger removes registered credential values in any form, plus token, `sk` and `api_sig` patterns. A scrobble is queued in `scrobble_queue` (migration 0021) in the transaction that records the play, sent in batches through `src/main/net` (ListenBrainz ≤ 1 request/s, batches of 100), and deleted only once the service took it. A crash between acceptance and the delete can resend one batch once (ADR-302). No "now playing" updates are sent.
   - **Stats (ADR-306):** plays, listening time, streaks, an hour-by-weekday heatmap drawn from tokens, and top songs, artists and albums for 7 days, 30 days, 12 months or all time, from local plays only; imported plays are included and labelled.
@@ -432,7 +439,7 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
 
 ## In progress (exact next step)
 
-- 4.2, 5.2, 4.1, 3.1, 2.7 and 4.6 are on main (9d5163b, green on Ubuntu and Windows). Merge `m3.2-matcher` → `m5.1-tray-mini` → `m3.3-review-queue` → `m6.2-theme-editor` → `m4.7-lyrics` → `m4.4-extras` → `m5.3-cli-deeplinks` → `m6.3-dynamic-color` → `m4.9-stats` once CI is green (3.3 and 6.2 are on main, 50e58bc). 3.2, 5.1, 4.5 and 4.3 are on main (3247d55).
+- On main (76884bd, green on Ubuntu and Windows): Phases 0–1, 2.1–2.7, 3.1–3.3, 4.1–4.7, 5.1–5.3 and 6.1–6.3. Merge `m4.9-stats` → `m4.8-doctor` once CI is green.
 
 ## Next up
 
@@ -487,6 +494,9 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
   - **Vim `d d`** can delete a sidebar playlist (after a confirm).
   - **ADR-327:** a generated Settings page until 6.6.
   - **ADR-329:** the lyrics key says lyrics are coming, until 4.7.
+- 4.8 choices to confirm: the suspicious-bitrate bar, 256 or 320 kbps (ADR-292, 294); which copy of a duplicate is kept (ADR-297); undoing a trash brings back rows only (ADR-295); built ahead of order (ADR-299).
+- `[manual]` 4.8: sign off on the Doctor's look.
+- `[local]` 4.8: measure 4.2's analysis throughput at 20k tracks again (it now also measures clipping and the high band), and the checks' time at 50k tracks.
 - 4.9 choices to confirm: ADR-301 (Last.fm checked against its live API, not its docs), ADR-302 (one batch may be resent once after a crash), ADR-306 (stats on main, with the timings above).
 - `[manual]` 4.9: connect Last.fm and ListenBrainz for real and scrobble; run `npm run test:net` with the credentials in the environment; the no-keyring warning on Linux; sign off on the Stats and Scrobbling look.
 - 6.3 choices to confirm: ADR-402 (album-art color off by default), ADR-404 (a TOML subset; a synced palette over Oxide holds only AA), ADR-406 (built ahead of order).
