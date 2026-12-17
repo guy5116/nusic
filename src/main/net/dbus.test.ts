@@ -242,7 +242,7 @@ describe.skipIf(process.platform === 'win32')('desktopNotify', () => {
       body: 'Band — Record',
       actions: 0,
       hints: {
-        urgency: 0,
+        urgency: 1,
         'desktop-entry': 'app',
         'image-path': 'file:///home/u/.config/App/cache/notify/abc.jpg',
       },
@@ -250,7 +250,7 @@ describe.skipIf(process.platform === 'win32')('desktopNotify', () => {
       left: 0,
     });
     expect(readNotify(Buffer.from(notifyBody(notice).bytes)).hints).toEqual({
-      urgency: 0,
+      urgency: 1,
       'desktop-entry': 'app',
     });
   });

@@ -304,8 +304,9 @@ export interface DesktopNotice {
 }
 
 /**
- * The body of org.freedesktop.Notifications.Notify (`susssasa{sv}i`): no actions, low urgency,
- * the server's default timeout. The image is a path hint, so the notification server, not
+ * The body of org.freedesktop.Notifications.Notify (`susssasa{sv}i`): no actions, normal
+ * urgency (GNOME and KDE show no popup for low; do-not-disturb holds back all but critical), the
+ * server's default timeout. The image is a path hint, so the notification server, not
  * Nusic, decodes it (ADR-363).
  */
 export function notifyBody(n: DesktopNotice): { signature: string; bytes: number[] } {
@@ -317,7 +318,7 @@ export function notifyBody(n: DesktopNotice): { signature: string; bytes: number
     .string(n.body)
     .array(4, () => undefined);
   const hints: [string, (x: Writer) => void][] = [
-    ['urgency', (x) => x.signature('y').byte(0)],
+    ['urgency', (x) => x.signature('y').byte(1)],
     ['desktop-entry', (x) => x.signature('s').string(n.desktopEntry)],
   ];
   if (n.image) {
