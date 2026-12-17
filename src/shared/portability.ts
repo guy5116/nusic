@@ -103,15 +103,19 @@ export const PortabilityStateSchema = z.object({
       }),
     ),
     /** New songs waiting for the user: import or dismiss (ADR-340). */
-    offers: z.array(
-      z.object({
-        id: z.string(),
-        folderId: z.string(),
-        name: z.string(),
-        size: int,
-        importing: z.boolean(),
-      }),
-    ),
+    offers: z
+      .array(
+        z.object({
+          id: z.string(),
+          folderId: z.string(),
+          name: z.string(),
+          size: int,
+          importing: z.boolean(),
+        }),
+      )
+      .max(200),
+    /** Songs waiting in all: the list shows the first 200. */
+    waiting: int,
   }),
   sync: z.object({
     destination: z.string().nullable(),

@@ -6,7 +6,8 @@ import { ToolDiagnostics } from './Tools';
 
 type Data = RequestOutput<'diagnostics.get'>;
 
-function bytes(n: number): string {
+/** A size as the locale writes kilobytes or megabytes. */
+export function bytes(n: number): string {
   const [value, unit] = n < 1024 * 1024 ? [n / 1024, 'kilobyte'] : [n / 1024 / 1024, 'megabyte'];
   return new Intl.NumberFormat(undefined, {
     style: 'unit',

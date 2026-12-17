@@ -7,7 +7,7 @@
 // into the managed folder and indexed, as a download is.
 import { randomBytes, randomUUID } from 'node:crypto';
 import { constants } from 'node:fs';
-import { copyFile, mkdir, readdir, realpath, rm, stat } from 'node:fs/promises';
+import { copyFile, mkdir, readdir, realpath, rm, stat, statfs } from 'node:fs/promises';
 import { basename, extname, join } from 'node:path';
 import { watch as chokidar } from 'chokidar';
 import { z } from 'zod';
@@ -42,6 +42,12 @@ const NOTICE_MS = 3000;
 const TAGS_MS = 60_000;
 /** Files handled per folder that are remembered (imported or dismissed). */
 const HANDLED_MAX = 2000;
+/** Songs waiting at once, across folders (the commands take at most this many IDs). */
+const OFFERS_MAX = 1000;
+/** The page lists this many of them, so the list needs no virtualizing (CLAUDE.md). */
+const OFFERS_SHOWN = 200;
+/** Results after which a song is not offered again: imported, or never importable. */
+const FINAL = new Set(['OK', 'WATCH_NOT_AUDIO', 'SECURITY_PATH']);
 
 /** Per folder, the files the user imported or dismissed: `name␀size␀mtime`. */
 export const HandledSchema = z.record(
@@ -76,6 +82,8 @@ export interface WatchDeps {
   /** Indexes a file just filed; its track ID, or null. */
   index(rootId: number, rel: string): Promise<number | null>;
   templates(): { album: string; singles: string };
+  /** Free space each disk keeps (`downloads.diskFloorMb`). */
+  floorBytes(): number;
   notify(n: EventPayload<'app.notice'>): void;
   changed(): void;
   now?: () => number;
@@ -212,13 +220,14 @@ export function createWatchFolders(deps: WatchDeps): WatchFolders {
     const name = basename(path);
     if (!isTrackExt(extname(name).toLowerCase()) || isSkippedFileName(name)) return;
     const st = await stat(path).catch(() => null);
-    if (!st?.isFile() || st.mtimeMs < folder.since) return;
+    // A copy or an unzipped file keeps its source's mtime: when it arrived is the latest time.
+    if (!st?.isFile() || Math.max(st.mtimeMs, st.ctimeMs, st.birthtimeMs) < folder.since) return;
     const key = keyOf(name, st.size, st.mtimeMs);
     if (handled[folder.id]?.includes(key)) return;
     const current = deps.folders().find((f) => f.id === folder.id);
     if (!current) return; // removed meanwhile
     const same = [...offers.values()].find((o) => o.folderId === folder.id && o.name === name);
-    if (same?.importing) return;
+    if (same?.importing || (!same && offers.size >= OFFERS_MAX)) return;
     if (same) offers.delete(same.id); // the file changed: offered again as it is now
     const offer: Offer = {
       id: randomBytes(6).toString('hex'),
@@ -291,8 +300,17 @@ export function createWatchFolders(deps: WatchDeps): WatchFolders {
     const dir = join(deps.staging, `watch-${randomUUID()}`);
     try {
       await mkdir(dir, { recursive: true });
+      // Room for the copy in staging and in the library, above the disk's floor.
+      for (const d of [dir, root.path]) {
+        const disk = await statfs(d);
+        if (disk.bavail * disk.bsize - deps.floorBytes() < st.size)
+          return err('DISK_FULL', 'error.download.diskFull');
+      }
       const staged = join(dir, `track.${ext}`); // an ID-like name, as tools get (ADR-004)
       await copyFile(vetted.value.real, staged, constants.COPYFILE_EXCL);
+      // The bytes the scanner reads are the copy's: they are checked again.
+      const copy = await vet({ path: staged, root: dir });
+      if (!copy.ok) return err('WATCH_CHANGED', 'error.watch.changed');
       const [record] = await deps.readTags(dir);
       if (!record?.tags) return err('WATCH_NOT_AUDIO', 'error.watch.notAudio');
       const info = trackInfoOf(record.tags, offer.name.slice(0, -(ext.length + 1)));
@@ -321,16 +339,19 @@ export function createWatchFolders(deps: WatchDeps): WatchFolders {
           err('WATCH_FAILED', 'error.watch.failed'),
         );
         o.importing = false;
-        // Without a managed folder the offers wait, told once; any other failure is told and the
-        // song let go, so it isn't offered again.
+        // Without a managed folder the offers wait, told once.
         if (!r.ok && r.error.code === 'NO_MANAGED_FOLDER') {
           for (const rest of list.slice(i)) rest.importing = false;
           deps.notify({ level: 'warning', messageKey: r.error.messageKey });
           deps.changed();
           break;
         }
-        offers.delete(o.id);
-        remember(o.folderId, o.key);
+        const code = r.ok ? 'OK' : r.error.code;
+        // Imported, or never importable: not offered again. Changed or gone: the watcher offers
+        // it again as it is now. Anything else (busy, no room, a slow scanner): it stays offered.
+        if (FINAL.has(code)) remember(o.folderId, o.key);
+        if (FINAL.has(code) || code === 'WATCH_CHANGED' || code === 'WATCH_GONE')
+          offers.delete(o.id);
         if (r.ok) imported++;
         else
           deps.notify({
@@ -438,13 +459,15 @@ export function createWatchFolders(deps: WatchDeps): WatchFolders {
         auto: f.auto,
         available: available.get(f.id) ?? true,
       })),
-      offers: [...offers.values()].map((o) => ({
+      // ponytail: the first 200 shown, not a virtualized list; Import all and Dismiss all reach all
+      offers: [...offers.values()].slice(0, OFFERS_SHOWN).map((o) => ({
         id: o.id,
         folderId: o.folderId,
         name: o.name,
         size: o.size,
         importing: o.importing,
       })),
+      waiting: offers.size,
     }),
     idle: () => queue,
   };

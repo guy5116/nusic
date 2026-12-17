@@ -10,6 +10,7 @@ import { SYNC_FORMATS, type PortabilityState } from '../../shared/portability';
 import { usePlaylists } from '../stores/playlists';
 import { setSetting, useSetting } from '../stores/settings';
 import { Button, Checkbox, Choice, ProgressBar, Switch } from '../ui/controls';
+import { bytes } from './Diagnostics';
 import styles from './Portability.module.css';
 
 /** The state, kept current, and a runner for commands that shows their failure. */
@@ -46,8 +47,6 @@ function ErrorLine({ error }: { error: string | null }): React.JSX.Element | nul
     </p>
   ) : null;
 }
-
-const megabytes = (n: number): string => `${(n / 1_048_576).toFixed(1)} MB`;
 
 /** Watch folders and the songs they offer (ADR-340). */
 export function WatchFolders(): React.JSX.Element {
@@ -101,7 +100,7 @@ export function WatchFolders(): React.JSX.Element {
         <div className={styles.offers} data-ui="watch-offers">
           <h3 className={styles.subheading}>
             {t('watch.offers')}
-            <span className={styles.count}>{watch.offers.length}</span>
+            <span className={styles.count}>{watch.waiting}</span>
           </h3>
           <ul className={styles.rows}>
             {watch.offers.map((o) => (
@@ -116,7 +115,10 @@ export function WatchFolders(): React.JSX.Element {
                   <span className={styles.meta}>
                     {o.importing
                       ? t('watch.importing')
-                      : `${watch.folders.find((f) => f.id === o.folderId)?.name ?? ''} · ${megabytes(o.size)}`}
+                      : t('watch.offerMeta', {
+                          folder: watch.folders.find((f) => f.id === o.folderId)?.name ?? '',
+                          size: bytes(o.size),
+                        })}
                   </span>
                 </div>
                 {!o.importing && (
@@ -143,6 +145,14 @@ export function WatchFolders(): React.JSX.Element {
               </li>
             ))}
           </ul>
+          {watch.waiting > watch.offers.length && (
+            <p className={styles.meta}>
+              {t('library.folders.issuesMore', {
+                shown: watch.offers.length,
+                total: watch.waiting,
+              })}
+            </p>
+          )}
           {waiting.length > 1 && (
             <div className={styles.actions}>
               <Button

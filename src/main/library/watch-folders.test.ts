@@ -101,6 +101,7 @@ describe('watch folders', () => {
   let picked: string | null;
   let managed: boolean;
   let indexed: string[];
+  let indexFails: boolean;
   let notices: EventPayload<'app.notice'>[];
   let watchers: Map<string, (path: string) => void>;
   let watch: WatchFolders;
@@ -121,9 +122,10 @@ describe('watch folders', () => {
       readTags: readTagsWith(inProcess),
       index: (_rootId, rel) => {
         indexed.push(rel);
-        return Promise.resolve(indexed.length);
+        return Promise.resolve(indexFails ? null : indexed.length);
       },
       templates: () => ({ album: DEFAULT_ALBUM_TEMPLATE, singles: DEFAULT_SINGLES_TEMPLATE }),
+      floorBytes: () => 0,
       notify: (n) => {
         notices.push(n);
       },
@@ -160,6 +162,7 @@ describe('watch folders', () => {
     picked = downloads;
     managed = true;
     indexed = [];
+    indexFails = false;
     notices = [];
     watchers = new Map();
     watch = make();
@@ -168,6 +171,7 @@ describe('watch folders', () => {
     const old = join(downloads, 'old.mp3');
     writeFileSync(old, mp3({ title: 'Old' }));
     utimesSync(old, new Date(2020, 0, 1), new Date(2020, 0, 1));
+    await new Promise((r) => setTimeout(r, 20)); // its ctime too is before the folder was added
     expect(await dispatch('watch.addFolder', {}, 'menu')).toMatchObject({ ok: true });
     await waitFor(() => watch.state().folders.length === 1);
     await new Promise((r) => setTimeout(r, 20)); // the first sweep
@@ -276,6 +280,32 @@ describe('watch folders', () => {
     expect(notices.filter((n) => n.messageKey === 'error.download.noManagedFolder')).toHaveLength(
       1,
     );
+  });
+
+  it('offers a copy that kept its old modified time', async () => {
+    const path = join(downloads, 'copied.mp3');
+    writeFileSync(path, mp3({ title: 'Copied' }));
+    utimesSync(path, new Date(2019, 0, 1), new Date(2019, 0, 1)); // as cp -p and unzip leave it
+    watchers.get(downloads)?.(path);
+    await waitFor(() => offers().length === 1);
+  });
+
+  it('keeps offering a song whose import failed for a passing reason', async () => {
+    indexFails = true;
+    const path = land('busy.mp3', mp3({ title: 'Busy' }));
+    await waitFor(() => offers().length === 1);
+    await dispatch('watch.import', {}, 'menu');
+    await watch.idle();
+    expect(offers()).toMatchObject([{ name: 'busy.mp3', importing: false }]);
+    expect(notices).toContainEqual(
+      expect.objectContaining({ messageKey: 'error.download.index', params: { name: 'busy.mp3' } }),
+    );
+    // Asked again, it imports.
+    indexFails = false;
+    await dispatch('watch.import', {}, 'menu');
+    await watch.idle();
+    expect(offers()).toEqual([]);
+    expect(existsSync(path)).toBe(true);
   });
 
   it('refuses a library folder, one inside it or around it, and the same folder twice', async () => {
