@@ -23,7 +23,7 @@ _Last updated: 2026-12-16_
 - **Phase 4:** 4.1 (gapless and crossfade, ADR-220–228) and 4.2 (analysis and normalization, ADR-230–238) are built, ahead of order.
 - **Phase 5:** 5.2 (palette and keybindings) is built (ADR-320–329), ahead of order.
 - **Phase 6:** 6.1 (theme engine) is done, and on main (ADR-380–388), ahead of order (ADR-388).
-- **Parallel tracks:** the maintainer allowed anything that speeds things up. 5.4, 6.4 and 3.4 are being built; each merges only on green CI.
+- **Parallel tracks:** the maintainer allowed anything that speeds things up. 3.4 and 5.6 are being built; 5.4 is in review; each merges only on green CI.
 
 ## Decisions for the maintainer
 
@@ -267,6 +267,14 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
   - **Fixed on the way:** type-to-find swallowed a Space pressed within 800 ms of a letter; it now ends at any other key or a click.
   - **Verified:** check passes (792 tests after the rebase), and the full E2E passes (82, 3 skipped), including the `[local]` keyboard walkthrough in `tests/e2e/keys.spec.ts`.
   - **Not verified:** Windows key handling (Meta counted as Ctrl, AltGr).
+- **6.4, custom CSS and safe mode** (ADR-410–417).
+  - **Stylesheets (ADR-410, 411):** the user's stylesheet (one chosen file, live reload) and a theme pack's `custom.css`. Main reads and checks the file; windows get only its text, never its path, and check it again at the IPC boundary. Refused: over 256 KB, any backslash (so escapes can't respell anything), `@import`, old engines' script features, string-URL functions such as `image-set("…")`, and any `url()` but `nusic-media:` or `data:`. A refused file keeps the last good text and shows a notice. The CSP is unchanged and stays the last word. Four sheets are adopted on `document`, the user's last.
+  - **Security prompts (ADR-415):** every one is a native dialog, so no stylesheet can hide or disguise it; shadow roots were not enough (a page-level overlay can still cover one). `tests/e2e/custom-css.spec.ts` triggers each prompt with a hostile theme pack and a hostile stylesheet live. This closes the criterion 6.2 deferred.
+  - **Safe mode (ADR-412–414):** `--safe-mode`, Shift pressed as the window appears (asked, not assumed; on Linux it is pressed rather than held), or an offer after three unfinished launches in a row. It uses the default theme, no stylesheets and no integrations; settings changed in it are kept. A bar says it is on, with **Restart normally**.
+  - **Public selectors (ADR-416):** every `data-ui` name is documented in THEMING.md, and a test fails both ways: a name in the UI that isn't documented, or a documented one the UI no longer has. A `prefix-*` name in code matches the names it builds.
+  - **Verified:** 1,287 unit tests after the rebase; E2E for custom CSS, desktop, security, themes, the theme editor, dynamic color, the Doctor, stats and keys (47), and browse three times over (21).
+  - **Not verified:** the native crash-offer dialog itself (E2E answers it through `NUSIC_TEST_SAFE_OFFER`, read only by non-release builds); live reload in the mini player; holding Shift on Windows and macOS.
+  - **Left:** `app.leaveSafeMode` is listed in the palette outside safe mode, where it does nothing. The tool-download consent still has Install as its default button. The Shift test allows a 3-second window, which may be tight on slow CI.
 - **4.8, Library Doctor** (ADR-290–299).
   - **Checks (ADR-290, 292, 297, 298):** a Doctor view (`#/doctor`) with nine: missing files, exact duplicates (audio hash), likely duplicates (normalized tags and duration; no fingerprint), missing or small covers, split albums, suspicious bitrate (an ffmpeg spectrogram drawn on request), clipping, untagged songs, and MP3s without a seek header. They run on a worker thread over a read-only connection (about 0.5 s at 50k tracks); main stays the only writer.
   - **Reading files (ADR-291):** a new `prober` utility process reads audio hashes and MP3 seek headers; the analyzer adds clipping and the band above 19.5 kHz. Migration 0022 (built as 0020; renumbered after 4.9's 0021 with a later timestamp, so a database that already has 0021 still gets it).
@@ -314,7 +322,7 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
   - **User themes:** each in its own folder under `userData/themes/<id>`, loaded by the UI and the mini player. Theme commands: edit, save, import, export, delete (asks first and moves the folder to the OS trash), undo and redo.
   - **Editor:** a panel with a live preview across the whole app. Every value passes through `ThemeFileSchema`. It has OKLCH sliders, contrast warnings as you edit, a token inspector (click or Enter), undo and redo, and Generate, Harmonize and Randomize. A `themeEditor` key context gives Ctrl+Z to the editor.
   - **Packs (ADR-391):** `.nusictheme` import and export, checked in main by the existing zip reader against every security.md §7 limit (46 hostile cases). A pack is flat: `theme.json`, `custom.css` and named images only. SVG and CSS are checked as text, strictly (character references and CSS escapes are refused). Images only have their size fields read in main; they're decoded in the sandboxed renderers as always. Pack images are served as `nusic-media://theme/<id>/<slot>`, contained to the theme's folder.
-  - **Deferred:** `custom.css` is stored but applied only from 6.4, so "a hostile theme can't restyle a security prompt" waits for 6.4. The mini player has no editor preview (ADR-393).
+  - **Deferred:** the mini player has no editor preview (ADR-393). A pack's `custom.css` is applied since 6.4, under the same check as the user's stylesheet.
   - **Verified:** 1,124 unit tests after the rebase; E2E for the theme editor, themes, keys, review, security and desktop (34 of 35; the keys flake below passed 5 of 5 alone). The agent read screenshots on Nightshift, Paper, Vapor and Follow System (light).
   - **Not verified:** Windows (renaming folders, `shell.trashItem`, dialogs).
 - **3.3, review queue** (ADR-170–176).
@@ -439,7 +447,7 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
 
 ## In progress (exact next step)
 
-- On main (76884bd, green on Ubuntu and Windows): Phases 0–1, 2.1–2.7, 3.1–3.3, 4.1–4.7, 5.1–5.3 and 6.1–6.3. Merge `m4.9-stats` → `m4.8-doctor` once CI is green.
+- On main (76884bd, green on Ubuntu and Windows): Phases 0–1, 2.1–2.7, 3.1–3.3, 4.1–4.7, 5.1–5.3 and 6.1–6.3. Merge `m4.9-stats` → `m4.8-doctor` → `m6.4-custom-css` once CI is green.
 
 ## Next up
 
@@ -494,6 +502,9 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
   - **Vim `d d`** can delete a sidebar playlist (after a confirm).
   - **ADR-327:** a generated Settings page until 6.6.
   - **ADR-329:** the lyrics key says lyrics are coming, until 4.7.
+- 6.4 choices to confirm: the settings safe mode turns off (ADR-412), Shift pressed rather than held (ADR-414), built ahead of order (ADR-417).
+- `[manual]` 6.4: holding Shift from launch on Windows and macOS.
+- `[local]` 6.4: restarting into and out of safe mode from the AppImage, pacman, NSIS and portable builds (E2E stands in for the relaunch).
 - 4.8 choices to confirm: the suspicious-bitrate bar, 256 or 320 kbps (ADR-292, 294); which copy of a duplicate is kept (ADR-297); undoing a trash brings back rows only (ADR-295); built ahead of order (ADR-299).
 - `[manual]` 4.8: sign off on the Doctor's look.
 - `[local]` 4.8: measure 4.2's analysis throughput at 20k tracks again (it now also measures clipping and the high band), and the checks' time at 50k tracks.
@@ -574,7 +585,6 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
 ## Known issues
 
 - **Ubuntu packaged CI, once:** `app.close()` hung for 30 s after downloads.spec "several pasted links become cards, then downloads" (3.3's run). Next occurrence: compare the processes still running.
-- Safe mode after three launch crashes (architecture.md §10) waits for 6.4, when there are themes, custom CSS and integrations to turn off.
 - The database restore path does not yet trigger a rescan to reconcile.
 - 1.2: a corrupt embedded cover still wins over a good folder image (F6).
 - Up Next: after a keyboard reorder, a click within about 150 ms leaves focus on the dropped row.
