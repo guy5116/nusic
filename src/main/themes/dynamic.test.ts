@@ -95,6 +95,22 @@ describe('the desktop palette file', () => {
     sync = createDesktopPalette(() => undefined);
     expect((await sync.watch(big)).problem).toBe('size');
     expect((await sync.watch(join(dir, 'gone.json'))).problem).toBe('unreadable');
+    // Not a regular file: refused before it is opened.
+    expect((await sync.watch(dir)).problem).toBe('unreadable');
     expect(await sync.watch(null)).toEqual({ name: null, colors: {}, problem: null });
+  });
+
+  it("doesn't show a file's colors for another file of the same name", async () => {
+    const one = mkdtempSync(join(tmpdir(), 'nusic-desktop-'));
+    const two = mkdtempSync(join(tmpdir(), 'nusic-desktop-'));
+    writeFileSync(join(one, 'colors.json'), pywal('#1d1f21'));
+    writeFileSync(join(two, 'colors.json'), '{');
+    sync = createDesktopPalette(() => undefined);
+    expect(Object.keys((await sync.watch(join(one, 'colors.json'))).colors)).not.toHaveLength(0);
+    expect(await sync.watch(join(two, 'colors.json'))).toEqual({
+      name: 'colors.json',
+      colors: {},
+      problem: 'format',
+    });
   });
 });

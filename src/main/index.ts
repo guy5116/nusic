@@ -1278,13 +1278,14 @@ function registerThemeCommands(
     const view = await desktopPalette.watch(file);
     if (view.problem)
       notify({ level: 'warning', messageKey: `desktopPalette.problem.${view.problem}` });
-    // Keep a mapping that fits this file; guess one for a file it doesn't.
-    const map = settings.get('appearance.desktopPaletteMap');
-    const fits = PALETTE_ROLES.some((r) => {
+    // Keep each role's key this file has; guess the others.
+    const map = { ...settings.get('appearance.desktopPaletteMap') };
+    const guess = guessMap(view.colors);
+    for (const r of PALETTE_ROLES) {
       const key = map[r];
-      return key !== null && Object.hasOwn(view.colors, key);
-    });
-    return fits ? ok({}) : settings.set('appearance.desktopPaletteMap', guessMap(view.colors));
+      if (key === null || !Object.hasOwn(view.colors, key)) map[r] = guess[r];
+    }
+    return settings.set('appearance.desktopPaletteMap', map);
   });
   onMainCommand('theme.stopDesktopPalette', async () => {
     await desktopPalette?.watch(null);
