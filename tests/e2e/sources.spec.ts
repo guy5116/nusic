@@ -139,7 +139,7 @@ test('an Apple Music library export becomes one playlist per playlist of the use
   }, file);
   await fromSource('apple');
   const card = ui.locator('[data-ui="source-apple"]');
-  const choose = card.getByRole('button', { name: 'Choose a file…' });
+  const choose = card.getByRole('button', { name: 'Choose the exported file…' });
   await expect(choose).toBeFocused();
   await choose.click();
 

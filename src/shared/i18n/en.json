@@ -2642,7 +2642,7 @@
     "apple": {
       "title": "Apple Music and iTunes",
       "text": "In Apple Music or iTunes, choose File › Library › Export Library… for all your playlists, or select one playlist and choose File › Library › Export Playlist…, as XML or as text. Then choose that file here.",
-      "choose": "Choose a file…"
+      "choose": "Choose the exported file…"
     },
     "deezer": {
       "title": "Deezer",
