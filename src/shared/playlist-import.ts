@@ -21,8 +21,26 @@ export const LOCATION_MAX = 4096;
 /** CSV rows the column screen shows. */
 export const SAMPLE_ROWS = 5;
 
-/** `spotify` is the account data export (a file); `spotify-api` a connected account (3.4). */
-export const FORMATS = ['csv', 'spotify', 'spotify-api', 'm3u', 'xspf', 'jspf', 'text'] as const;
+/**
+ * `spotify` is the account data export (a file); `spotify-api` a connected account (3.4);
+ * `itunes` an Apple Music or iTunes library or playlist export (3.5).
+ */
+export const FORMATS = [
+  'csv',
+  'spotify',
+  'spotify-api',
+  'm3u',
+  'xspf',
+  'jspf',
+  'text',
+  'itunes',
+  'deezer',
+  'lastfm',
+  'listenbrainz',
+] as const;
+/** Lists read from a service's API rather than a file: their sessions name no file (3.4, 3.5). */
+export const API_FORMATS = ['spotify-api', 'deezer', 'lastfm', 'listenbrainz'] as const;
+export type ApiFormat = (typeof API_FORMATS)[number];
 /** The file types the open dialog offers. */
 export const IMPORT_EXTENSIONS = [
   'csv',
@@ -33,6 +51,7 @@ export const IMPORT_EXTENSIONS = [
   'm3u8',
   'xspf',
   'jspf',
+  'xml',
 ] as const;
 export const FormatSchema = z.enum(FORMATS);
 export type Format = z.infer<typeof FormatSchema>;
@@ -80,7 +99,7 @@ export const ParsedSchema = z.union([
   z.object({ format: z.literal('csv'), table: TableSchema }),
   z
     .object({
-      format: FormatSchema.exclude(['csv', 'spotify-api']),
+      format: FormatSchema.exclude(['csv', ...API_FORMATS]),
       lists: z.array(ParsedListSchema).min(1).max(LISTS_MAX),
     })
     .refine((p) => p.lists.reduce((n, l) => n + l.items.length, 0) <= FILE_ITEMS_MAX),

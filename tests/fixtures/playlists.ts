@@ -215,6 +215,92 @@ export function jspf(title: string, list: readonly Song[], mbids: readonly strin
   });
 }
 
+/** Apple's plist DOCTYPE, which every library export carries. */
+export const PLIST_DOCTYPE =
+  '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">';
+
+/**
+ * Apple Music's or iTunes' library export (File > Library > Export Library…), shaped as the
+ * Windows app writes it: every song in `Tracks` by ID, then the Library, the built-in Music
+ * playlist, a folder, and the user's playlists. `podcast` adds an episode to the first list.
+ */
+export function itunesLibrary(
+  lists: readonly { name: string; songs: readonly Song[] }[],
+  opts: { podcast?: boolean; library?: readonly Song[] } = {},
+): string {
+  const ids = new Map<Song, number>();
+  for (const x of [...(opts.library ?? []), ...lists.flatMap((l) => l.songs)])
+    if (!ids.has(x)) ids.set(x, 1000 + ids.size * 2);
+  const kv = (k: string, v: string): string => `<key>${xml(k)}</key>${v}`;
+  const str = (v: string): string => `<string>${xml(v)}</string>`;
+  const int = (n: number): string => `<integer>${String(n)}</integer>`;
+  const track = (x: Song, id: number): string =>
+    `\t\t${kv(String(id), '')}\n\t\t<dict>\n${[
+      kv('Track ID', int(id)),
+      kv('Name', str(x.title)),
+      kv('Artist', str(x.artist)),
+      kv('Album', str(x.album)),
+      kv('Genre', str('Rock')),
+      kv('Total Time', int(x.durationMs)),
+      kv('Date Added', '<date>2026-01-02T10:00:00Z</date>'),
+      kv('Persistent ID', str(id.toString(16).toUpperCase().padStart(16, '0'))),
+      kv('Track Type', str('File')),
+      kv(
+        'Location',
+        str(`file://localhost/C:/Users/someone/Music/${encodeURI(`${x.artist}/${x.title}`)}.m4a`),
+      ),
+    ]
+      .map((l) => `\t\t\t${l}`)
+      .join('\n')}\n\t\t</dict>`;
+  const episode = 999;
+  const playlist = (head: string[], items: number[]): string =>
+    `\t\t<dict>\n${[
+      ...head,
+      kv(
+        'Playlist Items',
+        `\n\t\t\t<array>\n${items.map((i) => `\t\t\t\t<dict>${kv('Track ID', int(i))}</dict>`).join('\n')}\n\t\t\t</array>`,
+      ),
+    ]
+      .map((l) => `\t\t\t${l}`)
+      .join('\n')}\n\t\t</dict>`;
+  const all = [...ids.values()];
+  return `<?xml version="1.0" encoding="UTF-8"?>
+${PLIST_DOCTYPE}
+<plist version="1.0">
+<dict>
+\t${kv('Major Version', int(1))}
+\t${kv('Application Version', str('1.4.5.7'))}
+\t${kv('Show Content Ratings', '<true/>')}
+\t${kv('Music Folder', str('file://localhost/C:/Users/someone/Music/'))}
+\t${kv('Library Persistent ID', str('0123456789ABCDEF'))}
+\t<key>Tracks</key>
+\t<dict>
+${[...ids].map(([x, id]) => track(x, id)).join('\n')}
+${
+  opts.podcast
+    ? `\t\t${kv(String(episode), '')}<dict>${kv('Track ID', int(episode))}${kv('Name', str('Episode 1'))}${kv('Podcast', '<true/>')}</dict>`
+    : ''
+}
+\t</dict>
+\t<key>Playlists</key>
+\t<array>
+${[
+  playlist([kv('Name', str('Library')), kv('Master', '<true/>'), kv('Visible', '<false/>')], all),
+  playlist([kv('Name', str('Music')), kv('Distinguished Kind', int(4))], all),
+  playlist([kv('Name', str('Old stuff')), kv('Folder', '<true/>')], []),
+  ...lists.map((l, i) =>
+    playlist(
+      [kv('Name', str(l.name)), kv('Playlist ID', int(100 + i))],
+      [...l.songs.map((x) => ids.get(x) ?? 0), ...(opts.podcast && i === 0 ? [episode] : [])],
+    ),
+  ),
+].join('\n')}
+\t</array>
+</dict>
+</plist>
+`;
+}
+
 /** One "Artist - Title" per line. */
 export const textList = (list: readonly Song[]): string =>
   list.map((x) => `${x.artist} - ${x.title}`).join('\n');
@@ -278,6 +364,13 @@ export function writePlaylistFixtures(dir: string): string[] {
       ),
     ],
     ['itunes-utf16.txt', itunes(list)],
+    [
+      'Library.xml',
+      itunesLibrary([
+        { name: 'Road', songs: list },
+        { name: 'Gym', songs: list.slice(0, 5) },
+      ]),
+    ],
     [
       'Playlist1.json',
       spotifyPlaylists([

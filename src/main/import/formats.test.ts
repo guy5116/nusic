@@ -9,7 +9,9 @@ import {
   csv,
   hostilePlaylists,
   itunes,
+  itunesLibrary,
   jspf,
+  PLIST_DOCTYPE,
   m3u8,
   songs,
   spotifyLibrary,
@@ -152,6 +154,77 @@ describe('CSV', () => {
       five.map((s) => Math.round(s.durationMs / 1000) * 1000),
     );
     expect(items.every((i) => i.location === null)).toBe(true);
+  });
+});
+
+describe('Apple Music and iTunes library XML', () => {
+  const road = songs(6, 7);
+  const gym = road.slice(2, 4);
+  const library = itunesLibrary(
+    [
+      { name: 'Road', songs: road },
+      { name: 'Gym & Run', songs: gym },
+    ],
+    { podcast: true },
+  );
+
+  it("reads the user's playlists in order, not the Library, built-in lists or folders", () => {
+    const p = parse(library, 'Library.xml');
+    expect(p.format).toBe('itunes');
+    const [first, second] = lists(p);
+    expect(lists(p).map((l) => l.name)).toEqual(['Road', 'Gym & Run']);
+    expect(first?.items.map((i) => i.title)).toEqual(road.map((x) => x.title));
+    expect(first?.items.map((i) => i.artists)).toEqual(road.map((x) => [x.artist]));
+    expect(first?.items.map((i) => i.album)).toEqual(road.map((x) => x.album));
+    expect(first?.items.map((i) => i.durationMs)).toEqual(road.map((x) => x.durationMs));
+    // The podcast episode is left out and counted.
+    expect(first?.skipped).toBe(1);
+    expect(second?.items.map((i) => i.title)).toEqual(gym.map((x) => x.title));
+  });
+
+  it('keeps file locations as text, file://localhost/C:/ read as a drive, not a share', () => {
+    const [first] = lists(parse(library, 'Library.xml'));
+    const x = road[0];
+    expect(first?.items[0]?.location).toBe(
+      `file:///C:/Users/someone/Music/${encodeURI(`${x?.artist ?? ''}/${x?.title ?? ''}`)}.m4a`,
+    );
+  });
+
+  it('gives the whole Library when the user has no playlists of their own', () => {
+    const p = parse(itunesLibrary([], { library: road }), 'Library.xml');
+    expect(lists(p).map((l) => [l.name, l.items.length])).toEqual([['Library', road.length]]);
+  });
+
+  it('reads the older "Apple Computer" DOCTYPE and a playlist exported alone', () => {
+    const old = library.replace('-//Apple//', '-//Apple Computer//');
+    expect(lists(parse(old, 'Road.xml'))).toHaveLength(2);
+    const alone = `<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict><key>Tracks</key><dict>
+<key>7</key><dict><key>Track ID</key><integer>7</integer><key>Name</key><string>Café &amp; Co</string></dict>
+</dict><key>Playlists</key><array><dict><key>Name</key><string>Road</string>
+<key>Playlist Items</key><array><dict><key>Track ID</key><integer>7</integer></dict>
+<dict><key>Track ID</key><integer>8</integer></dict></array></dict></array></dict></plist>`;
+    expect(lists(parse(alone, 'Road.xml'))).toMatchObject([
+      { name: 'Road', items: [{ title: 'Café & Co', artists: [] }], skipped: 1 },
+    ]);
+  });
+
+  it('refuses any other DOCTYPE, an entity, or a plist that is no library', () => {
+    const subset = library.replace(PLIST_DOCTYPE, '<!DOCTYPE plist [<!ENTITY x "y">]>');
+    const remote = library.replace('http://www.apple.com/', 'http://127.0.0.1:9/');
+    const twice = library.replace(PLIST_DOCTYPE, `${PLIST_DOCTYPE}\n${PLIST_DOCTYPE}`);
+    for (const text of [subset, remote, twice])
+      expect(parsePlaylist({ text, name: 'Library.xml' })).toEqual({
+        ok: false,
+        error: 'IMPORT_FILE_MALFORMED',
+      });
+    const prefs =
+      '<plist><dict><key>__proto__</key><dict/><key>a</key><string>b</string></dict></plist>';
+    expect(parsePlaylist({ text: prefs, name: 'x.xml' })).toEqual({
+      ok: false,
+      error: 'IMPORT_FILE_MALFORMED',
+    });
+    expect(({} as Record<string, unknown>).a).toBeUndefined();
   });
 });
 
@@ -338,6 +411,7 @@ describe('the generated fixture set', () => {
       'semicolon.csv': 'csv',
       'latin1.csv': 'csv',
       'itunes-utf16.txt': 'csv',
+      'Library.xml': 'itunes',
       'Playlist1.json': 'spotify',
       'YourLibrary.json': 'spotify',
       'mix.m3u8': 'm3u',

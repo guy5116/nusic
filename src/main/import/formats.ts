@@ -19,6 +19,7 @@ import {
   MBID,
   PASTE_MAX,
   type CsvField,
+  type ApiFormat,
   type CsvMapping,
   type Format,
   type ImportItem,
@@ -240,6 +241,9 @@ function xspfItem(t: XspfTrack): ImportItem {
   });
 }
 
+/** A JSPF document's playlist (also ListenBrainz's API answers, 3.5); null when it isn't one. */
+export const jspfList = (json: unknown): ParsedList | null => jspf(json)?.[0] ?? null;
+
 function jspf(json: unknown): ParsedList[] | null {
   const p = JspfSchema.safeParse(json);
   if (!p.success) return null;
@@ -272,6 +276,120 @@ function xspf(root: XmlElement): ParsedList[] | null {
     }),
   );
   return [list(optional(child(root, 'title')?.text), items)];
+}
+
+// ---------------------------------------------------------------------------------------------
+// Apple Music and iTunes: the library (File > Library > Export Library…) or one playlist (Export
+// Playlist… as XML), both a property list. Tracks are keyed by their ID and each playlist lists
+// track IDs. Apple's own plist DOCTYPE is let through, and only because nothing reads it: any
+// other DOCTYPE or ENTITY still refuses the file (xml.ts).
+
+const PLIST_DOCTYPE =
+  /<!DOCTYPE plist PUBLIC "-\/\/Apple(?: Computer)?\/\/DTD PLIST 1\.0\/\/EN" "http:\/\/www\.apple\.com\/DTDs\/PropertyList-1\.0\.dtd">/u;
+
+/** A plist element as plain data; null for what isn't one (`data`, a key without a value). */
+function plist(el: XmlElement): unknown {
+  switch (el.name) {
+    case 'dict': {
+      const out: Record<string, unknown> = {};
+      for (let i = 0; i < el.children.length; i += 2) {
+        const k = el.children[i];
+        const v = el.children[i + 1];
+        if (k?.name !== 'key' || !v) return null;
+        if (k.text !== '__proto__') out[k.text] = plist(v);
+      }
+      return out;
+    }
+    case 'array':
+      return el.children.map(plist);
+    case 'string':
+      return el.text;
+    case 'integer':
+    case 'real':
+      return Number(el.text.trim());
+    case 'true':
+      return true;
+    case 'false':
+      return false;
+    default:
+      return null;
+  }
+}
+
+const flag = z.boolean().optional();
+const ItunesTrackSchema = z.object({
+  Name: z.string().optional(),
+  Artist: z.string().optional(),
+  Album: z.string().optional(),
+  'Total Time': z.number().optional(),
+  Location: z.string().optional(),
+  Podcast: flag,
+  Movie: flag,
+  'TV Show': flag,
+  'Has Video': flag,
+});
+const ItunesSchema = z.object({
+  Tracks: z.record(z.string(), ItunesTrackSchema.nullable().catch(null)),
+  Playlists: z
+    .array(
+      z
+        .object({
+          Name: z.string().optional(),
+          Master: flag,
+          Folder: flag,
+          'Distinguished Kind': z.number().optional(),
+          'Playlist Items': z
+            .array(z.object({ 'Track ID': z.number() }).nullable().catch(null))
+            .optional(),
+        })
+        .nullable()
+        .catch(null),
+    )
+    .optional(),
+});
+
+function itunes(root: XmlElement): ParsedList[] | null {
+  const top = root.name === 'plist' ? root.children[0] : undefined;
+  const lib = ItunesSchema.safeParse(top ? plist(top) : null);
+  if (!lib.success) return null;
+  const { Tracks: tracks, Playlists: playlists = [] } = lib.data;
+  // Videos, podcasts and missing tracks are left out and counted.
+  const listOf = (name: string | null, ids: number[]): ParsedList => {
+    let skipped = 0;
+    const items = ids.flatMap((id): ImportItem[] => {
+      const t = tracks[String(id)];
+      if (!t || t.Podcast || t.Movie || t['TV Show'] || t['Has Video']) {
+        skipped++;
+        return [];
+      }
+      // Windows' exports say file://localhost/C:/…, which would read as a network share.
+      const location = t.Location
+        ? text(t.Location.replace(/^file:\/\/localhost\//iu, 'file:///'), LOCATION_MAX)
+        : null;
+      return [
+        item({
+          title: text(t.Name) || (location ? titleOfLocation(location) : ''),
+          artists: t.Artist ? [t.Artist] : [],
+          album: optional(t.Album),
+          durationMs: ms(t['Total Time']),
+          location,
+        }),
+      ];
+    });
+    return list(name, items, skipped);
+  };
+  const all = playlists.filter((p) => p !== null);
+  // The user's playlists; the built-in ones (Music, Podcasts…) and folders are not. A library
+  // with none of its own gives its whole Library, and a file without playlists its tracks.
+  const own = all.filter((p) => !p.Master && p['Distinguished Kind'] === undefined && !p.Folder);
+  const chosen = own.length > 0 ? own : all.filter((p) => p.Master);
+  if (chosen.length === 0) return [listOf(null, Object.keys(tracks).map(Number))];
+  return chosen.slice(0, LISTS_MAX).map((p) =>
+    listOf(
+      optional(p.Name),
+      (p['Playlist Items'] ?? []).map((e) => e?.['Track ID'] ?? -1),
+    ),
+  );
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -476,7 +594,7 @@ const json = (input: Input): unknown => {
   }
 };
 const lists =
-  (format: Exclude<Format, 'csv' | 'spotify-api'>, read: (input: Input) => ParsedList[] | null) =>
+  (format: Exclude<Format, 'csv' | ApiFormat>, read: (input: Input) => ParsedList[] | null) =>
   (input: Input): Parsed | null => {
     const l = read(input);
     if (!l || l.length === 0) return null;
@@ -498,6 +616,14 @@ const adapters: readonly Adapter[] = [
     format: 'jspf',
     detect: (i) => jsonObject(i, /"playlist"\s*:/u),
     resolve: lists('jspf', (i) => jspf(json(i))),
+  },
+  {
+    format: 'itunes',
+    detect: (i) => /^\s*(?:<\?xml[^>]*>\s*)?(?:<!DOCTYPE plist[^>]*>\s*)?<plist[\s>]/u.test(i.text),
+    resolve: lists('itunes', (i) => {
+      const root = parseXml(i.text.replace(PLIST_DOCTYPE, ''));
+      return root ? itunes(root) : null;
+    }),
   },
   {
     format: 'xspf',
