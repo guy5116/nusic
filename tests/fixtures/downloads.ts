@@ -51,6 +51,8 @@ export function setupDownloads(
     transport?: Transport;
     /** A YouTube video reached the library (3.2's import hook). */
     downloaded?: (sourceId: string, trackId: number) => void;
+    /** Any download was filed with this source (5.4's manifest hook). */
+    sourced?: (kind: string, sourceId: string, trackId: number) => void;
   } = {},
 ) {
   const dir = o.dir ?? mkdtempSync(join(tmpdir(), 'nusic-downloads-'));
@@ -208,6 +210,7 @@ export function setupDownloads(
     lookup: () => Promise.resolve(['207.241.224.2']),
     spacing: { minMs: 0, maxMs: 0 },
     ...(o.downloaded ? { downloaded: o.downloaded } : {}),
+    ...(o.sourced ? { sourced: o.sourced } : {}),
     ...(o.stallMs ? { timeouts: { resolveMs: 10_000, stallMs: o.stallMs, ppMinMs: 10_000 } } : {}),
   });
   changed.push((id) => {

@@ -135,6 +135,11 @@ export interface DownloadsDeps {
    * Import items matched to it get its track (3.2).
    */
   downloaded?: (sourceId: string, trackId: number) => void;
+  /**
+   * A download from any site was filed and indexed with this source (`track_sources` kind and
+   * ID): a manifest rebuild's ghost rows waiting for it get its track (phase-5 §5.4).
+   */
+  sourced?: (kind: string, sourceId: string, trackId: number) => void;
   /** The preview deck plays this `nusic-media://preview/…` clip, or stops (null). */
   playClip: (url: string | null) => void;
   /** The queue's pause, offline state or pacing changed. */
@@ -1418,6 +1423,7 @@ export function createDownloads(deps: DownloadsDeps): Downloads {
             tools.value.version,
             Date.now(),
           );
+          deps.sourced?.(bucketOf(job.source), f.piece.sourceId, trackId);
         }
         return true;
       };
