@@ -1758,7 +1758,7 @@
     "dark": "Dark",
     "light": "Light",
     "inspect": "Inspect",
-    "inspectHint": "Click anything in {{app}} to see the tokens that style it. Esc stops.",
+    "inspectHint": "Click anything in {{app}}, or press Enter on what has focus, to see the tokens that style it. Esc stops.",
     "inspected": "{{name}} is styled by:",
     "inspectedNone": "{{name}} uses no theme tokens.",
     "generate": "Generate",

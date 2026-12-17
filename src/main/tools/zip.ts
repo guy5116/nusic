@@ -135,7 +135,9 @@ export async function listZip(archive: string, limits: ZipLimits): Promise<Resul
   const fh = await open(archive, 'r');
   try {
     const listed = await readEntries(fh, (await fh.stat()).size, limits);
-    return listed.ok ? ok(listed.value.entries.map((e) => (e.dir ? `${e.name}/` : e.name))) : listed;
+    return listed.ok
+      ? ok(listed.value.entries.map((e) => (e.dir ? `${e.name}/` : e.name)))
+      : listed;
   } finally {
     await fh.close();
   }

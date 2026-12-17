@@ -22,6 +22,7 @@ import {
 import { onUiCommand } from '../commands';
 import { showNotice } from '../stores/notices';
 import { useSettings } from '../stores/settings';
+import { useUi } from '../stores/ui';
 import { themeName, useThemes } from '../stores/themes';
 import { setPreview, showing } from './engine';
 import tokensCss from './tokens.css?raw';
@@ -61,6 +62,14 @@ export const useEditor = create<EditorState>()(() => ({
 
 useEditor.subscribe((s) => {
   setPreview(s.open && s.draft ? { id: s.id, file: s.draft, scheme: s.scheme } : null);
+});
+
+// The editor and Up Next share the right-panel slot: opening one closes the other.
+useEditor.subscribe((s, before) => {
+  if (s.open && !before.open && useUi.getState().queueOpen) useUi.getState().toggleQueue();
+});
+useUi.subscribe((s, before) => {
+  if (s.queueOpen && !before.queueOpen) closeEditor();
 });
 
 /** The draft differs from the theme as it was opened (or last saved). */

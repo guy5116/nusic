@@ -112,6 +112,32 @@ test('the inspector names the tokens that style what is clicked, without acting 
   expect(await ui.evaluate(() => window.location.hash)).toBe(before);
   await inspected.getByRole('button', { name: '--text-1', exact: true }).click();
   await expect(editor().getByRole('slider', { name: '--text-1 Lightness' })).toBeVisible();
+
+  // From the keyboard: Enter on the focused element picks it, and doesn't press it.
+  await editor().getByRole('button', { name: 'Inspect' }).click();
+  await ui.getByRole('button', { name: 'Shuffle' }).focus();
+  await ui.keyboard.press('Enter');
+  await expect(inspected).toContainText('is styled by:');
+  await expect(inspected).not.toContainText('sidebar-item');
+  await expect(ui.getByRole('button', { name: 'Shuffle' })).toHaveAttribute(
+    'aria-pressed',
+    'false',
+  );
+});
+
+test('the editor and Up Next share the right panel', async () => {
+  await ui.getByRole('button', { name: 'Up next' }).click();
+  await expect(editor()).toHaveCount(0);
+  await ui.evaluate(() =>
+    window.nusic.commands.dispatch({ id: 'theme.edit', args: {}, origin: 'menu' }),
+  );
+  await expect(editor()).toBeVisible();
+  await expect(ui.getByRole('button', { name: 'Up next' })).toHaveAttribute(
+    'aria-pressed',
+    'false',
+  );
+  // The draft survived the round trip.
+  await expect(editor()).toHaveAttribute('data-state', 'changed');
 });
 
 test('saving makes a user theme under userData that shows and survives a restart', async () => {

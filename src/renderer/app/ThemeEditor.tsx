@@ -465,8 +465,8 @@ function ColorSliders({
 }
 
 /**
- * While on, the next click outside the editor picks an element instead of acting on it, and a
- * box follows the pointer. Escape stops.
+ * While on, the next click outside the editor (or Enter on the focused element) picks an element
+ * instead of acting on it, and a box follows the pointer. Escape stops.
  */
 function useInspector(
   on: boolean,
@@ -503,11 +503,13 @@ function useInspector(
       e.stopImmediatePropagation();
       if (e.type === 'click') onPick(e.target);
     };
+    // From the keyboard: Enter or Space on the focused element picks it.
     const key = (e: KeyboardEvent): void => {
-      if (e.key !== 'Escape') return;
+      if (e.key !== 'Escape' && !(['Enter', ' '].includes(e.key) && outside(e))) return;
       e.preventDefault();
       e.stopImmediatePropagation();
-      onStop();
+      if (e.key === 'Escape') onStop();
+      else if (e.target instanceof Element) onPick(e.target);
     };
     const presses = [
       'pointerdown',

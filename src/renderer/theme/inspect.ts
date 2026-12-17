@@ -27,7 +27,10 @@ function* styleRules(rules: CSSRuleList): Generator<CSSStyleRule> {
 
 /** Declarations as written, shorthands kept: a longhand of `background: var(…)` reads as ''. */
 const declarations = (rule: CSSStyleRule): [string, string][] =>
-  [...rule.style.cssText.matchAll(/([a-z0-9-]+)\s*:\s*([^;]+)/g)].map((m) => [m[1] ?? '', m[2] ?? '']);
+  [...rule.style.cssText.matchAll(/([a-z0-9-]+)\s*:\s*([^;]+)/g)].map((m) => [
+    m[1] ?? '',
+    m[2] ?? '',
+  ]);
 
 export function tokensFor(el: Element): ThemeToken[] {
   const rules = [...Array.from(document.styleSheets), ...document.adoptedStyleSheets].flatMap(

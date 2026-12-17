@@ -307,8 +307,9 @@ try {
         outDir,
         `${view.replaceAll('/', '-')}${suffix}${values.theme ? `-${values.theme}` : ''}${values.scheme ? `-${values.scheme}` : ''}-${String(width)}x${String(height)}.png`,
       );
-    await page.screenshot({ path: name('') });
-    console.log(name(''));
+    const main = values['theme-editor'] === undefined ? '' : '-theme-editor';
+    await page.screenshot({ path: name(main) });
+    console.log(name(main));
     if (values.edit !== undefined) {
       const editor = page.locator('[data-ui="tag-editor"]');
       await editor.getByRole('button', { name: /Letter case/ }).click();
