@@ -41,6 +41,7 @@ Defaults: single-letter and Space bindings require `!textInput && !modalOpen`. A
 | Shuffle | S | `!textInput && !modalOpen && !review` |
 | Cycle repeat | R | `!textInput && !modalOpen` |
 | Stage view | F11 | always |
+| Leave Stage view | Escape | `stage && !modalOpen` (ADR-441) |
 | Settings | Ctrl+, | always |
 | Undo | Ctrl+Z | `!textInput && !themeEditor` |
 | Undo / redo a theme edit | Ctrl+Z / Ctrl+Shift+Z | `themeEditor && !textInput` |

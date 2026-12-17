@@ -71,7 +71,7 @@ covers(hash PK, mime, width, height, bytes,      -- original image stored by con
                                                  -- (ADR-056); failed covers show the placeholder
 track_lyrics(track_id → tracks ON DELETE CASCADE, source 'user'|'tag'|'lrc'|'lrclib',
              synced, lines_json, at, PRIMARY KEY(track_id, source))
-             -- one row per source; lines_json [{ms|null, text}], '[]' for an LRCLIB miss (ADR-280)
+             -- one row per source; lines_json [{ms|null, text, words?: [{ms, text}]}], '[]' for an LRCLIB miss (ADR-280, ADR-442)
 
 waveforms(track_id PK → tracks ON DELETE CASCADE, peaks BLOB, version)
           -- version 1: one byte per 100 ms, the block's sample peak, linear × 255 (ADR-235)

@@ -3167,3 +3167,75 @@ Commands that read a setting to change it use the stored value (`SettingsStore.s
 **Context.** Rule 2. 6.5 was assigned on a branch from `f3d6b2b` while earlier milestones are open; the maintainer allowed parallel milestones.
 **Decision.** It builds on 6.1–6.4 and the settings registry; layout state is settings, with no migration. The generated settings page gains a Window category and editors for the sidebar links and fonts; 6.6 may restyle them.
 **Consequences.** For the maintainer: confirm the reordering.
+
+## ADR-440 — Stage view is an overlay in the main window, the rest of the app inert beneath it (7.1)
+
+**Context.** Phase-7 §7.1: "A full-window now-playing view (F11 or double-click the art)". keybindings.md binds F11 and defines a `stage` context. A route would unmount the view the user came from; a second window would need its own preload and theme engine (the mini player's).
+**Decision.**
+- Stage is a component of the UI window (`src/renderer/app/Stage.tsx`), drawn over the app grid while `useUi().stage` is set (z-index 5: over the app, under notices, dialogs and the palette, so Ctrl+K works in it). The shell's grid areas sit in one `display: contents` wrapper that is `inert` meanwhile, so focus, clicks and screen readers stay in Stage, and the view below keeps its scroll. Focus moves to Stage on opening and back where it was on leaving.
+- Commands: `view.toggleStage` (F11, always) and `view.closeStage` (`when: stage`, so the palette offers it only there; Escape, ADR-441). A double-click on the bar's art opens it, on Stage's art leaves it; a close button sits top right.
+- "Full-window" is taken literally: Stage fills the window and does not make it fullscreen. On tiling compositors fullscreen belongs to the compositor, and the window keeps its size and place.
+- Stage reads the playing song's lyrics through `lyrics.get`, as the lyrics panel does, so with `lyrics.online` on, LRCLIB is asked for the song Stage shows as for the panel's (ADR-283's "the song the panel shows" now includes Stage). Synced lyrics sit beside the art, plain lyrics in a quiet column, and with none the art centers. A click on a line plays from it, as in the panel, but lines are not tab stops: the panel stays the keyboard way to lyrics.
+- The transport and seek bar are the now-playing bar's (`Controls`, carrying the same `now-playing-*` selectors). The up-next peek shows the first of the manual queue, else of the context.
+**Consequences.** One renderer draws both, so the theme, dynamic color (6.3) and the user's stylesheet apply to Stage unchanged. For the maintainer: confirm F11 should not also make the window fullscreen (a setting could add it).
+
+## ADR-441 — Escape leaves Stage view (7.1)
+
+**Context.** keybindings.md binds F11 to Stage and says nothing about leaving it but F11 again. Escape is what people press to leave a full-window view.
+**Decision.** A default binding: Escape → `view.closeStage` when `stage && !modalOpen`, so Escape in the palette or a dialog over Stage closes that first. keybindings.md §2 has the row. The `stage` context key is true while `[data-ui="stage"]` is in the document.
+**Consequences.** Remappable like every binding.
+
+## ADR-442 — Enhanced LRC word times are kept as optional `words` on each line (7.1)
+
+**Context.** §7.1: lyrics "word-level when enhanced LRC exists". 4.7 read enhanced LRC (`<mm:ss.xx>` before each word) but dropped the times. Lyrics live in `track_lyrics.lines_json` as `Lyrics['lines']` (ADR-280).
+**Decision.** A synced line may carry `words: [{ ms, text }]`, the words with their spaces, which together make the line's text. `parseLrc` reads them: text before the first word time is sung as the line starts, a line repeated under several time tags keeps its words' timing from its own start, and `[offset:]` applies. `timedLyrics` cleans words as line text is cleaned but keeps inner spaces, drops empty words, and drops all of a line's words when together they are longer than a line may be (500 code points). `toLrc` writes them back, so an `.lrc` written from enhanced lyrics stays enhanced. The schema refuses words in unsynced lyrics and caps them per line. No migration: the JSON column takes the optional field, and its readers validate it with the same schema.
+**Consequences.** Lyrics already in a library gain word times only when their `.lrc` or tags are read again; 4.7 stored them without. SYLT (tag) lyrics stay line by line. The tap-to-sync editor still times lines only.
+
+## ADR-443 — Stage's background is the cover blurred and drifting, on the compositor (7.1)
+
+**Context.** §7.1 offers "blurred art with slow drift, or a WebGL gradient mesh from the art palette". Untrusted image bytes are never decoded in main (security.md); covers reach the UI only as the tasks window's WebP thumbnails over `nusic-media://`.
+**Decision.**
+- The 64 px thumbnail as an `<img>` 140% of the window under `filter: blur(var(--stage-blur)) saturate(1.4)`, with a 40 s alternating transform (scale, translate, a few degrees of rotation) as its only animation, so the compositor runs it. A new cover fades in over the last for `--dur-art`, then the old layer goes. `--stage-scrim` (the base surface at 58%) lies over it so text keeps its contrast whatever the art; it follows the theme, so light themes get a light veil.
+- No cover: a glow of the accent on the base surface. No WebGL mesh: blurred art gives the same effect with no shader, no canvas and no image beyond the thumbnails the UI already shows.
+- Reduced motion: the drift is `animation: none` in Stage's own media query. global.css shortens every animation to 0.01 ms, which would make an infinite drift jump every frame.
+- New themeable tokens: `--stage-blur`, `--stage-scrim`, `--dur-drift`, `--dur-lyrics`, `--font-size-lyrics` (THEMING.md).
+**Consequences.** Nothing flashes (security.md §8): a cover change is a crossfade, and skipping fast only restarts it. The renderer decodes only the 64 px and 1024 px thumbnails. A mesh could come with 7.2's WebGL work if the maintainer wants one.
+
+## ADR-444 — What Stage leaves to 6.5, 7.2, 7.3 and 7.4 (7.1)
+
+**Context.** Stage meets milestones that aren't built: the motion setting ("full, reduced, none; default follows the OS") is 6.5's; visualizers "behind the Stage view" are 7.2's; the waveform seekbar 7.3's; now-playing skins 7.4's.
+**Decision.** No code for them; the seams are where they land.
+- **6.5 (motion):** Stage follows the OS's `prefers-reduced-motion` through CSS only (global.css and Stage's media query). 6.5's setting should apply reduced motion app-wide, for example by an attribute on the root that those rules also match.
+- **7.2 (visualizers):** a visualizer goes inside `stage-backdrop`, over the art layers and under the scrim. Stage subscribes to no analysis frames (architecture.md: no subscriber, no frames). The `[local]` "Stage view with a visualizer sustains 60 fps at 1440p" criterion stays 7.2's; Stage without one is measured in ADR-445.
+- **7.3 (waveform):** Stage shows the bar's seek bar (`Controls`), so a waveform seekbar there appears in Stage too.
+- **7.4 (skins):** a skin replaces what `stage-art` holds.
+**Consequences.** Until 6.5, people who want a still background without changing the OS setting can turn the drift off with a custom stylesheet (`[data-ui='stage-backdrop'] img { animation: none }`).
+
+## ADR-445 — Stage stays smooth: compositor-only motion, measured at 240 Hz (7.1)
+
+**Context.** "It must stay smooth while playing." A first build transitioned the lyric lines' color and each word's color: with lyrics changing fast, 335 of 1,913 frames were dropped at 240 Hz and main-thread work per frame reached 17 ms at p99.
+**Decision.**
+- Everything that moves is a transform or opacity: the drift, the lyrics list (moved by a `translateY` transition, never by scrolling), the lines' emphasis (opacity and scale; every line is `--text-0`). Sung words switch opacity at once, with no transition.
+- The lyrics clock sets state only when a line or word changes: on each deck report (200 ms) and by a timer to the next line or word, never per frame. Lines are memoized, so only lines whose state changed render.
+- Measured with `npx tsx scripts/perf-browse.ts stage <userData> <WxH>` on the 2,000-track generated library (this machine: 240 Hz display, AMD GPU, other agents running, load average 2.5–4.7). Two runs per size, 10 s each, Stage closed then open: one 2 s song on repeat with synced lyrics changing line every 0.3 s and word every 20 ms (far faster than real lyrics), and the library in order (a new cover every 2 s).
+
+| Size | Run | Frames (fps) | Dropped (> 1.5 × median) | Main-thread work p50 / p99 / max | CPU renderer / GPU process |
+|---|---|---|---|---|---|
+| 1440×900 | lyrics, closed → open | 2,396 → 2,374 (238) | 5 → 11 | 0.3 / 1.3 / 11 → 0.7 / 2.7 / 42 ms | 0.8 / 0.2 → 3.1 / 2.3 % |
+| 1440×900 | covers, closed → open | 2,366 → 2,369 (238) | 18 → 11 | 0.5 / 4.8 / 40 → 0.4 / 3.2 / 34 ms | 1.3 / 0.3 → 1.1 / 0.3 % |
+| 2560×1440 | lyrics, closed → open | 2,395 → 2,384 (238) | 5 → 9 | 0.3 / 1.5 / 9 → 0.5 / 2.9 / 27 ms | 0.6 / 0.1 → 2.6 / 1.8 % |
+| 2560×1440 | covers, closed → open | 2,388 → 2,378 (238) | 9 → 10 | 0.3 / 1.3 / 19 → 0.3 / 1.6 / 32 ms | 0.7 / 0.2 → 0.8 / 0.2 % |
+
+**Consequences.** Stage holds the display's 240 Hz with under 0.5% of frames late, at 1440p too; the drift alone costs about 0.1% of a core. The few long frames are as many as with Stage closed (track changes). With lyrics changing every 20 ms Stage uses about 5% of a core in all; real lyrics change a few times a second. Not measured on Windows or a 60 Hz display.
+
+## ADR-446 — Stage's idle mode: `stage.idleSeconds`, chrome and pointer only (7.1)
+
+**Context.** §7.1: "Idle mode hides the chrome after N seconds."
+**Decision.** The setting `stage.idleSeconds` (profile scope, 0–60, default 3; 0 never hides). After that long without a pointer move, press, wheel or key, `stage` is `data-state="idle"`: the close button and the transport fade out and stop taking clicks, and the pointer is hidden. The art, the lyrics and the up-next peek stay: they are the view, not its chrome. The chrome stays while the pointer is on it or a key moved focus into it (`:focus-visible`), so a keyboard user never tabs into invisible buttons.
+**Consequences.** Any key wakes it, including the transport's own keys.
+
+## ADR-447 — Milestone 7.1 was built ahead of order
+
+**Context.** Rule 2. 7.1 was assigned on a branch from `f3d6b2b` while milestones in Phases 2–6 are still open; the maintainer allowed parallel milestones.
+**Decision.** It uses only what is built: covers (1.2), now playing (1.5), lyrics (4.7), tokens (6.1), the palette and keymap (5.2). What it would take from unbuilt milestones is left as seams (ADR-444).
+**Consequences.** For the maintainer: confirm the reordering, and sign off on how Stage looks (`[manual]`).
