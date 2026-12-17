@@ -23,7 +23,7 @@ _Last updated: 2026-12-16_
 - **Phase 4:** 4.1 (gapless and crossfade, ADR-220–228) and 4.2 (analysis and normalization, ADR-230–238) are built, ahead of order.
 - **Phase 5:** 5.2 (palette and keybindings) is built (ADR-320–329), ahead of order.
 - **Phase 6:** 6.1 (theme engine) is done, and on main (ADR-380–388), ahead of order (ADR-388).
-- **Parallel tracks:** the maintainer allowed anything that speeds things up. 5.6 is being built; each merges only on green CI.
+- **Parallel tracks:** the maintainer allowed anything that speeds things up. 3.5, 6.5, 7.1 and the 4.9 removal follow-up (ADR-307) are being built; each merges only on green CI.
 
 ## Decisions for the maintainer
 
@@ -267,6 +267,14 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
   - **Fixed on the way:** type-to-find swallowed a Space pressed within 800 ms of a letter; it now ends at any other key or a click.
   - **Verified:** check passes (792 tests after the rebase), and the full E2E passes (82, 3 skipped), including the `[local]` keyboard walkthrough in `tests/e2e/keys.spec.ts`.
   - **Not verified:** Windows key handling (Meta counted as Ctrl, AltGr).
+- **5.6, integrations** (ADR-360–367).
+  - **Discord Rich Presence (ADR-360, 361):** an in-house client for Discord's local IPC (`src/main/net/discord.ts`; frames capped at 64 KB and checked by zod, the socket's owner checked). It sends the title and artist only, and drops a title that is just the file name. `DISCORD_APP_ID` is empty until you create the Discord app, so the switch is disabled with a note and nothing connects.
+  - **Track notifications (ADR-363):** opt-in; through the session bus on Linux and a toast on Windows (text escaped for XML), never through `nativeImage`, so the system's do-not-disturb applies. None while a Nusic window has focus.
+  - **Now-playing file (ADR-364):** opt-in `now-playing.json` (zod schema, no paths) and `cover.jpg` in a chosen folder, for OBS overlays and status bars. Written atomically and contained in that folder; a folder inside the library is refused. `writeFileAtomic` now opens its temp file exclusively and retries the rename on Windows (ADR-365).
+  - **Privacy list (ADR-362):** `INTEGRATIONS` in `src/shared/integrations.ts`, for 5.7's privacy dashboard.
+  - **Also fixed:** jumping to a setting from the palette scrolled the whole window away.
+  - **Verified:** 1,410 unit tests after the rebase; E2E for integrations, settings, desktop, security, playback, custom CSS, Spotify and folders (29); the real session bus accepted the Notify message. Discord settings screenshot read after the rebase.
+  - **Left:** the chosen folder isn't shown in Settings (that setting never reaches the window); Discord connections aren't in Network Activity yet (matters once the ID is set, or in 5.7); switching folders leaves the old file at its last state.
 - **3.4, Spotify** (ADR-180–189).
   - **Sign-in (ADR-181, 182):** the user's own Client ID (32 hex digits, checked in the UI and in main), PKCE, no secret. The authorize page opens in the system browser; the answer comes back to a one-shot listener on `127.0.0.1`, random port, path `/callback`, at most 5 minutes. It takes one GET with the exact `Host` and a matching `state` (constant-time), answers a static page under `default-src 'none'`, then closes; anything else gets a 404. Spotify's redirect-URI page, read 2026-12-17, confirms a PKCE request may use any loopback port once one `127.0.0.1` URI with that path is registered.
   - **Secrets:** the Client ID and refresh token live only in the secret store; the access token stays in memory. All three, and the auth code, are registered with `redactValue`.
@@ -465,7 +473,7 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
 
 ## In progress (exact next step)
 
-- On main (76884bd, green on Ubuntu and Windows): Phases 0–1, 2.1–2.7, 3.1–3.3, 4.1–4.7, 5.1–5.3 and 6.1–6.3. Merge `m4.9-stats` → `m4.8-doctor` → `m6.4-custom-css` → `m5.4-folders` → `m3.4-spotify` once CI is green.
+- On main (76884bd, green on Ubuntu and Windows): Phases 0–1, 2.1–2.7, 3.1–3.3, 4.1–4.7, 5.1–5.3 and 6.1–6.3. Merge `m4.9-stats` → `m4.8-doctor` → `m6.4-custom-css` → `m5.4-folders` → `m3.4-spotify` → `m5.6-integrations`: Windows CI failed on the middle tips for test-only reasons fixed at `m3.4-spotify`, so main fast-forwards straight to the top tip once it is green.
 
 ## Next up
 
@@ -520,6 +528,10 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
   - **Vim `d d`** can delete a sidebar playlist (after a confirm).
   - **ADR-327:** a generated Settings page until 6.6.
   - **ADR-329:** the lyrics key says lyrics are coming, until 4.7.
+- 5.6 choices to confirm: an empty Discord ID until you create the app (ADR-360), notifications through the OS service only (ADR-363), the `writeFileAtomic` change (ADR-365), built ahead of order (ADR-367).
+- `[manual]` 5.6: create the Discord app, put its ID in `DISCORD_APP_ID` (`src/shared/constants.ts`), and check a real profile.
+- `[manual]` 5.6: notifications stay silent under do-not-disturb on GNOME, KDE and Niri, and under Windows Focus Assist.
+- `[manual]` 5.6: on Windows, toasts with art, Discord over its named pipe, and the now-playing file while an overlay holds it open.
 - 3.4 choices to confirm: any 400 or 401 on refresh means connect again (ADR-184); no response cache yet, against services.md's "caching" (ADR-183); the Spotify card stands in for an onboarding step; connecting again drops the Liked Songs scope until it is allowed again.
 - `[manual]` 3.4: connect with your own Client ID, import a private playlist, then remove the token and connect again. Register `http://127.0.0.1:8000/callback` in Spotify's dashboard first (any loopback port works with PKCE).
 - `[local]` 3.4: `NUSIC_TEST_SPOTIFY_CLIENT_ID=… npm run test:net`.
