@@ -1,6 +1,7 @@
 // electron-builder config for both build flavors (ADR-014). NUSIC_FLAVOR=release|e2e.
 // Names come from src/shared/constants.ts (imported through Node's type stripping).
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { flipFuses, FuseVersion } from '@electron/fuses';
 import {
   APP_ID,
@@ -27,6 +28,27 @@ export const desktopActions = {
   PlayPause: { Name: en.cmd.playback.toggle, Exec: `${installed} --toggle` },
   Next: { Name: en.cmd.queue.next, Exec: `${installed} --next` },
 };
+/**
+ * Windows deep links (phase-5 §5.3, ADR-335): the NSIS installer registers `nusic://` for the
+ * install's user (or machine) and the uninstaller removes it. As on Linux, everything after `--`
+ * is data, never flags (security.md threat 10). The portable build registers nothing.
+ */
+const schemeKey = `Software\\Classes\\${SCHEME_DEEPLINK}`;
+export const protocolNsh = [
+  '!macro customInstall',
+  `  WriteRegStr SHELL_CONTEXT "${schemeKey}" "" "URL:${APP_NAME}"`,
+  `  WriteRegStr SHELL_CONTEXT "${schemeKey}" "URL Protocol" ""`,
+  `  WriteRegStr SHELL_CONTEXT "${schemeKey}\\DefaultIcon" "" \`"$appExe",0\``,
+  `  WriteRegStr SHELL_CONTEXT "${schemeKey}\\shell\\open\\command" "" \`"$appExe" -- "%1"\``,
+  '!macroend',
+  '!macro customUnInstall',
+  `  DeleteRegKey SHELL_CONTEXT "${schemeKey}"`,
+  '!macroend',
+  '',
+].join('\r\n');
+/** Written by afterPack, read when the installer is built. */
+const protocolNshPath = `release/${flavor}/protocol.nsh`;
+
 const desktop = { entry: { StartupWMClass: APP_SLUG } };
 const packagedDesktop = {
   entry: { ...desktop.entry, Actions: `${Object.keys(desktopActions).join(';')};` },
@@ -67,11 +89,14 @@ const config = {
     perMachine: false,
     allowToChangeInstallationDirectory: true,
     artifactName: `\${productName}-\${version}-win-\${arch}-setup${suffix}.\${ext}`,
+    include: protocolNshPath,
   },
   portable: { artifactName: `\${productName}-\${version}-win-\${arch}-portable${suffix}.\${ext}` },
   publish: null,
   extraMetadata: { homepage: REPO_URL, desktopName: `${APP_SLUG}.desktop` },
   async afterPack(context) {
+    if (context.electronPlatformName === 'win32')
+      writeFileSync(join(context.outDir, 'protocol.nsh'), protocolNsh);
     const bin = electronBinary(
       context.appOutDir,
       context.electronPlatformName,
