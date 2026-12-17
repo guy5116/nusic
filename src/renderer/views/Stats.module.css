@@ -1,0 +1,217 @@
+/* The listening dashboard (Stats.tsx). Every color is a token; the heatmap mixes the accent into
+   the surface by level, so themes restyle it (`[data-ui='stats-heatmap'] td[data-level]`). */
+.view {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--space-unit) * 6);
+  padding: calc(var(--space-unit) * 8) calc(var(--space-unit) * 10);
+}
+
+.header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: calc(var(--space-unit) * 4);
+}
+
+.heading {
+  margin: 0 0 calc(var(--space-unit) * 1);
+  font-family: var(--font-display);
+  font-size: var(--font-size-3xl);
+  font-weight: var(--font-weight-regular);
+}
+
+.muted {
+  margin: 0;
+  color: var(--text-2);
+}
+
+.note {
+  margin: calc(var(--space-unit) * -3) 0 0;
+  color: var(--text-1);
+  font-size: var(--font-size-sm);
+}
+
+.empty {
+  margin: calc(var(--space-unit) * 6) 0;
+  color: var(--text-1);
+  font-family: var(--font-display);
+  font-size: var(--font-size-xl);
+}
+
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: calc(var(--space-unit) * 3);
+  margin: 0;
+}
+
+.tile {
+  display: flex;
+  flex-direction: column-reverse;
+  gap: calc(var(--space-unit) * 1);
+  padding: calc(var(--space-unit) * 4) calc(var(--space-unit) * 5);
+  border-radius: var(--radius-2);
+  background: var(--surface-1);
+}
+
+.tileLabel {
+  color: var(--text-2);
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-strong);
+  letter-spacing: calc(0.06em * var(--tracking));
+  text-transform: uppercase;
+}
+
+.tileValue {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: var(--font-size-2xl);
+  font-variant-numeric: var(--numerals);
+}
+
+.sectionTitle {
+  margin: 0 0 calc(var(--space-unit) * 3);
+  color: var(--text-2);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-strong);
+  letter-spacing: calc(0.04em * var(--tracking));
+  text-transform: uppercase;
+}
+
+.when {
+  overflow-x: auto;
+}
+
+.heatmap {
+  border-collapse: separate;
+  border-spacing: 3px;
+  font-size: var(--font-size-2xs);
+}
+
+.hour {
+  height: 1.4em;
+  color: var(--text-2);
+  font-weight: var(--font-weight-regular);
+  text-align: left;
+}
+
+.day {
+  padding-right: calc(var(--space-unit) * 2);
+  color: var(--text-2);
+  font-weight: var(--font-weight-regular);
+  text-align: left;
+}
+
+.day abbr {
+  text-decoration: none;
+}
+
+.cell {
+  width: 22px;
+  height: 22px;
+  border-radius: var(--radius-1);
+  background: var(--surface-2);
+}
+
+.cell[data-level='1'] {
+  background: color-mix(in oklch, var(--accent) 25%, var(--surface-2));
+}
+
+.cell[data-level='2'] {
+  background: color-mix(in oklch, var(--accent) 50%, var(--surface-2));
+}
+
+.cell[data-level='3'] {
+  background: color-mix(in oklch, var(--accent) 75%, var(--surface-2));
+}
+
+.cell[data-level='4'] {
+  background: var(--accent);
+}
+
+.tops {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: calc(var(--space-unit) * 6);
+  align-items: start;
+}
+
+.top {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  min-width: 0;
+}
+
+.list {
+  align-self: stretch;
+  margin: 0 0 calc(var(--space-unit) * 2);
+  padding: 0;
+  list-style: none;
+}
+
+.item {
+  display: grid;
+  grid-template-columns: 2.2em minmax(0, 1fr) auto;
+  gap: calc(var(--space-unit) * 2);
+  align-items: baseline;
+  padding: calc(var(--space-unit) * 1.5) 0;
+  border-bottom: 1px solid var(--hairline);
+}
+
+.rank {
+  color: var(--text-2);
+  font-variant-numeric: var(--numerals);
+  text-align: right;
+}
+
+.names {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.name {
+  overflow: hidden;
+  color: var(--text-0);
+  text-decoration: none;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+a.name:hover {
+  text-decoration: underline;
+}
+
+.sub {
+  overflow: hidden;
+  color: var(--text-2);
+  font-size: var(--font-size-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.count {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  color: var(--text-1);
+  font-size: var(--font-size-sm);
+  font-variant-numeric: var(--numerals);
+  white-space: nowrap;
+}
+
+.imported {
+  color: var(--text-2);
+  font-size: var(--font-size-xs);
+}

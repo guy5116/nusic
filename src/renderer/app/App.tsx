@@ -27,6 +27,7 @@ import { FIND_INPUT, FindMusic } from '../views/FindMusic';
 import { FolderTree } from '../views/FolderTree';
 import { Imports } from '../views/Imports';
 import { Review } from '../views/Review';
+import { firstField, Scrobbling } from '../views/Scrobbling';
 import { Gallery } from '../views/Gallery';
 import { LibraryFolders } from '../views/LibraryFolders';
 import { PlaylistPage } from '../views/Playlist';
@@ -34,6 +35,7 @@ import { Search } from '../views/Search';
 import { Settings } from '../views/Settings';
 import { Shortcuts } from '../views/Shortcuts';
 import { Sound } from '../views/Sound';
+import { Stats } from '../views/Stats';
 import { Tools } from '../views/Tools';
 import { Downloads } from '../views/Downloads';
 import { DesktopPaletteDialog } from './DesktopPalette';
@@ -117,6 +119,23 @@ export function App(): React.JSX.Element {
     () =>
       onUiCommand('nav.go', ({ view }) => {
         window.location.hash = `#/${view}`;
+      }),
+    [],
+  );
+  // The Scrobbling page, at the service's first field (phase-4 §4.9).
+  useEffect(
+    () =>
+      onUiCommand('scrobble.connect', ({ service }) => {
+        window.location.hash = '#/scrobbling';
+        const focus = (tries: number): void => {
+          const field = document.querySelector<HTMLInputElement>(firstField(service));
+          if (field) field.focus();
+          else if (tries > 0)
+            requestAnimationFrame(() => {
+              focus(tries - 1);
+            });
+        };
+        focus(30);
       }),
     [],
   );
@@ -249,6 +268,8 @@ function Content(): React.JSX.Element {
           </Route>
           <Route path="/shortcuts" component={Shortcuts} />
           <Route path="/sound" component={Sound} />
+          <Route path="/stats" component={Stats} />
+          <Route path="/scrobbling" component={Scrobbling} />
           {__NUSIC_FLAVOR__ !== 'release' && <Route path="/gallery" component={Gallery} />}
           <Route>
             <Redirect to="/songs" replace />

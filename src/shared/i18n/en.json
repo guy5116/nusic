@@ -177,6 +177,10 @@
     "lyrics": {
       "edit": "Sync lyrics…",
       "save": "Save lyrics"
+    },
+    "scrobble": {
+      "connect": "Connect a scrobbling service",
+      "disconnect": "Disconnect a scrobbling service"
     }
   },
   "set": {
@@ -447,6 +451,14 @@
     "desktopPaletteMap": {
       "label": "Desktop palette colors",
       "desc": "Which colors of the synced palette file are the background, the text and the accent."
+    },
+    "scrobbleListenbrainz": {
+      "label": "Scrobble to ListenBrainz",
+      "desc": "Sends each song you listen to for half its length or 4 minutes to api.listenbrainz.org under your ListenBrainz account: its title, artists, album, length, track number and when you played it. Connect your account on the Scrobbling page first."
+    },
+    "scrobbleLastfm": {
+      "label": "Scrobble to Last.fm",
+      "desc": "Sends each song you listen to for half its length or 4 minutes to ws.audioscrobbler.com under your Last.fm account: its title, artists, album, length, track number and when you played it. Connect your account on the Scrobbling page first."
     }
   },
   "titlebar": {
@@ -780,6 +792,13 @@
     "lyrics": {
       "noTrack": "That song is no longer in your library.",
       "empty": "These lyrics have no words to save."
+    },
+    "scrobble": {
+      "badToken": "ListenBrainz doesn’t know that token. Copy it again from your ListenBrainz settings.",
+      "badKey": "Last.fm doesn’t accept that API key and shared secret. Copy them again from your Last.fm API account.",
+      "notYet": "Last.fm hasn’t been told you allow access yet.",
+      "unreachable": "Couldn’t reach the service. Check your connection and try again.",
+      "canceled": "Sign-in was canceled."
     }
   },
   "notice": {
@@ -877,6 +896,21 @@
     },
     "drop": {
       "nothing": "There was nothing to add. Drop folders, songs or a playlist file, or a link."
+    },
+    "scrobble": {
+      "listenbrainz": {
+        "rejected": "ListenBrainz no longer accepts your token, so scrobbles wait here. Connect again on the Scrobbling page.",
+        "disconnected_zero": "Disconnected from ListenBrainz. {{app}} forgot your token.",
+        "disconnected_one": "Disconnected from ListenBrainz. {{app}} forgot your token and the scrobble waiting to be sent.",
+        "disconnected_other": "Disconnected from ListenBrainz. {{app}} forgot your token and the {{count, number}} scrobbles waiting to be sent."
+      },
+      "lastfm": {
+        "rejected": "Last.fm no longer accepts your sign-in, so scrobbles wait here. Connect again on the Scrobbling page.",
+        "disconnected_zero": "Disconnected from Last.fm. {{app}} forgot your API key, secret and session.",
+        "disconnected_one": "Disconnected from Last.fm. {{app}} forgot your API key, secret, session and the scrobble waiting to be sent.",
+        "disconnected_other": "Disconnected from Last.fm. {{app}} forgot your API key, secret, session and the {{count, number}} scrobbles waiting to be sent.",
+        "timeout": "Last.fm sign-in stopped waiting: access wasn’t allowed within 3 minutes. Sign in again when you’re ready."
+      }
     }
   },
   "dialog": {
@@ -934,7 +968,9 @@
       "accent": "Accent",
       "surfaces": "Accent and surfaces"
     },
-    "desktopPalette": "Desktop palette…"
+    "desktopPalette": "Desktop palette…",
+    "stats": "Stats",
+    "scrobbling": "Scrobbling"
   },
   "diagnostics": {
     "title": "Diagnostics",
@@ -1476,7 +1512,9 @@
       "text": "text",
       "off": "off",
       "accent": "accent",
-      "surfaces": "accent and surfaces"
+      "surfaces": "accent and surfaces",
+      "listenbrainz": "ListenBrainz",
+      "lastfm": "Last.fm"
     }
   },
   "settings": {
@@ -1494,7 +1532,8 @@
       "hearing": "Hearing",
       "import": "Import",
       "desktop": "Desktop",
-      "lyrics": "Lyrics"
+      "lyrics": "Lyrics",
+      "scrobbling": "Scrobbling"
     },
     "value": {
       "custom": "Custom",
@@ -1970,5 +2009,85 @@
     "change": "Choose another file…",
     "stop": "Stop syncing",
     "done": "Done"
+  },
+  "stats": {
+    "title": "Your listening",
+    "local": "Counted on this computer from what you played in {{app}}. Nothing here is sent anywhere.",
+    "scrobbling": "Scrobbling…",
+    "period": "Period",
+    "periods": {
+      "week": "7 days",
+      "month": "30 days",
+      "year": "12 months",
+      "all": "All time"
+    },
+    "tile": {
+      "plays": "Plays",
+      "time": "Listening time",
+      "current": "Current streak",
+      "longest": "Longest streak"
+    },
+    "count": "{{count, number}}",
+    "days_one": "{{count, number}} day",
+    "days_other": "{{count, number}} days",
+    "minutes_one": "{{count, number}} min",
+    "minutes_other": "{{count, number}} min",
+    "hoursMinutes": "{{h, number}} h {{m}} min",
+    "importedNote_one": "Includes {{count, number}} play from imported history.",
+    "importedNote_other": "Includes {{count, number}} plays from imported history.",
+    "emptyAll": "Nothing played yet. Your listening shows up here as you play music.",
+    "emptyPeriod": "Nothing played in this period.",
+    "when": "When you listen",
+    "heatmapCaption": "Plays by day of the week and hour of the day",
+    "cell_one": "{{day}} {{hour}}:00 · {{count, number}} play",
+    "cell_other": "{{day}} {{hour}}:00 · {{count, number}} plays",
+    "top": {
+      "tracks": "Top songs",
+      "artists": "Top artists",
+      "albums": "Top albums"
+    },
+    "none": "None in this period.",
+    "untitled": "Untitled",
+    "plays_one": "{{count, number}} play",
+    "plays_other": "{{count, number}} plays",
+    "importedCount_one": "{{count, number}} imported",
+    "importedCount_other": "{{count, number}} imported",
+    "showAll": "Show all {{count, number}}",
+    "showFewer": "Show fewer"
+  },
+  "scrobble": {
+    "title": "Scrobbling",
+    "intro": "Scrobbling keeps a record of what you listen to in your account at ListenBrainz or Last.fm. Both are off until you connect them here with your own account; {{app}} has no key of its own to share.",
+    "weakStorage": "Your system has no keyring {{app}} can use, so these credentials would only be obfuscated on disk, not encrypted.",
+    "token": "User token",
+    "apiKey": "API key",
+    "secret": "Shared secret",
+    "connectedAs": "Connected as {{user}}.",
+    "pending_one": "{{count, number}} scrobble waiting to be sent.",
+    "pending_other": "{{count, number}} scrobbles waiting to be sent.",
+    "upToDate": "Nothing waiting to be sent.",
+    "disconnect": "Disconnect",
+    "cancel": "Cancel",
+    "listenbrainz": {
+      "name": "ListenBrainz",
+      "sends": "When you turn this on, each song you listen to for half its length or 4 minutes is sent to api.listenbrainz.org under your account: its title, artists, album, length, track number and when you played it. Songs played while offline are sent later.",
+      "help": "Your user token is on your ListenBrainz settings page.",
+      "helpLink": "Open ListenBrainz settings",
+      "connect": "Connect ListenBrainz",
+      "rejected": "ListenBrainz no longer accepts your token. Enter it again to keep scrobbling.",
+      "unreachable": "ListenBrainz couldn’t be reached; {{app}} will try again.",
+      "rateLimited": "ListenBrainz asked {{app}} to slow down; it will try again shortly."
+    },
+    "lastfm": {
+      "name": "Last.fm",
+      "sends": "When you turn this on, each song you listen to for half its length or 4 minutes is sent to ws.audioscrobbler.com under your account: its title, artists, album, length, track number and when you played it. Songs played while offline are sent later.",
+      "help": "Last.fm needs an API account of your own: create one, then enter its API key and shared secret. Signing in opens last.fm in your browser to allow access.",
+      "helpLink": "Create a Last.fm API account",
+      "connect": "Sign in on Last.fm",
+      "waiting": "Allow access on the last.fm page that opened in your browser. {{app}} is waiting…",
+      "rejected": "Last.fm no longer accepts your sign-in. Sign in again to keep scrobbling.",
+      "unreachable": "Last.fm couldn’t be reached; {{app}} will try again.",
+      "rateLimited": "Last.fm asked {{app}} to slow down; it will try again shortly."
+    }
   }
 }

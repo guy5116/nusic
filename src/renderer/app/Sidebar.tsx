@@ -1,4 +1,5 @@
 import {
+  ChartBarIcon,
   ClockCounterClockwiseIcon,
   DotsThreeIcon,
   DownloadSimpleIcon,
@@ -34,6 +35,7 @@ const items: [path: string, key: string, icon: ReactNode][] = [
   ['/genres', 'nav.genres', <TagIcon key="i" />],
   ['/folder-tree', 'nav.folderTree', <FolderSimpleIcon key="i" />],
   ['/recent', 'nav.recent', <ClockCounterClockwiseIcon key="i" />],
+  ['/stats', 'nav.stats', <ChartBarIcon key="i" />],
   ['/find', 'nav.find', <GlobeSimpleIcon key="i" />],
   ['/downloads', 'nav.downloads', <DownloadSimpleIcon key="i" />],
 ];
@@ -66,6 +68,7 @@ export function Sidebar(): React.JSX.Element {
             if (key === 'folders') runCommand('nav.go', { view: 'folders' });
             if (key === 'tools') runCommand('nav.go', { view: 'tools' });
             if (key === 'sound') runCommand('nav.go', { view: 'sound' });
+            if (key === 'scrobbling') runCommand('nav.go', { view: 'scrobbling' });
             if (key === 'settings') runCommand('nav.go', { view: 'settings' });
             if (key === 'shortcuts') runCommand('nav.go', { view: 'shortcuts' });
             if (key === 'themeEditor') runCommand('theme.edit', {});
@@ -80,6 +83,7 @@ export function Sidebar(): React.JSX.Element {
           <MenuItem id="folders">{t('nav.folders')}</MenuItem>
           <MenuItem id="tools">{t('nav.tools')}</MenuItem>
           <MenuItem id="sound">{t('nav.sound')}</MenuItem>
+          <MenuItem id="scrobbling">{t('nav.scrobbling')}</MenuItem>
           <MenuItem id="settings">{t('nav.settings')}</MenuItem>
           <MenuItem id="shortcuts">{t('nav.shortcuts')}</MenuItem>
           <MenuItem id="palette">{t('cmd.palette.open')}</MenuItem>

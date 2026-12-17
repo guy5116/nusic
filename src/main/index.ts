@@ -70,6 +70,7 @@ import { createParser } from './import/parser';
 import { createReview } from './import/review';
 import { createImports } from './import/sessions';
 import { createListening } from './library/listening';
+import { createStats } from './library/stats';
 import { createPlaylists, seedBuiltins } from './library/playlist-service';
 import { Search } from './library/search';
 import { Roots } from './library/roots';
@@ -81,7 +82,11 @@ import { netLogWriter } from './net/net-log';
 import { screenUrl } from './net/screen';
 import { createAppProtocolHandler } from './security/app-protocol';
 import { cspFor, kindForPath } from './security/csp';
-import { installNavigationGuards, installPermissionHandlers } from './security/guards';
+import {
+  installNavigationGuards,
+  installPermissionHandlers,
+  openExternalSafe,
+} from './security/guards';
 import {
   createMediaProtocolHandler,
   type MediaResolver,
@@ -103,6 +108,7 @@ import { createAcoustid } from './tags/acoustid';
 import { createTagEditor } from './tags/editor';
 import { createLrclib } from './lyrics/lrclib';
 import { createLyrics } from './lyrics/service';
+import { createScrobbler, type Scrobbler } from './scrobble/service';
 import { LyricsStore } from './lyrics/store';
 import { createTaglibTagWriter } from './tags/taglib-tag-writer';
 import { deviceSettingsBackend, librarySettingsBackend } from './settings/db-backends';
@@ -209,6 +215,8 @@ let output: Output;
 let fallback: Fallback | undefined;
 /** ffmpeg can't run, so those formats can't play: they are listed as unsupported. */
 let ffmpegMissing = false;
+/** Scrobbling (phase-4 §4.9); made once the net client exists. */
+let scrobbler: Scrobbler | undefined;
 
 // `--status` only asks (ADR-332): it prints what the running Nusic plays, or that none runs, and
 // exits. It never starts Nusic or raises its window.
@@ -340,6 +348,7 @@ async function start(): Promise<void> {
       miniSetting(id);
       output.settingChanged(id);
       if (id === 'playback.fallbackCacheMb') fallback?.trim();
+      if (id.startsWith('scrobble.') || id === 'network.offline') scrobbler?.kick();
     },
   );
   await settings.load();
@@ -447,6 +456,10 @@ async function start(): Promise<void> {
     current: () => player.snapshot().current,
     changed: () => {
       emit('library.changed', { kinds: ['tracks'] });
+    },
+    // A listen that counts is queued for scrobbling with it (ADR-302).
+    recorded: (l) => {
+      scrobbler?.recorded(l);
     },
   });
   player.restore(await queueFile.read(), await deckFile.read(), await resumeFile.read());
@@ -765,6 +778,35 @@ async function start(): Promise<void> {
     notify,
   });
   onMainCommand('lyrics.save', ({ trackId, lyrics: l }) => lyrics.save(trackId, l));
+  // Stats and scrobbling (phase-4 §4.9): stats from local plays only; each scrobbling service off
+  // until the user connects it with their own credentials, kept in the secret store (ADR-300).
+  const stats = createStats(sqlite);
+  const SCROBBLE_SETTING = {
+    listenbrainz: 'scrobble.listenbrainz',
+    lastfm: 'scrobble.lastfm',
+  } as const;
+  const scrobbles = createScrobbler({
+    sqlite,
+    http,
+    secrets,
+    enabled: (s) => settings.get(SCROBBLE_SETTING[s]),
+    setEnabled: (s, on) => {
+      void settings.set(SCROBBLE_SETTING[s], on);
+    },
+    openExternal: (url) => {
+      openExternalSafe(url);
+    },
+    changed: (status) => {
+      emit('scrobble.changed', status);
+    },
+    notify,
+  });
+  scrobbler = scrobbles;
+  void scrobbles.start();
+  app.on('will-quit', () => {
+    scrobbles.stop();
+  });
+  onMainCommand('scrobble.disconnect', ({ service }) => scrobbles.disconnect(service));
   registerUndo(undoLog, notify, {
     review: (e) => {
       review.undo(e.payload);
@@ -932,6 +974,9 @@ async function start(): Promise<void> {
     'review.item': ({ id }) => ok({ item: review.item(id) }),
     'review.thumbs': async ({ id }) => ok({ thumbs: await review.thumbs(id) }),
     'lyrics.get': ({ trackId }) => ok(lyrics.get(trackId)),
+    'stats.get': ({ period }) => ok(stats.get(period, Date.now())),
+    'scrobble.status': () => ok(scrobbles.status()),
+    'scrobble.signIn': (input) => scrobbles.signIn(input),
     'tags.load': async ({ ids, albums }) =>
       ok({ tracks: tagEditor.load(ids, albums), acoustid: await tagEditor.autoTagState() }),
     'tags.lookup': async ({ items }) => {

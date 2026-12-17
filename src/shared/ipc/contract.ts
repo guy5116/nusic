@@ -42,7 +42,9 @@ import {
 } from '../player';
 import type { Result } from '../result';
 import { IssueReasonSchema } from '../scanner-protocol';
+import { ScrobbleStatusSchema, SignInSchema } from '../scrobble';
 import { SmartRulesSchema } from '../smart';
+import { StatsPeriodSchema, StatsSchema } from '../stats';
 import {
   AcoustidStateSchema,
   EDIT_MAX,
@@ -347,6 +349,19 @@ export const requests = {
     output: LyricsViewSchema,
     windows: ['ui'],
   },
+  /** The listening dashboard for a period, from local history only (phase-4 §4.9). */
+  'stats.get': {
+    input: z.object({ period: StatsPeriodSchema }),
+    output: StatsSchema,
+    windows: ['ui'],
+  },
+  /** Each scrobbling service's state; later changes arrive as `scrobble.changed`. */
+  'scrobble.status': { input: empty, output: ScrobbleStatusSchema, windows: ['ui'] },
+  /**
+   * Connects a scrobbling service with the user's own credentials, which main keeps in the
+   * secret store only (ADR-300). Last.fm then waits for the user to allow access in the browser.
+   */
+  'scrobble.signIn': { input: SignInSchema, output: empty, windows: ['ui'] },
   /** Auto-tag's proposals, never written: the editor shows them in its diff (phase-4 §4.6). */
   'tags.lookup': {
     input: z.object({
@@ -543,6 +558,8 @@ export const events = {
     payload: z.object({ trackId: z.number().int().positive() }),
     windows: ['ui'],
   },
+  /** A scrobbling service connected, disconnected, sent or failed to. */
+  'scrobble.changed': { payload: ScrobbleStatusSchema, windows: ['ui'] },
   /** Tool status or install progress changed; fetch `tools.status` again. */
   'tools.changed': { payload: empty, windows: ['ui'] },
   /** Download jobs that changed: a new state, or progress while downloading. */

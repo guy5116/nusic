@@ -14,6 +14,7 @@ import {
   SPEEDS,
 } from './player';
 import { CsvMappingSchema, LISTS_MAX, LOCATION_MAX, PASTE_MAX } from './playlist-import';
+import { ScrobbleServiceSchema } from './scrobble';
 import { SmartRulesSchema } from './smart';
 import { ACCEPT_MIN } from './review';
 import { ART_STRENGTHS } from './theme/art';
@@ -1120,6 +1121,25 @@ export const commandList = [
     id: 'library.rescan',
     titleKey: 'cmd.library.rescan',
     args: z.object({ rootId: z.number().int().positive().optional() }),
+    target: 'main',
+    when: 'always',
+    needsVisibleUi: false,
+  }),
+  defineCommand({
+    // Opens the Scrobbling page at the service's sign-in (phase-4 §4.9); credentials are typed
+    // there and go to main as `scrobble.signIn`, never through a command.
+    id: 'scrobble.connect',
+    titleKey: 'cmd.scrobble.connect',
+    args: z.object({ service: ScrobbleServiceSchema }),
+    target: 'ui',
+    when: 'always',
+    needsVisibleUi: true,
+  }),
+  defineCommand({
+    // Forgets the service's credentials and drops the scrobbles waiting for it.
+    id: 'scrobble.disconnect',
+    titleKey: 'cmd.scrobble.disconnect',
+    args: z.object({ service: ScrobbleServiceSchema }),
     target: 'main',
     when: 'always',
     needsVisibleUi: false,

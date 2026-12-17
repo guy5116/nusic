@@ -3,7 +3,7 @@
 //   [--play <trackId>] [--search <query>] [--playlists <n>] [--find <query>] [--palette <query>]
 //   [--playlist-file [--start]] [--edit <n>] [--mini strip,art,text] [--smart] [--review <n>]
 //   [--theme-editor <token>] [--lyrics panel|edit] [--art-color accent|surfaces]
-//   [--desktop-palette <file>] [--desktop-palette-dialog] [--suffix <name>]
+//   [--desktop-palette <file>] [--desktop-palette-dialog] [--suffix <name>] [--plays <n>]
 // Launches the app with the generated library (testing.md §7), opens each view and writes PNGs to
 // .artifacts/shots/. The library defaults to tests/fixtures/generated/library-2000 when present.
 import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
@@ -16,6 +16,7 @@ import { launch, uiWindow, windowByUrl } from '../tests/e2e/launch';
 import { reviewPages } from '../tests/fixtures/candidates';
 import { installFakeYtdlp } from '../tests/fixtures/fake-tools/install';
 import { csv, songs } from '../tests/fixtures/playlists';
+import { seedPlays } from '../tests/fixtures/plays';
 
 const { values, positionals } = parseArgs({
   allowPositionals: true,
@@ -84,6 +85,8 @@ const { values, positionals } = parseArgs({
     'desktop-palette-dialog': { type: 'boolean', default: false },
     /** Added to each PNG's name, to keep shots of the same view apart (two covers, say). */
     suffix: { type: 'string', default: '' },
+    /** Writes a generated history of about n plays over the library (the `stats` view shows it). */
+    plays: { type: 'string' },
   },
 });
 const views = positionals.length > 0 ? positionals : ['shell'];
@@ -169,6 +172,7 @@ try {
       window.nusic.commands.dispatch({ id: 'theme.desktopPalette', args: {}, origin: 'menu' }),
     );
   }
+  if (values.plays) await seedPlays(app, page, Number(values.plays));
   if (values.play) {
     await page.evaluate(
       (trackId) =>

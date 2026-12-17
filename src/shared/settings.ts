@@ -384,6 +384,26 @@ export const settingList = [
     descriptionKey: 'set.lyricsWriteLrc.desc',
   }),
   defineSetting({
+    // Scrobbling (phase-4 §4.9, ADR-300): off until the user connects the service with their own
+    // credentials on the Scrobbling page, which turns it on; off pauses sending.
+    id: 'scrobble.listenbrainz',
+    schema: z.boolean(),
+    default: false,
+    scope: 'app',
+    category: 'scrobbling',
+    labelKey: 'set.scrobbleListenbrainz.label',
+    descriptionKey: 'set.scrobbleListenbrainz.desc',
+  }),
+  defineSetting({
+    id: 'scrobble.lastfm',
+    schema: z.boolean(),
+    default: false,
+    scope: 'app',
+    category: 'scrobbling',
+    labelKey: 'set.scrobbleLastfm.label',
+    descriptionKey: 'set.scrobbleLastfm.desc',
+  }),
+  defineSetting({
     id: 'layout.trackColumns',
     schema: TrackColumnsSchema,
     default: DEFAULT_COLUMNS,

@@ -1,0 +1,81 @@
+/* Scrobbling (Scrobbling.tsx): one card per service. */
+.view {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--space-unit) * 5);
+  max-width: 760px;
+  padding: calc(var(--space-unit) * 8) calc(var(--space-unit) * 10);
+}
+
+.heading {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: var(--font-size-3xl);
+  font-weight: var(--font-weight-regular);
+}
+
+.intro {
+  margin: 0;
+  color: var(--text-1);
+}
+
+.warning {
+  margin: 0;
+  padding: calc(var(--space-unit) * 3);
+  border-left: 3px solid var(--warning);
+  border-radius: var(--radius-1);
+  background: var(--surface-2);
+}
+
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--space-unit) * 3);
+  padding: calc(var(--space-unit) * 5);
+  border-radius: var(--radius-2);
+  background: var(--surface-1);
+}
+
+.name {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: var(--font-size-xl);
+  font-weight: var(--font-weight-medium);
+}
+
+.disclosure {
+  margin: 0;
+  color: var(--text-1);
+}
+
+.status {
+  margin: 0;
+  font-weight: var(--font-weight-medium);
+}
+
+.card[data-state='rejected'] .status {
+  color: var(--warning);
+}
+
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--space-unit) * 3);
+  max-width: 480px;
+}
+
+.hint {
+  margin: 0;
+  color: var(--text-2);
+  font-size: var(--font-size-sm);
+}
+
+.link {
+  color: var(--accent);
+}
+
+.error {
+  margin: 0;
+  color: var(--danger);
+  font-size: var(--font-size-sm);
+}
