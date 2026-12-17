@@ -286,7 +286,7 @@
     "autoTag": {
       "label": "Auto-tag in the tag editor",
       "desc": "Lets the tag editor ask musicbrainz.org for a song’s tags, and AcoustID to name files by their sound. Sends the title, artist and length, or the sound’s fingerprint. Nothing is written until you apply the preview."
-  },
+    },
     "importSearch": {
       "label": "Look for imported songs on YouTube",
       "desc": "Start each import with “Look for the songs you don’t have on YouTube” ticked. Their titles and artists are sent to YouTube. You can change it for each import."
@@ -649,7 +649,7 @@
       "saved_other": "Saved the tags of {{count, number}} files.",
       "failed_one": "{{count, number}} file couldn’t be changed; it was left as it was.",
       "failed_other": "{{count, number}} files couldn’t be changed; they were left as they were."
-  },
+    },
     "import": {
       "needsYtdlp": "Install yt-dlp in Download tools to look for the imported songs you don’t have.",
       "offline": "Imported songs will be looked for on YouTube when offline mode is off.",
