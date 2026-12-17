@@ -102,11 +102,18 @@ const coverHash = (): string | null => {
   return queue.current === null ? null : (tracks[queue.current]?.art ?? null);
 };
 // ponytail: kept for the session; a few bytes per album played.
-const palettes = new Map<string, readonly Swatch[] | null>();
+const palettes = new Map<string, readonly Swatch[]>();
+/** Covers main had no palette for, and when: one whose thumbnail isn't made yet gets one later. */
+const missed = new Map<string, number>();
+/** How long "no palette" stands before main is asked again (the minute's re-apply asks). */
+const RETRY_MS = 30_000;
 const asking = new Set<string>();
-/** A cover's palette: known, or undefined while main is asked. */
+/** A cover's palette: known, null for none (yet), or undefined while main is asked first. */
 function swatchesOf(hash: string): readonly Swatch[] | null | undefined {
-  if (palettes.has(hash)) return palettes.get(hash) ?? null;
+  const known = palettes.get(hash);
+  if (known) return known;
+  const at = missed.get(hash);
+  if (at !== undefined && Date.now() - at < RETRY_MS) return null;
   if (!asking.has(hash)) {
     asking.add(hash);
     void window.nusic.covers
@@ -114,11 +121,13 @@ function swatchesOf(hash: string): readonly Swatch[] | null | undefined {
       .catch(() => null)
       .then((r) => {
         asking.delete(hash);
-        palettes.set(hash, r?.ok ? r.value.swatches : null);
+        const swatches = r?.ok ? r.value.swatches : null;
+        if (swatches) palettes.set(hash, swatches);
+        else missed.set(hash, Date.now());
         apply();
       });
   }
-  return undefined;
+  return at === undefined ? undefined : null;
 }
 
 /** Tokens the art layer animates between tracks, registered as colors so they interpolate. */

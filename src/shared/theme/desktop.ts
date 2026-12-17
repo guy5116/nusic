@@ -56,7 +56,8 @@ export function flattenColors(data: unknown): PaletteColors {
     if (typeof v === 'string') {
       const key = path.join('.');
       const c = parseHex(v) ?? parseColor(v, () => undefined);
-      if (c && PaletteKeySchema.safeParse(key).success)
+      // A transparent entry is no color to show; it would read as black.
+      if (c && c.alpha > 0 && PaletteKeySchema.safeParse(key).success)
         out.push([key, formatOklch({ ...c, alpha: 1 })]);
     } else if (v && typeof v === 'object' && !Array.isArray(v)) {
       for (const [k, x] of Object.entries(v)) if (k !== '__proto__') walk(x, [...path, k]);
@@ -216,7 +217,8 @@ export function guessMap(colors: PaletteColors): PaletteMap {
 /**
  * The layer a desktop palette makes over `base` (every token's value): the palette generator
  * seeded with the mapped accent, anchored to the mapped background and text. A role left unmapped
- * takes the theme's color. The scheme follows the background. Null when no role is mapped.
+ * starts from the theme's color (its text only while the scheme stays the theme's). The scheme
+ * follows the background. Null when no role is mapped.
  */
 export function desktopLayer(
   base: Readonly<Record<string, string>>,
@@ -237,14 +239,12 @@ export function desktopLayer(
   const seed = accent ?? theme('--accent');
   if (!surface || !seed) return null;
   const scheme: Scheme = surface.l < 0.6 ? 'dark' : 'light';
+  const themeScheme = (theme('--surface-0')?.l ?? 0) < 0.6 ? 'dark' : 'light';
+  const ink = text ?? (scheme === themeScheme ? theme('--text-0') : null);
   const seeds: Seeds = [seed, { ...surface, l: 0.5 }];
-  const tokens = generatePalette(seeds, scheme, {
-    ...(background ? { surface: background } : {}),
-    ...(text ? { text } : {}),
-  }).tokens;
+  const tokens = generatePalette(seeds, scheme, { surface, ...(ink ? { text: ink } : {}) }).tokens;
   // A palette that flips the theme's scheme also takes that scheme's depth: a light theme's
   // shadows and scrim are its text color, which is now light.
-  const themeScheme = (theme('--surface-0')?.l ?? 0) < 0.6 ? 'dark' : 'light';
   return { tokens: scheme === themeScheme ? tokens : { ...DEPTH[scheme], ...tokens }, scheme };
 }
 

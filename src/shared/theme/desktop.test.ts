@@ -169,6 +169,30 @@ describe('desktopLayer', () => {
     expect(desktopLayer(base, colors, guessMap(colors))?.tokens['--scrim']).toBeUndefined();
   });
 
+  it("keeps the theme's background and text for the roles left unmapped", () => {
+    const colors = flattenColors(JSON.parse(PYWAL));
+    const onlyAccent = { background: null, text: null, accent: 'colors.color4' };
+    for (const id of ['terminal', 'paper']) {
+      const theme: Record<string, string> = {
+        ...base,
+        ...resolveTokens(id, schemesOf(id)[0] ?? 'dark'),
+      };
+      const merged: Record<string, string> = {
+        ...theme,
+        ...desktopLayer(theme, colors, onlyAccent)?.tokens,
+      };
+      for (const t of ['--surface-0', '--text-0']) {
+        const was = parseColor(theme[t] ?? '', (x) => theme[x]);
+        const is = parseColor(merged[t] ?? '', (x) => merged[x]);
+        expect(is?.l, `${id} ${t}`).toBeCloseTo(was?.l ?? -1, 2);
+      }
+    }
+    // A transparent entry is no color.
+    expect(flattenColors({ a: 'transparent', b: '#00000000', c: '#000' })).toEqual({
+      c: hex('#000000'),
+    });
+  });
+
   it('passes AA over every built-in theme for any mapped colors', () => {
     fc.assert(
       fc.property(
