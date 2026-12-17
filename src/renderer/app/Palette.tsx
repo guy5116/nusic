@@ -95,11 +95,19 @@ export interface RootName {
   name: string;
 }
 
+/** An import with songs found on YouTube, ready to download (3.2). */
+export interface MatchedImport {
+  id: string;
+  name: string;
+  count: number;
+}
+
 /** Everything but the library: built once per opening, from the opener's context (ADR-325). */
 export function staticEntries(
   opener: Opener,
   keymap: readonly Binding[],
   roots: readonly RootName[] = [],
+  matched: readonly MatchedImport[] = [],
 ): Entry[] {
   const out: Entry[] = [];
   for (const def of commandList) {
@@ -271,6 +279,15 @@ export function staticEntries(
         dispatch('library.removeFolder', { rootId: root.id });
       },
     });
+  for (const m of matched)
+    out.push({
+      key: `import-dl:${m.id}`,
+      kind: 'command',
+      title: `${t('import.files.download', { count: m.count })}: ${m.name}`,
+      run: () => {
+        dispatch('import.download', { id: m.id });
+      },
+    });
   // Each theme, as the menu's Theme submenu offers them (6.1).
   for (const id of BUILTIN_THEMES.keys())
     out.push({
@@ -422,7 +439,25 @@ function PaletteBody({ opener, close }: { opener: Opener; close: () => void }): 
       live = false;
     };
   }, []);
-  const base = useMemo(() => staticEntries(opener, keymap, roots), [opener, keymap, roots]);
+  const [matched, setMatched] = useState<readonly MatchedImport[]>([]);
+  useEffect(() => {
+    let live = true;
+    void window.nusic.imports.list({}).then((r) => {
+      if (live && r.ok)
+        setMatched(
+          r.value.sessions
+            .filter((s) => s.auto > 0)
+            .map((s) => ({ id: s.id, name: s.name, count: s.auto })),
+        );
+    });
+    return () => {
+      live = false;
+    };
+  }, []);
+  const base = useMemo(
+    () => staticEntries(opener, keymap, roots, matched),
+    [opener, keymap, roots, matched],
+  );
   const q = query.trim();
   useEffect(() => {
     if (q === '') return;

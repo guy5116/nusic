@@ -22,7 +22,8 @@
       "chooseFile": "Import a playlist file…",
       "pasteList": "Import a pasted list",
       "start": "Import the playlist file",
-      "discard": "Discard the playlist file"
+      "discard": "Discard the playlist file",
+      "download": "Download an import’s matched songs"
     },
     "nav": {
       "go": "Go to view",
@@ -285,6 +286,18 @@
     "autoTag": {
       "label": "Auto-tag in the tag editor",
       "desc": "Lets the tag editor ask musicbrainz.org for a song’s tags, and AcoustID to name files by their sound. Sends the title, artist and length, or the sound’s fingerprint. Nothing is written until you apply the preview."
+  },
+    "importSearch": {
+      "label": "Look for imported songs on YouTube",
+      "desc": "When you import a playlist, songs you don’t have are looked for on YouTube. You can change it for each import."
+    },
+    "autoThreshold": {
+      "label": "Accept matches from",
+      "desc": "How good a YouTube match must be, from 0.5 to 1, to be accepted without review. Its length, ISRC or album must also agree."
+    },
+    "reviewThreshold": {
+      "label": "Offer matches from",
+      "desc": "Matches scoring below this, from 0.3 to 1, count as not found; the rest wait for your review."
     }
   },
   "titlebar": {
@@ -361,7 +374,7 @@
     "pasted": "Pasted list",
     "files": {
       "title": "Import playlists",
-      "body": "Bring in playlists from a CSV, Spotify’s account data, M3U or M3U8, XSPF or JSPF, or a list of songs. Each becomes a playlist here, in the same order. Songs are matched against your library only: nothing in the file is opened or downloaded, and songs you don’t have stay in the playlist, greyed out.",
+      "body": "Bring in playlists from a CSV, Spotify’s account data, M3U or M3U8, XSPF or JSPF, or a list of songs. Each becomes a playlist here, in the same order. Songs you have are matched from your library, and nothing in the file is opened or downloaded. Songs you don’t have stay in the playlist, greyed out, and can be looked for on YouTube.",
       "choose": "Choose a file…",
       "paste": "Or paste a list",
       "pastePlaceholder": "One song per line, as Artist - Title. A CSV or M3U pasted here works too.",
@@ -403,9 +416,25 @@
       "history": "Imported playlists",
       "noHistory": "Playlists you import show up here.",
       "matching": "Matching {{done, number}} of {{total, number}}…",
-      "summary": "{{owned, number}} in your library, {{missing, number}} not",
       "canceled": "Stopped: the playlist was deleted.",
-      "open": "Open playlist"
+      "open": "Open playlist",
+      "search": "Look for the songs you don’t have on YouTube",
+      "searchHint": "Their titles and artists are sent to YouTube as searches, a few a minute within its hourly limit. Songs found with confidence can then be downloaded from here; the rest wait for your review. A song listed without its length, album or ISRC always waits for review.",
+      "searching": "Looking on YouTube: {{done, number}} of {{total, number}}…",
+      "count": {
+        "owned_one": "{{count, number}} in your library",
+        "owned_other": "{{count, number}} in your library",
+        "downloaded_one": "{{count, number}} downloaded",
+        "downloaded_other": "{{count, number}} downloaded",
+        "auto_one": "{{count, number}} found",
+        "auto_other": "{{count, number}} found",
+        "review_one": "{{count, number}} to review",
+        "review_other": "{{count, number}} to review",
+        "missing_one": "{{count, number}} not found",
+        "missing_other": "{{count, number}} not found"
+      },
+      "download_one": "Download {{count, number}} matched song",
+      "download_other": "Download {{count, number}} matched songs"
     }
   },
   "error": {
@@ -563,7 +592,8 @@
       "timeout": "Reading this file took too long, so it was stopped.",
       "draftGone": "That file was already imported or discarded. Choose it again.",
       "noTitle": "Choose the column that holds the song titles.",
-      "saveFailed": "The import couldn’t be saved, so nothing was added. Try again."
+      "saveFailed": "The import couldn’t be saved, so nothing was added. Try again.",
+      "nothingMatched": "This import has no songs found on YouTube to download."
     }
   },
   "notice": {
@@ -619,6 +649,11 @@
       "saved_other": "Saved the tags of {{count, number}} files.",
       "failed_one": "{{count, number}} file couldn’t be changed; it was left as it was.",
       "failed_other": "{{count, number}} files couldn’t be changed; they were left as they were."
+  },
+    "import": {
+      "needsYtdlp": "Install yt-dlp in Download tools to look for the imported songs you don’t have.",
+      "offline": "Imported songs will be looked for on YouTube when offline mode is off.",
+      "searchStopped": "Looking for imported songs on YouTube stopped. It starts again with your next import or the next launch."
     }
   },
   "dialog": {
@@ -1175,7 +1210,8 @@
       "tools": "Download tools",
       "downloads": "Downloads",
       "keyboard": "Keyboard",
-      "output": "Output"
+      "output": "Output",
+      "import": "Import"
     },
     "value": {
       "custom": "Custom",

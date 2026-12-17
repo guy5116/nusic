@@ -10,7 +10,7 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type Database from 'better-sqlite3';
 import { describe, expect, it, vi } from 'vitest';
-import { planLibrary, planRecords } from '../../../scripts/lib/library-plan';
+import { inProcessParser, songRecord as record } from '../../../tests/fixtures/imports';
 import {
   csv,
   hostilePlaylists,
@@ -22,13 +22,12 @@ import {
 } from '../../../tests/fixtures/playlists';
 import type { EventPayload } from '../../shared/ipc/contract';
 import type { Draft } from '../../shared/playlist-import';
-import type { ScanRecord } from '../../shared/scanner-protocol';
+import { err, ok } from '../../shared/result';
 import { dispatch } from '../commands/dispatcher';
 import { openDatabase } from '../db/database';
 import { createPlaylists } from '../library/playlist-service';
 import { PlaylistRepo } from '../library/playlists';
 import { LibraryRepo } from '../library/repo';
-import { runParseJob, type ParseJob } from './formats';
 import { createParser, type ParserChild } from './parser';
 import { createImports, type ImportsDeps } from './sessions';
 
@@ -41,38 +40,6 @@ vi.mock('node:child_process', () => {
   };
   return { spawn: refuse, execFile: refuse, fork: refuse, exec: refuse, spawnSync: refuse };
 });
-
-/** A ScanRecord for one made-up song, from the library plan's shape. */
-const base = planRecords(planLibrary(1))[0] as ScanRecord & {
-  tags: NonNullable<ScanRecord['tags']>;
-};
-const record = (s: Song, i: number): ScanRecord => ({
-  ...base,
-  rel: `${s.artist}/${s.title}.mp3`,
-  size: 50_000 + i,
-  tags: {
-    ...base.tags,
-    title: s.title,
-    artist: s.artist,
-    album: s.album,
-    durationMs: s.durationMs,
-  },
-});
-
-/** The parser utility, in-process: the same messages, the same validation. */
-function inProcessParser(): ParserChild {
-  const events = new EventEmitter();
-  return {
-    postMessage(job: ParseJob) {
-      void runParseJob(job).then((r) => events.emit('message', r));
-    },
-    on(event: 'message' | 'exit', listener: (x: never) => void) {
-      events.on(event, listener as (x: unknown) => void);
-      return events;
-    },
-    kill: () => true,
-  };
-}
 
 interface Setup {
   db: Database.Database;
@@ -455,6 +422,56 @@ describe('threat 19: entries are only matched, never opened or fetched', () => {
     expect(fetchSpy).not.toHaveBeenCalled();
     expect(spawned.count).toBe(0);
     fetchSpy.mockRestore();
+  });
+});
+
+// 3.2: the songs an import lacks are looked for through the injected search (youtube.test.ts
+// runs the real one); here only how the sessions wait, stop and carry on.
+describe('looking on YouTube', () => {
+  it('waits out a site asking to slow down, stops when yt-dlp is missing, and skips no-artist rows', async () => {
+    const s = setup(2);
+    let answer = (): ReturnType<NonNullable<ImportsDeps['search']>> =>
+      Promise.resolve(err('RATE_LIMITED', 'error.download.rateLimited'));
+    const asked: string[] = [];
+    const imports = s.relaunch({
+      search: (q) => {
+        asked.push(q);
+        const a = answer();
+        answer = () => Promise.resolve(ok([]));
+        return a;
+      },
+      retryMs: 10,
+    });
+    const draft = await choose(
+      s,
+      'x.csv',
+      'Lied,Wer,Dauer\r\nSong of Rain,Nobody Known,3:20\r\nIntro,,0:40\r\n',
+    );
+    const mapping = { title: 0, artist: 1, album: null, duration: 2, isrc: null };
+    await command('import.start', { token: draft.token, mapping, search: true });
+    await imports.resume();
+    // Retried whole after the wait: Q1 and Q2 (no ISRC, no album). "Intro" names nobody.
+    expect(asked).toEqual([
+      'Nobody Known song of rain "provided to youtube by"',
+      'Nobody Known song of rain "provided to youtube by"',
+      'song of rain Nobody Known',
+    ]);
+    expect(sessionRows(s)).toMatchObject([{ status: 'done', missing: 2, pending: 0 }]);
+
+    answer = () => Promise.resolve(err('TOOL_MISSING', 'error.download.toolMissing'));
+    const again = await choose(s, 'y.csv', 'Lied,Wer\r\nSong of Snow,Nobody Known\r\n');
+    await command('import.start', {
+      token: again.token,
+      mapping: { ...mapping, duration: null },
+      search: true,
+    });
+    // Stopped, it waits with a notice until something asks it to carry on (yt-dlp arriving).
+    await waitFor(() => {
+      expect(s.notices.at(-1)?.messageKey).toBe('notice.import.needsYtdlp');
+    });
+    expect(sessionRows(s)[0]).toMatchObject({ status: 'searching', pending: 1 });
+    await imports.search();
+    expect(sessionRows(s)[0]).toMatchObject({ status: 'done', missing: 1, pending: 0 });
   });
 });
 

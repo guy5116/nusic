@@ -440,6 +440,36 @@ export const settingList = [
     hidden: true,
   }),
   defineSetting({
+    // The import screen's "Look for the rest on YouTube" starts ticked (phase-3 §3.2, ADR-160).
+    id: 'import.search',
+    schema: z.boolean(),
+    default: true,
+    scope: 'app',
+    category: 'import',
+    labelKey: 'set.importSearch.label',
+    descriptionKey: 'set.importSearch.desc',
+  }),
+  defineSetting({
+    // matching.md §5: a candidate this good, and corroborated, is accepted without review.
+    id: 'matching.autoThreshold',
+    schema: z.number().min(0.5).max(1),
+    default: 0.86,
+    scope: 'app',
+    category: 'import',
+    labelKey: 'set.autoThreshold.label',
+    descriptionKey: 'set.autoThreshold.desc',
+  }),
+  defineSetting({
+    // matching.md §5: below this a song is "not found"; at or above it, it waits for review.
+    id: 'matching.reviewThreshold',
+    schema: z.number().min(0.3).max(1),
+    default: 0.62,
+    scope: 'app',
+    category: 'import',
+    labelKey: 'set.reviewThreshold.label',
+    descriptionKey: 'set.reviewThreshold.desc',
+  }),
+  defineSetting({
     // The user's changes to the default keymap (keybindings.md, ADR-320), edited in Keyboard
     // shortcuts or as JSON.
     id: 'keys.bindings',

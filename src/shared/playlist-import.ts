@@ -121,7 +121,8 @@ export const DraftSchema = z.object({
 });
 export type Draft = z.infer<typeof DraftSchema>;
 
-export const SESSION_STATUSES = ['matching', 'done', 'canceled'] as const;
+/** `matching`: the library check; `searching`: YouTube, for the songs the library lacks (3.2). */
+export const SESSION_STATUSES = ['matching', 'searching', 'done', 'canceled'] as const;
 /** Sessions the import view lists, newest first. */
 export const SESSIONS_LISTED = 100;
 
@@ -136,9 +137,15 @@ export const SessionRowSchema = z.object({
   total: count,
   /** Matched to a song in the library. */
   owned: count,
-  /** Not in the library: a ghost row in the playlist. */
+  /** Found on YouTube with confidence: ready to download (matching.md §5). */
+  auto: count,
+  /** Found on YouTube, waiting for the user's review (3.3). */
+  review: count,
+  /** Not found: a ghost row in the playlist. */
   missing: count,
-  /** Not matched yet. */
+  /** Downloaded since: its row is the track now. */
+  downloaded: count,
+  /** Not checked against the library, or not searched for, yet. */
   pending: count,
   /** The playlist it fills; null once deleted. */
   playlistId: z.number().int().positive().nullable(),

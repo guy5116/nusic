@@ -61,6 +61,7 @@ export const REACHED_BY: Readonly<Record<string, string>> = {
   'import.lookUp': 'import.openSheet',
   'import.pasteList': 'import.openSheet',
   'import.start': 'import.openSheet',
+  'import.download': 'palette: Imports (Download matched songs on a session)',
   'find.search': 'find.open',
   'find.preview': 'find.open',
   'tags.apply': 'list.editTags',

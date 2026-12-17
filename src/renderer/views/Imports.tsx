@@ -1,7 +1,9 @@
-// Import playlists (phase-3 §3.1): a playlist file or a pasted list becomes a draft in main; the
-// user picks which playlists to keep, or a CSV's columns, and confirms. Each becomes a playlist
-// that fills in as its entries are matched against the library (ADR-151). Nothing in a file is
-// opened or fetched (security.md threat 19).
+// Import playlists (phase-3 §3.1, §3.2): a playlist file or a pasted list becomes a draft in main;
+// the user picks which playlists to keep, or a CSV's columns, and confirms. Each becomes a
+// playlist that fills in as its entries are matched against the library (ADR-151); when asked,
+// the songs the library lacks are then looked for on YouTube, and the ones found with confidence
+// can be downloaded from here (ADR-160). Songs to review wait for 3.3's review queue. Nothing in
+// a file is opened or fetched (security.md threat 19).
 import { FileArrowUpIcon } from '@phosphor-icons/react';
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'wouter';
@@ -16,6 +18,7 @@ import {
   type SessionRow,
 } from '../../shared/playlist-import';
 import { runCommand } from '../commands';
+import { useSetting } from '../stores/settings';
 import { Button, Checkbox, Select, TextAreaField, TextField } from '../ui/controls';
 import styles from './Imports.module.css';
 
@@ -110,13 +113,22 @@ export function Imports(): React.JSX.Element {
   );
 }
 
+/** What a session's songs came to, the counts that aren't zero. */
+const COUNTS = ['owned', 'downloaded', 'auto', 'review', 'missing'] as const;
+
 function SessionItem({ session: s }: { session: SessionRow }): React.JSX.Element {
+  const progress = { done: s.total - s.pending, total: s.total };
   const status =
     s.status === 'canceled'
       ? t('import.files.canceled')
       : s.status === 'matching'
-        ? t('import.files.matching', { done: s.total - s.pending, total: s.total })
-        : t('import.files.summary', { owned: s.owned, missing: s.missing });
+        ? t('import.files.matching', progress)
+        : [
+            ...(s.status === 'searching' ? [t('import.files.searching', progress)] : []),
+            ...COUNTS.filter((k) => s[k] > 0).map((k) =>
+              t(`import.files.count.${k}`, { count: s[k] }),
+            ),
+          ].join(' · ');
   return (
     <li className={styles.session} data-ui="import-session" data-state={s.status}>
       <div className={styles.sessionText}>
@@ -132,6 +144,16 @@ function SessionItem({ session: s }: { session: SessionRow }): React.JSX.Element
           {t('import.files.songs', { count: s.total })} · {status}
         </span>
       </div>
+      {s.auto > 0 && (
+        <Button
+          data-ui="import-download"
+          onPress={() => {
+            runCommand('import.download', { id: s.id });
+          }}
+        >
+          {t('import.files.download', { count: s.auto })}
+        </Button>
+      )}
       {s.playlistId !== null && (
         <Link href={`/playlist/${String(s.playlistId)}`} className={styles.open ?? ''}>
           {t('import.files.open')}
@@ -150,6 +172,7 @@ function DraftPanel({ draft }: { draft: Draft }): React.JSX.Element {
   const mapping: CsvMapping | null = cols.title === null ? null : { ...cols, title: cols.title };
   const single = draft.lists.length === 1;
   const ready = draft.csv ? mapping !== null : picked.size > 0;
+  const [search, setSearch] = useState(useSetting('import.search'));
 
   const start = (): void => {
     runCommand('import.start', {
@@ -160,6 +183,7 @@ function DraftPanel({ draft }: { draft: Draft }): React.JSX.Element {
           : {}
         : { lists: [...picked].sort((a, b) => a - b) }),
       ...(mapping ? { mapping } : {}),
+      search,
     });
   };
 
@@ -204,6 +228,13 @@ function DraftPanel({ draft }: { draft: Draft }): React.JSX.Element {
       )}
 
       {draft.csv && <Columns csv={draft.csv} cols={cols} setCols={setCols} />}
+
+      <div className={styles.search} data-ui="import-search">
+        <Checkbox isSelected={search} onChange={setSearch}>
+          {t('import.files.search')}
+        </Checkbox>
+        <p className={styles.hint}>{t('import.files.searchHint')}</p>
+      </div>
 
       <div className={styles.actions}>
         <Button variant="primary" isDisabled={!ready} onPress={start}>

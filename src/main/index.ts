@@ -443,6 +443,7 @@ async function start(): Promise<void> {
     changed: () => {
       if (ready.has('ui')) emit('tools.changed', {});
       if (toolsUp) analysis?.toolsChanged();
+      if (toolsUp) void imports.search(); // yt-dlp may have arrived for an import's songs
     },
     ui: () => getWindow('ui'),
     workerFile: join(import.meta.dirname, 'tool-verify.js'),
@@ -501,6 +502,9 @@ async function start(): Promise<void> {
     found: (r) => {
       emit('find.results', r);
     },
+    downloaded: (sourceId, trackId) => {
+      imports.downloaded(sourceId, trackId);
+    },
     playClip: (url) => {
       emit('preview.load', { url });
     },
@@ -542,6 +546,7 @@ async function start(): Promise<void> {
   downloadsClip = (token) => downloads.clip(token);
   downloadsSetting = (id) => {
     downloads.settingChanged(id);
+    if (id === 'network.offline' && !settings.get('network.offline')) void imports.search();
   };
   app.on('will-quit', () => {
     downloads.stop();
@@ -566,6 +571,17 @@ async function start(): Promise<void> {
       return r.canceled ? null : (r.filePaths[0] ?? null);
     },
     createPlaylist: (name) => playlists.create(name),
+    // Songs the library lacks, looked for on YouTube under the downloads' budget and cache (3.2).
+    search: (query, signal) => downloads.search(query, signal),
+    queue: (urls) => downloads.queueMatched(urls),
+    thresholds: () => ({
+      auto: settings.get('matching.autoThreshold'),
+      // Never above the auto threshold: what would be accepted is at least worth a review.
+      review: Math.min(
+        settings.get('matching.reviewThreshold'),
+        settings.get('matching.autoThreshold'),
+      ),
+    }),
     notify,
     publishDraft: (draft) => {
       emit('imports.draft', { draft });

@@ -497,7 +497,8 @@ export const commandList = [
   }),
   defineCommand({
     // The draft becomes sessions and playlists: every playlist in it, or the `lists` chosen; a
-    // CSV through the columns `mapping` names. `name` renames a single playlist.
+    // CSV through the columns `mapping` names. `name` renames a single playlist. `search`: the
+    // songs the library lacks are looked for on YouTube (3.2).
     id: 'import.start',
     titleKey: 'cmd.import.start',
     args: z.object({
@@ -505,7 +506,17 @@ export const commandList = [
       lists: z.array(z.number().int().nonnegative()).max(LISTS_MAX).optional(),
       mapping: CsvMappingSchema.optional(),
       name: PlaylistNameSchema.optional(),
+      search: z.boolean().optional(),
     }),
+    target: 'main',
+    when: 'always',
+    needsVisibleUi: false,
+  }),
+  defineCommand({
+    // An import's songs found with confidence join the downloads queue (matching.md §5).
+    id: 'import.download',
+    titleKey: 'cmd.import.download',
+    args: z.object({ id: z.string().min(1).max(100) }),
     target: 'main',
     when: 'always',
     needsVisibleUi: false,

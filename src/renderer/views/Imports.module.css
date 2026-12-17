@@ -225,8 +225,17 @@
   font-variant-numeric: var(--numerals);
 }
 
-.session[data-state='matching'] .sessionStatus {
+.session[data-state='matching'] .sessionStatus,
+.session[data-state='searching'] .sessionStatus {
   color: var(--accent);
+}
+
+.search {
+  margin-top: calc(var(--space-unit) * 6);
+}
+
+.search .hint {
+  margin: calc(var(--space-unit) * 1) 0 0;
 }
 
 .open {
