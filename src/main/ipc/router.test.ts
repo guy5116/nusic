@@ -85,4 +85,36 @@ describe('the tasks window', () => {
     expect(done({ id, ok: true, side: 600, bytes: 'not bytes' })).toBe(false);
     expect(done({ id: '../../x', ok: false, reason: 'timeout' })).toBe(false);
   });
+
+  it("reports a cover's palette only from the tasks window, every number bounded", () => {
+    expect(checkSender(tasks, 'swatches.done', allowed).ok).toBe(true);
+    expect(checkSender({ ...tasks, kind: 'ui' }, 'swatches.done', allowed).ok).toBe(false);
+    const id = '0f8fad5b-d9cb-469f-a165-70867728950e';
+    const s = { l: 0.5, c: 0.1, h: 200, weight: 0.5 };
+    const done = (v: unknown): boolean => parseInput('swatches.done', v).ok;
+    expect(done({ id, ok: true, swatches: [s, s] })).toBe(true);
+    expect(done({ id, ok: false, reason: 'undecodable' })).toBe(true);
+    expect(done({ id, ok: true, swatches: Array.from({ length: 9 }, () => s) })).toBe(false);
+    expect(done({ id, ok: true, swatches: [{ ...s, l: 2 }] })).toBe(false);
+    expect(done({ id, ok: true, swatches: [{ ...s, h: Number.NaN }] })).toBe(false);
+    expect(done({ id, ok: true, swatches: [{ ...s, extra: 'x' }] })).toBe(false);
+  });
+});
+
+describe('dynamic color (phase-6 §6.3)', () => {
+  const from = (kind: 'ui' | 'mini' | 'engine' | 'tasks') => ({
+    isMainFrame: true,
+    origin: 'nusic-app://nusic',
+    kind,
+  });
+  it('lets the UI and mini player ask for a cover palette and the desktop palette', () => {
+    for (const channel of ['covers.palette', 'desktopPalette.get'] as const) {
+      expect(checkSender(from('ui'), channel, allowed).ok).toBe(true);
+      expect(checkSender(from('mini'), channel, allowed).ok).toBe(true);
+      expect(checkSender(from('engine'), channel, allowed).ok).toBe(false);
+      expect(checkSender(from('tasks'), channel, allowed).ok).toBe(false);
+    }
+    expect(parseInput('covers.palette', { hash: 'a'.repeat(64) }).ok).toBe(true);
+    expect(parseInput('covers.palette', { hash: '../covers/x' }).ok).toBe(false);
+  });
 });

@@ -1,7 +1,13 @@
 // The one typed IPC contract (architecture.md §4). Preload APIs are generated from it, and main
 // validates every request against it. `windows` is each channel's per-window allowlist.
 import { z } from 'zod';
-import { ArtIdSchema, ArtResultSchema, CoverHashSchema, CoverResultSchema } from '../covers';
+import {
+  ArtIdSchema,
+  ArtResultSchema,
+  CoverHashSchema,
+  CoverResultSchema,
+  SwatchResultSchema,
+} from '../covers';
 import { DownloadJobSchema, LOG_KEPT, QueueStateSchema } from '../downloads';
 import { FindResultsSchema } from '../find';
 import { PreviewSchema, URL_MAX } from '../import';
@@ -45,6 +51,8 @@ import {
   TagChangesSchema,
   TagValuesSchema,
 } from '../tag-edit';
+import { SwatchesSchema } from '../theme/art';
+import { DesktopPaletteSchema } from '../theme/desktop';
 import { ThemeFileSchema, ThemeIdSchema } from '../theme/theme';
 import { ToolsStatusSchema } from '../tools';
 import type { WindowKind } from '../windows';
@@ -206,6 +214,17 @@ export const requests = {
   'diagnostics.get': { input: empty, output: DiagnosticsSchema, windows: ['ui'] },
   /** The user's themes; later changes arrive as `themes.changed`. */
   'themes.list': { input: empty, output: UserThemesSchema, windows: ['ui', 'mini'] },
+  /**
+   * A cover's palette for dynamic color (phase-6 §6.3): clusters of its thumbnail, extracted once
+   * by the tasks window; null when it has no thumbnail or couldn't be read.
+   */
+  'covers.palette': {
+    input: z.object({ hash: CoverHashSchema }),
+    output: z.object({ swatches: SwatchesSchema.nullable() }),
+    windows: ['ui', 'mini'],
+  },
+  /** The synced desktop palette file's colors (6.3); later changes arrive as the event. */
+  'desktopPalette.get': { input: empty, output: DesktopPaletteSchema, windows: ['ui', 'mini'] },
   'about.licenses': { input: empty, output: NoticesSchema, windows: ['ui'] },
   /** The queue as the UI mirrors it; later changes arrive as `player.changed`. */
   'player.snapshot': { input: empty, output: QueueSnapshotSchema, windows: ['ui', 'mini'] },
@@ -236,6 +255,8 @@ export const requests = {
   'covers.done': { input: CoverResultSchema, output: empty, windows: ['tasks'] },
   /** The tasks window's square cover for a download's thumbnail (phase-2 §2.4 step 4). */
   'art.done': { input: ArtResultSchema, output: empty, windows: ['tasks'] },
+  /** The tasks window's palette of a cover thumbnail (phase-6 §6.3). */
+  'swatches.done': { input: SwatchResultSchema, output: empty, windows: ['tasks'] },
   /** The "Couldn't import" list across active roots. */
   'library.issues': {
     input: z.object({ offset: int.min(0), limit: int.min(1).max(500) }),
@@ -419,6 +440,8 @@ export const events = {
   'app.notice': { payload: NoticeSchema, windows: ['ui'] },
   /** A theme was saved, imported or deleted: every user theme. */
   'themes.changed': { payload: UserThemesSchema, windows: ['ui', 'mini'] },
+  /** The synced palette file changed, was chosen, stopped, or failed to read (6.3). */
+  'desktopPalette.changed': { payload: DesktopPaletteSchema, windows: ['ui', 'mini'] },
   'player.changed': { payload: QueueSnapshotSchema, windows: ['ui', 'mini'] },
   /** Main tells the engine which track to load; `seq` comes back in every report. */
   'player.load': {
@@ -490,6 +513,14 @@ export const events = {
   'covers.decode': {
     payload: z.object({
       hash: CoverHashSchema,
+      bytes: z.custom<Uint8Array>((b) => b instanceof Uint8Array),
+    }),
+    windows: ['tasks'],
+  },
+  /** Main → tasks window: the k-means palette of this 64 px cover thumbnail (phase-6 §6.3). */
+  'covers.swatches': {
+    payload: z.object({
+      id: ArtIdSchema,
       bytes: z.custom<Uint8Array>((b) => b instanceof Uint8Array),
     }),
     windows: ['tasks'],

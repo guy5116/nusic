@@ -16,6 +16,7 @@ import {
 import { CsvMappingSchema, LISTS_MAX, LOCATION_MAX, PASTE_MAX } from './playlist-import';
 import { SmartRulesSchema } from './smart';
 import { ACCEPT_MIN } from './review';
+import { ART_STRENGTHS } from './theme/art';
 import { ThemeFileSchema, ThemeIdSchema } from './theme/theme';
 import { EDIT_MAX, TagEditSchema } from './tag-edit';
 import { ToolBinarySchema, ToolInstallSchema } from './tools';
@@ -788,6 +789,32 @@ const theme = [
     when: 'always',
     needsVisibleUi: false,
   }),
+  defineCommand({
+    // The desktop palette dialog: the synced file, and which of its colors go where (6.3).
+    id: 'theme.desktopPalette',
+    titleKey: 'cmd.theme.desktopPalette',
+    args: none,
+    target: 'ui',
+    when: 'always',
+    needsVisibleUi: true,
+  }),
+  defineCommand({
+    // A palette file from main's open dialog, watched and applied as a theme layer (6.3).
+    id: 'theme.chooseDesktopPalette',
+    titleKey: 'cmd.theme.chooseDesktopPalette',
+    args: none,
+    target: 'main',
+    when: 'always',
+    needsVisibleUi: false,
+  }),
+  defineCommand({
+    id: 'theme.stopDesktopPalette',
+    titleKey: 'cmd.theme.stopDesktopPalette',
+    args: none,
+    target: 'main',
+    when: 'always',
+    needsVisibleUi: false,
+  }),
 ] as const;
 
 export const commandList = [
@@ -1138,6 +1165,16 @@ export const commandList = [
     id: 'view.setTheme',
     titleKey: 'cmd.view.setTheme',
     args: z.object({ id: ThemeIdSchema }),
+    target: 'main',
+    when: 'always',
+    needsVisibleUi: false,
+  }),
+  defineCommand({
+    // How much the playing album's art colors the theme showing: not at all, the accent, or the
+    // accent and surfaces (phase-6 §6.3). Kept per theme in `appearance.artColor`.
+    id: 'view.setArtColor',
+    titleKey: 'cmd.view.setArtColor',
+    args: z.object({ strength: z.enum(ART_STRENGTHS) }),
     target: 'main',
     when: 'always',
     needsVisibleUi: false,

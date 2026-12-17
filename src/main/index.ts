@@ -37,6 +37,7 @@ import {
 } from '../shared/ipc/contract';
 import { err, ok, type Result } from '../shared/result';
 import { settingById } from '../shared/settings';
+import { guessMap, PALETTE_ROLES } from '../shared/theme/desktop';
 import { DEFAULT_THEME } from '../shared/theme/theme';
 import { MINI_SIZES, type WindowKind } from '../shared/windows';
 import { analyzeFile } from './analysis/analyze';
@@ -108,6 +109,11 @@ import { deviceSettingsBackend, librarySettingsBackend } from './settings/db-bac
 import { createOutput, type Output } from './output/output';
 import { DEFAULT_KEY } from '../shared/output';
 import { jsonFileBackend, SettingsStore } from './settings/store';
+import {
+  createCoverPalettes,
+  createDesktopPalette,
+  type DesktopPaletteSync,
+} from './themes/dynamic';
 import { createThemes, type Themes } from './themes/store';
 import { createTools } from './tools/app';
 import type { ToolManager } from './tools/manager';
@@ -120,7 +126,7 @@ import {
   tasksWindow,
 } from './windows/create';
 import { getWindow } from './windows/registry';
-import { artSquared, coverDecoded, decodeCover, squareArt } from './windows/tasks';
+import { answered, coverDecoded, coverSwatches, decodeCover, squareArt } from './windows/tasks';
 
 // Node loads `performance` and fetch's undici lazily. If Electron's protocol plumbing touches
 // Request/Response first, undici can load while `performance` is still undefined, and every
@@ -180,6 +186,7 @@ let downloadsThumb = (_id: string): MediaTarget | null => null;
 let downloadsClip = (_token: string): MediaTarget | null => null;
 /** User themes (phase-6 §6.2); their pack images are `nusic-media://theme/<id>/<slot>`. */
 let themes: Themes | undefined;
+let desktopPalette: DesktopPaletteSync | undefined;
 let analysisSetting = (_id: string): void => undefined;
 /** Loudness analysis (phase-4 §4.2); created with the library. */
 let analysis: AnalysisQueue | undefined;
@@ -336,6 +343,13 @@ async function start(): Promise<void> {
     },
   );
   await settings.load();
+  // The desktop palette file the user synced (phase-6 §6.3), watched from now on. Only its
+  // commands set the (hidden) setting, and they move the watch themselves.
+  desktopPalette = createDesktopPalette((view) => {
+    emit('desktopPalette.changed', view);
+  });
+  void desktopPalette.watch(settings.get('appearance.desktopPaletteFile'));
+  app.on('will-quit', () => void desktopPalette?.close());
   // The user's themes (phase-6 §6.2, ADR-390): saved by the editor, imported and exported as packs.
   const userThemes = createThemes(
     join(userData, 'themes'),
@@ -530,6 +544,7 @@ async function start(): Promise<void> {
     player.activate({ kind: 'search', name: query }, tracks, 0);
     return ok({});
   });
+  const coverPalette = createCoverPalettes(join(userData, 'covers'), coverSwatches);
   // Native, so no theme can restyle or hide it (security.md §7). Cancel is the default.
   const confirm = async ({
     message,
@@ -928,9 +943,16 @@ async function start(): Promise<void> {
       return ok({});
     },
     'art.done': (result) => {
-      artSquared(result);
+      answered('art.square', result);
       return ok({});
     },
+    'swatches.done': (result) => {
+      answered('covers.swatches', result);
+      return ok({});
+    },
+    'covers.palette': async ({ hash }) => ok({ swatches: await coverPalette(hash) }),
+    'desktopPalette.get': () =>
+      ok(desktopPalette?.view() ?? { name: null, colors: {}, problem: null }),
   });
 
   setDispatchTransport({ forward, showUi });
@@ -1232,6 +1254,41 @@ function registerThemeCommands(
     if (r.ok && settings.get('appearance.theme') === id)
       return settings.set('appearance.theme', DEFAULT_THEME);
     return told(r);
+  });
+  // Dynamic color (phase-6 §6.3).
+  onMainCommand('view.setArtColor', ({ strength }) => {
+    const id = showing();
+    const { [id]: _was, ...others } = settings.get('appearance.artColor');
+    return settings.set(
+      'appearance.artColor',
+      strength === 'off' ? others : { ...others, [id]: strength },
+    );
+  });
+  onMainCommand('theme.chooseDesktopPalette', async () => {
+    const ui = getWindow('ui');
+    const opts = {
+      properties: ['openFile' as const],
+      filters: [{ name: t('desktopPalette.filter'), extensions: ['json', 'toml'] }],
+    };
+    const picked = ui ? await dialog.showOpenDialog(ui, opts) : await dialog.showOpenDialog(opts);
+    const file = picked.canceled ? undefined : picked.filePaths[0];
+    if (file === undefined || !desktopPalette) return ok({});
+    const saved = await settings.set('appearance.desktopPaletteFile', file);
+    if (!saved.ok) return saved;
+    const view = await desktopPalette.watch(file);
+    if (view.problem)
+      notify({ level: 'warning', messageKey: `desktopPalette.problem.${view.problem}` });
+    // Keep a mapping that fits this file; guess one for a file it doesn't.
+    const map = settings.get('appearance.desktopPaletteMap');
+    const fits = PALETTE_ROLES.some((r) => {
+      const key = map[r];
+      return key !== null && Object.hasOwn(view.colors, key);
+    });
+    return fits ? ok({}) : settings.set('appearance.desktopPaletteMap', guessMap(view.colors));
+  });
+  onMainCommand('theme.stopDesktopPalette', async () => {
+    await desktopPalette?.watch(null);
+    return settings.set('appearance.desktopPaletteFile', null);
   });
 }
 

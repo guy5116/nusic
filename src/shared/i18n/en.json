@@ -33,7 +33,8 @@
       "toggleQueue": "Show / hide Up Next",
       "toggleLyrics": "Show / hide lyrics",
       "toggleRemainingTime": "Show length / time remaining",
-      "setTheme": "Switch theme"
+      "setTheme": "Switch theme",
+      "setArtColor": "Album-art color"
     },
     "player": {
       "seek": "Seek",
@@ -168,7 +169,10 @@
       "save": "Save theme",
       "import": "Import theme…",
       "export": "Export theme…",
-      "delete": "Delete theme…"
+      "delete": "Delete theme…",
+      "desktopPalette": "Desktop palette…",
+      "chooseDesktopPalette": "Sync a desktop palette file…",
+      "stopDesktopPalette": "Stop syncing the desktop palette"
     },
     "lyrics": {
       "edit": "Sync lyrics…",
@@ -431,6 +435,18 @@
     "lyricsWriteLrc": {
       "label": "Save lyrics as .lrc files",
       "desc": "Puts lyrics found on LRCLIB or saved in the editor into an .lrc file beside the song. An .lrc already there is replaced only when you save lyrics in the editor, and the old one goes to the trash."
+    },
+    "artColor": {
+      "label": "Album-art color",
+      "desc": "Per theme: color the accent, or the accent and surfaces, from the playing album’s art. Colors are adjusted until text stays readable."
+    },
+    "desktopPaletteFile": {
+      "label": "Desktop palette file",
+      "desc": "The palette file synced as a theme layer, such as pywal’s colors.json."
+    },
+    "desktopPaletteMap": {
+      "label": "Desktop palette colors",
+      "desc": "Which colors of the synced palette file are the background, the text and the accent."
     }
   },
   "titlebar": {
@@ -911,7 +927,14 @@
     "shortcuts": "Keyboard shortcuts",
     "newSmart": "New smart playlist…",
     "sound": "Sound",
-    "themeEditor": "Theme editor…"
+    "themeEditor": "Theme editor…",
+    "artColor": "Album-art color",
+    "artColorValue": {
+      "off": "Off",
+      "accent": "Accent",
+      "surfaces": "Accent and surfaces"
+    },
+    "desktopPalette": "Desktop palette…"
   },
   "diagnostics": {
     "title": "Diagnostics",
@@ -1450,7 +1473,10 @@
       "managed": "the {{app}} folder",
       "strip": "strip",
       "art": "art",
-      "text": "text"
+      "text": "text",
+      "off": "off",
+      "accent": "accent",
+      "surfaces": "accent and surfaces"
     }
   },
   "settings": {
@@ -1922,5 +1948,27 @@
       "notPlaying": "Play this song to tap along.",
       "progress": "{{done, number}} of {{total, number}} lines"
     }
+  },
+  "desktopPalette": {
+    "title": "Desktop palette",
+    "intro": "{{app}} can follow a palette file your desktop writes, such as pywal’s colors.json or matugen’s JSON, and restyle itself whenever it changes. It reads only the file you choose.",
+    "none": "No palette file is synced.",
+    "file": "Syncing {{name}}",
+    "filter": "Palette files",
+    "problem": {
+      "unreadable": "The palette file can’t be read. Its last colors stay until it can.",
+      "format": "The palette file isn’t JSON or TOML that {{app}} can read. Its last colors stay until it is.",
+      "size": "The palette file is over 256 KB, too large for a palette."
+    },
+    "role": {
+      "background": "Background",
+      "text": "Text",
+      "accent": "Accent"
+    },
+    "unmapped": "The theme’s own",
+    "choose": "Choose a file…",
+    "change": "Choose another file…",
+    "stop": "Stop syncing",
+    "done": "Done"
   }
 }

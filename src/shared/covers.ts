@@ -2,6 +2,7 @@
 // window and the UI. Nothing here decodes an image; `imageMime` only reads magic bytes.
 import { z } from 'zod';
 import { SCHEME_MEDIA } from './constants';
+import { SwatchesSchema } from './theme/art';
 
 /** Thumbnail edge lengths the tasks window makes, served as nusic-media://art/<hash>/<size>. */
 export const ART_SIZES = [64, 256, 1024] as const;
@@ -98,3 +99,17 @@ export const ArtResultSchema = z.discriminatedUnion('ok', [
   }),
 ]);
 export type ArtResult = z.output<typeof ArtResultSchema>;
+
+/**
+ * The tasks window's palette of a cover's 64 px thumbnail (phase-6 §6.3): k-means clusters in
+ * OKLab. Untrusted, like CoverResult; the schema bounds every number.
+ */
+export const SwatchResultSchema = z.discriminatedUnion('ok', [
+  z.object({ id: ArtIdSchema, ok: z.literal(true), swatches: SwatchesSchema }),
+  z.object({
+    id: ArtIdSchema,
+    ok: z.literal(false),
+    reason: z.enum(['undecodable', 'crashed', 'timeout']),
+  }),
+]);
+export type SwatchResult = z.output<typeof SwatchResultSchema>;

@@ -1,7 +1,8 @@
 // The hidden tasks window (architecture.md §1, ADR-015, ADR-057): decodes each cover once and
-// makes 64, 256 and 1024 px WebP thumbnails, and crops a download's thumbnail to a square JPEG
-// for its cover (phase-2 §2.4). Main sends original bytes and validates what comes
-// back. A cover over the limits is refused from its header, before anything decodes it.
+// makes 64, 256 and 1024 px WebP thumbnails, crops a download's thumbnail to a square JPEG
+// for its cover (phase-2 §2.4), and extracts a thumbnail's palette for dynamic color (6.3). Main
+// sends bytes and validates what comes back. An image over the limits is refused from its header,
+// before anything decodes it.
 import {
   ART_MAX_SIDE,
   ART_MIN_SIDE,
@@ -9,8 +10,10 @@ import {
   COVER_MAX_SIDE,
   type ArtResult,
   type CoverResult,
+  type SwatchResult,
 } from '../shared/covers';
 import { imageSize } from '../shared/image-size';
+import { extractPalette } from '../shared/theme/art';
 
 const LARGEST_FIRST = ART_SIZES.toSorted((a, b) => b - a);
 
@@ -93,4 +96,37 @@ async function square(id: string, bytes: Uint8Array): Promise<ArtResult> {
 
 window.nusic.on('art.square', ({ id, bytes }) => {
   void square(id, bytes).then((result) => window.nusic.art.done(result));
+});
+
+/** Pixels the palette is read from, at most: a 64 px thumbnail fits as it is. */
+const PALETTE_SIDE = 64;
+
+/** The k-means palette of a cover's 64 px thumbnail, for dynamic color (phase-6 §6.3). */
+async function swatches(id: string, bytes: Uint8Array): Promise<SwatchResult> {
+  const fail: SwatchResult = { id, ok: false, reason: 'undecodable' };
+  const header = imageSize(bytes);
+  if (!header || header.width > COVER_MAX_SIDE || header.height > COVER_MAX_SIDE) return fail;
+  let bitmap: ImageBitmap;
+  try {
+    bitmap = await createImageBitmap(new Blob([bytes as Uint8Array<ArrayBuffer>]));
+  } catch {
+    return fail;
+  }
+  try {
+    const scale = Math.min(1, PALETTE_SIDE / Math.max(bitmap.width, bitmap.height));
+    const w = Math.max(1, Math.round(bitmap.width * scale));
+    const h = Math.max(1, Math.round(bitmap.height * scale));
+    const ctx = new OffscreenCanvas(w, h).getContext('2d');
+    if (!ctx) return fail;
+    ctx.drawImage(bitmap, 0, 0, w, h);
+    return { id, ok: true, swatches: extractPalette(ctx.getImageData(0, 0, w, h).data) };
+  } catch {
+    return fail;
+  } finally {
+    bitmap.close();
+  }
+}
+
+window.nusic.on('covers.swatches', ({ id, bytes }) => {
+  void swatches(id, bytes).then((result) => window.nusic.swatches.done(result));
 });

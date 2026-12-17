@@ -1,8 +1,9 @@
-// Main ↔ tasks window for cover thumbnails (architecture.md §1, §10; ADR-057). One cover at a
-// time. The tasks window decodes untrusted bytes, so its answer is validated by the IPC router
-// (zod, `covers.done`) and only accepted for the cover main is waiting on.
+// Main ↔ tasks window for cover thumbnails (architecture.md §1, §10; ADR-057), one cover at a
+// time, and for download art and cover palettes, several at once. The tasks window decodes
+// untrusted bytes, so its answers are validated by the IPC router (zod) and only accepted for a
+// request main is waiting on.
 import { randomUUID } from 'node:crypto';
-import type { ArtResult, CoverResult } from '../../shared/covers';
+import type { ArtResult, CoverResult, SwatchResult } from '../../shared/covers';
 import { EVENT_CHANNEL } from '../../shared/ipc/contract';
 import { tasksWindow } from './create';
 
@@ -43,41 +44,57 @@ export function coverDecoded(result: CoverResult): void {
   if (waiting?.hash === result.hash) waiting.finish(result);
 }
 
-const art = new Map<string, (r: ArtResult) => void>();
+type Answer = ArtResult | SwatchResult;
+/** Requests in flight together, by ID: download art and cover palettes. */
+const inFlight = new Map<string, { event: string; finish: (r: Answer) => void }>();
 
 /**
- * Has the tasks window crop a download's thumbnail to a square JPEG (phase-2 §2.4 step 4).
- * Several can be in flight, one per running download. A crash or a hang ends in `crashed` or
- * `timeout`; rejects only when the window could not be started.
+ * Sends one request under a fresh ID and waits for its answer. A crash or a hang ends in
+ * `crashed` or `timeout`; rejects only when the tasks window could not be started.
  */
-export async function squareArt(bytes: Uint8Array): Promise<ArtResult> {
+async function ask<R extends Answer>(
+  event: 'art.square' | 'covers.swatches',
+  bytes: Uint8Array,
+  failed: (id: string, reason: 'crashed' | 'timeout') => R,
+): Promise<R> {
   const win = await tasksWindow();
   if (win.isDestroyed()) throw new Error('tasks window closed before use');
   const id = randomUUID();
   return new Promise((resolve) => {
-    const finish = (r: ArtResult): void => {
+    const finish = (r: R): void => {
       clearTimeout(timer);
       win.off('closed', gone);
-      art.delete(id);
+      inFlight.delete(id);
       resolve(r);
     };
     const gone = (): void => {
-      finish({ id, ok: false, reason: 'crashed' });
+      finish(failed(id, 'crashed'));
     };
-    // ponytail: one tasks window for covers and art, so a hung crop that is destroyed here also
-    // fails a library cover decoding at that moment (marked failed, ADR-057); give art its own
-    // window if that is ever seen. Both inputs pass the 10,000 px header check first.
+    // ponytail: one tasks window for everything, so a hung request that is destroyed here also
+    // fails a library cover decoding at that moment (marked failed, ADR-057); give each its own
+    // window if that is ever seen. Every input passes the 10,000 px header check first.
     const timer = setTimeout(() => {
-      finish({ id, ok: false, reason: 'timeout' });
+      finish(failed(id, 'timeout'));
       win.destroy();
     }, DECODE_TIMEOUT_MS);
     win.once('closed', gone);
-    art.set(id, finish);
-    win.webContents.send(EVENT_CHANNEL, 'art.square', { id, bytes });
+    inFlight.set(id, { event, finish: finish as (r: Answer) => void });
+    win.webContents.send(EVENT_CHANNEL, event, { id, bytes });
   });
 }
 
-/** The tasks window's `art.done`, already validated by the router. */
-export function artSquared(result: ArtResult): void {
-  art.get(result.id)?.(result);
+/** Has the tasks window crop a download's thumbnail to a square JPEG (phase-2 §2.4 step 4). */
+export function squareArt(bytes: Uint8Array): Promise<ArtResult> {
+  return ask('art.square', bytes, (id, reason) => ({ id, ok: false, reason }));
+}
+
+/** The k-means palette of a cover's 64 px thumbnail, for dynamic color (phase-6 §6.3). */
+export function coverSwatches(bytes: Uint8Array): Promise<SwatchResult> {
+  return ask('covers.swatches', bytes, (id, reason) => ({ id, ok: false, reason }));
+}
+
+/** The tasks window's `art.done` (`art.square`) or `swatches.done` (`covers.swatches`), validated. */
+export function answered(asked: 'art.square' | 'covers.swatches', result: Answer): void {
+  const req = inFlight.get(result.id);
+  if (req?.event === asked) req.finish(result);
 }

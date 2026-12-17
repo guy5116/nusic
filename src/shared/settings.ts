@@ -6,6 +6,8 @@ import { DEFAULT_COLUMNS, TrackColumnsSchema } from './library';
 import { CROSSFADE_MAX_SECONDS } from './player';
 import { DEFAULT_ALBUM_TEMPLATE, DEFAULT_SINGLES_TEMPLATE, parseTemplate } from './naming';
 import { OutputSelectionSchema } from './output';
+import { ART_STRENGTHS } from './theme/art';
+import { EMPTY_PALETTE_MAP, PaletteMapSchema } from './theme/desktop';
 import { DEFAULT_THEME, ThemeIdSchema } from './theme/theme';
 import { ToolBinarySchema } from './tools';
 import { MINI_LAYOUTS } from './windows';
@@ -144,6 +146,39 @@ export const settingList = [
     category: 'appearance',
     labelKey: 'set.timeOfDay.label',
     descriptionKey: 'set.timeOfDay.desc',
+  }),
+  defineSetting({
+    // phase-6 §6.3: per theme, how much the playing album's art colors it. A theme left out is
+    // off (ADR-402).
+    id: 'appearance.artColor',
+    schema: z.record(ThemeIdSchema, z.enum(ART_STRENGTHS)),
+    default: {},
+    scope: 'profile',
+    category: 'appearance',
+    labelKey: 'set.artColor.label',
+    descriptionKey: 'set.artColor.desc',
+  }),
+  defineSetting({
+    // The palette file synced as a theme layer (6.3), set only through main's file dialog
+    // (ADR-404). A path, so no renderer sees it.
+    id: 'appearance.desktopPaletteFile',
+    schema: z.string().min(1).max(4096).nullable(),
+    default: null,
+    scope: 'app',
+    category: 'appearance',
+    labelKey: 'set.desktopPaletteFile.label',
+    descriptionKey: 'set.desktopPaletteFile.desc',
+    hidden: true,
+  }),
+  defineSetting({
+    // Which of the file's colors are the background, the text and the accent (6.3).
+    id: 'appearance.desktopPaletteMap',
+    schema: PaletteMapSchema,
+    default: EMPTY_PALETTE_MAP,
+    scope: 'app',
+    category: 'appearance',
+    labelKey: 'set.desktopPaletteMap.label',
+    descriptionKey: 'set.desktopPaletteMap.desc',
   }),
   defineSetting({
     // Equal-power, between tracks that are not one album in order (phase-4 §4.1, ADR-220).
