@@ -2,21 +2,37 @@
 // on the document after tokens.css (security.md §7), so switching restyles the whole UI at once,
 // without a reload. 6.4 adopts the theme's custom.css and the user's stylesheet after this one,
 // and safe mode skips them (ADR-386). While the theme editor is open it shows the draft instead
-// (6.2, ADR-393).
+// (6.2, ADR-393). Dynamic color (6.3) is a second sheet over the theme's: the desktop palette's
+// layer, then the playing album's art. Neither shows while the editor previews a draft (ADR-403).
+import { create } from 'zustand';
 import { SCHEME_MEDIA } from '../../shared/constants';
+import { artLayer, type Swatch } from '../../shared/theme/art';
 import {
+  DesktopPaletteSchema,
+  desktopLayer,
+  type DesktopPalette,
+} from '../../shared/theme/desktop';
+import {
+  cssTokens,
   DEFAULT_THEME,
   pickScheme,
   resolveTokens,
   schemesOf,
   type Scheme,
   type ThemeFile,
+  type Tokens,
 } from '../../shared/theme/theme';
+import { usePlayer } from '../stores/player';
 import { useSettings } from '../stores/settings';
 import { useThemes } from '../stores/themes';
+import tokensCss from './tokens.css?raw';
+
+/** Every token's Nightshift value: what a theme that leaves one out shows. */
+export const BASE_TOKENS: Readonly<Record<string, string>> = cssTokens(tokensCss);
 
 const sheet = new CSSStyleSheet();
-document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
+const layerSheet = new CSSStyleSheet();
+document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet, layerSheet];
 const systemDark = matchMedia('(prefers-color-scheme: dark)');
 
 /** The editor's draft: which user theme it is (null for a new one), and the variant shown. */
@@ -59,10 +75,113 @@ function current(): { themes: Map<string, ThemeFile>; id: string; chosen: string
   return { themes, id: themes.has(chosen) ? chosen : DEFAULT_THEME, chosen };
 }
 
+// ---- Dynamic color (phase-6 §6.3) ------------------------------------------------------------
+
+/** The synced desktop palette file: its name, colors, and why the last read failed. */
+export const useDesktopPalette = create<DesktopPalette>()(() => ({
+  name: null,
+  colors: {},
+  problem: null,
+}));
+const setDesktop = (v: unknown): void => {
+  const parsed = DesktopPaletteSchema.safeParse(v);
+  if (parsed.success) useDesktopPalette.setState(parsed.data, true);
+};
+window.nusic.on('desktopPalette.changed', setDesktop);
+/** Resolves once the desktop palette is in, so a synced one is in the first frame too. */
+export const desktopPaletteLoaded: Promise<void> = window.nusic.desktopPalette
+  .get({})
+  .then((r) => {
+    if (r.ok) setDesktop(r.value);
+  })
+  .catch(() => undefined);
+
+/** The playing track's cover, if it has one. */
+const coverHash = (): string | null => {
+  const { queue, tracks } = usePlayer.getState();
+  return queue.current === null ? null : (tracks[queue.current]?.art ?? null);
+};
+// ponytail: kept for the session; a few bytes per album played.
+const palettes = new Map<string, readonly Swatch[] | null>();
+const asking = new Set<string>();
+/** A cover's palette: known, or undefined while main is asked. */
+function swatchesOf(hash: string): readonly Swatch[] | null | undefined {
+  if (palettes.has(hash)) return palettes.get(hash) ?? null;
+  if (!asking.has(hash)) {
+    asking.add(hash);
+    void window.nusic.covers
+      .palette({ hash })
+      .catch(() => null)
+      .then((r) => {
+        asking.delete(hash);
+        palettes.set(hash, r?.ok ? r.value.swatches : null);
+        apply();
+      });
+  }
+  return undefined;
+}
+
+/** Tokens the art layer animates between tracks, registered as colors so they interpolate. */
+const ANIMATED = [
+  '--accent',
+  '--accent-contrast',
+  '--selection',
+  '--surface-0',
+  '--surface-1',
+  '--surface-2',
+  '--surface-3',
+] as const;
+const ANIMATED_CSS = [
+  ...ANIMATED.map(
+    (t) => `@property ${t} { syntax: '<color>'; inherits: true; initial-value: transparent; }`,
+  ),
+  `:root { transition: ${ANIMATED.map((t) => `${t} var(--dur-art) var(--ease-out)`).join(', ')}; }`,
+].join('\n');
+
+interface Layers {
+  tokens: Tokens;
+  /** The desktop palette's scheme, when it brings one. */
+  scheme: Scheme | null;
+  animated: boolean;
+}
+const NO_LAYERS: Layers = { tokens: {}, scheme: null, animated: false };
+let layers = NO_LAYERS;
+let layersKey = '';
+/** The palette the art layer was last made from; it stays while a new cover's is on its way. */
+let lastSwatches: readonly Swatch[] | null = null;
+
+/** The desktop palette's layer, then the art's, over the theme's tokens; memoized. */
+function dynamicLayers(theme: Tokens, scheme: Scheme, picked: string): Layers {
+  if (preview) return NO_LAYERS;
+  const s = useSettings.getState();
+  const strength = s['appearance.artColor'][picked] ?? 'off';
+  const hash = strength === 'off' ? null : coverHash();
+  const fetched = hash === null ? null : swatchesOf(hash);
+  const swatches = fetched === undefined ? lastSwatches : fetched;
+  lastSwatches = swatches;
+  const desktop = useDesktopPalette.getState().colors;
+  const map = s['appearance.desktopPaletteMap'];
+  const key = JSON.stringify([theme, scheme, strength, swatches, desktop, map]);
+  if (key === layersKey) return layers;
+  layersKey = key;
+  const full = { ...BASE_TOKENS, ...theme };
+  const synced = desktopLayer(full, desktop, map);
+  const under = synced ? { ...full, ...synced.tokens } : full;
+  const art = swatches ? artLayer(under, swatches, strength) : {};
+  layers = {
+    tokens: { ...synced?.tokens, ...art },
+    scheme: synced?.scheme ?? null,
+    animated: strength !== 'off',
+  };
+  return layers;
+}
+
+let animated = false;
+
 function apply(): void {
   const { themes, id, chosen } = current();
-  const { scheme } = showing();
-  const tokens: Record<string, string> = resolveTokens(id, scheme, themes);
+  const { scheme: variant } = showing();
+  const tokens: Record<string, string> = resolveTokens(id, variant, themes);
   // A pack's images, as URLs this builds from the theme's ID; never text from the theme.
   const owner = preview ? preview.id : id;
   const assets = themes.get(id)?.assets ?? {};
@@ -70,15 +189,29 @@ function apply(): void {
     if (owner !== null && assets[slot] !== undefined)
       tokens[`--theme-${slot}`] = `url("${SCHEME_MEDIA}://theme/${owner}/${slot}")`;
   const picked = themes.has(chosen) ? chosen : DEFAULT_THEME;
-  const key = JSON.stringify([picked, id, scheme, tokens]);
+  const extra = dynamicLayers(tokens, variant, picked);
+  const scheme = extra.scheme ?? variant;
+  const key = JSON.stringify([picked, id, scheme, tokens, extra]);
   if (applied === key) return;
   applied = key;
   // Values go through the CSSOM one property at a time, so none can end its declaration.
   sheet.replaceSync(':root {}');
   const rule = sheet.cssRules[0];
   if (!(rule instanceof CSSStyleRule)) return;
-  rule.style.setProperty('color-scheme', scheme);
+  rule.style.setProperty('color-scheme', variant);
   for (const [name, value] of Object.entries(tokens)) rule.style.setProperty(name, value);
+  // The layers' sheet is rebuilt only when animation starts or stops: values change in place, so
+  // the registered colors transition from the last track's (reduced motion: global.css).
+  if (extra.animated !== animated || layerSheet.cssRules.length === 0) {
+    animated = extra.animated;
+    layerSheet.replaceSync(`${animated ? ANIMATED_CSS : ''}\n:root {}`);
+  }
+  const top = layerSheet.cssRules[layerSheet.cssRules.length - 1];
+  if (!(top instanceof CSSStyleRule)) return;
+  for (const name of [...top.style])
+    if (name.startsWith('--') || name === 'color-scheme') top.style.removeProperty(name);
+  if (extra.scheme) top.style.setProperty('color-scheme', extra.scheme);
+  for (const [name, value] of Object.entries(extra.tokens)) top.style.setProperty(name, value);
   // Public theming API (THEMING.md): which theme and variant are showing.
   document.documentElement.dataset.theme = picked;
   document.documentElement.dataset.scheme = scheme;
@@ -87,6 +220,14 @@ function apply(): void {
 apply();
 useSettings.subscribe(apply);
 useThemes.subscribe(apply);
+useDesktopPalette.subscribe(apply);
+let shownCover = coverHash();
+usePlayer.subscribe(() => {
+  const hash = coverHash();
+  if (hash === shownCover) return;
+  shownCover = hash;
+  apply();
+});
 systemDark.addEventListener('change', apply);
 // The time-of-day switch; a no-op unless the variant changes.
 setInterval(apply, 60_000);

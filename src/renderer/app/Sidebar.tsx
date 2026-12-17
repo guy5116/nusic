@@ -17,6 +17,8 @@ import { Button as AriaButton, Input, SearchField } from 'react-aria-components'
 import { Link, useLocation } from 'wouter';
 import { APP_NAME } from '../../shared/constants';
 import { t } from '../../shared/i18n';
+import { ART_STRENGTHS } from '../../shared/theme/art';
+import { DEFAULT_THEME } from '../../shared/theme/theme';
 import { runCommand } from '../commands';
 import { useSetting } from '../stores/settings';
 import { themeName, useThemes } from '../stores/themes';
@@ -49,6 +51,9 @@ export function Sidebar(): React.JSX.Element {
   const playlist = /^\/playlist\/(\d+)$/.exec(location)?.[1];
   const theme = useSetting('appearance.theme');
   const themes = useThemes((s) => s.all);
+  // Album-art color is kept per theme (6.3); the submenu shows the theme showing's.
+  const artColor = useSetting('appearance.artColor');
+  const shownTheme = themes.has(theme) ? theme : DEFAULT_THEME;
   return (
     <aside className={styles.sidebar} data-ui="sidebar">
       <div className={styles.head}>
@@ -64,6 +69,7 @@ export function Sidebar(): React.JSX.Element {
             if (key === 'settings') runCommand('nav.go', { view: 'settings' });
             if (key === 'shortcuts') runCommand('nav.go', { view: 'shortcuts' });
             if (key === 'themeEditor') runCommand('theme.edit', {});
+            if (key === 'desktopPalette') runCommand('theme.desktopPalette', {});
             if (key === 'palette') runCommand('palette.open', {});
             if (key === 'diagnostics') runCommand('nav.go', { view: 'diagnostics' });
             if (key === 'about') runCommand('nav.go', { view: 'about' });
@@ -92,6 +98,20 @@ export function Sidebar(): React.JSX.Element {
               </MenuItem>
             ))}
           </Submenu>
+          <Submenu label={t('nav.artColor')} selected={artColor[shownTheme] ?? 'off'}>
+            {ART_STRENGTHS.map((strength) => (
+              <MenuItem
+                key={strength}
+                id={strength}
+                onAction={() => {
+                  runCommand('view.setArtColor', { strength });
+                }}
+              >
+                {t(`nav.artColorValue.${strength}`)}
+              </MenuItem>
+            ))}
+          </Submenu>
+          <MenuItem id="desktopPalette">{t('nav.desktopPalette')}</MenuItem>
           <MenuItem id="themeEditor">{t('nav.themeEditor')}</MenuItem>
           <MenuItem id="quit">{t('nav.quit')}</MenuItem>
         </MenuButton>

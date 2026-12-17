@@ -114,5 +114,8 @@
   /* Motion */
   --dur-fast: 120ms;
   --dur-med: 220ms;
+
+  /* Album-art color moving to the next track's (6.3) */
+  --dur-art: 600ms;
   --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
 }

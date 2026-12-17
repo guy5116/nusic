@@ -1,0 +1,42 @@
+.intro,
+.file,
+.problem {
+  margin: 0 0 calc(var(--space-unit) * 3);
+  color: var(--text-1);
+}
+
+.file {
+  color: var(--text-0);
+  font-weight: var(--font-weight-medium);
+}
+
+.problem {
+  color: var(--text-0);
+  font-weight: var(--font-weight-strong);
+}
+
+.role {
+  display: flex;
+  gap: calc(var(--space-unit) * 3);
+  align-items: flex-end;
+  margin-bottom: calc(var(--space-unit) * 3);
+}
+
+.role > :last-child {
+  flex: 1;
+}
+
+.swatch {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius-1);
+  box-shadow: 0 0 0 1px var(--hairline);
+}
+
+.buttons {
+  display: flex;
+  gap: calc(var(--space-unit) * 2);
+  justify-content: flex-end;
+  margin-top: calc(var(--space-unit) * 3);
+}

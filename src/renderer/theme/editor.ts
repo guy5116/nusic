@@ -7,7 +7,6 @@ import { parseColor, type Oklch } from '../../shared/theme/color';
 import { generatePalette, harmonize, randomSeeds, type Seeds } from '../../shared/theme/palette';
 import {
   BUILTIN_THEMES,
-  cssTokens,
   DEFAULT_THEME,
   isSafeValue,
   resolveTokens,
@@ -24,11 +23,7 @@ import { showNotice } from '../stores/notices';
 import { useSettings } from '../stores/settings';
 import { useUi } from '../stores/ui';
 import { themeName, useThemes } from '../stores/themes';
-import { setPreview, showing } from './engine';
-import tokensCss from './tokens.css?raw';
-
-/** Every token's Nightshift value: what a theme that leaves one out shows. */
-export const BASE_TOKENS: Readonly<Record<string, string>> = cssTokens(tokensCss);
+import { BASE_TOKENS, setPreview, showing } from './engine';
 
 const HISTORY = 200;
 /** Edits of one field this close together are one undo step (a slider's drag, typing). */

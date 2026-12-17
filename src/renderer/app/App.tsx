@@ -36,6 +36,7 @@ import { Shortcuts } from '../views/Shortcuts';
 import { Sound } from '../views/Sound';
 import { Tools } from '../views/Tools';
 import { Downloads } from '../views/Downloads';
+import { DesktopPaletteDialog } from './DesktopPalette';
 import { ImportSheet } from './ImportSheet';
 import { Notices } from './Notices';
 import { NowPlayingBar } from './NowPlayingBar';
@@ -196,6 +197,7 @@ export function App(): React.JSX.Element {
         <TagEditor />
         <LyricsEditor />
         <SmartEditor />
+        <DesktopPaletteDialog />
         <Palette />
         <Notices />
         <ContextMenuHost />

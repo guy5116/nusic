@@ -73,6 +73,7 @@ export const THEME_TOKENS = {
   '--font-mono': 'value',
   '--dur-fast': 'value',
   '--dur-med': 'value',
+  '--dur-art': 'value',
   '--ease-out': 'value',
 } as const;
 

@@ -2,7 +2,7 @@
 import '@fontsource-variable/instrument-sans';
 import '../renderer/theme/tokens.css';
 import '../renderer/theme/global.css';
-import '../renderer/theme/engine';
+import { desktopPaletteLoaded } from '../renderer/theme/engine';
 import '../renderer/stores/player';
 import { createRoot } from 'react-dom/client';
 import { MINI_WINDOW_TITLE } from '../shared/constants';
@@ -13,7 +13,7 @@ import { Mini } from './Mini';
 // Compositor rules match the window title exactly; main also refuses page renames.
 document.title = MINI_WINDOW_TITLE;
 
-void Promise.all([settingsLoaded, themesLoaded]).then(() => {
+void Promise.all([settingsLoaded, themesLoaded, desktopPaletteLoaded]).then(() => {
   const root = document.getElementById('root');
   if (root) createRoot(root).render(<Mini />);
 });
