@@ -106,6 +106,7 @@ const { values, positionals } = parseArgs({
     watch: { type: 'boolean', default: false },
     /** Opens a small library manifest, so Sync and export shows its preview (5.4). */
     manifest: { type: 'boolean', default: false },
+    /**
      * Opens the Spotify card (`imports` view) against the fake Web API (tests/fixtures/spotify.ts):
      * `off` asks for a Client ID; `waiting` has one sent; `connected` signs in and picks two
      * playlists.
