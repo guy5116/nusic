@@ -23,7 +23,7 @@ _Last updated: 2026-12-16_
 - **Phase 4:** 4.1 (gapless and crossfade, ADR-220–228) and 4.2 (analysis and normalization, ADR-230–238) are built, ahead of order.
 - **Phase 5:** 5.2 (palette and keybindings) is built (ADR-320–329), ahead of order.
 - **Phase 6:** 6.1 (theme engine) is done, and on main (ADR-380–388), ahead of order (ADR-388).
-- **Parallel tracks:** the maintainer allowed anything that speeds things up. 7.1 is being built; the 4.9 removal follow-up (ADR-307) is in review; each merges only on green CI.
+- **Parallel tracks:** the maintainer allowed anything that speeds things up. 7.1, 3.6, 5.7 and 6.6 are being built; each merges only on green CI.
 
 ## Decisions for the maintainer
 
@@ -326,8 +326,14 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
   - **Fixes:** every fix shows a preview first, then removes, trashes, edits tags or remuxes, and can be undone. Trashing always asks in a native dialog, and so does changing files in a watched folder. The seek-header fix splices one frame in, written like a tag (sibling temp file, fsync, rename), and undo cuts it out byte for byte (ADR-293). The cover fix uses covers already stored; nothing is fetched (ADR-294). Undo of a trash puts the rows back as missing songs; the files stay in the OS trash (ADR-295). Clipped files and suspected transcodes can only be trashed or set aside.
   - **Verified:** 1,274 unit tests after the rebase; E2E for the Doctor, tags, library, browse, stats, keys, desktop, security and dynamic color (42), and playlists four times over (24). The agent read screenshots of each check, a preview and a spectrogram.
   - **Not verified:** Windows (the rename retry, `shell.trashItem`, splicing a file another program holds open, the spectrogram); the ffmpeg log format beyond the pinned test build.
-  - **Left:** the spectrogram cache is never pruned. 4.9's "Remove from library" and "Delete file" on the Stats page can now use 4.8's removal core (ADR-307).
-- **4.9, stats and scrobbling** (ADR-300–309). Done except "Remove from library" and "Delete file" on the Stats page, which wait for 4.8's removal core (ADR-307).
+  - **Left:** the spectrogram cache is never pruned. The Doctor's removals now go through the library's single removal path (ADR-201).
+- **4.9, stats and scrobbling** (ADR-300–309, ADR-200–203). Done; ADR-307 is closed by the removal work below.
+  - **Remove from library and Delete file… (ADR-200–203):** one removal path (`src/main/library/removal.ts`), which the Doctor now uses too. In the song menu, the palette (on a selection) and a menu on the Stats page's top songs; both work on a selection.
+    - **Remove from library** leaves the file and keeps it out of scans and the watcher (`removed_files`, migration 0023), missing songs too. It comes back through Undo, **Bring back N removed songs** per folder in Library folders, `library.addBackRemoved`, or when Nusic files something at that exact path itself. Removing several songs asks first.
+    - **Delete file…** moves the files to the OS trash after a native confirmation that lists them (only files really inside their folder), then offers Undo. **Don't download again** writes `excluded_sources` and leaves `excluded` ghost rows.
+    - Playlists never shrink: removed songs become ghost rows. The scanner and watcher now skip `$RECYCLE.BIN`.
+    - **Verified:** 1,460 unit tests after the rebase; E2E for removal (3 tests: remove, rescan and undo; delete, ghost row and undo; a selection and Bring back), browse, stats, the Doctor, library, playlists and layout (35). Song-menu screenshot read after the rebase.
+    - **Not verified:** Windows (`shell.trashItem`, the dialog's checkbox, the recycle-bin skip); whether a song removed while playing finishes (the media protocol may refuse its later range requests). "Pre-ticked for a linked playlist" is tested with a hand-made row until 3.6.
   - **Scrobbling (ADR-300–303):** ListenBrainz (the user's token) and Last.fm (the user's own key and secret; sign-in opens last.fm in the user's browser, ADR-301). Both are off until connected on the new Scrobbling page, which says every field each one sends. Credentials live only in the secret store; the logger removes registered credential values in any form, plus token, `sk` and `api_sig` patterns. A scrobble is queued in `scrobble_queue` (migration 0021) in the transaction that records the play, sent in batches through `src/main/net` (ListenBrainz ≤ 1 request/s, batches of 100), and deleted only once the service took it. A crash between acceptance and the delete can resend one batch once (ADR-302). No "now playing" updates are sent.
   - **Stats (ADR-306):** plays, listening time, streaks, an hour-by-weekday heatmap drawn from tokens, and top songs, artists and albums for 7 days, 30 days, 12 months or all time, from local plays only; imported plays are included and labelled.
   - **Performance limit:** stats are computed synchronously on main per request: all time ≈ 450 ms and 30 days ≈ 85 ms with 100,000 plays (`[local]`, measured 2026-12-17). The page asks again 1 s after the library stops changing. If that stalls anything, the upgrade is a second read connection off main (ADR-306).
@@ -492,7 +498,7 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
 
 ## In progress (exact next step)
 
-- On main (76884bd, green on Ubuntu and Windows): Phases 0–1, 2.1–2.7, 3.1–3.3, 4.1–4.7, 5.1–5.3 and 6.1–6.3. Merge `m4.9-stats` → `m4.8-doctor` → `m6.4-custom-css` → `m5.4-folders` → `m3.4-spotify` → `m5.6-integrations` → `m3.5-sources` → `m6.5-layout`: Windows CI failed on the middle tips for test-only reasons fixed at `m3.4-spotify`, so main fast-forwards straight to the top tip once it is green.
+- On main (76884bd, green on Ubuntu and Windows): Phases 0–1, 2.1–2.7, 3.1–3.3, 4.1–4.7, 5.1–5.3 and 6.1–6.3. Merge `m4.9-stats` → `m4.8-doctor` → `m6.4-custom-css` → `m5.4-folders` → `m3.4-spotify` → `m5.6-integrations` → `m3.5-sources` → `m6.5-layout` → `m4.9-removal`: Windows CI failed on the middle tips for test-only reasons fixed at `m3.4-spotify`, so main fast-forwards straight to the top tip once it is green.
 
 ## Next up
 
@@ -547,6 +553,7 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
   - **Vim `d d`** can delete a sidebar playlist (after a confirm).
   - **ADR-327:** a generated Settings page until 6.6.
   - **ADR-329:** the lyrics key says lyrics are coming, until 4.7.
+- 4.9 removal choices to confirm: removed songs come back per folder, not one by one (ADR-200); removing one song asks nothing, and neither action has a default key (ADR-201); "Don't download again" is pre-ticked for linked-playlist songs, with no page yet to undo an exclusion (ADR-202).
 - 6.5 choices to confirm: safe mode resets the title bar too (ADR-420), the choices in ADR-421–426, built ahead of order (ADR-427).
 - `[manual]` 6.5: Mica and Acrylic on a frameless Windows 11 window; macOS vibrancy; see-through on a real compositor (Niri, Hyprland); installed fonts listed by `queryLocalFonts`; your sign-off on the look of the presets.
 - 3.5 choices to confirm: no Deezer response cache though services.md said "caching" (ADR-194); Deezer short links refused; connecting a scrobbling account no longer turns scrobbling on (ADR-197, reversing part of ADR-300).
