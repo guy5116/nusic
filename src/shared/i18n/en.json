@@ -772,7 +772,8 @@
     "player": {
       "unplayable": "{{app}} couldn’t play a track. The file may be missing, damaged or in a format this version doesn’t support.",
       "needsFfmpeg": "This track is in a format {{app}} plays by converting it with ffmpeg, which isn’t available. Install it in Settings › Download tools.",
-      "transcodeFailed": "{{app}} couldn’t convert this track to play it. The file may be damaged."
+      "transcodeFailed": "{{app}} couldn’t convert this track to play it. The file may be damaged.",
+      "transcodeNoSpace": "There isn’t enough free disk space to convert this track to play it."
     },
     "hearing": {
       "deviceVolume": "The output device changed, so the volume was lowered to {{percent}}%.",
@@ -975,7 +976,8 @@
     "lyrics": "Lyrics",
     "speed": "Playback speed",
     "speedValue": "{{rate}}×",
-    "speedHint": "At a speed other than 1×, tracks don’t play gaplessly.",
+    "speedLabel": "Playback speed: {{rate}}×",
+    "speedLabelOn": "Playback speed: {{rate}}×. Tracks don’t play gaplessly at this speed.",
     "abLoop": "A–B loop",
     "abLoopA": "A–B loop: A is set; press again at B",
     "abLoopOn": "A–B loop on; press to clear",

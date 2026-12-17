@@ -112,9 +112,15 @@ export function LibraryFolders(): React.JSX.Element {
       if (p.phase === 'done') refreshIssues();
     });
     const offChanged = window.nusic.on('library.changed', refresh);
+    // ffmpeg came or went: tracks that need it to play are listed, or no longer (ADR-257).
+    const offTools = window.nusic.on('tools.changed', () => {
+      refresh();
+      refreshIssues();
+    });
     return () => {
       offScan();
       offChanged();
+      offTools();
     };
   }, [refresh, refreshIssues]);
 

@@ -493,7 +493,7 @@ test('speed ≠ 1× switches to the element deck and back without losing positio
         { timeout: 10_000 },
       )
       .toBe(true);
-    const before = await engineState(engine);
+    const before = await clock(engine);
     await run(ui, 'player.speed', { rate: 1.5 });
     await expect
       .poll(async () => {
@@ -502,8 +502,11 @@ test('speed ≠ 1× switches to the element deck and back without losing positio
       })
       .toEqual([a, 'element', 1.5, 1.5, false]);
     const on = await clock(engine);
-    expect(on.at).toBeGreaterThan(before.currentTime - 0.01); // the element rounds to µs
-    expect(on.at).toBeLessThan(before.currentTime + 2);
+    // Where it was, plus at most what the time since allows at 1.5× (and a little for the reads).
+    const most = (from: { at: number; wall: number }, to: { wall: number }): number =>
+      from.at + ((to.wall - from.wall) / 1000) * 1.5 + 0.25;
+    expect(on.at).toBeGreaterThan(before.at - 0.01); // the element rounds to µs
+    expect(on.at).toBeLessThan(most(before, on));
     await engine.waitForTimeout(1_000);
     const later = await clock(engine);
     const rate = (later.at - on.at) / ((later.wall - on.wall) / 1000);
@@ -512,7 +515,7 @@ test('speed ≠ 1× switches to the element deck and back without losing positio
 
     // Back at 1×, the run hands off to a buffer again, where the element was.
     const handoffs = (await engineState(engine)).handoffs.length;
-    const left = (await clock(engine)).at;
+    const left = await clock(engine);
     await run(ui, 'player.speed', { rate: 1 });
     await expect
       .poll(
@@ -523,9 +526,9 @@ test('speed ≠ 1× switches to the element deck and back without losing positio
         { timeout: 10_000 },
       )
       .toEqual([a, 'buffer', 1, true]);
-    const back = await engineState(engine);
-    expect(back.currentTime).toBeGreaterThan(left - 0.01);
-    expect(back.currentTime).toBeLessThan(left + 8);
+    const back = await clock(engine);
+    expect(back.at).toBeGreaterThan(left.at - 0.01);
+    expect(back.at).toBeLessThan(most(left, back));
 
     // At another speed the join is no longer gapless: a short crossfade between elements.
     await run(ui, 'player.speed', { rate: 1.5 });

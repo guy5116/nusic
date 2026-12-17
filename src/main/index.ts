@@ -298,6 +298,7 @@ async function start(): Promise<void> {
       void desktop?.settingChanged(id);
       miniSetting(id);
       output.settingChanged(id);
+      if (id === 'playback.fallbackCacheMb') fallback?.trim();
     },
   );
   await settings.load();
@@ -545,7 +546,10 @@ async function start(): Promise<void> {
   /** Whether ffmpeg can run now: tracks in fallback formats are unsupported without it. */
   const checkFfmpeg = (): void => {
     void tools.resolve('ffmpeg').then((r) => {
+      if (ffmpegMissing === !r.ok) return;
       ffmpegMissing = !r.ok;
+      // Folders lists those tracks, or stops listing them.
+      if (ready.has('ui')) emit('tools.changed', {});
     });
   };
   tools = createTools({
@@ -571,6 +575,7 @@ async function start(): Promise<void> {
     userData,
     tools,
     capBytes: () => settings.get('playback.fallbackCacheMb') * 1024 * 1024,
+    floorBytes: () => settings.get('downloads.diskFloorMb') * 1024 * 1024,
     codec: (id) =>
       (sqlite.prepare('SELECT codec FROM tracks WHERE id = ?').pluck().get(id) as
         string | null | undefined) ?? null,

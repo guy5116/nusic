@@ -214,7 +214,7 @@ window.nusic.on('player.output', (p) => {
   muted = p.muted;
   cap = p.cap;
   transport.capMb = p.bufferCapMb;
-  transport.setRate(p.speed);
+  if (p.speed !== undefined) transport.setRate(p.speed);
   applyOutput();
 });
 

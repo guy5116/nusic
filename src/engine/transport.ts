@@ -564,12 +564,14 @@ export class Transport {
     this.unqueue();
     void to.play();
     if (len > 0.005) {
+      // `len` is media time; at another speed the fade takes len / rate on the audio clock.
+      const secs = len / this.rate;
       const g = to.fade.gain;
       g.cancelScheduledValues(0);
-      g.setValueCurveAtTime(this.curve.in, now, len);
+      g.setValueCurveAtTime(this.curve.in, now, secs);
       from.fade.gain.cancelScheduledValues(0);
-      from.fade.gain.setValueCurveAtTime(this.curve.out, now, len);
-      this.fadeOut(from, len);
+      from.fade.gain.setValueCurveAtTime(this.curve.out, now, secs);
+      this.fadeOut(from, secs);
     } else {
       to.fade.gain.cancelScheduledValues(0);
       to.fade.gain.value = 1;

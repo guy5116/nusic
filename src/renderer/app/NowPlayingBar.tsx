@@ -159,7 +159,7 @@ function Speed(): React.JSX.Element {
       data-state={speed === 1 ? 'off' : 'on'}
     >
       <MenuButton
-        label={`${t('player.speed')}: ${rate(speed)}`}
+        label={t(speed === 1 ? 'player.speedLabel' : 'player.speedLabelOn', { rate: speed })}
         icon={speed === 1 ? <GaugeIcon /> : <span className={styles.extraText}>{rate(speed)}</span>}
         onAction={(key) => {
           const r = SPEEDS.find((x) => String(x) === key);
@@ -214,10 +214,10 @@ function Sleep(): React.JSX.Element {
   }, [at]);
   const left = at !== null && tick.at === at ? formatTime(Math.max(0, at - tick.now) / 1000) : null;
   const label =
-    left !== null
-      ? t('player.sleepLeft', { time: left })
-      : sleep
-        ? t('player.sleepTrack')
+    sleep && 'endOfTrack' in sleep
+      ? t('player.sleepTrack')
+      : left !== null
+        ? t('player.sleepLeft', { time: left })
         : t('player.sleep');
   return (
     <span

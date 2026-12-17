@@ -195,7 +195,7 @@ export class Player {
    */
   engineReady(): void {
     this.engineUp = true;
-    this.sendOutput();
+    this.sendOutput(true);
     const play = this.resumeOnReady || this.deck.playing;
     this.resumeOnReady = false;
     this.load(this.queue.current?.trackId ?? null, this.deck.position, play);
@@ -365,13 +365,14 @@ export class Player {
     });
   }
 
-  private sendOutput(): void {
+  /** `fresh`: a new engine, which also gets the speed; otherwise its own speed stands. */
+  private sendOutput(fresh = false): void {
     this.deps.output({
       volume: this.volume,
       muted: this.muted,
       cap: this.deps.volumeCap(),
       bufferCapMb: this.deps.bufferCapMb(),
-      speed: this.speed,
+      ...(fresh ? { speed: this.speed } : {}),
     });
   }
 

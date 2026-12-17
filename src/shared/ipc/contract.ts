@@ -451,8 +451,11 @@ export const events = {
       muted: z.boolean(),
       cap: z.number().min(0).max(1),
       bufferCapMb: z.number().int().nonnegative(),
-      /** Playback speed: kept through an engine restart, not across launches (phase-4 §4.4). */
-      speed: DeckStateSchema.shape.speed,
+      /**
+       * Playback speed, sent only to a new engine: kept through an engine restart, not across
+       * launches (phase-4 §4.4). Otherwise the engine's own speed stands.
+       */
+      speed: DeckStateSchema.shape.speed.optional(),
     }),
     windows: ['engine'],
   },

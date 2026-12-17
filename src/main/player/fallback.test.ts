@@ -21,6 +21,7 @@ const exe = join(ffmpegDir ?? '', process.platform === 'win32' ? 'ffmpeg.exe' : 
 const fixtures = join(import.meta.dirname, '../../../tests/fixtures/generated');
 
 function setup(codecs: Record<number, string> = {}, capBytes = 1 << 30, found = true) {
+  const cap = { bytes: capBytes };
   const root = mkdtempSync(join(tmpdir(), 'nusic-fallback-'));
   const dir = join(root, 'cache');
   const resolve = vi.fn(() =>
@@ -30,14 +31,15 @@ function setup(codecs: Record<number, string> = {}, capBytes = 1 << 30, found = 
     dir,
     userData: root,
     tools: { resolve },
-    capBytes: () => capBytes,
+    capBytes: () => cap.bytes,
+    floorBytes: () => 0,
     codec: (id) => codecs[id] ?? null,
   });
   const add = (file: string, from = join(fixtures, 'fallback', file)) => {
     copyFileSync(from, join(root, file));
     return { path: join(root, file), root };
   };
-  return { root, dir, resolve, fallback, add };
+  return { root, dir, resolve, fallback, add, cap };
 }
 
 const head = (file: string, n = 4) => readFileSync(file).subarray(0, n).toString('latin1');
@@ -125,5 +127,16 @@ describe.runIf(ffmpegDir)('fallback playback', () => {
     expect(left).toContain(three?.path);
     expect(left.reduce((n, f) => n + statSync(f).size, 0)).toBeLessThanOrEqual(250_000);
     expect(left).not.toContain(one?.path);
+  });
+
+  it('trims the cache at once when its cap is lowered', async () => {
+    const t = setup();
+    await t.fallback.serve(1, t.add('wavpack.wv'));
+    await t.fallback.serve(2, t.add('aiff.aiff'));
+    const size = () => readdirSync(t.dir).reduce((n, f) => n + statSync(join(t.dir, f)).size, 0);
+    expect(size()).toBeGreaterThan(150_000);
+    t.cap.bytes = 150_000;
+    t.fallback.trim();
+    await expect.poll(size).toBeLessThanOrEqual(150_000);
   });
 });
