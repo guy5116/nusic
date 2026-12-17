@@ -19,6 +19,10 @@ const sinks: Sink[] = [
 const patterns: [RegExp, string][] = [
   [/(authorization["']?\s*[:=]\s*["']?)[^"'\n]+/gi, '$1[redacted]'],
   [/\b(bearer|basic)\s+[A-Za-z0-9._~+/=-]{8,}/gi, '$1 [redacted]'],
+  // ListenBrainz's scheme, `Authorization: Token <uuid>`, written without its header name.
+  [/\b(token)\s+[A-Za-z0-9-]{20,}/gi, '$1 [redacted]'],
+  // Last.fm's session key and request signature (form fields; `sk` only as a whole word).
+  [/\b(sk|api_sig)(["']?\s*[:=]\s*["']?)[^\s&"',;]+/gi, '$1$2[redacted]'],
   [
     /((?:access|refresh|id)_token|token|secret|password|api[_-]?key|client_secret|code_verifier|session|visitor_?data|data_?sync_?id)(["']?\s*[:=]\s*["']?)[^\s&"',;]+/gi,
     '$1$2[redacted]',
@@ -118,7 +122,18 @@ function scrubWord(word: string): string {
 
 /** Object keys whose values never reach a log, whatever their shape. */
 const SENSITIVE_KEY =
-  /authorization|cookie|token|secret|password|passphrase|api_?key|code_verifier|session|credential/i;
+  /authorization|cookie|token|secret|password|passphrase|api_?key|api_?sig|^sk$|code_verifier|session|credential/i;
+
+/** Credential values main holds (scrobbling tokens, keys, sessions), removed in any shape. */
+const knownSecrets = new Set<string>();
+
+/**
+ * Registers a credential's value: from now on it never reaches a log line, whatever surrounds it
+ * (security.md §5). Values too short to be credentials are ignored.
+ */
+export function redactValue(secret: string): void {
+  if (secret.length >= 8) knownSecrets.add(secret);
+}
 
 function scrub(v: unknown, depth = 0): unknown {
   if (v === null || typeof v !== 'object' || depth > 8) return v;
@@ -137,6 +152,7 @@ function scrub(v: unknown, depth = 0): unknown {
  */
 export function redact(text: string): string {
   let out = text;
+  for (const secret of knownSecrets) out = out.replaceAll(secret, '[redacted]');
   for (const [re, rep] of patterns) out = out.replace(re, rep);
   out = out.replace(URL_RE, scrubUrl).replace(/[^\s"'<>]+/g, scrubWord);
   if (homeRe) out = out.replace(homeRe, '~');

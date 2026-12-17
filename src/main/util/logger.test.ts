@@ -1,7 +1,7 @@
 import { homedir, userInfo } from 'node:os';
 import { describe, expect, it } from 'vitest';
 import { hostileLog } from '../../../tests/fixtures/hostile';
-import { addLogSink, logger, redact } from './logger';
+import { addLogSink, logger, redact, redactValue } from './logger';
 
 describe('redact', () => {
   it.each([
@@ -17,6 +17,38 @@ describe('redact', () => {
     ['set-cookie: VISITOR=v1sitor-id; Path=/', 'v1sitor-id'],
   ])('strips secrets from %s', (input, secret) => {
     expect(redact(input)).not.toContain(secret);
+  });
+
+  // Scrobbling credentials (phase-4 §4.9, ADR-300): ListenBrainz's token, Last.fm's key, secret,
+  // signature and session, in the shapes they travel in.
+  it.each([
+    ['Authorization: Token 6d1c9a0e-2b7f-4c3a-9e15-0f2a7c4d8b31', '6d1c9a0e-2b7f'],
+    ['sent Token 6d1c9a0e-2b7f-4c3a-9e15-0f2a7c4d8b31 to the service', '6d1c9a0e-2b7f'],
+    [
+      'method=track.scrobble&api_key=0123456789abcdef0123456789abcdef&sk=d580d57f32848f5dcf574d1ce18d78b2&api_sig=9e107d9d372bb6826bd81d3542a419d6',
+      'd580d57f32848f5d',
+    ],
+    ['api_sig=9e107d9d372bb6826bd81d3542a419d6&format=json', '9e107d9d372bb682'],
+    ['api_key=0123456789abcdef0123456789abcdef', '0123456789abcdef'],
+    ['{"sk":"d580d57f32848f5dcf574d1ce18d78b2"}', 'd580d57f32848f5d'],
+    ['https://www.last.fm/api/auth/?api_key=0123456789abcdef&token=tok-1234567890', 'tok-12345'],
+  ])('strips scrobbling credentials from %s', (input, secret) => {
+    expect(redact(input)).not.toContain(secret);
+  });
+
+  it('keeps words that only look like credential names', () => {
+    expect(redact('disk: 5 GB free; task=scan')).toBe('disk: 5 GB free; task=scan');
+    expect(redact('Token valid.')).toBe('Token valid.');
+  });
+
+  it('removes a registered credential wherever it appears', () => {
+    const secret = 'fedcba9876543210fedcba9876543210';
+    const lines: string[] = [];
+    addLogSink((l) => lines.push(l));
+    redactValue(secret);
+    logger('t').warn(`odd answer for ${secret}`, { creds: [secret], note: `x${secret}y` });
+    expect(lines.join('\n')).not.toContain(secret);
+    expect(lines.join('\n')).toContain('odd answer for [redacted]');
   });
 
   it('drops sensitive keys from logged objects before serializing', () => {
