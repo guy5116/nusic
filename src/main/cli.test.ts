@@ -141,6 +141,9 @@ describe('safe mode (phase-6 §6.4)', () => {
       'x',
     ]);
     expect(relaunchArgs(['nusic', '--safe-mode', '--next'], false)).toEqual(['--next']);
+    // A deep link was handled already, and would make --safe-mode ignored.
+    expect(relaunchArgs(['nusic', deep], true)).toEqual(['--safe-mode']);
+    expect(wantsSafeMode(['nusic', ...relaunchArgs(['nusic', deep], true)])).toBe(true);
     expect(wantsSafeMode(['nusic', ...relaunchArgs(['nusic', '--safe-mode'], true)])).toBe(true);
   });
 });

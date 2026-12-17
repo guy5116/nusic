@@ -345,7 +345,8 @@ export function createDesktop(deps: DesktopDeps) {
   };
 }
 
-function launchCommandHere(): string[] {
+/** What starts this install (`launchCommand`), for autostart entries and restarts. */
+export function launchCommandHere(): string[] {
   return launchCommand({
     platform: process.platform,
     env: process.env,

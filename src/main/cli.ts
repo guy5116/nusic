@@ -108,9 +108,14 @@ export function wantsSafeMode(argv: readonly string[]): boolean {
 }
 const SAFE_MODE = '--safe-mode';
 
-/** The arguments to restart with, in safe mode or out of it: these, `--safe-mode` added or not. */
+/**
+ * The arguments to restart with, in safe mode or out of it: these, `--safe-mode` added or not, and
+ * no deep link (it was handled, and one would make `--safe-mode` ignored).
+ */
 export function relaunchArgs(argv: readonly string[], safe: boolean): string[] {
-  const args = argv.slice(1).filter((a) => a !== SAFE_MODE);
+  const args = argv
+    .slice(1)
+    .filter((a) => a !== SAFE_MODE && !a.toLowerCase().startsWith(`${SCHEME_DEEPLINK}:`));
   if (safe) {
     const end = args.indexOf('--');
     args.splice(end === -1 ? args.length : end, 0, SAFE_MODE);

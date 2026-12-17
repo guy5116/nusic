@@ -2,7 +2,7 @@
 import { readFileSync, rmSync, statSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { availableParallelism } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import {
   app,
   clipboard,
@@ -66,7 +66,7 @@ import {
   type Opened,
 } from './db/database';
 import { playbackInfo, trackSummaries } from './db/summaries';
-import { createDesktop, type Desktop, type NowPlaying } from './desktop/shell';
+import { createDesktop, launchCommandHere, type Desktop, type NowPlaying } from './desktop/shell';
 import { fixtureResolver } from './dev-fixtures';
 import { APP_VERSION, FLAVOR } from './flavor';
 import { emit, registerIpc } from './ipc/router';
@@ -299,7 +299,10 @@ function printStatus(running: boolean): void {
 async function start(): Promise<void> {
   log.info(`starting ${APP_NAME} ${APP_VERSION} (${FLAVOR})`);
   // Launch crashes in a row (architecture.md §10): the third offers safe mode, before any window.
-  const launches = launchGuard(join(app.getPath('userData'), 'launches.json'));
+  // A smoke test exits as soon as it is up, so it isn't counted.
+  const launches = smokeTest
+    ? { crashed: 0, finished: () => undefined }
+    : launchGuard(join(app.getPath('userData'), 'launches.json'));
   app.on('will-quit', () => {
     launches.finished();
   });
@@ -1120,7 +1123,7 @@ async function start(): Promise<void> {
     'covers.palette': async ({ hash }) => ok({ swatches: await coverPalette(hash) }),
     'desktopPalette.get': () =>
       ok(desktopPalette?.view() ?? { name: null, colors: {}, problem: null }),
-    'customCss.get': () => ok(userCss?.view() ?? NO_USER_CSS),
+    'customCss.get': () => ok(safeMode ? safeCss() : (userCss?.view() ?? NO_USER_CSS)),
   });
 
   setDispatchTransport({ forward, showUi });
@@ -1433,13 +1436,14 @@ function registerThemeCommands(
   // Dynamic color (phase-6 §6.3).
   onMainCommand('view.setArtColor', ({ strength }) => {
     const id = showing();
-    const { [id]: _was, ...others } = settings.get('appearance.artColor');
+    const { [id]: _was, ...others } = settings.stored('appearance.artColor');
     return settings.set(
       'appearance.artColor',
       strength === 'off' ? others : { ...others, [id]: strength },
     );
   });
   onMainCommand('theme.chooseDesktopPalette', async () => {
+    if (safeMode) return told(err('SAFE_MODE', 'error.theme.safeMode'));
     const ui = getWindow('ui');
     const opts = {
       properties: ['openFile' as const],
@@ -1483,7 +1487,9 @@ function registerThemeCommands(
   });
   onMainCommand('theme.stopCustomCss', async () => {
     await userCss?.watch(null);
-    return settings.set('appearance.customCssFile', null);
+    const saved = await settings.set('appearance.customCssFile', null);
+    if (safeMode) emit('customCss.changed', safeCss());
+    return saved;
   });
 }
 
@@ -1550,9 +1556,21 @@ function listenForShift(ui: BrowserWindow): void {
   });
 }
 
-/** Restarts into safe mode or out of it, keeping this launch's other arguments. */
+/**
+ * In safe mode no stylesheet loads, but its name is still sent, so the menu can offer to stop it.
+ */
+function safeCss(): UserCss {
+  const file = settings.stored('appearance.customCssFile');
+  return { ...NO_USER_CSS, name: file === null ? null : basename(file) };
+}
+
+/**
+ * Restarts into safe mode or out of it, keeping this launch's other arguments, through what
+ * started it: an AppImage or portable .exe, not the copy unpacked for this run.
+ */
 function restart(safe: boolean): void {
-  app.relaunch({ args: relaunchArgs(process.argv, safe) });
+  const [execPath] = launchCommandHere();
+  app.relaunch({ args: relaunchArgs(process.argv, safe), ...(execPath ? { execPath } : {}) });
   app.quit();
 }
 

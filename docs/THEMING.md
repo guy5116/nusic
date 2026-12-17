@@ -286,7 +286,7 @@ The check reads comments too. A file that can't be read keeps the last good vers
 
 ## Safe mode
 
-Safe mode starts with the default theme (Nightshift), no theme or custom stylesheet, no album-art color or desktop palette, and integrations off (auto-tag, online lyrics, MusicBrainz, SponsorBlock, clipboard watching, search, global shortcuts). Settings you change are kept and take effect after a normal start. A bar at the top of the window says safe mode is on; **Restart normally** (`app.leaveSafeMode`) leaves it. Choosing a stylesheet waits for a normal start; stopping one works, so a stylesheet that breaks the window can be turned off.
+Safe mode starts with the default theme (Nightshift), no theme or custom stylesheet, no album-art color or desktop palette, and integrations off (auto-tag, online lyrics, MusicBrainz, SponsorBlock, clipboard watching, search, global shortcuts). Settings you change are kept and take effect after a normal start. A bar at the top of the window says safe mode is on; **Restart normally** (`app.leaveSafeMode`) leaves it. Choosing a stylesheet or a desktop palette waits for a normal start. Stopping a stylesheet works (**Stop using …** stays in the menu), so one that breaks the window can be turned off.
 
 Start in safe mode with:
 

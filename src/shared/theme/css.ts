@@ -13,7 +13,8 @@ export const CSS_PROBLEMS = ['size', 'escape', 'import', 'script', 'url'] as con
 export type CssProblem = (typeof CSS_PROBLEMS)[number];
 
 /** Script features of old engines; none runs in Chromium, refused so CSS stays plain data. */
-const SCRIPT = /script\s*:|expression\s*\(|-moz-binding|(?<![\w-])behavior\s*:/i;
+const SCRIPT =
+  /(?<![\w-])(?:java|vb)script\s*:|expression\s*\(|-moz-binding|(?<![\w-])behavior\s*:/i;
 /** Functions that take a URL as a bare string; url() is the one way to name an image. */
 const STRING_URLS = /image-set\(|(?<![\w-])(?:image|src)\(/i;
 const URL_OPEN = /url\(/gi;

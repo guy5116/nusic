@@ -114,10 +114,18 @@ export class SettingsStore {
     return run;
   }
 
+  /** The value in effect: in safe mode, the default for settings marked `offInSafeMode`. */
   get<Id extends SettingId>(id: Id): SettingValue<Id> {
     const def = settingById.get(id);
     if (!def) throw new Error(`unknown setting ${id}`);
     if (this.safeMode && def.offInSafeMode) return def.default as SettingValue<Id>;
+    return this.stored(id);
+  }
+
+  /** The value saved, safe mode or not: for read-modify-write, so safe mode never loses one. */
+  stored<Id extends SettingId>(id: Id): SettingValue<Id> {
+    const def = settingById.get(id);
+    if (!def) throw new Error(`unknown setting ${id}`);
     const raw = this.values.get(def.scope)?.[id];
     if (raw === undefined) return def.default as SettingValue<Id>;
     const parsed = def.schema.safeParse(raw);

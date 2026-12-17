@@ -12,6 +12,7 @@ describe('cssProblem', () => {
       "body { background: url('NUSIC-MEDIA://theme/dusk/background') }",
       '@media (min-width: 900px) { [data-ui="content"] { padding: 2rem } }',
       '[data-ui="app"]::before { content: "♪ ünïcode" }',
+      '.transcript:hover, [data-ui="description"]:focus { color: var(--text-0) }',
     ])
       expect(cssProblem(ok), ok).toBeNull();
   });
@@ -34,6 +35,7 @@ describe('cssProblem', () => {
       ['a { background: image("https://e.example/x.png") }', 'url'],
       ['@font-face { font-family: x; src: src("https://e.example/f.woff2") }', 'url'],
       ['a { background: url(javascript:alert(1)) }', 'script'],
+      ['a { content: "x"; b: vbscript:x }', 'script'],
       ['a { width: expression(alert(1)) }', 'script'],
       ['a { -moz-binding: url(x.xml#x) }', 'script'],
       ['a { behavior: url(x.htc) }', 'script'],

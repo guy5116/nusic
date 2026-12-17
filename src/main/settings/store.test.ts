@@ -2,6 +2,8 @@ import { mkdtempSync, readFileSync, writeFileSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { settingList } from '../../shared/settings';
+import { DEFAULT_THEME } from '../../shared/theme/theme';
 import { jsonFileBackend, memoryBackend, SettingsStore, type ScopeBackend } from './store';
 
 const fresh = (dir = mkdtempSync(join(tmpdir(), 'nusic-settings-'))) => ({
@@ -69,6 +71,8 @@ describe('SettingsStore', () => {
     expect(safe.get('lyrics.online')).toBe(false);
     expect(safe.getAll()['appearance.theme']).toBe('nightshift');
     expect(safe.get('window.titlebar')).toBe('none'); // not a look or an integration
+    // Read-modify-write reads what is saved, so safe mode doesn't drop it.
+    expect(safe.stored('appearance.theme')).toBe('paper');
     // A change is stored for the next normal start; windows are told what shows now.
     expect((await safe.set('appearance.customCssFile', null)).ok).toBe(true);
     expect((await safe.set('appearance.theme', 'vapor')).ok).toBe(true);
@@ -81,6 +85,15 @@ describe('SettingsStore', () => {
     expect(normal.get('appearance.theme')).toBe('vapor');
     expect(normal.get('appearance.customCssFile')).toBeNull();
     expect(normal.get('lyrics.online')).toBe(true);
+  });
+
+  it('turns safe-mode settings off: the default of each is off or empty', () => {
+    const off = settingList.filter((d) => d.offInSafeMode);
+    expect(off.length).toBeGreaterThan(10);
+    for (const d of off)
+      expect([false, null, '', DEFAULT_THEME, '{}']).toContainEqual(
+        typeof d.default === 'object' && d.default !== null ? JSON.stringify(d.default) : d.default,
+      );
   });
 
   it('resets to the default', async () => {

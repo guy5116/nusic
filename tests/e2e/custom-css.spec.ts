@@ -147,7 +147,7 @@ test.describe('security prompts under a hostile theme and stylesheet', () => {
     ).toBe('0');
   });
 
-  test('every consent, link, local-source, delete and file-change question is native', async () => {
+  test('every consent, outside-link, dropped-file, delete and file-change question is native', async () => {
     const before = (await asked(app)).length;
     const youtube = 'https://www.youtube.com/watch?v=hostile1';
     const outside = 'https://www.youtube.com/watch?v=hostile2';
@@ -232,9 +232,11 @@ test.describe('security prompts under a hostile theme and stylesheet', () => {
     const shown = (await asked(app)).slice(before);
     shown.forEach((a, i) => {
       expect(a).toMatchObject(expectations[i] ?? {});
-      // Readable words, and a way out the user can't miss.
+      // Readable words, and a way out the user can't miss: Escape answers Cancel, and every
+      // question but the tool download (asked for by name) has Cancel as its default.
       expect(a.message.length).toBeGreaterThan(5);
-      expect(a.buttons).toContain(t('dialog.cancel'));
+      expect(a.buttons[a.cancelId ?? -1]).toBe(t('dialog.cancel'));
+      if (i > 0) expect(a.defaultId).toBe(a.cancelId);
     });
     // Every one of them chose Cancel: nothing was deleted, changed or fetched.
     expect(await ui.evaluate(() => document.documentElement.dataset.theme)).toBe('hostile');
@@ -274,7 +276,17 @@ test('safe mode recovers from a stylesheet that breaks the window', async () => 
   expect(all.ok && all.value['appearance.theme']).toBe('nightshift');
   // Choosing a stylesheet waits for a normal start; stopping the broken one works now.
   expect((await run(ui, 'theme.chooseCustomCss')).ok).toBe(false);
+  expect((await run(ui, 'theme.chooseDesktopPalette')).ok).toBe(false);
+  // No stylesheet loads, but its name is sent, so the menu still offers to stop it.
+  const sent = () => ui.evaluate(() => window.nusic.customCss.get({}));
+  expect(await sent()).toEqual({
+    ok: true,
+    value: { name: 'broken.css', css: null, problem: null },
+  });
   expect((await run(ui, 'theme.stopCustomCss')).ok).toBe(true);
+  await expect
+    .poll(async () => ((await sent()) as { value?: { name: unknown } }).value?.name)
+    .toBeNull();
   // Leaving restarts without --safe-mode.
   await app.evaluate(({ app: a }) => {
     const g = globalThis as { restart?: unknown; quit?: () => void };
