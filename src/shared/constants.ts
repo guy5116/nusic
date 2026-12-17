@@ -19,6 +19,8 @@ export const SCHEME_VIZ = 'nusic-viz';
 export const SCHEME_DEEPLINK = 'nusic';
 
 export const THEME_PACK_EXT = '.nusictheme';
+/** An exported profile: its profile-scope settings as JSON (phase-6 §6.6, ADR-430). */
+export const PROFILE_EXT = '.nusicprofile';
 export const PORTABLE_LIBRARY_DIR = '.nusic';
 /** Device sync's record, in the device folder, of the files it wrote there (ADR-346). */
 export const SYNC_STATE_FILE = '.nusic-sync.json';

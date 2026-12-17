@@ -98,11 +98,22 @@ export class SettingsStore {
     }
   }
 
-  /** Swaps one scope's backend (e.g. a different library or output device) and reloads it. */
+  /**
+   * Swaps one scope's backend (another library, output device or profile) and reloads it. It waits
+   * its turn behind writes, so a write begun before never lands in the new backend.
+   */
   async rebind(scope: SettingScope, backend: ScopeBackend): Promise<void> {
-    this.backends[scope] = backend;
-    this.values.set(scope, await backend.load());
+    await this.serial(async () => {
+      const values = await backend.load();
+      this.backends[scope] = backend;
+      this.values.set(scope, values);
+    });
     for (const s of settingList) if (s.scope === scope) this.onChange(s.id, this.get(s.id));
+  }
+
+  /** What one scope has saved, as saved: a profile's settings to copy or export. */
+  snapshot(scope: SettingScope): Record<string, unknown> {
+    return { ...(this.values.get(scope) ?? {}) };
   }
 
   private writes: Promise<unknown> = Promise.resolve();

@@ -6,6 +6,7 @@ import { DEFAULT_COLUMNS, TrackColumnsSchema } from './library';
 import { CROSSFADE_MAX_SECONDS } from './player';
 import { DEFAULT_ALBUM_TEMPLATE, DEFAULT_SINGLES_TEMPLATE, parseTemplate } from './naming';
 import { OutputSelectionSchema } from './output';
+import { ClockTimeSchema, DEFAULT_PROFILE, ProfileNameSchema, ScheduleSchema } from './profile';
 import { ART_STRENGTHS } from './theme/art';
 import { EMPTY_PALETTE_MAP, PaletteMapSchema } from './theme/desktop';
 import { SYNC_FORMATS, WATCH_FOLDERS_MAX, WatchFolderSchema } from './portability';
@@ -70,9 +71,6 @@ const template = z
   .max(500)
   .refine((s) => parseTemplate(s) !== null);
 
-/** Local time of day, "HH:MM". */
-const clockTime = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
-
 /**
  * A system-wide shortcut in Electron's accelerator notation, or '' for none (phase-5 §5.1). It
  * needs a modifier other than Shift, so it can't swallow typing. Media and volume keys aren't
@@ -84,6 +82,29 @@ export const GLOBAL_ACCELERATOR =
 const accelerator = z.string().max(64).regex(GLOBAL_ACCELERATOR);
 
 export const settingList = [
+  defineSetting({
+    // The profile in use (phase-6 §6.6, ADR-431). Only `profile.switch` and its kin set it, after
+    // checking the profile exists; windows see it through `profiles.get`.
+    id: 'profiles.active',
+    schema: ProfileNameSchema,
+    default: DEFAULT_PROFILE,
+    scope: 'app',
+    category: 'profiles',
+    labelKey: 'set.profileActive.label',
+    descriptionKey: 'set.profileActive.desc',
+    hidden: true,
+  }),
+  defineSetting({
+    // Each day at these times the profile in use changes (ADR-432). This machine's, never a
+    // profile's: a profile can't switch to another.
+    id: 'profiles.schedule',
+    schema: ScheduleSchema,
+    default: [],
+    scope: 'app',
+    category: 'profiles',
+    labelKey: 'set.profileSchedule.label',
+    descriptionKey: 'set.profileSchedule.desc',
+  }),
   defineSetting({
     // Set when the window is made: a change shows after a restart, and the UI says so (ADR-425).
     id: 'window.titlebar',
@@ -192,7 +213,7 @@ export const settingList = [
   defineSetting({
     // A theme with light and dark variants (Follow System) follows the clock instead of the OS.
     id: 'appearance.timeOfDay',
-    schema: z.strictObject({ on: z.boolean(), light: clockTime, dark: clockTime }),
+    schema: z.strictObject({ on: z.boolean(), light: ClockTimeSchema, dark: ClockTimeSchema }),
     default: { on: false, light: '07:00', dark: '19:00' },
     scope: 'profile',
     category: 'appearance',
@@ -1172,6 +1193,24 @@ export type SettingValue<Id extends SettingId> = z.output<Extract<Setting, { id:
 export type SettingValues = { [Id in SettingId]: SettingValue<Id> };
 
 export const settingById: ReadonlyMap<string, Setting> = new Map(settingList.map((s) => [s.id, s]));
+
+/**
+ * What a profile may hold (phase-6 §6.6): the entries of `values` that name a `profile`-scope
+ * setting and pass its schema. app, library and device settings, unknown IDs and bad values are
+ * dropped, so a profile file can never change those (ADR-430).
+ */
+export function profileSettings(
+  values: Readonly<Record<string, unknown>>,
+): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const [id, value] of Object.entries(values)) {
+    const def = settingById.get(id);
+    if (def?.scope !== 'profile') continue;
+    const parsed = def.schema.safeParse(value);
+    if (parsed.success) out[id] = parsed.data;
+  }
+  return out;
+}
 
 export function defaultSettings(): SettingValues {
   return Object.fromEntries(settingList.map((s) => [s.id, s.default])) as SettingValues;
