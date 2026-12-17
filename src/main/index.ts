@@ -36,6 +36,7 @@ import {
   PORT_CHANNEL,
   type EventPayload,
 } from '../shared/ipc/contract';
+import { LOCK_BEAT_MS, MANIFEST_EXT } from '../shared/portability';
 import { err, ok, type Result } from '../shared/result';
 import { settingById } from '../shared/settings';
 import { guessMap, PALETTE_ROLES } from '../shared/theme/desktop';
@@ -77,7 +78,20 @@ import { createListening } from './library/listening';
 import { createStats } from './library/stats';
 import { createPlaylists, seedBuiltins } from './library/playlist-service';
 import { Search } from './library/search';
+import {
+  bindPortableRoot,
+  heartbeat,
+  preparePortable,
+  releaseLock,
+  registerPortableCommands,
+  thisRun,
+  type PortableOpen,
+} from './library/portable';
 import { Roots } from './library/roots';
+import { isNetworkPath } from './library/watch';
+import { createWatchFolders, HandledSchema, readTagsWith } from './library/watch-folders';
+import { createDeviceSync } from './export/device';
+import { createManifests } from './export/manifest';
 import { createLibrary, displayPath, type Library } from './library/service';
 import { LibraryRepo } from './library/repo';
 import { createProber } from './doctor/prober';
@@ -296,6 +310,81 @@ function printStatus(running: boolean): void {
   });
 }
 
+/** This run, as a portable library's lock names it. */
+const me = thisRun();
+
+interface LibraryPlace {
+  dbFile: string;
+  backupsDir: string;
+  coversDir: string;
+  portable: PortableOpen | null;
+}
+
+/**
+ * Where the library is (ADR-342): the profile's, unless `library.portablePath` names a portable
+ * one. A portable library that can't be opened now (not plugged in, open on another computer)
+ * asks: try again, use the profile's library instead, or quit (null).
+ */
+async function libraryPlace(
+  userData: string,
+  appSettings: ReturnType<typeof jsonFileBackend>,
+): Promise<LibraryPlace | null> {
+  const local = {
+    dbFile: join(userData, 'library.sqlite'),
+    backupsDir: join(userData, 'backups'),
+    coversDir: join(userData, 'covers'),
+    portable: null,
+  };
+  for (;;) {
+    const values = await appSettings.load();
+    const folder = values['library.portablePath'];
+    if (typeof folder !== 'string' || folder === '') return local;
+    const r = await preparePortable(folder, {
+      me,
+      now: Date.now(),
+      snapshotDir: join(userData, 'portable-copy'),
+      isNetwork: isNetworkPath,
+      takeOver: (lock) =>
+        Promise.resolve(
+          dialog.showMessageBoxSync({
+            type: 'warning',
+            message: t('dialog.portableStale.title'),
+            detail: t('dialog.portableStale.detail', {
+              host: lock.host || t('dialog.portableStale.unknownHost'),
+              minutes: Math.max(2, Math.round((Date.now() - lock.heartbeat) / 60_000)),
+            }),
+            buttons: [t('dialog.portableStale.yes'), t('dialog.cancel')],
+            defaultId: 1,
+            cancelId: 1,
+            noLink: true,
+          }) === 0,
+        ),
+    });
+    if (r.ok) return { ...r.value, portable: r.value };
+    const choice = dialog.showMessageBoxSync({
+      type: 'warning',
+      message: t('dialog.portable.title'),
+      detail: t(r.error.messageKey, {
+        folder: displayPath(folder),
+        host: r.error.detail || t('dialog.portableStale.unknownHost'),
+      }),
+      buttons: [
+        t('dialog.portable.retry'),
+        t('dialog.portable.useLocal'),
+        t('dialog.portable.quit'),
+      ],
+      defaultId: 0,
+      cancelId: 2,
+      noLink: true,
+    });
+    if (choice === 1) {
+      await appSettings.save({ ...values, 'library.portablePath': '' });
+      return local;
+    }
+    if (choice === 2) return null;
+  }
+}
+
 async function start(): Promise<void> {
   log.info(`starting ${APP_NAME} ${APP_VERSION} (${FLAVOR})`);
   // Launch crashes in a row (architecture.md §10): the third offers safe mode, before any window.
@@ -318,8 +407,14 @@ async function start(): Promise<void> {
   protocol.handle(SCHEME_MEDIA, createMediaProtocolHandler(mediaResolver(), allowedOrigins));
 
   const userData = app.getPath('userData');
-  const dbFile = join(userData, 'library.sqlite');
-  const backupsDir = join(userData, 'backups');
+  const appSettings = jsonFileBackend(join(userData, 'settings.json'));
+  // The library in the profile, or the portable one chosen (phase-5 §5.4, ADR-342).
+  const place = await libraryPlace(userData, appSettings);
+  if (!place) {
+    app.exit(0);
+    return;
+  }
+  const { dbFile, backupsDir, portable } = place;
   const opened = openDatabase({
     file: dbFile,
     migrationsDir: app.isPackaged
@@ -327,18 +422,57 @@ async function start(): Promise<void> {
       : join(import.meta.dirname, '../../src/main/db/migrations'),
     backupsDir,
     appVersion: APP_VERSION,
+    exclusive: portable?.network === true && !portable.readOnly,
   });
   if (!opened.ok) {
-    dialog.showErrorBox(
-      t(opened.error.code === 'DB_TOO_NEW' ? 'dialog.dbTooNew.title' : 'dialog.fatal.title'),
-      t(opened.error.messageKey),
+    if (portable && !portable.readOnly) releaseLock(portable.dataDir, me);
+    const title = t(
+      opened.error.code === 'DB_TOO_NEW' ? 'dialog.dbTooNew.title' : 'dialog.fatal.title',
     );
+    // A portable library this Nusic can't open: the one in the profile still can (ADR-342).
+    if (portable) {
+      const choice = dialog.showMessageBoxSync({
+        type: 'error',
+        message: title,
+        detail: t(opened.error.messageKey),
+        buttons: [t('dialog.portable.useLocal'), t('dialog.portable.quit')],
+        defaultId: 0,
+        cancelId: 1,
+        noLink: true,
+      });
+      if (choice === 0) {
+        await appSettings.save({ ...(await appSettings.load()), 'library.portablePath': '' });
+        app.relaunch();
+      }
+    } else dialog.showErrorBox(title, t(opened.error.messageKey));
     app.exit(1);
     return;
   }
   database = opened.value;
   log.info('database open');
   const { sqlite, recovery } = database;
+  if (portable) {
+    bindPortableRoot(sqlite, portable.folder, Date.now());
+    if (portable.readOnly) notify({ level: 'warning', messageKey: 'notice.portable.readOnly' });
+    else {
+      const stopBeat = heartbeat(portable.dataDir, me, LOCK_BEAT_MS, () => {
+        // Another computer took the library over while this one slept: stop writing to it.
+        dialog.showMessageBoxSync({
+          type: 'error',
+          message: t('dialog.portableLost.title'),
+          detail: t('dialog.portableLost.detail'),
+          buttons: [t('dialog.portable.quit')],
+          noLink: true,
+        });
+        app.exit(1);
+      });
+      app.on('will-quit', () => {
+        stopBeat();
+        releaseLock(portable.dataDir, me);
+      });
+      if (portable.network) notify({ level: 'warning', messageKey: 'notice.portable.network' });
+    }
+  }
   if (recovery) {
     notify(
       recovery.restoredFrom
@@ -373,7 +507,7 @@ async function start(): Promise<void> {
 
   settings = new SettingsStore(
     {
-      app: jsonFileBackend(join(userData, 'settings.json')),
+      app: appSettings,
       profile: jsonFileBackend(join(userData, 'profiles', 'Default.json')),
       library: librarySettingsBackend(sqlite),
       // The output module binds the device's own profile once it knows the device (ADR-243).
@@ -560,12 +694,13 @@ async function start(): Promise<void> {
       utilityProcess.fork(join(import.meta.dirname, 'scanner.js'), [], {
         serviceName: `${APP_NAME} scanner`,
       }),
-    coversDir: join(userData, 'covers'),
+    coversDir: place.coversDir,
     decodeCover,
     onScan: (p) => {
       emit('library.scan', p);
     },
     fallbackBlocked: () => ffmpegMissing,
+    portable: portable !== null,
     onChanged: (p) => {
       emit('library.changed', p);
       if (p.kinds.includes('tracks')) {
@@ -736,6 +871,8 @@ async function start(): Promise<void> {
     flavor: FLAVOR,
     safeMode,
   });
+  /** The library manifest (phase-5 §5.4); made after the downloads, which call it back. */
+  let manifestFilled = (_kind: string, _sourceId: string, _trackId: number): void => undefined;
   // One MusicBrainz client, one request a second, for downloads and auto-tag (services.md).
   const musicbrainz = createMusicBrainz({ http, cacheDir: join(userData, 'cache', 'caa') });
   const downloads = createDownloads({
@@ -767,6 +904,9 @@ async function start(): Promise<void> {
     },
     downloaded: (sourceId, trackId) => {
       imports.downloaded(sourceId, trackId);
+    },
+    sourced: (kind, sourceId, trackId) => {
+      manifestFilled(kind, sourceId, trackId);
     },
     playClip: (url) => {
       emit('preview.load', { url });
@@ -991,7 +1131,113 @@ async function start(): Promise<void> {
     imports.stop();
   });
 
+  // Folders and portability (phase-5 §5.4): watch folders, the portable library's commands,
+  // device sync and the library manifest. Their state is one request; one event says it changed.
+  const portabilityChanged = (): void => {
+    if (ready.has('ui')) emit('portability.changed', {});
+  };
+  const pickFolder = async (): Promise<string | null> => {
+    const ui = getWindow('ui');
+    const opts = { properties: ['openDirectory' as const, 'createDirectory' as const] };
+    const r = ui ? await dialog.showOpenDialog(ui, opts) : await dialog.showOpenDialog(opts);
+    return r.canceled ? null : (r.filePaths[0] ?? null);
+  };
+  const templates = () => ({
+    album: settings.get('library.namingTemplate'),
+    singles: settings.get('library.singlesTemplate'),
+  });
+  const watchStaging = join(userData, 'watch-staging');
+  const watchFolders = createWatchFolders({
+    folders: () => settings.get('watch.folders'),
+    saveFolders: (list) => settings.set('watch.folders', list),
+    handled: jsonFile(join(userData, 'session', 'watch-handled.json'), HandledSchema),
+    pickFolder,
+    libraryRoots: () => roots.active().map((r) => r.path),
+    managedRoot: () => lib.managedRoot(settings.get('downloads.destination')),
+    staging: watchStaging,
+    readTags: readTagsWith(() =>
+      utilityProcess.fork(join(import.meta.dirname, 'scanner.js'), [], {
+        serviceName: `${APP_NAME} scanner`,
+      }),
+    ),
+    index: (rootId, rel) => lib.index(rootId, rel),
+    templates,
+    notify,
+    changed: portabilityChanged,
+  });
+  app.on('will-quit', () => {
+    watchFolders.stop();
+  });
+  registerPortableCommands({
+    current: portable,
+    pickFolder,
+    confirm,
+    choose: (folder) => settings.set('library.portablePath', folder),
+    restart: () => {
+      app.relaunch();
+      app.quit();
+    },
+  });
+  const deviceSync = createDeviceSync({
+    sqlite,
+    userData,
+    ffmpeg: () => tools.resolve('ffmpeg'),
+    pickFolder,
+    libraryRoots: () => roots.active().map((r) => r.path),
+    playlist: (id) => playlists.get(id),
+    setting: (id) => settings.get(id),
+    setDestination: (path) => settings.set('sync.destination', path),
+    templates,
+    notify,
+    changed: portabilityChanged,
+  });
+  app.on('will-quit', () => {
+    deviceSync.stop();
+  });
+  const manifestFilter = [{ name: t('manifest.filter'), extensions: [MANIFEST_EXT] }];
+  const manifestState = createManifests({
+    sqlite,
+    saveFile: async (name) => {
+      const ui = getWindow('ui');
+      const opts = {
+        defaultPath: join(app.getPath('documents'), name),
+        filters: manifestFilter,
+        properties: ['showOverwriteConfirmation' as const, 'createDirectory' as const],
+      };
+      const r = ui ? await dialog.showSaveDialog(ui, opts) : await dialog.showSaveDialog(opts);
+      return r.canceled || !r.filePath ? null : r.filePath;
+    },
+    pickFile: async () => {
+      const ui = getWindow('ui');
+      const opts = { properties: ['openFile' as const], filters: manifestFilter };
+      const r = ui ? await dialog.showOpenDialog(ui, opts) : await dialog.showOpenDialog(opts);
+      return r.canceled ? null : (r.filePaths[0] ?? null);
+    },
+    createPlaylist: (name) => playlists.create(name),
+    queue: (urls) => downloads.queueMatched(urls),
+    notify,
+    changed: portabilityChanged,
+    playlistsChanged: () => {
+      emit('library.changed', { kinds: ['playlists'] });
+    },
+  });
+  manifestFilled = (kind, sourceId, trackId) => {
+    manifestState.filled(kind, sourceId, trackId);
+  };
+
   registerIpc({
+    'portability.state': () =>
+      ok({
+        portable: portable && {
+          name: basename(portable.folder) || portable.folder,
+          path: displayPath(portable.folder),
+          readOnly: portable.readOnly,
+          network: portable.network,
+        },
+        watch: watchFolders.state(),
+        sync: deviceSync.state(),
+        manifest: manifestState.state(),
+      }),
     'app.info': () => ok(appInfo()),
     // The mini player dispatches as `mini`, whatever it claims (ADR-314).
     'commands.dispatch': (input, { kind }) =>
@@ -1237,6 +1483,9 @@ async function start(): Promise<void> {
     launches.finished();
   }, LAUNCH_SETTLED_MS).unref();
   library.start();
+  // Watch folders offer what arrived while Nusic was closed (phase-5 §5.4).
+  rmSync(watchStaging, { recursive: true, force: true });
+  void watchFolders.start();
   void imports.resume(); // an import the last run didn't finish
   tools
     .start()
