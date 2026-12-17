@@ -53,9 +53,14 @@ function useLyrics(id: number | null): LyricsView | undefined {
     const off = window.nusic.on('lyrics.changed', ({ trackId }) => {
       if (trackId === id) load();
     });
+    // A rescan may have read a new .lrc or tag.
+    const offScan = window.nusic.on('library.changed', ({ kinds }) => {
+      if (kinds.includes('tracks')) load();
+    });
     return () => {
       live = false;
       off();
+      offScan();
     };
   }, [id, online, offline]);
   return view?.trackId === id ? view : undefined;
@@ -112,7 +117,10 @@ export function LyricsPanel(): React.JSX.Element {
   );
 }
 
-/** Synced lines: the one playing stands out and stays in view; a click plays from a line. */
+/**
+ * Synced lines: the one playing stands out and stays in view; a click, or Enter on a line, plays
+ * from it. The list is one tab stop; ↑ and ↓ move between lines.
+ */
 function Synced({ id, lyrics }: { id: number; lyrics: Lyrics }): React.JSX.Element {
   const ms = usePlayer((s) => (s.deck.trackId === id ? s.deck.position * 1000 : 0));
   const at = activeLine(lyrics.lines, ms);
@@ -121,7 +129,19 @@ function Synced({ id, lyrics }: { id: number; lyrics: Lyrics }): React.JSX.Eleme
     scrollTo(list.current?.querySelector('[aria-current="true"]'));
   }, [at]);
   return (
-    <ol ref={list} className={styles.lines} aria-label={t('lyrics.lines')}>
+    <ol
+      ref={list}
+      className={styles.lines}
+      aria-label={t('lyrics.lines')}
+      onKeyDown={(e) => {
+        if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+        const items = [...(list.current?.querySelectorAll('button') ?? [])];
+        const from = items.findIndex((b) => b === document.activeElement);
+        items[Math.max(0, from + (e.key === 'ArrowDown' ? 1 : -1))]?.focus();
+        e.preventDefault();
+        e.stopPropagation();
+      }}
+    >
       {lyrics.lines.map((l, i) => (
         <li
           key={i}
