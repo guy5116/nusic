@@ -3,7 +3,7 @@
 // by word where enhanced LRC timed them. The controls and the pointer hide when idle. Reduced
 // motion stops the drift; global.css makes every transition instant.
 import { XIcon } from '@phosphor-icons/react';
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { artUrl } from '../../shared/covers';
 import { t } from '../../shared/i18n';
 import { lyricsAt, type LyricLine, type Lyrics } from '../../shared/lyrics';
@@ -47,7 +47,12 @@ export function Stage(): React.JSX.Element {
       <Backdrop hash={art} />
       <header className={styles.top}>
         <span className={styles.chrome}>
-          <Button variant="icon" aria-label={t('stage.close')} data-ui="stage-close" onPress={leave}>
+          <Button
+            variant="icon"
+            aria-label={t('stage.close')}
+            data-ui="stage-close"
+            onPress={leave}
+          >
             <XIcon />
           </Button>
         </span>
@@ -221,39 +226,55 @@ function Synced({ id, lines }: { id: number; lines: Lyrics['lines'] }): React.JS
   return (
     <div className={styles.lyrics} data-ui="stage-lyrics" data-state="synced">
       <ol ref={list} className={styles.lines} aria-label={t('lyrics.lines')}>
-        {lines.map((l, i) => {
-          const state = i === at ? 'active' : i < at ? 'past' : 'next';
-          const done = i < at ? Infinity : i === at ? sung : 0;
-          return (
-            <li key={i} className={styles.line} data-ui="stage-lyrics-line" data-state={state}>
-              <button
-                type="button"
-                tabIndex={-1}
-                className={styles.lineButton}
-                onClick={() => {
-                  runCommand('player.seek', { to: (l.ms ?? 0) / 1000 });
-                }}
-              >
-                {l.words
-                  ? l.words.map((w, j) => (
-                      <span
-                        key={j}
-                        className={styles.word}
-                        data-ui="stage-lyrics-word"
-                        data-state={j < done ? 'sung' : 'waiting'}
-                      >
-                        {w.text}
-                      </span>
-                    ))
-                  : l.text}
-              </button>
-            </li>
-          );
-        })}
+        {lines.map((l, i) => (
+          <Line
+            key={i}
+            line={l}
+            state={i === at ? 'active' : i < at ? 'past' : 'next'}
+            sung={i < at ? Infinity : i === at ? sung : 0}
+          />
+        ))}
       </ol>
     </div>
   );
 }
+
+/** One line; only the lines whose state changed render again, so long lyrics stay cheap. */
+const Line = memo(function Line({
+  line,
+  state,
+  sung,
+}: {
+  line: LyricLine;
+  state: 'active' | 'past' | 'next';
+  sung: number;
+}): React.JSX.Element {
+  return (
+    <li className={styles.line} data-ui="stage-lyrics-line" data-state={state}>
+      <button
+        type="button"
+        tabIndex={-1}
+        className={styles.lineButton}
+        onClick={() => {
+          runCommand('player.seek', { to: (line.ms ?? 0) / 1000 });
+        }}
+      >
+        {line.words
+          ? line.words.map((w, j) => (
+              <span
+                key={j}
+                className={styles.word}
+                data-ui="stage-lyrics-word"
+                data-state={j < sung ? 'sung' : 'waiting'}
+              >
+                {w.text}
+              </span>
+            ))
+          : line.text}
+      </button>
+    </li>
+  );
+});
 
 /** The next song, small, in the corner. */
 function UpNext(): React.JSX.Element | null {

@@ -200,36 +200,32 @@
   padding: calc(var(--space-unit) * 2.5) 0;
   border: 0;
   background: none;
-  color: var(--text-2);
+  color: var(--text-0);
   font: inherit;
   text-align: start;
   cursor: pointer;
-  opacity: 0.55;
+
+  /* Only transform and opacity move, so the compositor animates them, not the page. */
+  opacity: 0.4;
   transform: scale(0.94);
   transform-origin: left center;
   transition:
     transform var(--dur-lyrics) var(--ease-out),
-    opacity var(--dur-lyrics) var(--ease-out),
-    color var(--dur-lyrics) var(--ease-out);
+    opacity var(--dur-lyrics) var(--ease-out);
 }
 
 .lineButton:hover {
-  opacity: 0.8;
+  opacity: 0.7;
 }
 
 [data-state='active'] > .lineButton {
-  color: var(--text-0);
   opacity: 1;
   transform: none;
 }
 
-/* Word by word (enhanced LRC): the words still to come wait in the muted color. */
-.word {
-  transition: color var(--dur-fast) var(--ease-out);
-}
-
+/* Word by word (enhanced LRC): the words still to come wait, faint; each lights up at once. */
 [data-state='active'] .word[data-state='waiting'] {
-  color: var(--text-2);
+  opacity: 0.4;
 }
 
 .plain {
