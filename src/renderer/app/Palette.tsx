@@ -104,12 +104,20 @@ export interface MatchedImport {
   count: number;
 }
 
+/** A watch folder (5.4), as the palette names it. */
+export interface WatchName {
+  id: string;
+  name: string;
+  auto: boolean;
+}
+
 /** Everything but the library: built once per opening, from the opener's context (ADR-325). */
 export function staticEntries(
   opener: Opener,
   keymap: readonly Binding[],
   roots: readonly RootName[] = [],
   matched: readonly MatchedImport[] = [],
+  watched: readonly WatchName[] = [],
 ): Entry[] {
   const out: Entry[] = [];
   for (const def of commandList) {
@@ -286,6 +294,24 @@ export function staticEntries(
         dispatch('library.removeFolder', { rootId: root.id });
       },
     });
+  for (const w of watched) {
+    out.push({
+      key: `watch-remove:${w.id}`,
+      kind: 'command',
+      title: `${t('cmd.watch.removeFolder')}: ${w.name}`,
+      run: () => {
+        dispatch('watch.removeFolder', { id: w.id });
+      },
+    });
+    out.push({
+      key: `watch-auto:${w.id}`,
+      kind: 'command',
+      title: `${t(w.auto ? 'cmd.watch.offer' : 'cmd.watch.setAuto')}: ${w.name}`,
+      run: () => {
+        dispatch('watch.setAuto', { id: w.id, auto: !w.auto });
+      },
+    });
+  }
   for (const m of matched)
     out.push({
       key: `import-dl:${m.id}`,
@@ -509,9 +535,20 @@ function PaletteBody({ opener, close }: { opener: Opener; close: () => void }): 
       live = false;
     };
   }, []);
+  const [watched, setWatched] = useState<readonly WatchName[]>([]);
+  useEffect(() => {
+    let live = true;
+    void window.nusic.portability.state({}).then((r) => {
+      if (live && r.ok)
+        setWatched(r.value.watch.folders.map(({ id, name, auto }) => ({ id, name, auto })));
+    });
+    return () => {
+      live = false;
+    };
+  }, []);
   const base = useMemo(
-    () => staticEntries(opener, keymap, roots, matched),
-    [opener, keymap, roots, matched],
+    () => staticEntries(opener, keymap, roots, matched, watched),
+    [opener, keymap, roots, matched, watched],
   );
   const q = query.trim();
   useEffect(() => {

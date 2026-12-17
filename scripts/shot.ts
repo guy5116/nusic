@@ -5,9 +5,10 @@
 //   [--theme-editor <token>] [--lyrics panel|edit] [--art-color accent|surfaces]
 //   [--desktop-palette <file>] [--desktop-palette-dialog] [--custom-css <file>|hostile]
 //   [--safe-mode] [--suffix <name>] [--plays <n>] [--doctor <check>[+preview|+spectrum]]
+//   [--watch] [--manifest]
 // Launches the app with the generated library (testing.md §7), opens each view and writes PNGs to
 // .artifacts/shots/. The library defaults to tests/fixtures/generated/library-2000 when present.
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
@@ -100,6 +101,10 @@ const { values, positionals } = parseArgs({
      * preview, `+spectrum` the first spectrogram.
      */
     doctor: { type: 'string' },
+    /** Watches a new folder and drops two generated songs into it, so they are offered (5.4). */
+    watch: { type: 'boolean', default: false },
+    /** Opens a small library manifest, so Sync and export shows its preview (5.4). */
+    manifest: { type: 'boolean', default: false },
   },
 });
 const views = positionals.length > 0 ? positionals : ['shell'];
@@ -134,6 +139,70 @@ async function addLibrary(app: ElectronApplication, ui: Page, dir: string): Prom
     await new Promise((res) => setTimeout(res, 200));
   }
   throw new Error('library scan did not finish within 60 s');
+}
+
+/** The next open dialog answers `path`. */
+const answerOpen = (app: ElectronApplication, path: string): Promise<void> =>
+  app.evaluate(({ dialog }, p) => {
+    dialog.showOpenDialog = () => Promise.resolve({ canceled: false, filePaths: [p] });
+  }, path);
+
+/** Watches a new folder, then drops two songs into it and waits until both are offered. */
+async function watchShot(app: ElectronApplication, ui: Page): Promise<void> {
+  const dir = join(mkdtempSync(join(tmpdir(), 'nusic-shot-watch-')), 'Downloads');
+  mkdirSync(dir);
+  await answerOpen(app, dir);
+  await ui.evaluate(() =>
+    window.nusic.commands.dispatch({ id: 'watch.addFolder', args: {}, origin: 'menu' }),
+  );
+  const audio = join(import.meta.dirname, '../tests/fixtures/generated/audio');
+  copyFileSync(join(audio, 'sine-cbr.mp3'), join(dir, 'Song of Tests (Official Audio).mp3'));
+  copyFileSync(join(audio, 'sine.flac'), join(dir, 'maple-leaf-rag.flac'));
+  for (const deadline = Date.now() + 30_000; Date.now() < deadline;) {
+    const r = await ui.evaluate(() => window.nusic.portability.state({}));
+    if (r.ok && r.value.watch.offers.length === 2) return;
+    await new Promise((res) => setTimeout(res, 200));
+  }
+  throw new Error('the watch folder offered nothing within 30 s');
+}
+
+/** Opens a small manifest of downloads, so Sync and export shows its preview. */
+async function manifestShot(app: ElectronApplication, ui: Page): Promise<void> {
+  const file = join(mkdtempSync(join(tmpdir(), 'nusic-shot-manifest-')), 'nusic-manifest.json');
+  const track = (id: number, title: string, host: string) => ({
+    id,
+    sources: [
+      { kind: 'other', id: `shot${String(id)}`, url: `https://${host}/details/shot-${String(id)}` },
+    ],
+    title,
+    artists: ['Nusic Test Band'],
+    album: null,
+    albumArtist: null,
+    trackNo: null,
+    discNo: null,
+    year: null,
+    genres: [],
+    durationMs: 180_000,
+    isrc: null,
+  });
+  writeFileSync(
+    file,
+    JSON.stringify({
+      format: 'nusic-manifest',
+      version: 1,
+      exportedAt: Date.now(),
+      tracks: [
+        track(1, 'Song of Tests', 'archive.org'),
+        track(2, 'Maple Leaf Rag', 'archive.org'),
+        track(3, 'Night Drive', 'soundcloud.com'),
+      ],
+      playlists: [{ name: 'Road Trip', tracks: [1, 2, 3] }],
+    }),
+  );
+  await answerOpen(app, file);
+  await ui.evaluate(() =>
+    window.nusic.commands.dispatch({ id: 'manifest.open', args: {}, origin: 'menu' }),
+  );
 }
 
 // --find and --review install the fake yt-dlp, which would replace a real profile's managed one.
@@ -204,6 +273,8 @@ try {
   }
   if (values.plays) await seedPlays(app, page, Number(values.plays));
   if (doctorDir) await doctorReady(page, doctorDir);
+  if (values.watch) await watchShot(app, page);
+  if (values.manifest) await manifestShot(app, page);
   if (values.play) {
     await page.evaluate(
       (trackId) =>

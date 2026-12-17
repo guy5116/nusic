@@ -31,6 +31,7 @@ import { firstField, Scrobbling } from '../views/Scrobbling';
 import { Doctor } from '../views/Doctor';
 import { Gallery } from '../views/Gallery';
 import { LibraryFolders } from '../views/LibraryFolders';
+import { SyncView } from '../views/Portability';
 import { PlaylistPage } from '../views/Playlist';
 import { Search } from '../views/Search';
 import { Settings } from '../views/Settings';
@@ -253,6 +254,7 @@ function Content(): React.JSX.Element {
           <Route path="/recent" component={Recent} />
           <Route path="/search" component={Search} />
           <Route path="/folders" component={LibraryFolders} />
+          <Route path="/sync" component={SyncView} />
           <Route path="/diagnostics" component={Diagnostics} />
           <Route path="/tools" component={Tools} />
           <Route path="/downloads" component={Downloads} />

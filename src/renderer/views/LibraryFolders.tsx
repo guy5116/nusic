@@ -7,6 +7,7 @@ import type { CommandArgs, CommandId } from '../../shared/commands';
 import { t } from '../../shared/i18n';
 import type { RequestOutput } from '../../shared/ipc/contract';
 import { Button, List, ListItem, ProgressBar } from '../ui/controls';
+import { PortableLibrary, WatchFolders } from './Portability';
 import styles from './LibraryFolders.module.css';
 
 type Roots = RequestOutput<'library.roots'>;
@@ -178,6 +179,9 @@ export function LibraryFolders(): React.JSX.Element {
       {roots && !roots.hasManaged && (
         <p className={styles.hint}>{t('library.folders.addManagedHint')}</p>
       )}
+
+      <WatchFolders />
+      <PortableLibrary />
 
       <section className={styles.issues} aria-labelledby="issues-heading" data-ui="scan-issues">
         <h2 id="issues-heading" className={styles.heading}>

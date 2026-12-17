@@ -31,6 +31,7 @@ const OWN_VIEWS: Readonly<Record<string, readonly [string, string]>> = {
   'keys.bindings': ['/shortcuts', 'settings.openShortcuts'],
   'output.device': ['/sound', 'settings.openSound'],
   'device.eqPreset': ['/sound', 'settings.openSound'],
+  'sync.playlists': ['/sync', 'settings.openSync'],
 };
 
 /** Literal choices of an enum or a union of literals; null for anything else. */

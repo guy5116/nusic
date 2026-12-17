@@ -14,6 +14,7 @@ export const VIEWS: readonly [path: string, titleKey: string][] = [
   ['review', 'review.title'],
   ['doctor', 'nav.doctor'],
   ['folders', 'nav.folders'],
+  ['sync', 'nav.sync'],
   ['tools', 'nav.tools'],
   ['diagnostics', 'nav.diagnostics'],
   ['sound', 'nav.sound'],
