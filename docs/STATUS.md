@@ -23,7 +23,7 @@ _Last updated: 2026-12-16_
 - **Phase 4:** 4.1 (gapless and crossfade, ADR-220–228) and 4.2 (analysis and normalization, ADR-230–238) are built, ahead of order.
 - **Phase 5:** 5.2 (palette and keybindings) is built (ADR-320–329), ahead of order.
 - **Phase 6:** 6.1 (theme engine) is done, and on main (ADR-380–388), ahead of order (ADR-388).
-- **Parallel tracks:** the maintainer allowed anything that speeds things up. 6.5 is in review; 7.1 and the 4.9 removal follow-up (ADR-307) are being built; each merges only on green CI.
+- **Parallel tracks:** the maintainer allowed anything that speeds things up. 7.1 is being built; the 4.9 removal follow-up (ADR-307) is in review; each merges only on green CI.
 
 ## Decisions for the maintainer
 
@@ -267,6 +267,16 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
   - **Fixed on the way:** type-to-find swallowed a Space pressed within 800 ms of a letter; it now ends at any other key or a click.
   - **Verified:** check passes (792 tests after the rebase), and the full E2E passes (82, 3 skipped), including the `[local]` keyboard walkthrough in `tests/e2e/keys.spec.ts`.
   - **Not verified:** Windows key handling (Meta counted as Ctrl, AltGr).
+- **6.5, layout, behavior and window chrome** (ADR-420–427).
+  - **Sidebar:** reorder (by keyboard and menu, not drag), hide, collapse to icons, pin playlists (up to 20).
+  - **Panels:** Up Next and the lyrics at the right, bottom or floating; resizable by mouse or keyboard; remembered per view. There is no "info" panel yet (nothing owns it).
+  - **Now-playing bar:** classic, centered, minimal or art-forward, at the top or bottom.
+  - **Song lists:** density, zebra stripes, art per row, grouped by album (≤16 ms per redraw at 50,000 songs). **Album grid:** captions, art shape, play on hover.
+  - **Window (ADR-423–425):** custom, system or no title bar (for tiling compositors). Backdrops: solid, blurred album art, Mica or Acrylic on Windows 11, vibrancy on macOS, see-through on Wayland; a backdrop the system lacks falls back to the blurred art. A change that needs a restart says so, with **Restart now**. Window options never touch `webPreferences` (a test checks it).
+  - **Fonts and look (ADR-426):** bundled pairings, any installed font (`queryLocalFonts`, behind the existing permission check) or a typed name. Names are allowlisted characters and always quoted, never raw CSS. Text size, interface scale, tabular numbers, icon weight, motion (follows the system by default).
+  - **Safe mode (ADR-420):** resets layout, the title bar included; keeps columns and sort, art size, the time toggle and pins.
+  - **Verified:** 1,447 unit tests after the rebase; E2E for layout, custom CSS, themes, the theme editor, settings, browse, integrations, desktop and security (46). The agent read screenshots of every preset, density, panel position and chrome mode; an art-forward compact shot read after the rebase.
+  - **Not verified:** Windows and macOS as a whole.
 - **3.5, other sources** (ADR-190–197).
   - **Apple Music and iTunes (ADR-195):** the library XML, read in the parser utility; only Apple's exact plist DOCTYPE is let through, and any other DOCTYPE or ENTITY still refuses the file. The user's own playlists are kept, not the built-in ones. The text export was already read by 3.1's CSV adapter. 32 MiB cap (about 15,000–20,000 songs).
   - **Deezer (ADR-191):** a public playlist by its link, no account; sends only the playlist's number to `api.deezer.com`. Checked live 2026-12-17 (its docs need a login). Short links are refused.
@@ -482,7 +492,7 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
 
 ## In progress (exact next step)
 
-- On main (76884bd, green on Ubuntu and Windows): Phases 0–1, 2.1–2.7, 3.1–3.3, 4.1–4.7, 5.1–5.3 and 6.1–6.3. Merge `m4.9-stats` → `m4.8-doctor` → `m6.4-custom-css` → `m5.4-folders` → `m3.4-spotify` → `m5.6-integrations` → `m3.5-sources`: Windows CI failed on the middle tips for test-only reasons fixed at `m3.4-spotify`, so main fast-forwards straight to the top tip once it is green.
+- On main (76884bd, green on Ubuntu and Windows): Phases 0–1, 2.1–2.7, 3.1–3.3, 4.1–4.7, 5.1–5.3 and 6.1–6.3. Merge `m4.9-stats` → `m4.8-doctor` → `m6.4-custom-css` → `m5.4-folders` → `m3.4-spotify` → `m5.6-integrations` → `m3.5-sources` → `m6.5-layout`: Windows CI failed on the middle tips for test-only reasons fixed at `m3.4-spotify`, so main fast-forwards straight to the top tip once it is green.
 
 ## Next up
 
@@ -537,6 +547,8 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
   - **Vim `d d`** can delete a sidebar playlist (after a confirm).
   - **ADR-327:** a generated Settings page until 6.6.
   - **ADR-329:** the lyrics key says lyrics are coming, until 4.7.
+- 6.5 choices to confirm: safe mode resets the title bar too (ADR-420), the choices in ADR-421–426, built ahead of order (ADR-427).
+- `[manual]` 6.5: Mica and Acrylic on a frameless Windows 11 window; macOS vibrancy; see-through on a real compositor (Niri, Hyprland); installed fonts listed by `queryLocalFonts`; your sign-off on the look of the presets.
 - 3.5 choices to confirm: no Deezer response cache though services.md said "caching" (ADR-194); Deezer short links refused; connecting a scrobbling account no longer turns scrobbling on (ADR-197, reversing part of ADR-300).
 - `[manual]` 3.5: import a real YouTube Music playlist and album; import a real Apple Music library export, from the Windows app too.
 - `[local]` 3.5: `npm run test:net` with `NUSIC_TEST_LISTENBRAINZ_TOKEN` and `NUSIC_TEST_LASTFM_KEY`, `_SECRET`, `_SESSION`, `_USER`.
