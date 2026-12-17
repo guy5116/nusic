@@ -186,7 +186,7 @@ doctor_ignored(check, key, at, PRIMARY KEY(check, key))  -- findings set aside (
 | `playlist_delete` | the playlist row and its items (ADR-076) | Reinserts the playlist, with its old ID when free |
 | `review` | the new status and, per import item, its old status, the chosen candidate and the channels credited and debited (ADR-174) | Puts back items still as the decision left them, and reverses their channel trust |
 | `library_remove` | full row JSON: the tracks, their owned rows, albums and artists they took with them, and the playlist items, plays and import items that pointed at them (ADR-295) | Reinserts rows, un-ghosts playlist items, and relinks the rest |
-| `trash` | the `library_remove` payload plus the original paths (ADR-295) | Puts the rows back as missing songs; the files stay in the OS trash, and the notice says to restore them from there |
+| `trash` | the `library_remove` payload, whose track rows say where each file was (ADR-295) | Puts the rows back as missing songs; the files stay in the OS trash, and the notice says to restore them from there |
 | `doctor_ignore` | the (check, key) pairs set aside (ADR-296) | Shows them again |
 | `remux` | per track, the SHA-256 of the seek-header frame the Doctor inserted (ADR-293) | Cuts that frame out again when the file still starts with it |
 

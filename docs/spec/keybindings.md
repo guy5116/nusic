@@ -16,6 +16,7 @@ A binding fires only when its `when` expression is true. Expressions combine con
 | `modalOpen` | A dialog or sheet is open |
 | `review` | The review queue is open (ADR-170) |
 | `themeEditor` | Focus is in the theme editor (ADR-392) |
+| `doctor` | The Library Doctor view is open (ADR-290) |
 
 Defaults: single-letter and Space bindings require `!textInput && !modalOpen`. Arrow and Ctrl+arrow bindings require `!textInput`. The palette (Ctrl+K) works everywhere.
 

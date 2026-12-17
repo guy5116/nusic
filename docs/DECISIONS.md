@@ -2090,8 +2090,9 @@ The tests need fixtures and the engine's tap.
 **Decision.**
 - A **Library Doctor** view (`#/doctor`, in the sidebar) lists nine checks with counts: missing files, exact duplicates, likely duplicates, missing or small covers, split albums, suspicious bitrate, clipping, untagged songs, MP3s without a seek header. Opening it runs `doctor.check` (the prober pass, ADR-291). Each check's findings are a virtualized list (up to `FINDINGS_LISTED` = 2,000, the rest counted), each with a checkbox.
 - `doctor.fix` (UI) opens a preview of exactly what the chosen findings' fix does. Its button dispatches one main command: `doctor.remove` (missing files: remove the songs from the library), `doctor.trash` (duplicate copies, transcodes, clipped files: to the OS trash after a native confirmation that lists the files), `tags.apply` (split albums, covers, untagged songs: the 4.6 editor, with its own native confirmation for watched folders and its `tag_edit` undo) or `doctor.remux` (seek headers, ADR-293). Each pushes an undo entry, offered on its notice and by Ctrl+Z.
-- `doctor.ignore` sets the chosen findings aside (ADR-296); `doctor.unignore` lists them again. `doctor.measure` re-analyzes songs measured before 4.8 (ADR-292).
+- `doctor.ignore` sets the chosen findings aside (ADR-296); `doctor.unignore` lists them again. `doctor.measure` re-analyzes songs measured before 4.8 (ADR-292). `doctor.fix` and `doctor.ignore` need a new `doctor` key context (the view is open).
 - A batch is capped at `FIX_MAX` (the editor's 500).
+- **Off main:** the checks are whole-library reads (about 0.5 s for all nine over 50,000 synthetic tracks), so they run on a worker thread over a read-only connection, as architecture.md §3 says (`doctor-checks.js`, `src/main/doctor/worker.ts`). The prober pass tells the view of its progress at most once a second; the view reloads at most every 0.5 s, on `doctor.changed` or `library.changed` (a tag fix shows as the rescan's change).
 **Consequences.** Clipping and transcodes have no repair, only trash or set aside: re-encoding can't restore what is lost. The Doctor never runs a fix on its own, and reading never writes a file.
 
 ## ADR-291 — A prober utility reads audio hashes and MP3 seek headers when the Doctor opens
@@ -2111,7 +2112,8 @@ The tests need fixtures and the engine's tap.
 - **Clipping:** at least `CLIPS_PER_MINUTE` = 600 full-scale samples per minute on average. **Suspicious bitrate:** `hf_db` < −60 and the file is lossless or at least 256 kbps. 19.5 kHz is above what a 192 kbps MP3 keeps and below what a CD holds.
 - The spectrogram is drawn only when asked (`doctor.spectrum`): ffmpeg `showspectrumpic`, linear frequency, 800×300, over the same minute, cached as `userData/doctor/spectrum/<id>-<mtime>.png` and served as `nusic-media://spectrum/<id>-<mtime>`. Main never decodes it.
 - Songs analyzed before 4.8 have null measures. The view counts them and offers `doctor.measure`, which clears their `analyzed_mtime` so the analyzer runs again.
-**Consequences.** No second decode. The thresholds are a first guess, tested on generated tones and noise; real libraries may need tuning (maintainer to confirm). A truly band-limited recording (an old master, lo-fi) is a false positive; Set aside covers it.
+- No clip summary in ffmpeg's log (another version's format) stores `clip_count` as null, unmeasured, not as 0.
+**Consequences.** No second decode. The thresholds are a first guess, tested on generated tones and noise; real libraries may need tuning (maintainer to confirm). A truly band-limited recording (an old master, lo-fi) is a false positive; Set aside covers it. So may be a real 256 kbps MP3 whose encoder's low-pass sits at 19.5 kHz: the maintainer may prefer 320 kbps as the bar. The analysis pass gained a full-track branch and twelve filters over a minute; 4.2's throughput should be measured again (`[local]`).
 
 ## ADR-293 — The seek-header fix splices in the remux's header frame; undo cuts it out by hash
 
@@ -2119,14 +2121,14 @@ The tests need fixtures and the engine's tap.
 **Decision.**
 - ffmpeg stream-copies the MP3 into `userData/doctor/<uuid>.mp3` with `-write_xing 1` and no tags (`-map_metadata -1 -id3v2_version 0 -write_id3v1 0`), through the vetted tool spawn.
 - The prober then splices. It checks that the original still has no header, that the remux has one, and that their audio hashes match (ADR-291). It inserts the remux's first frame (the Xing/Info frame) before the original's first audio frame; every other byte, tags included, is kept. The write is atomic: a sibling temp file, fsync, rename (retried on Windows), folder fsync.
-- The `remux` undo entry keeps the SHA-256 of each inserted frame. Undo cuts the frame out only when the file's audio still starts with exactly that frame; otherwise it reports the file as changed.
-- Files outside the managed folder get the native confirmation first (security.md).
+- The `remux` undo entry keeps the SHA-256 of each inserted frame. It goes in with the first file and grows with each one (`UndoLog.amend`), so a quit mid-batch keeps the undo of every file already changed (as ADR-270). Undo cuts the frame out only when the file's audio still starts with exactly that frame; otherwise it reports the file as changed.
+- Files outside the managed folder get the native confirmation first (security.md). ffmpeg runs in `userData/doctor`, the folder of its output, never in the library folder.
 **Consequences.** Undo restores the original byte for byte (unit and E2E tests). The header is ffmpeg's: its LAME fields may not carry the original encoder's delay and padding.
 
 ## ADR-294 — The cover fix embeds the album's best stored cover; nothing is fetched
 
 **Context.** §4.8: "missing or low-resolution art". The spec gives the Doctor no network.
-**Decision.** An album is listed when it has no cover, its cover failed to decode, or its cover's shorter side is under `LOW_ART_PX` = 500. Its fix embeds, through the 4.6 tag editor (`TagEdit.cover`, a stored cover's hash), the largest ready cover any of the album's tracks has, into the tracks whose cover differs, and only when that cover is larger than the album's. An album with nothing better has no fix; the finding offers **Edit tags** to add one by hand.
+**Decision.** An album is listed when it has no cover, its cover failed to decode, or its cover's shorter side is under `LOW_ART_PX` = 500. Its fix writes, through the 4.6 tag editor (`TagEdit.cover`, a stored cover's hash), the largest ready cover any of the album's tracks has into the tracks whose cover differs, only when that cover is larger than the album's. It replaces every picture those files hold (the editor's rule; the preview says so). An album with nothing better has no fix; the finding offers **Edit tags** to add one by hand.
 **Consequences.** Undo is the editor's `tag_edit`. Better art from online sources stays with 1.2's cover sources and Phase 3.
 
 ## ADR-295 — Removed and trashed songs: undo puts the rows back, the files stay in the OS trash
@@ -2136,14 +2138,14 @@ The tests need fixtures and the engine's tap.
 - `LibraryRepo.removeTracks` snapshots the tracks, what goes with them (artists, sources, lyrics, album overrides, albums and artists left empty) and what points at them (playlist items, plays, import items). A trashed duplicate's playlist items move to the kept copy; otherwise they become ghosts (`ghost_reason = 'removed'`, ADR-076). `restoreTracks` reinserts with the old IDs and relinks.
 - **Missing files:** `doctor.remove` removes only songs whose file is missing; undo puts them back (`library_remove`).
 - **Trash:** `doctor.trash` always asks natively, naming the files, then calls `shell.trashItem` per file and removes the rows of those that went. Undo (`trash`) puts the rows back; a file still gone comes back as a missing song, and the notice says to restore the files from the OS trash. Nusic never reaches into the trash.
-- A copy marked to keep is never trashed in the same batch.
-**Consequences.** Play counts and playlists survive a trash and undo. A file restored from the OS trash after undo is whole again at the next scan.
+- A copy marked to keep is never trashed in the same batch. The `trash` payload is the `library_remove` one: each track row already says where its file was (root and relative path).
+**Consequences.** Play counts and playlists survive a trash and undo. A file restored from the OS trash after undo is whole again at the next scan. A quit partway through a trash batch leaves the files already moved in the OS trash with their songs still in the library; the next scan marks them missing, and nothing is lost.
 
 ## ADR-296 — Set aside: a table of check and key
 
 **Context.** Some findings are deliberate (a lo-fi record, a small cover the user likes). Without a way to dismiss them, the lists never empty.
 **Decision.** `doctor_ignored(check, key, at)`. Each finding has a key that survives rescans: the track ID, the audio hash, a hash of the sorted track IDs, or the album's identity key. Setting aside is undoable (`doctor_ignore`). The view counts what is set aside and offers **Show N set aside** (`doctor.unignore`), which clears the table.
-**Consequences.** A finding whose members change (a third copy appears) gets a new key and is listed again.
+**Consequences.** A likely-duplicate group whose members change (a third copy appears) gets a new key and is listed again. An exact-duplicate group (keyed by audio hash), an album (identity key) or a split album (folder and title) stays set aside however its songs change.
 
 ## ADR-297 — Which copy is kept, what is a likely duplicate, and what splits an album
 
@@ -2158,7 +2160,7 @@ The tests need fixtures and the engine's tap.
 ## ADR-298 — Untagged means no artist; the fix reads the file name
 
 **Context.** §4.8 lists "untagged files" without defining them.
-**Decision.** A song with no artist is untagged (its title already falls back to the file name). The fix proposes title and artist from a file name shaped `[NN - ]Artist - Title`, through the tag editor; any other name has no fix and the finding offers **Edit tags**.
+**Decision.** A song with no artist is untagged (its title already falls back to the file name). The fix proposes title and artist from a file name shaped `[NN - ]Artist - Title`, through the tag editor; any other name has no fix and the finding offers **Edit tags**. A format the tag editor can't write (WAV, AAC) is listed with a note and no fix; the same rule keeps such files out of the cover and album-artist fixes.
 **Consequences.** A song with an artist but no album isn't listed; Phase 3's matcher covers it.
 
 ## ADR-299 — Milestone 4.8 was built ahead of order
