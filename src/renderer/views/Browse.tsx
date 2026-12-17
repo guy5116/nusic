@@ -4,7 +4,7 @@ import { PlayIcon } from '@phosphor-icons/react';
 import { useState, type ReactNode } from 'react';
 import { Link } from 'wouter';
 import { t } from '../../shared/i18n';
-import type { AlbumRow, ColumnId } from '../../shared/library';
+import { ALBUM_SORTS, type AlbumRow, type ColumnId } from '../../shared/library';
 import type { ContextSource } from '../../shared/player';
 import { ALBUM_ART_MAX, ALBUM_ART_MIN } from '../../shared/settings';
 import { useLibraryData } from '../stores/library';
@@ -43,6 +43,7 @@ function TrackView({
   sortable = false,
   ui,
   empty = <EmptyLibrary />,
+  starts,
 }: {
   title: string;
   ids: readonly number[] | undefined;
@@ -50,6 +51,7 @@ function TrackView({
   sortable?: boolean;
   ui: string;
   empty?: ReactNode;
+  starts?: readonly number[] | undefined;
 }): React.JSX.Element {
   return (
     <div className={styles.view} data-ui={ui}>
@@ -65,7 +67,13 @@ function TrackView({
       {ids === undefined ? null : ids.length === 0 ? (
         empty
       ) : (
-        <TrackTable ids={ids} label={title} source={source} sortable={sortable} />
+        <TrackTable
+          ids={ids}
+          label={title}
+          source={source}
+          sortable={sortable}
+          {...(starts ? { starts } : {})}
+        />
       )}
     </div>
   );
@@ -73,14 +81,17 @@ function TrackView({
 
 export function Songs(): React.JSX.Element {
   const { sort } = useSetting('layout.trackColumns');
-  const data = useLibraryData(`${sort.by}:${String(sort.desc)}`, () =>
-    listIds({ kind: 'all', sort }),
+  // Grouped under album headings when the sort keeps albums together (ADR-422).
+  const groups = useSetting('layout.groupByAlbum') && ALBUM_SORTS.has(sort.by);
+  const data = useLibraryData(`${sort.by}:${String(sort.desc)}:${String(groups)}`, () =>
+    listIds({ kind: 'all', sort, ...(groups ? { groups } : {}) }),
   );
   return (
     <TrackView
       ui="songs-view"
       title={t('nav.songs')}
       ids={data?.ids}
+      starts={data?.starts}
       source={{ kind: 'view', name: 'songs' }}
       sortable
     />

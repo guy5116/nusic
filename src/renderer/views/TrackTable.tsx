@@ -9,6 +9,7 @@
 import { CircleDashedIcon, SpeakerHighIcon } from '@phosphor-icons/react';
 import { defaultRangeExtractor, useVirtualizer } from '@tanstack/react-virtual';
 import {
+  Fragment,
   memo,
   useEffect,
   useId,
@@ -38,6 +39,7 @@ import { formatTime } from '../app/NowPlayingBar';
 import { ensureRows, rowOf, useLibrary } from '../stores/library';
 import { usePlayer } from '../stores/player';
 import { setSetting, useSetting } from '../stores/settings';
+import { Art } from '../ui/Art';
 import { openContextMenu, pointIn, type MenuEntry } from '../ui/ContextMenu';
 import { useScrollElement, useScrollMargin } from '../ui/scroll';
 import { keymapClaims } from '../keymap';
@@ -98,6 +100,7 @@ const ghost: TrackRow = {
   rating: 0,
   loved: false,
   addedAt: 0,
+  art: null,
 };
 
 /** An imported entry the library doesn't have, shown as the file described it. */
@@ -191,6 +194,8 @@ export interface TrackTableProps {
   sortable?: boolean;
   /** Columns this list never shows (an album's own tracks don't need the album). */
   exclude?: readonly ColumnId[];
+  /** Rows that start an album, each under a heading (layout.groupByAlbum, ADR-422). */
+  starts?: readonly number[];
 }
 
 export function TrackTable({
@@ -202,8 +207,14 @@ export function TrackTable({
   source,
   sortable = false,
   exclude = [],
+  starts,
 }: TrackTableProps): React.JSX.Element {
   const settings = useSetting('layout.trackColumns');
+  const zebra = useSetting('layout.zebra');
+  const rowArt = useSetting('layout.rowArt');
+  const groups = useMemo(() => new Set(starts), [starts]);
+  const [groupH] = useState(() => rowHeight('--group-height'));
+  const bandOf = (i: number): number => (groups.has(i) ? groupH : 0);
   // Widths while a resize drag is in progress; saved on release.
   const [live, setLive] = useState<TrackColumns['widths'] | null>(null);
   const excluded = exclude.join(',');
@@ -264,7 +275,7 @@ export function TrackTable({
   const v = useVirtualizer({
     count,
     getScrollElement: () => scroll,
-    estimateSize: () => rowH,
+    estimateSize: (i) => rowH + bandOf(i),
     overscan: 12,
     scrollMargin: margin,
     scrollPaddingStart: rowH, // under the sticky header
@@ -275,6 +286,10 @@ export function TrackTable({
       return f >= range.count || r.includes(f) ? r : [...r, f].sort((a, b) => a - b);
     },
   });
+  // Measured sizes are kept by index: new album headings mean new sizes.
+  useLayoutEffect(() => {
+    v.measure();
+  }, [groups, v]);
   const items = v.getVirtualItems();
   const visibleKey = items.map((it) => ids[it.index] ?? 0).join(',');
   // Visible rows are fetched when they come into view, and again after the cache was emptied
@@ -579,6 +594,7 @@ export function TrackTable({
         aria-describedby={sortState ? descId : undefined}
         className={cls('table')}
         data-ui="track-table"
+        data-zebra={zebra || undefined}
         style={{ '--cols': template } as CSSProperties}
         onKeyDown={onKeyDown}
         {...(edit ? dropProps : {})}
@@ -623,19 +639,24 @@ export function TrackTable({
             const id = ids[it.index];
             const key = rowKeys[it.index];
             if (id === undefined || key === undefined) return null;
+            const band = bandOf(it.index);
+            const row = id > 0 ? rowOf(id) : (ghostRows?.[it.index] ?? ghost);
             return (
-              <Row
-                key={key}
-                index={it.index}
-                top={it.start - margin}
-                row={id > 0 ? rowOf(id) : (ghostRows?.[it.index] ?? ghost)}
-                missing={id === 0}
-                columns={columns}
-                selected={sel.keys.has(key)}
-                focused={focus === it.index}
-                current={current === id}
-                drop={line?.key === key ? line.position : null}
-              />
+              <Fragment key={key}>
+                {band > 0 && <Group top={it.start - margin} row={row} />}
+                <Row
+                  index={it.index}
+                  top={it.start - margin + band}
+                  row={row}
+                  art={rowArt}
+                  missing={id === 0}
+                  columns={columns}
+                  selected={sel.keys.has(key)}
+                  focused={focus === it.index}
+                  current={current === id}
+                  drop={line?.key === key ? line.position : null}
+                />
+              </Fragment>
             );
           })}
         </div>
@@ -653,10 +674,30 @@ export function TrackTable({
   );
 }
 
+/** An album's heading over its first row: decoration, as the rows say the album themselves. */
+function Group({ top, row }: { top: number; row: TrackRow | undefined }): React.JSX.Element {
+  return (
+    <div
+      className={cls('group')}
+      data-ui="track-group"
+      aria-hidden
+      style={{ transform: `translateY(${String(top)}px)` }}
+    >
+      <Art hash={row?.art ?? null} size={64} className={cls('groupArt')} />
+      <span className={cls('groupTitle')}>{row?.album || t('table.noAlbum')}</span>
+      <span className={cls('groupSub')}>
+        {[row?.artist, row?.year ?? ''].filter(Boolean).join(' · ')}
+      </span>
+    </div>
+  );
+}
+
 interface RowProps {
   index: number;
   top: number;
   row: TrackRow | undefined;
+  /** The song's cover at the start of its title (layout.rowArt). */
+  art: boolean;
   columns: ColumnId[];
   selected: boolean;
   focused: boolean;
@@ -671,6 +712,7 @@ const Row = memo(function Row({
   index,
   top,
   row,
+  art,
   columns,
   selected,
   focused,
@@ -691,7 +733,7 @@ const Row = memo(function Row({
       data-current={current || undefined}
       data-drop={drop ?? undefined}
       data-missing={missing || undefined}
-      className={cls('row', 'grid')}
+      className={cls('row', 'grid', index % 2 === 1 && 'odd')}
       style={{ transform: `translateY(${String(top)}px)` }}
     >
       {columns.map((c, ci) => (
@@ -702,6 +744,9 @@ const Row = memo(function Row({
           aria-label={row ? cellLabel(row, c) : undefined}
           className={cls('cell', NUMERIC.has(c) && 'numeric')}
         >
+          {c === 'title' && art && (
+            <Art hash={row?.art ?? null} size={64} className={cls('rowArt')} />
+          )}
           {c === 'title' && current && (
             <SpeakerHighIcon className={cls('playing')} aria-label={t('table.playing')} />
           )}

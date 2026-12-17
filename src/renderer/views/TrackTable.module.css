@@ -152,6 +152,63 @@
   white-space: nowrap;
 }
 
+/* Striped rows (layout.zebra): by row index, as the rows are windowed. */
+.table[data-zebra] .odd:not([data-state='selected'], :hover) {
+  background: color-mix(in oklch, var(--text-0) 3%, transparent);
+}
+
+/* The song's cover in its title cell (layout.rowArt). */
+.rowArt {
+  display: inline-grid;
+  width: calc(var(--row-height) - var(--space-unit) * 2);
+  height: calc(var(--row-height) - var(--space-unit) * 2);
+  margin-right: calc(var(--space-unit) * 3);
+  border-radius: var(--radius-1);
+  vertical-align: middle;
+}
+
+/* An album's heading in the grouped Songs list (layout.groupByAlbum). */
+.group {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: grid;
+  grid-template: 'art title' auto 'art sub' auto / auto minmax(0, 1fr);
+  column-gap: calc(var(--space-unit) * 3);
+  align-content: end;
+  width: 100%;
+  height: var(--group-height);
+  padding: 0 calc(var(--space-unit) * 3) var(--space-unit);
+}
+
+.groupArt {
+  grid-area: art;
+  align-self: end;
+  width: calc(var(--group-height) - var(--space-unit) * 4);
+  height: calc(var(--group-height) - var(--space-unit) * 4);
+  border-radius: var(--radius-1);
+}
+
+.groupTitle,
+.groupSub {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.groupTitle {
+  grid-area: title;
+  color: var(--text-0);
+  font-family: var(--font-display);
+  font-size: var(--font-size-lg);
+}
+
+.groupSub {
+  grid-area: sub;
+  color: var(--text-2);
+  font-size: var(--font-size-sm);
+}
+
 .row:not([data-current], [data-missing]) .cell[role='rowheader'] {
   color: var(--text-0);
 }

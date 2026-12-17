@@ -225,6 +225,46 @@ describe('browse and search on a small library', () => {
     ]);
   });
 
+  it('groups Songs by album for an album sort, with each run start (ADR-422)', () => {
+    for (const by of ['artist', 'album', 'track', 'year'] as const)
+      for (const desc of [false, true]) {
+        const sort = { by, desc };
+        const { ids, starts } = s.songsByAlbum(sort);
+        expect(ids).toEqual(s.list({ kind: 'all', sort }));
+        // A start wherever the album changes, and only there.
+        const albums = s.rows(ids).map((r) => [r.id, r.albumId] as const);
+        const album = new Map(albums);
+        const want = ids.flatMap((id, i) =>
+          i === 0 || album.get(id) !== album.get(ids[i - 1] ?? 0) ? [i] : [],
+        );
+        expect(starts, `${by} ${String(desc)}`).toEqual(want);
+      }
+    // Artist order: Zebra (no album), Lemonade, Discovery (two tracks), the 東京 album.
+    expect(s.songsByAlbum({ by: 'artist', desc: false }).starts).toEqual([0, 1, 2, 4]);
+  });
+
+  it("gives each row its cover, else its album's, once the thumbnails are ready", () => {
+    const [one, aero] = s.search('discovery').tracks;
+    const hash = (c: string): string => c.repeat(64);
+    const cover = sqlite.prepare(
+      "INSERT INTO covers (hash, mime, bytes, state) VALUES (?, 'image/jpeg', 1, ?)",
+    );
+    cover.run(hash('a'), 'ready');
+    cover.run(hash('b'), 'ready');
+    cover.run(hash('c'), 'pending');
+    sqlite.prepare("UPDATE albums SET cover_hash = ? WHERE title = 'Discovery'").run(hash('a'));
+    sqlite.prepare('UPDATE tracks SET cover_hash = ? WHERE id = ?').run(hash('b'), one ?? 0);
+    const art = (id: number | undefined): string | null | undefined => s.rows([id ?? 0])[0]?.art;
+    expect(art(one)).toBe(hash('b'));
+    expect(art(aero)).toBe(hash('a'));
+    sqlite.prepare('UPDATE tracks SET cover_hash = ? WHERE id = ?').run(hash('c'), one ?? 0);
+    expect(art(one)).toBe(hash('a')); // its own isn't ready: the album's
+    expect(art(s.search('zebra').tracks[0])).toBeNull();
+    sqlite.prepare('UPDATE albums SET cover_hash = NULL').run();
+    sqlite.prepare('UPDATE tracks SET cover_hash = NULL').run();
+    sqlite.prepare('DELETE FROM covers').run();
+  });
+
   it('finds the first track in list order whose sort column starts with typed text', () => {
     const byTitle = s.list({ kind: 'all', sort: { by: 'title', desc: false } });
     const byArtist = s.list({ kind: 'all', sort: { by: 'artist', desc: false } });
@@ -449,6 +489,12 @@ describe('50,000-track library', () => {
       for (const desc of [false, true])
         timings[`songs ${by}${desc ? ' desc' : ''}`] = timed(() =>
           s.list({ kind: 'all', sort: { by, desc } }),
+        ).ms;
+    // Grouped by album (ADR-422): the same covering scans, with album_id.
+    for (const by of ['artist', 'album', 'track', 'year'] as const)
+      for (const desc of [false, true])
+        timings[`grouped ${by}${desc ? ' desc' : ''}`] = timed(() =>
+          s.songsByAlbum({ by, desc }),
         ).ms;
     expect(s.list({ kind: 'all', sort: { by: 'title', desc: false } })).toHaveLength(50_000);
     console.log(Object.fromEntries(Object.entries(timings).map(([k, v]) => [k, v.toFixed(1)])));

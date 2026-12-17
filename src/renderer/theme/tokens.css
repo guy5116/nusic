@@ -57,6 +57,9 @@
   --sidebar-row-height: calc(32px * var(--density));
   --palette-row-height: calc(40px * var(--density));
 
+  /* An album's heading in the grouped Songs list (layout.groupByAlbum), over its first row. */
+  --group-height: calc(64px * var(--density));
+
   /* Depth: lines, elevation shadows (notices, menus, dialogs), the content sheet's edge, two
      translucent layers (menus float on --surface-float, dialogs sit on --scrim) and the
      backdrop blur behind each: menus (1) and dialogs (2). */

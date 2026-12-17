@@ -35,6 +35,8 @@ const ORDER: Record<ColumnId, string> = {
   loved: 'loved, id',
   added: 'added_at, id',
 };
+/** 2^32: songsByAlbum's album ID sits above the track ID. */
+const PACK = 4_294_967_296;
 const descending = (order: string): string =>
   order
     .split(', ')
@@ -51,8 +53,10 @@ const ROWS = `SELECT t.id, t.title, ${CREDITS} AS artist,
     AND ta.role != 'remixer') AS artistId,
   coalesce(al.title, '') AS album, t.album_id AS albumId, t.year, t.genres_json AS genres,
   t.track_no AS trackNo, t.disc_no AS discNo, t.duration_ms AS durationMs, t.play_count AS plays,
-  coalesce(t.rating, 0) AS rating, t.loved, t.added_at AS addedAt
+  coalesce(t.rating, 0) AS rating, t.loved, t.added_at AS addedAt, coalesce(tc.hash, ac.hash) AS art
 FROM tracks t LEFT JOIN albums al ON al.id = t.album_id
+  LEFT JOIN covers tc ON tc.hash = t.cover_hash AND tc.state = 'ready'
+  LEFT JOIN covers ac ON ac.hash = al.cover_hash AND ac.state = 'ready'
 WHERE t.id IN (SELECT value FROM json_each(?))`;
 
 // 1.2 connects covers here: `c.hash` from `covers c ON c.hash = a.cover_hash AND c.state = 'ready'`.
@@ -149,6 +153,31 @@ export class Browse {
           )
         );
     }
+  }
+
+  /**
+   * The Songs list by an album sort (ADR-422), with the rows where each album's run starts. The
+   * sort's index holds `album_id`, so this is `songs`' covering scan, one plucked number per
+   * track: rows as arrays took three times as long, a second scan or lag() more than the budget.
+   */
+  songsByAlbum(sort: Sort): { ids: number[]; starts: number[] } {
+    const order = sort.desc ? descending(ORDER[sort.by]) : ORDER[sort.by];
+    // ponytail: album and track ID packed in one double, exact while albums < 2^21 and tracks
+    // < 2^32 (a personal library is far below both); two columns if that ever binds.
+    const packed = this.ids(
+      `SELECT coalesce(album_id, 0) * ${String(PACK)} + id
+       FROM tracks WHERE missing_since IS NULL ORDER BY ${order}`,
+    );
+    const ids: number[] = [];
+    const starts: number[] = [];
+    let last = -1;
+    for (const v of packed) {
+      const album = Math.floor(v / PACK);
+      if (album !== last) starts.push(ids.length);
+      last = album;
+      ids.push(v - album * PACK);
+    }
+    return { ids, starts };
   }
 
   private songs(sort: Sort): number[] {
