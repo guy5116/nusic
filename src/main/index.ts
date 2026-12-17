@@ -105,6 +105,12 @@ import {
 import { getWindow } from './windows/registry';
 import { artSquared, coverDecoded, decodeCover, squareArt } from './windows/tasks';
 
+// Node loads `performance` and fetch's undici lazily. If Electron's protocol plumbing touches
+// Request/Response first, undici can load while `performance` is still undefined, and every
+// nusic-app page fails with ERR_UNEXPECTED ("reading 'markResourceTiming'"; seen three times on
+// Ubuntu CI's packaged build). Loading `performance` first fixes the order.
+performance.now();
+
 const log = logger('main');
 
 // Tests and screenshots get a throwaway profile; release builds never honor this.
