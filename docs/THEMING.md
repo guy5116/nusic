@@ -54,7 +54,7 @@ Structural elements carry `data-ui="<name>"` and, where useful, `data-state="<st
 | `sidebar` | Left navigation | |
 | `sidebar-item` | A navigation link | `active`, `idle` |
 | `sidebar-playlists` | The playlists list in the sidebar | |
-| `sidebar-playlist` | A playlist in it; `data-drop` is `before`, `after` (a playlist dragged) or `into` (songs dragged) | `active`, `idle` |
+| `sidebar-playlist` | A playlist in it; `data-kind` is `manual`, `smart` or `linked`; `data-drop` is `before`, `after` (a playlist dragged) or `into` (songs dragged) | `active`, `idle` |
 | `content` | The raised content sheet | |
 | `songs-view`, `recent-view`, `albums-view`, `album-view`, `artists-view`, `artist-view`, `genres-view`, `genre-view`, `folder-tree-view`, `search-view`, `playlist-view`, `missing-view` | A browse view (`missing-view`: a link to an album or artist that no longer exists) | |
 | `empty-state` | The message shown when a view has nothing in it | |
@@ -62,7 +62,12 @@ Structural elements carry `data-ui="<name>"` and, where useful, `data-state="<st
 | `track-table` | A track list (a grid) | |
 | `track-column` | A column header | `idle`, `sorted`, `dragging` |
 | `track-row` | A track in a list; `data-current` marks the playing track; in a playlist, `data-drop` is `before` or `after` while a drag hovers it and `data-missing` marks a song no longer in the library | `idle`, `selected` |
-| `playlist-empty` | An empty playlist's message, also a drop target (`data-drop-target`) | |
+| `playlist-empty` | An empty playlist's message, also a drop target (`data-drop-target`) unless the playlist is smart | |
+| `smart-editor` | The smart-playlist rule editor (a dialog) | |
+| `smart-group` | A group of rules in it, the outermost included | |
+| `smart-rule` | One rule: field, condition, value | |
+| `smart-options` | Limit, sort and order under the rules | |
+| `smart-count` | How many songs the rules match right now | |
 | `album-tile`, `artist-tile`, `genre-tile` | A tile in a grid of albums, artists or genres | |
 | `art` | Album art, wherever it is shown | `ready`, `placeholder` |
 | `folder-tree` | The folder tree on the Folders view | |
@@ -77,6 +82,7 @@ Structural elements carry `data-ui="<name>"` and, where useful, `data-state="<st
 | `queue-item` | A row in Up Next; `data-drop` is `before` or `after` while a drag hovers it | `playing` on the now-playing row, else `idle`, `selected` |
 | `now-playing` | The now-playing bar | `idle`, `playing`, `paused` |
 | `now-playing-art` | Art in the now-playing bar (holds an `art` element) | |
+| `now-playing-love` | The Loved toggle in the bar (`aria-pressed`) | |
 | `now-playing-title`, `now-playing-artist` | Track title (a link to its album) and artists (each a link to the artist) in the bar | |
 | `now-playing-elapsed`, `now-playing-duration` | Time on either side of the seek bar; the right one is a toggle | elapsed: `exact`, `approximate` (after a seek in VBR MP3 or Vorbis, ADR-046); duration: `total`, `remaining` |
 | `now-playing-seek` | The seek bar's area | |

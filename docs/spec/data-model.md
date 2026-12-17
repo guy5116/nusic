@@ -35,13 +35,14 @@ tracks(id, root_id → library_roots, rel_path, size, mtime_ms,
        analyzed_mtime, analysis_error,  -- the analyzer's run: mtime_ms it saw, and why it failed (ADR-233)
        cover_hash, art_sig,             -- art_sig: where scan pass 2 found the cover (ADR-055)
        has_lyrics, has_synced_lyrics,
-       rating, loved, play_count, skip_count, last_played_at,
+       rating, loved, play_count, skip_count, last_played_at,  -- rating 1–5, NULL when unrated (ADR-263)
        added_at, missing_since, scan_error,
        artist_sort, album_sort,         -- denormalized sort keys of the primary artist and album
        dir GENERATED VIRTUAL,           -- rel_path's folder, ending in '/' (ADR-060)
        UNIQUE(root_id, rel_path))
        -- one partial covering index per Songs sort (tracks_by_title, _artist, _album, _year,
-       -- _genre, _duration, _added, _plays) and tracks_by_dir, all WHERE missing_since IS NULL;
+       -- _genre, _duration, _added, _plays, _rating, _loved) and tracks_by_dir, all WHERE
+       -- missing_since IS NULL;
        -- tracks_analysis_todo(added_at, id) WHERE analyzed_mtime IS NOT mtime_ms (ADR-233)
 
 scan_issues(id, root_id → library_roots ON DELETE CASCADE, rel_path, size, mtime_ms,
@@ -100,6 +101,7 @@ playlist_snapshots(id, playlist_id → playlists ON DELETE CASCADE, items_json, 
 
 - Items have their own `id`, so the same track can appear twice and each occurrence is addressable.
 - `position` is fractional. When neighbors are closer than 1e-6, rebalance the whole playlist to integers in one transaction.
+- A smart playlist (`kind 'smart'`) has no items. `rules_json` holds its rules (`SmartRulesSchema` in `src/shared/smart.ts`), compiled to parameterized SQL and evaluated on every read (ADR-261, ADR-264).
 - Tracks are deleted only through `LibraryRepo.removeTrack()`, which first copies display metadata into `ghost_json` (reason `removed`) on every playlist item that points at the track. Playlists never silently shrink.
 
 ## Listening data
@@ -111,6 +113,8 @@ plays(id, track_id → tracks ON DELETE SET NULL, track_snapshot_json,
 
 scrobble_queue(id, service, payload_json, attempts, next_attempt_at, created_at)
 ```
+
+A local `plays` row is one listen of at least 2 s, or a play of a shorter track; `completed` means it counted as a play, `skipped` that it was a skip. `play_count`, `skip_count` and `last_played_at` (the play's `started_at`) change only for plays and skips (ADR-260).
 
 `track_snapshot_json` (title, artists, album) keeps stats meaningful after a track is removed, and lets imported history attach to a track that arrives later.
 
