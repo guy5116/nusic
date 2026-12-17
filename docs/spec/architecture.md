@@ -124,6 +124,7 @@ defineCommand({
 | `palette`, `keybinding`, `menu`, `tray` | All |
 | `mpris`, `smtc` | `playback.*`, `queue.next/previous`, `player.seek`. Main assigns this origin to MediaSession actions reported by the engine (ADR-007) |
 | `cli` | `playback.*`, `queue.*`, `library.play`, `import.openSheet`, `window.show` |
+| `mini` | `playback.*`, `queue.next/previous`, `player.*`, `window.show`, `mini.*`. Main assigns this origin to everything the mini player window dispatches (ADR-314) |
 | `deeplink` | `import.openSheet` only (opens a confirmation; see security.md) |
 | `remote` | `playback.*`, `queue.add/next/previous`, `library.search`; guests only `party.request` |
 
@@ -304,7 +305,7 @@ nusic/
 │  │  ├─ remote/              # LAN remote server (Phase 5)
 │  │  └─ util/                # paths, logger, result types
 │  ├─ utility/                # scanner.ts, analyzer.ts, tagger.ts, parser.ts
-│  ├─ preload/                # ui.ts, engine.ts, tasks.ts (separate, minimal)
+│  ├─ preload/                # ui.ts, mini.ts, engine.ts, tasks.ts (separate, minimal)
 │  ├─ engine/                 # audio engine, no React
 │  ├─ tasks/                  # image worker page
 │  ├─ renderer/               # React UI: app/ views/ components/ stores/ theme/ i18n/

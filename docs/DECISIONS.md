@@ -1781,6 +1781,86 @@ The tests need fixtures and the engine's tap.
 
 **Open for the maintainer (orchestrator note).** phase-2 §2.1 planned fpcalc as a managed tool ("later fpcalc"), but CLAUDE.md's stack table lists only yt-dlp, ffmpeg and Deno, so the two disagree; the safer reading adds nothing. Arch's ffmpeg has no `chromaprint` muxer, so on Arch, AcoustID needs fpcalc. Adding fpcalc to the tool manager is your call, along with registering the AcoustID key.
 
+## ADR-310 — The mini player is a third sandboxed renderer with its own preload and engine port
+
+**Context.** phase-5 §5.1 asks for a mini player window with three layouts, titled exactly `Nusic Mini`. architecture.md §1 gives the UI and the mini player "own preload" and shows the engine feeding both; the code so far loaded the UI's preload into a mini window and brokered one port, engine ↔ UI.
+**Decision.**
+- `src/preload/mini.ts` exposes only the channels whose `windows` include `mini`: `app.info`, `commands.dispatch`, `settings.getAll`, `player.snapshot`, `library.trackSummaries`, and the events `commands.run`, `settings.changed`, `player.changed` and, new for it, `library.changed`. It gets the same hardened `webPreferences`, the UI's CSP (security.md §2) and no permissions (ADR-011). The page is `src/mini/`, served at `nusic-app://nusic/mini/`, and reuses the UI's tokens, theme engine, player store, `Art` and buttons.
+- Main brokers one `MessageChannelMain` pair per peer. The preload hands a port to its page as `{ type, peer }`; the engine keeps one port per peer and posts deck state to all of them. A (re)loaded engine gets ports for the UI and an open mini player; a (re)loaded peer gets its own.
+- The window is frameless (the whole page drags, its buttons don't), sized per layout (strip 400×84, art 240×240, text 360×44), resizable, and refuses page title changes, so the title stays exact. A layout change resizes an open window. The art layout shows the cover alone and raises title and controls over a band of `--surface-float` on hover or focus, so text keeps the theme's contrast over any cover.
+- It doesn't remember being open or where it was across restarts, and it has no seek bar, only a thin progress line; seeking stays in the main window.
+**Consequences.** The mini player costs one renderer (about 40 MB; STATUS.md's memory note). A crashed mini renderer reloads like the UI. Remembering its position helps only on Windows, macOS and X11, since Wayland places windows itself; it can come later with window-state memory for the main window, which doesn't exist either.
+
+## ADR-311 — A tray host is found over D-Bus, without a library; none means no close to tray
+
+**Context.** platform-notes.md: "The tray needs a StatusNotifierItem host. Detect it over D-Bus; without one, disable close-to-tray." Electron has no API for it, and there is no D-Bus library in the stack.
+**Decision.**
+- `src/main/net/dbus.ts` speaks just enough of the D-Bus wire protocol on the session-bus socket (`DBUS_SESSION_BUS_ADDRESS`, `unix:path=` or `unix:abstract=`, else `$XDG_RUNTIME_DIR/bus`): `AUTH EXTERNAL` with the uid, `Hello`, then `Properties.Get(org.kde.StatusNotifierWatcher, IsStatusNotifierHostRegistered)` with the no-auto-start flag, so asking never starts a service. It lives in `src/main/net` because it opens a socket (the lint rule allows `node:net` only there). It is local IPC with no host, so it isn't in services.md or Network Activity, like Chromium's own MPRIS connection.
+- No bus, no watcher (an error reply), a refused login, a malformed reply or 1 s of silence all read as **no host**: the safe answer, since it only keeps the window from hiding where nothing could bring it back.
+- On Linux main asks at launch, before the window opens, then every 60 s (a panel that starts after Nusic at login), and again when close to tray is turned on. A host that appears creates the tray. Windows and macOS always have a tray.
+- Close to tray needs a host, a tray, and the setting. Without a host, turning the setting on, or launching with it on, shows `notice.tray.noHost`. Closing then quits.
+- Test builds can simulate a host with `NUSIC_TEST_TRAY_HOST=1|0`; release builds ignore it.
+**Consequences.** Measured on this machine (Hyprland 0.57.2, noctalia's tray): the probe answers `true` in about 3 ms; a missing name gives an error reply, read as no host. A host that disappears while Nusic runs (a panel crash) is noticed within a minute; until then a hidden window can still be raised by launching Nusic again. A watcher that registers hosts late, or a bus that only speaks big-endian, are handled; a TCP bus address isn't (no host).
+
+## ADR-312 — Start minimized applies to every launch, and only a second launch raises the window
+
+**Context.** phase-5 §5.1 lists start minimized as a setting without saying which launches it covers, and requires that "a second launch always raises the window". Until now every launch with no command-line action showed the window at the end of startup, which would undo start minimized.
+**Decision.**
+- Start minimized applies to every launch, not only at login: the window starts hidden with a tray host, or minimized without one (`showInactive` then `minimize`). Wayland has no minimized state, so there the window simply shows, unfocused. A hidden window still loads, so commands, playback and notices work.
+- A launch's own arguments no longer show the window; it shows itself, unless it starts minimized. A second launch with no action (single-instance forwarding) always shows and focuses the window, hidden or not.
+**Consequences.** Clicking Nusic in an app launcher while it runs hidden brings it back. A user who wants it minimized only at login turns on both settings; one who wants it visible at login but not later is not served (a `--hidden` flag on the login entry could do it).
+
+## ADR-313 — Launch at login writes an autostart entry outside userData
+
+**Context.** platform-notes.md: on Linux write `~/.config/autostart/nusic.desktop` pointing at the installed binary, or the `APPIMAGE` path, rewritten if it moves. security.md §9: "No filesystem writes outside library roots, `userData`, or a path the user chose."
+**Decision.**
+- The write happens only while the user has the setting on, which this ADR reads as the user choosing that path. `$XDG_CONFIG_HOME` is honored when absolute. The entry is written atomically (0644) at every launch when its content differs, and carries `X-Nusic-Managed=true`. Turning the setting off removes only a file with that mark; a user's own `nusic.desktop` is never changed or removed (turning the setting on then fails with a notice).
+- `Exec` follows the desktop entry spec: each argument quoted, `"`, `` ` ``, `$` and `\` escaped, `%` doubled, then backslashes doubled again by the string rule. A path with a newline is refused.
+- The command is the AppImage file (`APPIMAGE`), the portable exe on Windows (`PORTABLE_EXECUTABLE_FILE`, not the temporary unpacked copy), the binary, or, unpackaged, Electron with the app folder. Windows and macOS use `app.setLoginItemSettings` with the same command.
+**Consequences.** Flagged for the maintainer as an exception to §9. E2E runs point `XDG_CONFIG_HOME` at a temp folder; the Windows login item isn't exercised in tests (it would write the real registry), so it is `[manual]`.
+
+## ADR-314 — A `mini` origin for the mini player's commands; tray surfaces use `tray`
+
+**Context.** architecture.md §5 lists the origins. The mini player dispatches commands through `commands.dispatch`, whose input lets a renderer name `palette`, `keybinding` or `menu`, all of which may run anything.
+**Decision.**
+- Main dispatches whatever the mini window sends with origin `mini`, whatever it claims. `mini` allows `playback.*`, `queue.next`, `queue.previous`, `player.*`, `window.show` and `mini.*`. A compromised mini renderer can't add folders, install tools or quit.
+- The tray menu, the tray icon's click and the Windows thumbnail buttons use `tray`; global shortcuts use `keybinding`. The jump list and the Linux launcher actions run the CLI flags, so they arrive as `cli`.
+- Two commands: `mini.toggle` and `mini.setLayout { layout }`. Both run from the palette (the layout once per choice), so the orphan test (ADR-328) covers them.
+**Consequences.** architecture.md §5's origin table gains the `mini` row.
+
+## ADR-315 — Tray and taskbar icons are drawn as pixels in main
+
+**Context.** The tray and Windows' thumbnail buttons need images, and §5.1 wants symbolic tray icons for light and dark panels. The repo has no icon files until 7.6's branding, and main never decodes images (ADR-015).
+**Decision.** `src/main/desktop/icons.ts` defines five glyphs (a note for the tray; play, pause, next, previous) as a few convex polygons and ellipses in a unit square, rasterized with 4×4 supersampling into premultiplied BGRA, Skia's N32 layout on every supported platform. `nativeImage.addRepresentation` takes them raw at 1× and 2× (checked on Electron 45.7: the pixels round-trip). Tray icons are black for a light panel and white for a dark one; the `tray.panel` setting picks, and `auto` follows `nativeTheme.shouldUseDarkColors`, redrawing when it changes. The tray mark is 22 px on Linux (hosts scale it) and 16 px on Windows.
+**Consequences.** 7.6 can replace the glyphs with the app's icon set; if those are files, loading trusted bundled PNGs in main is outside ADR-015's untrusted-input rule. `auto` follows the system's dark mode, which can differ from a panel's own colors; the setting is the fix.
+
+## ADR-316 — Global shortcuts: three keys, empty by default, never media keys
+
+**Context.** §5.1: global shortcuts are opt-in; on Wayland they need the GlobalShortcuts portal, which not every compositor implements; they must not disable `HardwareMediaKeyHandling` (ADR-007). platform-notes.md asks to verify the Electron flag.
+**Decision.**
+- Three app settings, `keys.globalToggle`, `keys.globalNext` and `keys.globalPrevious`, each an Electron accelerator or empty (the default). Editing one re-registers all three. A key needs a modifier other than Shift alone, so it can't swallow typing; media and volume keys are refused, since they already reach Nusic through MPRIS and SMTC and grabbing them would answer twice. Nusic never passes any `--disable-features`.
+- A key Electron refuses shows `notice.tray.globalKey`.
+- No portal flag is set. Electron 45.7 contains a `GlobalShortcutsPortal` feature, but on Hyprland `register` reports success with or without it, so success says nothing about whether keys arrive, and Hyprland's portal wants binds in its own config anyway. docs/DESKTOP.md documents compositor binds to `nusic --toggle` or `playerctl` for Wayland, which §5.1 names as the path there.
+**Consequences.** `[manual]`: a global key works on Windows and X11; on Wayland it may silently not fire. Remapping uses the Settings page's text fields, not the shortcut recorder; 6.6 can give them a recorder.
+
+## ADR-317 — Windows taskbar: the track's progress, three thumbnail buttons, a jump list
+
+**Context.** §5.1 asks for taskbar thumbnail buttons, taskbar progress and a jump list without saying what the progress shows.
+**Decision.** Progress shows the playing track's position (paused state while paused, none with nothing loaded), updated each second while playing from main's extrapolated position and the library's duration. Thumbnail buttons are Previous, Play or Pause, and Next; none with nothing loaded. The jump list's tasks are Play/Pause, Next and Previous through `--toggle`, `--next` and `--prev`.
+**Consequences.** Download progress doesn't reach the taskbar. All three are `[manual]` on Windows; nothing here runs on Linux.
+
+## ADR-318 — Launcher actions only in the pacman and deb packages
+
+**Context.** §5.1 asks for `.desktop` actions (Play/Pause, Next). electron-builder writes one desktop file per target; an action's `Exec` needs the binary's path.
+**Decision.** pacman and deb get `Actions=PlayPause;Next;` with `Exec=/opt/Nusic/nusic --toggle` and `--next` (electron-builder's install path), named from en.json. The AppImage's desktop file has none: its path is only known at run time, and AppImage integrators differ in how they rewrite `Exec`. A unit test parses each action's `Exec` with the CLI parser.
+**Consequences.** Verifying the actions in a real launcher is `[manual]` (packages are built only by the maintainer's `npm run package`).
+
+## ADR-319 — Milestone 5.1 was built ahead of 3.2–4.9
+
+**Context.** CLAUDE.md rule 2 works milestones in order. 5.1 was built on the stack tip (Phases 0–1, 2.1–2.7, 3.1, 4.1, 4.2, 4.6, 5.2, 6.1) while 3.2–4.9 are open; the maintainer allowed parallel milestones.
+**Decision.** Nothing in 5.1 depends on the open milestones. Profiles in the tray (phase 6 §6.6) and track-change notifications (5.6) are left to their milestones.
+**Consequences.** For the maintainer: confirm the reordering.
+
 ## ADR-320 — The keymap: notation, `when` and user changes in shared code (5.2)
 
 **Context.** keybindings.md defines bindings as `{ key, command, args?, when }` with `&&`, `||`, `!` over six context keys, chords that time out after 800 ms, and conflict detection "within the same `when` scope". It does not fix a key notation, a chord length or how user changes are stored.

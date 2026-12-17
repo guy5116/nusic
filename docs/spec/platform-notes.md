@@ -6,9 +6,9 @@ Things that behave differently per OS, plus packaging and CI. Items marked *(ver
 
 **Wayland**
 
-- Apps cannot set their own window position or always-on-top state; the compositor decides. Never depend on either. The mini player uses the fixed title `Nusic Mini` so users can write compositor rules for it.
+- Apps cannot set their own window position or always-on-top state; the compositor decides. Never depend on either. The mini player uses the fixed title `Nusic Mini` so users can write compositor rules for it; docs/DESKTOP.md has examples for Hyprland and niri.
 - Frameless windows drag through `-webkit-app-region`. Offer "no titlebar at all" for tiling compositors.
-- Global shortcuts need the XDG GlobalShortcuts portal *(verify the Electron flag)*, which several compositors don't implement. The supported path is MPRIS plus the CLI.
+- Global shortcuts need the XDG GlobalShortcuts portal, which several compositors don't implement. Electron 45.7 has a `GlobalShortcutsPortal` feature, but Nusic doesn't enable it: on Hyprland `register` reports success with or without it, so success proves nothing (ADR-316). The supported path is MPRIS plus the CLI, bound in the compositor (docs/DESKTOP.md).
 - Clipboard reads only work while the window is focused, which matches the clipboard feature's design.
 
 **Media controls (MPRIS)**
