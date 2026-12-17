@@ -44,7 +44,7 @@ export function keyContext(el: Element | null = document.activeElement): KeyCont
     textInput: isTextField(el),
     listFocus: list !== undefined,
     hasSelection: list?.hasSelection() ?? false,
-    stage: false, // the Stage view arrives in 7.1
+    stage: document.querySelector('[data-ui="stage"]') !== null,
     vim: useSettings.getState()['keys.vim'],
     modalOpen: document.querySelector('[role="dialog"], [role="alertdialog"]') !== null,
     // The review queue is open: its keys win over S for shuffle (ADR-170).

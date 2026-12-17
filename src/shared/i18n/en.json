@@ -38,6 +38,8 @@
     "view": {
       "toggleQueue": "Show / hide Up Next",
       "toggleLyrics": "Show / hide lyrics",
+      "toggleStage": "Stage view",
+      "closeStage": "Leave Stage view",
       "toggleRemainingTime": "Show length / time remaining",
       "setTheme": "Switch theme",
       "setArtColor": "Album-art color",
@@ -332,6 +334,10 @@
     "showRemainingTime": {
       "label": "Show remaining time",
       "desc": "The now-playing bar shows the time left in the track instead of its length."
+    },
+    "stageIdle": {
+      "label": "Stage view: hide controls after",
+      "desc": "Seconds without mouse or keyboard input before Stage view hides its controls and the pointer. 0 keeps them showing."
     },
     "trackColumns": {
       "label": "Song list columns",
@@ -2881,5 +2887,10 @@
       "bottom": "Under the content",
       "floating": "Floating over the content"
     }
+  },
+  "stage": {
+    "label": "Stage view",
+    "close": "Leave Stage view",
+    "upNext": "Up next"
   }
 }

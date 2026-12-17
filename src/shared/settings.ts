@@ -378,6 +378,17 @@ export const settingList = [
     descriptionKey: 'set.showRemainingTime.desc',
   }),
   defineSetting({
+    // Stage view's idle mode (phase-7 §7.1): its controls and the pointer hide after this many
+    // seconds without input; 0 keeps them.
+    id: 'stage.idleSeconds',
+    schema: z.number().int().min(0).max(60),
+    default: 3,
+    scope: 'profile',
+    category: 'appearance',
+    labelKey: 'set.stageIdle.label',
+    descriptionKey: 'set.stageIdle.desc',
+  }),
+  defineSetting({
     // naming.md §1. A track with an album; the optional segment drops a missing number (ADR-122).
     id: 'library.namingTemplate',
     schema: template,

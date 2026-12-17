@@ -1503,6 +1503,24 @@ export const commandList = [
     needsVisibleUi: true,
   }),
   defineCommand({
+    // The full-window now-playing view (phase-7 §7.1, ADR-440).
+    id: 'view.toggleStage',
+    titleKey: 'cmd.view.toggleStage',
+    args: none,
+    target: 'ui',
+    when: 'always',
+    needsVisibleUi: true,
+  }),
+  defineCommand({
+    // Escape's way out of Stage; the palette offers it only there.
+    id: 'view.closeStage',
+    titleKey: 'cmd.view.closeStage',
+    args: none,
+    target: 'ui',
+    when: 'stage',
+    needsVisibleUi: true,
+  }),
+  defineCommand({
     // The now-playing bar's right-hand time: the track's length or the time left (ADR-074).
     id: 'view.toggleRemainingTime',
     titleKey: 'cmd.view.toggleRemainingTime',

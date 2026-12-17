@@ -2,6 +2,7 @@
   position: fixed;
   right: calc(var(--space-unit) * 4);
   bottom: calc(var(--space-unit) * 4);
+  z-index: 6; /* over Stage view */
   display: flex;
   flex-direction: column;
   gap: calc(var(--space-unit) * 2);

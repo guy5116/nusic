@@ -60,6 +60,7 @@ import { RightPanel } from './RightPanel';
 import { SafeModeBar } from './SafeMode';
 import { SmartEditor } from './SmartEditor';
 import { Sidebar } from './Sidebar';
+import { Stage } from './Stage';
 import { Titlebar } from './Titlebar';
 import styles from './App.module.css';
 
@@ -82,6 +83,7 @@ const dropsHere = (types: readonly string[]): boolean => draggedFiles(types) || 
 
 export function App(): React.JSX.Element {
   const openImport = useUi((s) => s.openImport);
+  const stage = useUi((s) => s.stage);
   // The theme editor takes the right-panel slot while it is open (6.2), docked right (ADR-421).
   const editingTheme = useEditor((s) => s.open);
   const panelPosition = useUi((s) => s.place.position);
@@ -122,6 +124,12 @@ export function App(): React.JSX.Element {
       useUi.setState((s) => ({ panel: s.panel ?? 'queue', place: { ...s.place, position } }));
       rememberPanel();
     });
+    const offStage = onUiCommand('view.toggleStage', () => {
+      useUi.getState().setStage(!useUi.getState().stage);
+    });
+    const offCloseStage = onUiCommand('view.closeStage', () => {
+      useUi.getState().setStage(false);
+    });
     // The tap-to-sync editor, for the song playing (phase-4 §4.7).
     const offEdit = onUiCommand('lyrics.edit', () => {
       const id = usePlayer.getState().queue.current;
@@ -131,6 +139,8 @@ export function App(): React.JSX.Element {
       offQueue();
       offLyrics();
       offPlace();
+      offStage();
+      offCloseStage();
       offEdit();
     };
   }, []);
@@ -279,11 +289,15 @@ export function App(): React.JSX.Element {
         data-panel-position={editingTheme ? 'right' : panelPosition}
       >
         {backdrop === 'artBlur' && <Backdrop />}
-        <Sidebar />
-        {titlebar === 'custom' ? <Titlebar /> : <div className={styles.top} />}
-        <Content />
-        {editingTheme ? <ThemeEditor /> : <RightPanel />}
-        <NowPlayingBar />
+        {/* Stage view covers the rest, which stays mounted (and scrolled) but out of reach. */}
+        <div className={styles.contents} inert={stage}>
+          <Sidebar />
+          {titlebar === 'custom' ? <Titlebar /> : <div className={styles.top} />}
+          <Content />
+          {editingTheme ? <ThemeEditor /> : <RightPanel />}
+          <NowPlayingBar />
+        </div>
+        {stage && <Stage />}
         <ImportSheet />
         <PlaylistNameDialog />
         <TagEditor />

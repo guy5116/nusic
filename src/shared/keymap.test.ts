@@ -149,6 +149,21 @@ describe('the default keymap', () => {
     expect(key('palette.open')).toBe('ctrl+k');
     expect(key('playback.toggle')).toBe('space');
     expect(key('list.first')).toBe('g g');
+    expect(key('view.toggleStage')).toBe('f11');
+  });
+
+  it('leaves Stage view with Escape only there, and not from a dialog over it (7.1)', () => {
+    const keymap = resolveKeymap([]);
+    const run = (c: KeyContext) => {
+      const m = matchKeys(keymap, ['escape'], c);
+      return typeof m === 'string' ? m : m.command;
+    };
+    expect(run(ctx({ stage: true }))).toBe('view.closeStage');
+    expect(run(ctx())).toBe('none');
+    expect(run(ctx({ stage: true, modalOpen: true }))).toBe('none');
+    expect(matchKeys(keymap, ['f11'], ctx({ stage: true, textInput: true }))).toMatchObject({
+      command: 'view.toggleStage',
+    });
   });
 
   it('gives the review queue its own S, N, P, Enter and 1–5 (ADR-170)', () => {

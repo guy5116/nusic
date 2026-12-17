@@ -66,6 +66,11 @@
   --bar-art-size: 96px;
 }
 
+/* Groups the shell's grid areas, so Stage view can make them inert at once. */
+.contents {
+  display: contents;
+}
+
 .top {
   grid-area: top;
   app-region: drag;

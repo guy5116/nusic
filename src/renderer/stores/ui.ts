@@ -21,6 +21,9 @@ interface UiState {
   togglePanel: (panel: 'queue' | 'lyrics') => void;
   /** Where the panel sits and its size: the view's remembered place, else the last (ADR-421). */
   place: Omit<PanelPlace, 'panel'>;
+  /** Stage view (phase-7 §7.1) covers the window. */
+  stage: boolean;
+  setStage: (open: boolean) => void;
   /** The tap-to-sync editor's song. */
   lyricsEdit: number | null;
   editLyrics: (trackId: number | null) => void;
@@ -60,6 +63,10 @@ export const useUi = create<UiState>()((set) => ({
     position: DEFAULT_PANEL.position,
     width: DEFAULT_PANEL.width,
     height: DEFAULT_PANEL.height,
+  },
+  stage: false,
+  setStage: (stage) => {
+    set({ stage });
   },
   lyricsEdit: null,
   editLyrics: (lyricsEdit) => {

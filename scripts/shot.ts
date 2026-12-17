@@ -6,7 +6,8 @@
 //   [--desktop-palette <file>] [--desktop-palette-dialog] [--custom-css <file>|hostile]
 //   [--safe-mode] [--suffix <name>] [--plays <n>] [--doctor <check>[+preview|+spectrum]]
 //   [--watch] [--manifest] [--spotify off|waiting|connected] [--sources] [--set <id>=<json>]...
-//   [--panel queue|lyrics] [--song-menu]
+//   [--panel queue|lyrics] [--song-menu] [--stage on|idle] [--stage-lyrics <seconds>]
+//   [--reduced-motion]
 // Launches the app with the generated library (testing.md §7), opens each view and writes PNGs to
 // .artifacts/shots/. The library defaults to tests/fixtures/generated/library-2000 when present.
 import {
@@ -137,6 +138,17 @@ const { values, positionals } = parseArgs({
     set: { type: 'string', multiple: true, default: [] },
     /** Opens Up Next or the lyrics in the panel (use --set layout.panels for its place). */
     panel: { type: 'string' },
+    /**
+     * Opens Stage view over the view (7.1); `idle` waits until its controls hide. Use with --play.
+     */
+    stage: { type: 'string' },
+    /**
+     * Gives the playing song synced lyrics, some lines timed word by word, then pauses Stage at
+     * this second of it (the generated songs are about 2 s long).
+     */
+    'stage-lyrics': { type: 'string' },
+    /** The system's reduced-motion preference. */
+    'reduced-motion': { type: 'boolean', default: false },
   },
 });
 const sets = values.set.map((s) => {
@@ -272,6 +284,7 @@ try {
   await page.setViewportSize({ width, height });
   if (values.scheme === 'light' || values.scheme === 'dark')
     await page.emulateMedia({ colorScheme: values.scheme });
+  if (values['reduced-motion']) await page.emulateMedia({ reducedMotion: 'reduce' });
   if (values.theme) {
     await page.evaluate(
       (id) => window.nusic.commands.dispatch({ id: 'view.setTheme', args: { id }, origin: 'menu' }),
@@ -569,11 +582,13 @@ try {
       else await page.locator('[data-ui="track-row"]').first().click({ button: 'right' });
       await page.locator('[data-ui="context-menu"]').waitFor();
     }
+    if (values.stage !== undefined) await stageShot(page, values.stage, values['stage-lyrics']);
     await page.waitForTimeout(800);
+    const stageName = values.stage === undefined ? '' : `-stage-${values.stage}`;
     const name = (suffix: string): string =>
       join(
         outDir,
-        `${view.replaceAll('/', '-')}${values.lyrics ? `-lyrics-${values.lyrics}` : ''}${values.doctor ? `-${values.doctor.replace('+', '-')}` : ''}${values['song-menu'] ? '-song-menu' : ''}${suffix}${values.suffix ? `-${values.suffix}` : ''}${values.theme ? `-${values.theme}` : ''}${values.scheme ? `-${values.scheme}` : ''}-${String(width)}x${String(height)}.png`,
+        `${view.replaceAll('/', '-')}${values.lyrics ? `-lyrics-${values.lyrics}` : ''}${stageName}${values['reduced-motion'] ? '-reduced' : ''}${values.doctor ? `-${values.doctor.replace('+', '-')}` : ''}${values['song-menu'] ? '-song-menu' : ''}${suffix}${values.suffix ? `-${values.suffix}` : ''}${values.theme ? `-${values.theme}` : ''}${values.scheme ? `-${values.scheme}` : ''}-${String(width)}x${String(height)}.png`,
       );
     const main = values['theme-editor'] === undefined ? '' : '-theme-editor';
     await page.screenshot({ path: name(main) });
@@ -651,6 +666,55 @@ async function sourceCards(page: Page): Promise<void> {
   await page.locator('[data-ui="source-youtube-music"]').evaluate((el) => {
     el.scrollIntoView({ block: 'start' });
   });
+}
+
+/**
+ * Stage view (7.1) over the view. With `at`, the playing song first gets synced lyrics (a public
+ * domain hymn, lines 0.3 s apart, each timed word by word) and pauses at `at` seconds.
+ */
+async function stageShot(page: Page, mode: string, at: string | undefined): Promise<void> {
+  const send = (id: string, args: object = {}) =>
+    page.evaluate(([i, a]) => window.nusic.commands.dispatch({ id: i, args: a, origin: 'menu' }), [
+      id,
+      args,
+    ] as const);
+  const words = [
+    'Amazing grace, how sweet the sound',
+    'That saved a wretch like me',
+    'I once was lost, but now am found',
+    'Was blind, but now I see',
+    '’Twas grace that taught my heart to fear',
+    'And grace my fears relieved',
+  ];
+  const lines =
+    at === undefined
+      ? null
+      : words.map((text, i) => {
+          const ms = 100 + i * 300;
+          const parts = text.split(/(?<= )/);
+          const step = 280 / parts.length;
+          return {
+            ms,
+            text,
+            words: parts.map((w, j) => ({ ms: ms + Math.round(j * step), text: w })),
+          };
+        });
+  if (lines) await send('playback.pause');
+  const trackId = await page.evaluate(async () => {
+    const r = await window.nusic.player.snapshot({});
+    return r.ok ? r.value.current : null;
+  });
+  if (trackId === null) throw new Error('--stage needs --play');
+  if (lines) await send('lyrics.save', { trackId, lyrics: { synced: true, lines } });
+  // Something up next for the peek.
+  await send('queue.add', { trackIds: [trackId + 1, trackId + 2] });
+  await send('view.toggleStage');
+  await page.locator('[data-ui="stage"]').waitFor();
+  if (at !== undefined) {
+    await send('player.seek', { to: Number(at) });
+    await page.locator('[data-ui="stage-lyrics"][data-state="synced"]').waitFor();
+  }
+  await page.waitForTimeout(mode === 'idle' ? 4500 : 1500);
 }
 
 async function miniShots(app: ElectronApplication, page: Page, layouts: string[]): Promise<void> {

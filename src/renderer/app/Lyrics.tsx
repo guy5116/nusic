@@ -28,9 +28,9 @@ usePlayer.subscribe((s, prev) => {
   if (s.deck !== prev.deck) reportedAt = performance.now();
 });
 /** The deck's position in ms, moved on by the time since its last report. */
-function positionMs(): number {
-  const { position, playing } = usePlayer.getState().deck;
-  return position * 1000 + (playing ? Math.min(performance.now() - reportedAt, 1000) : 0);
+export function positionMs(): number {
+  const { position, playing, speed } = usePlayer.getState().deck;
+  return position * 1000 + (playing ? Math.min(performance.now() - reportedAt, 1000) * speed : 0);
 }
 
 const scrollTo = (el: Element | null | undefined): void => {
@@ -38,7 +38,7 @@ const scrollTo = (el: Element | null | undefined): void => {
 };
 
 /** A song's lyrics from main, fetched again when they change or LRCLIB is turned on or off. */
-function useLyrics(id: number | null): LyricsView | undefined {
+export function useLyrics(id: number | null): LyricsView | undefined {
   const online = useSetting('lyrics.online');
   const offline = useSetting('network.offline');
   const [view, setView] = useState<LyricsView>();

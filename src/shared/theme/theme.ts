@@ -75,6 +75,11 @@ export const THEME_TOKENS = {
   '--dur-med': 'value',
   '--dur-art': 'value',
   '--ease-out': 'value',
+  '--stage-blur': 'value',
+  '--stage-scrim': 'color',
+  '--dur-drift': 'value',
+  '--dur-lyrics': 'value',
+  '--font-size-lyrics': 'value',
 } as const;
 
 export type ThemeToken = keyof typeof THEME_TOKENS;

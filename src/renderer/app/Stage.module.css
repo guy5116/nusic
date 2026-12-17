@@ -1,0 +1,307 @@
+/* Stage view (phase-7 §7.1). Over the app, under dialogs (10) and the palette (20). */
+.stage {
+  position: fixed;
+  inset: 0;
+  z-index: 5;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  overflow: hidden;
+  background: var(--surface-0);
+  color: var(--text-0);
+  outline: none;
+}
+
+/* The art, blurred and drifting; a glow of the accent when there is no cover. The scrim keeps text
+   readable over any art. */
+.backdrop {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  background:
+    radial-gradient(
+      ellipse at 22% 28%,
+      color-mix(in oklch, var(--accent) 28%, transparent),
+      transparent 62%
+    ),
+    radial-gradient(
+      ellipse at 82% 78%,
+      color-mix(in oklch, var(--accent) 14%, transparent),
+      transparent 58%
+    ),
+    var(--surface-0);
+}
+
+.backdrop::after {
+  position: absolute;
+  inset: 0;
+  background: var(--stage-scrim);
+  content: '';
+}
+
+.layer {
+  position: absolute;
+  top: -20%;
+  left: -20%;
+  width: 140%;
+  height: 140%;
+  object-fit: cover;
+  filter: blur(var(--stage-blur)) saturate(1.4);
+  animation:
+    fade-in var(--dur-art) var(--ease-out),
+    drift var(--dur-drift) ease-in-out infinite alternate;
+  will-change: transform;
+}
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes drift {
+  from {
+    transform: scale(1.05) translate(-4%, -3%) rotate(-3deg);
+  }
+
+  to {
+    transform: scale(1.2) translate(4%, 3%) rotate(5deg);
+  }
+}
+
+/* global.css shortens animations to nothing under reduced motion, which would make the drift
+   jump about every frame: no drift at all. */
+@media (prefers-reduced-motion: reduce) {
+  .layer {
+    animation: none;
+  }
+}
+
+.top,
+.body,
+.bottom {
+  position: relative;
+}
+
+.top {
+  display: flex;
+  justify-content: flex-end;
+  padding: calc(var(--space-unit) * 3) calc(var(--space-unit) * 4);
+  app-region: drag;
+}
+
+.top > * {
+  app-region: no-drag;
+}
+
+/* Idle: the controls and the pointer go, unless the pointer is on them or a key moved focus in. */
+.chrome {
+  transition: opacity var(--dur-med) var(--ease-out);
+}
+
+.stage[data-state='idle'] .chrome:not(:hover, :has(:focus-visible)) {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.stage[data-state='idle']:not(:has(.chrome:hover)) {
+  cursor: none;
+}
+
+.body {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: clamp(32px, 6vw, 112px);
+  align-items: center;
+  min-height: 0;
+  padding: 0 clamp(32px, 7vw, 136px);
+}
+
+.stage[data-lyrics='none'] .body {
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: center;
+  text-align: center;
+}
+
+.now {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--space-unit) * 6);
+  width: min(54vh, 34vw);
+}
+
+.stage[data-lyrics='none'] .now {
+  width: min(56vh, 44vw);
+}
+
+.art {
+  border-radius: var(--radius-art);
+  box-shadow: var(--art-shadow);
+}
+
+.info {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-unit);
+  min-width: 0;
+}
+
+.title,
+.artist,
+.album {
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.title {
+  font-family: var(--font-display);
+  font-size: var(--font-size-3xl);
+  font-weight: var(--font-weight-medium);
+  line-height: 1.2;
+}
+
+.artist {
+  color: var(--text-1);
+  font-size: var(--font-size-xl);
+}
+
+.album {
+  color: var(--text-2);
+}
+
+/* Synced lyrics: a window onto the list, faded at both ends. */
+.lyrics {
+  height: 100%;
+  overflow: hidden;
+  mask-image: linear-gradient(transparent, var(--text-0) 18%, var(--text-0) 78%, transparent);
+}
+
+.lines {
+  position: relative;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  transition: transform var(--dur-lyrics) var(--ease-out);
+  will-change: transform;
+}
+
+.line {
+  min-height: 1lh;
+  font-size: var(--font-size-lyrics);
+  font-weight: var(--font-weight-strong);
+  line-height: 1.3;
+}
+
+.lineButton {
+  display: block;
+  width: 100%;
+  min-height: 1lh;
+  padding: calc(var(--space-unit) * 2.5) 0;
+  border: 0;
+  background: none;
+  color: var(--text-2);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+  opacity: 0.55;
+  transform: scale(0.94);
+  transform-origin: left center;
+  transition:
+    transform var(--dur-lyrics) var(--ease-out),
+    opacity var(--dur-lyrics) var(--ease-out),
+    color var(--dur-lyrics) var(--ease-out);
+}
+
+.lineButton:hover {
+  opacity: 0.8;
+}
+
+[data-state='active'] > .lineButton {
+  color: var(--text-0);
+  opacity: 1;
+  transform: none;
+}
+
+/* Word by word (enhanced LRC): the words still to come wait in the muted color. */
+.word {
+  transition: color var(--dur-fast) var(--ease-out);
+}
+
+[data-state='active'] .word[data-state='waiting'] {
+  color: var(--text-2);
+}
+
+.plain {
+  height: 100%;
+  overflow: auto;
+  padding: calc(var(--space-unit) * 8) 0;
+  mask-image: linear-gradient(transparent, var(--text-0) 10%, var(--text-0) 90%, transparent);
+}
+
+.plainLine {
+  min-height: 1lh;
+  margin: 0;
+  color: var(--text-1);
+  font-size: var(--font-size-xl);
+}
+
+.bottom {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) minmax(0, 1fr);
+  gap: calc(var(--space-unit) * 6);
+  align-items: center;
+  padding: calc(var(--space-unit) * 6) calc(var(--space-unit) * 8);
+}
+
+.controls {
+  display: flex;
+  grid-column: 2;
+  justify-content: center;
+}
+
+.upNext {
+  display: flex;
+  grid-column: 3;
+  gap: calc(var(--space-unit) * 3);
+  align-items: center;
+  justify-self: end;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.upNextArt {
+  flex: none;
+  width: 44px;
+}
+
+.upNextText {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.upNextLabel,
+.upNextTitle,
+.upNextArtist {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.upNextLabel {
+  color: var(--text-2);
+  font-size: var(--font-size-2xs);
+  letter-spacing: calc(0.08em * var(--tracking));
+  text-transform: uppercase;
+}
+
+.upNextTitle {
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-medium);
+}
+
+.upNextArtist {
+  color: var(--text-1);
+  font-size: var(--font-size-xs);
+}

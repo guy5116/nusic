@@ -50,8 +50,6 @@ const repeatLabel = { off: 'player.repeatOff', all: 'player.repeatAll', one: 'pl
 export function NowPlayingBar(): React.JSX.Element {
   const panel = useUi((s) => s.panel);
   const current = usePlayer((s) => s.queue.current);
-  const shuffle = usePlayer((s) => s.queue.shuffle);
-  const repeat = usePlayer((s) => s.queue.repeat);
   const playing = usePlayer((s) => s.deck.playing);
   const announcement = usePlayer((s) => s.announcement);
   const idle = current === null;
@@ -62,59 +60,7 @@ export function NowPlayingBar(): React.JSX.Element {
       data-state={idle ? 'idle' : playing ? 'playing' : 'paused'}
     >
       <TrackInfo id={current} />
-      <div className={styles.center}>
-        <div className={styles.transport}>
-          <ToggleButton
-            aria-label={t('player.shuffle')}
-            isSelected={shuffle}
-            onChange={() => {
-              runCommand('player.shuffle', {});
-            }}
-          >
-            <ShuffleIcon />
-          </ToggleButton>
-          <Button
-            variant="icon"
-            aria-label={t('player.previous')}
-            isDisabled={idle}
-            onPress={() => {
-              runCommand('queue.previous', {});
-            }}
-          >
-            <SkipBackIcon weight="fill" />
-          </Button>
-          <Button
-            variant="primary"
-            aria-label={t(playing ? 'player.pause' : 'player.play')}
-            isDisabled={idle}
-            onPress={() => {
-              runCommand('playback.toggle', {});
-            }}
-          >
-            {playing ? <PauseIcon weight="fill" /> : <PlayIcon weight="fill" />}
-          </Button>
-          <Button
-            variant="icon"
-            aria-label={t('player.next')}
-            isDisabled={idle}
-            onPress={() => {
-              runCommand('queue.next', {});
-            }}
-          >
-            <SkipForwardIcon weight="fill" />
-          </Button>
-          <ToggleButton
-            aria-label={t(repeatLabel[repeat])}
-            isSelected={repeat !== 'off'}
-            onChange={() => {
-              runCommand('player.repeat', {});
-            }}
-          >
-            {repeat === 'one' ? <RepeatOnceIcon /> : <RepeatIcon />}
-          </ToggleButton>
-        </div>
-        <Progress />
-      </div>
+      <Controls />
       <div className={styles.side}>
         {/* The minimal preset leaves these out (phase-6 §6.5). */}
         <div className={styles.optional}>
@@ -148,6 +94,69 @@ export function NowPlayingBar(): React.JSX.Element {
         {announcement}
       </div>
     </footer>
+  );
+}
+
+/** Shuffle, previous, play, next and repeat over the seek bar; Stage view shows them too. */
+export function Controls(): React.JSX.Element {
+  const idle = usePlayer((s) => s.queue.current === null);
+  const shuffle = usePlayer((s) => s.queue.shuffle);
+  const repeat = usePlayer((s) => s.queue.repeat);
+  const playing = usePlayer((s) => s.deck.playing);
+  return (
+    <div className={styles.center}>
+      <div className={styles.transport}>
+        <ToggleButton
+          aria-label={t('player.shuffle')}
+          isSelected={shuffle}
+          onChange={() => {
+            runCommand('player.shuffle', {});
+          }}
+        >
+          <ShuffleIcon />
+        </ToggleButton>
+        <Button
+          variant="icon"
+          aria-label={t('player.previous')}
+          isDisabled={idle}
+          onPress={() => {
+            runCommand('queue.previous', {});
+          }}
+        >
+          <SkipBackIcon weight="fill" />
+        </Button>
+        <Button
+          variant="primary"
+          aria-label={t(playing ? 'player.pause' : 'player.play')}
+          isDisabled={idle}
+          onPress={() => {
+            runCommand('playback.toggle', {});
+          }}
+        >
+          {playing ? <PauseIcon weight="fill" /> : <PlayIcon weight="fill" />}
+        </Button>
+        <Button
+          variant="icon"
+          aria-label={t('player.next')}
+          isDisabled={idle}
+          onPress={() => {
+            runCommand('queue.next', {});
+          }}
+        >
+          <SkipForwardIcon weight="fill" />
+        </Button>
+        <ToggleButton
+          aria-label={t(repeatLabel[repeat])}
+          isSelected={repeat !== 'off'}
+          onChange={() => {
+            runCommand('player.repeat', {});
+          }}
+        >
+          {repeat === 'one' ? <RepeatOnceIcon /> : <RepeatIcon />}
+        </ToggleButton>
+      </div>
+      <Progress />
+    </div>
   );
 }
 
@@ -282,7 +291,14 @@ function TrackInfo({ id }: { id: number | null }): React.JSX.Element {
   const track = useTrack(id);
   return (
     <div className={styles.track}>
-      <div className={styles.art} data-ui="now-playing-art">
+      {/* A double-click opens Stage view (phase-7 §7.1); F11 and the palette do too. */}
+      <div
+        className={styles.art}
+        data-ui="now-playing-art"
+        onDoubleClick={() => {
+          runCommand('view.toggleStage', {});
+        }}
+      >
         <Art hash={track?.art ?? null} size={256} />
       </div>
       {id === null ? (
