@@ -140,6 +140,8 @@ import_sessions(id TEXT PK, source_kind, source_ref, name,
                 status 'matching'|'searching'|'done'|'canceled', created_at,
                 playlist_id → playlists ON DELETE SET NULL,
                 search BOOL)                                       -- ADR-151, ADR-160
+  -- Spotify sessions (ADR-183): source_kind 'spotify-api'; source_ref spotify:playlist:<id>,
+  -- or spotify:user:<id>:collection for Liked Songs
 
 import_items(id, session_id → import_sessions ON DELETE CASCADE, position, raw_json,
              norm_title, norm_artists, album, duration_ms, isrc,

@@ -1509,6 +1509,94 @@ Variant markers (Live, Acoustic, Part 2…) stay in the title, so a live version
 **Decision.** The query is trimmed, cleaned like Find music's and runs through the matcher's search: its lane, the rate budget and `match_cache` (ADR-161). Results are scored against the import item, with channel trust, and replace its candidates. The item becomes `review` when a candidate clears the review threshold and `not_found` otherwise; it never becomes `auto` on its own. A search that returns nothing keeps the old candidates and says so.
 **Consequences.** A search not cached in the last 30 days costs one request from the hourly budget, and the screen says so.
 
+## ADR-180 — Spotify's Web API as checked on 2026-12-17 (3.4)
+
+**Context.** Rule 9 and §3.4: record the exact endpoints and fields, checked against the current Personal-tier reference; ISRC may be missing. developer.spotify.com was read on 2026-12-17: the authorization guides (Authorization Code with PKCE, refreshing tokens, redirect URIs, scopes), the reference pages below, the rate-limits page, the quota-modes page and the changelog. The page on the Client ID's format answered 404; nothing else failed.
+**Decision.**
+- Sign-in: `https://accounts.spotify.com/authorize` with `client_id`, `response_type=code`, `redirect_uri`, `state`, `scope`, `code_challenge_method=S256`, `code_challenge` (SHA-256 of a 64-byte random verifier, base64url; the docs allow 43 to 128 characters). Then `POST https://accounts.spotify.com/api/token`, form body: `grant_type=authorization_code`, `code`, `redirect_uri`, `client_id`, `code_verifier`; no secret and no `Authorization` header. The answer: `access_token`, `token_type`, `scope`, `expires_in` (3600), `refresh_token`. Refresh: `grant_type=refresh_token`, `refresh_token`, `client_id`; the answer may carry a new `refresh_token`, and then the old one stops working, so a new one is stored at once.
+- `GET /v1/me`: `id`, `display_name`.
+- `GET /v1/me/playlists?limit=50&offset=N`: `items[]` with `id`, `name`, `owner.id`, `owner.display_name`, and `items.total` (`tracks.total` before the February 2026 change; both are read). `next` ends the paging.
+- `GET /v1/playlists/{id}/items?limit=100&offset=N` (renamed from `/tracks` in February 2026): each entry's `item` (`track` before; both are read), `is_local`. Spotify's own playlists answer 404 on this tier (ADR-186).
+- `GET /v1/me/tracks?limit=50&offset=N`: `items[].track`; needs `user-library-read`.
+- From a track: `name`, `artists[].name`, `album.name`, `duration_ms`, `type` (episodes are left out), `external_ids.isrc` (marked deprecated; its removal was reverted in March 2026; optional: read when present and valid, else null). IDs are checked as base62 before they go into a path.
+- Every response is parsed with zod in main, leniently: unknown fields are ignored, a null or malformed entry is skipped and counted, never fatal. Lists stop at the import limits (1,000 playlists, 10,000 songs a list, 100,000 in a draft).
+- The Personal tier (renamed from Development Mode in December 2026): personal, non-commercial; the owner needs Premium; up to five other users added in User Management. July 2026: 429 may come with `"reason": "QUOTA_EXCEEDED"`, quotas are per developer account.
+**Consequences.** `tests/fixtures/spotify.ts` mirrors these shapes, including the renamed fields, a null entry, a local file, an episode and a song without ISRC. Spotify changes this API often: re-check before each release, and run `tests/net/spotify.net.test.ts` with a real Client ID (ADR-188).
+
+## ADR-181 — The user's own Client ID: checked, kept in the secret store, never logged (3.4)
+
+**Context.** §3.4 and the hard rules: no shipped client ID, no secret, PKCE; validate the pasted ID; tokens in `safeStorage`. Spotify's page on the ID's format was unreachable (ADR-180).
+**Decision.**
+- A Client ID is 32 lowercase hexadecimal digits, as the dashboard shows it; input is trimmed and lowercased first. The UI checks it for a quick answer; main checks again (`SPOTIFY_BAD_CLIENT_ID`). The IPC schema only bounds its length.
+- It travels as the `spotify.signIn` IPC request (UI window only), never as a command argument, so it never appears in the command log, the palette's history or a deep link.
+- One secret-store entry, `spotify`, holds JSON: the Client ID, the refresh token, the granted scopes and the account's ID and name. The access token stays in memory and is refreshed after a restart. On a system without a keyring the card says the values are only obfuscated (the store's `weak` flag), as for scrobbling (ADR-300).
+- The Client ID, both tokens and the authorization code go through `redactValue` before any log line can hold them; the unit tests scan the log for each.
+**Consequences.** If Spotify ever issues IDs in another format, the check refuses them: widen `CLIENT_ID` in `src/shared/spotify.ts`. Disconnect deletes the whole entry.
+
+## ADR-182 — The sign-in callback: a one-shot listener on 127.0.0.1 (3.4)
+
+**Context.** §3.4: bind `127.0.0.1` only, a random free port, path `/callback`, at most 5 minutes, one request with a matching `state`, then close. ADR-080 bans `node:http` outside `src/main/net` and expected this listener to need a narrow exemption. It lives in `src/main/net` instead, which the ban already exempts, so the lint rule is unchanged.
+**Decision.**
+- `src/main/net/loopback.ts`, `listenOnce`: Node's `http` server on `127.0.0.1` port 0. It accepts a request only when it is a `GET` to `/callback`, its `Host` header is exactly `127.0.0.1:<port>` (against DNS rebinding), and its `state` matches (constant-time). That request gets a short static page ("you can close this tab", escaped text, `default-src 'none'`, no cache, no referrer), the server closes, and the query goes to the caller. Anything else gets a plain 404 and the listener keeps waiting: a wrong `state` from another tab must not end a real sign-in.
+- After 5 minutes, on cancel, or on a new sign-in, the server closes. The callback's `error` (`access_denied`) ends the sign-in with a notice.
+- The dashboard needs `http://127.0.0.1:8000/callback` registered; with PKCE Spotify accepts any loopback port, so Nusic sends its own port.
+**Consequences.** Unit tests cover a wrong state, a second request, a timeout, other paths and methods, and `Host` values of `localhost`, another name and a missing port. The E2E test does the real round trip.
+
+## ADR-183 — Spotify playlists go through the import draft, one session each (3.4)
+
+**Context.** 3.1 built drafts, sessions and matching for files (ADR-151). A Spotify playlist is the same thing: titles, artists, album, length, maybe an ISRC.
+**Decision.**
+- `spotify.read` (args: playlist IDs and whether to include Liked Songs) reads each chosen list and hands them to `imports.fromLists`, which makes the same draft a file would: the Import playlists page shows it, with its "search YouTube" choice, and `import.start` creates the sessions.
+- The format is a new `spotify-api`, so a session says where it came from without a file name. Each session's `source_ref` is the playlist's URI, `spotify:playlist:<id>`, or `spotify:user:<id>:collection` for Liked Songs, for 3.6 to link later; the draft's source is the account's display name. Lists are read one after another, never in parallel.
+- No migration: `source_kind` and `source_ref` were already free text.
+**Consequences.** Everything after the draft (matching, review, ghosts, resume) is 3.1 to 3.3's code, unchanged. services.md lists caching as politeness; 3.4 keeps no response cache, since every read is a user's click and the playlist list is fetched once each time the card opens. 3.6's re-checks should use `snapshot_id` to skip unchanged lists.
+
+## ADR-184 — Tokens: refresh early, reconnect on refusal, never loop (3.4)
+
+**Context.** §3.4: refresh tokens can expire; on `invalid_grant`, prompt to reconnect; never loop. The net client's `NET_STATUS` error carries the status, not the body, so `invalid_grant` and `invalid_client` look the same: a 400 or 401 from the token endpoint.
+**Decision.**
+- The access token is refreshed a minute before it expires, one refresh at a time.
+- Any 400 or 401 from the token endpoint on refresh means the sign-in is gone: the tokens and scopes are deleted, the Client ID is kept, the card says Spotify ended the session and offers "Connect again", and a notice says so once. Nothing retries it; only the user's Connect does.
+- A 401 from the API refreshes once and retries once; a second 401 is treated the same way.
+- Network errors and 5xx leave the tokens alone and say Spotify can't be reached.
+**Consequences.** A Client ID deleted from the dashboard (`invalid_client`) also lands on "Connect again"; connecting then fails at sign-in, where the user can paste a new ID after Disconnect. Checked live: a made-up Client ID's refresh answers 400 (ADR-188).
+
+## ADR-185 — Off until connected, and said up front (3.4)
+
+**Context.** §3.4 and services.md: off until connected; the developer account needs Premium, a handful of users, non-commercial; users without Premium use the file adapters.
+**Decision.**
+- The Spotify card on the Import playlists page starts with the disclosure, before any field: Premium, up to five added people, personal and non-commercial, and the account-data export (`Playlist1.json` with Choose a file) as the way without it. Then the four setup steps (the dashboard link opens in the browser; the redirect URI is shown to copy), then the Client ID field and what is sent where.
+- Nothing contacts Spotify until Connect. No setting: the connection is the switch, and Disconnect forgets everything. Offline mode refuses to start a sign-in.
+- A 403 from `/v1/me` after sign-in means the account isn't on the app's User Management list: the sign-in ends with a notice saying to add it.
+**Consequences.** Users of an app the maintainer owns must be added in the dashboard by hand; that's Spotify's rule.
+
+## ADR-186 — Spotify's own playlists and rate limits (3.4)
+
+**Context.** §3.4: Spotify-owned playlists (editorial, algorithmic) can't be read on this tier; detect it and explain the workaround. Honor `Retry-After` on 429.
+**Decision.**
+- Up front: a playlist whose owner is `spotify` is shown in the picker, disabled, with the workaround ("copy its songs into a playlist of your own in Spotify, then import that"). It is never requested.
+- On reading: a 403 or 404 for a playlist is the same refusal (some are owned by other Spotify accounts). The other lists are still read, and a notice names the ones that weren't, with the workaround.
+- 429: the net client waits out a `Retry-After` of 30 s or less and retries (ADR-087). A longer one pauses every Spotify request until it has passed (60 s when the header is missing), and the user is told to try later; nothing retries in the background.
+**Consequences.** Liked Songs and the user's own and followed playlists are readable; Discover Weekly, Release Radar and Spotify's editorial lists never are.
+
+## ADR-187 — The Spotify card and its commands (3.4)
+
+**Context.** Every action is a command; lists over 200 rows are virtualized; the card needs a way in from the palette.
+**Decision.**
+- `spotify.connect` (UI, palette: "Import from Spotify") opens the Import playlists page at the card and focuses the Client ID field. `spotify.cancelSignIn`, `spotify.disconnect` and `spotify.read` run in main; `spotify.read` is reached through `spotify.connect` (`REACHED_BY`).
+- The picker lists up to 1,000 playlists with `@tanstack/react-virtual`, fixed 44 px rows. Liked Songs sits above it; without `user-library-read` it offers "Allow Liked Songs…", which signs in again with that scope added (§3.4: only when Liked Songs is imported). A reconnect after expiry asks only for the base scopes.
+- Theming hooks: `spotify` (`off`, `waiting`, `connected`, `expired`), `spotify-premium`, `spotify-client-id`, `spotify-liked` (`on`, `off`), `spotify-playlists`, `spotify-playlist` (`idle`, `picked`, `unreadable`).
+**Consequences.** The card replaces a separate onboarding screen for Spotify; 7.6's onboarding can link to `spotify.connect`.
+
+## ADR-188 — Testing Spotify without Spotify (3.4)
+
+**Context.** No real sites in CI and no invented credentials; contract tests run against recorded or fake answers; a `tests/net` test runs only with credentials.
+**Decision.**
+- `tests/fixtures/spotify.ts` answers every request the app makes, built from ADR-180's shapes, with a made-up Client ID, user and tokens. Unit tests feed it through the net client's transport; the service's listener is injected so the test plays the browser.
+- E2E and `npm run shot -- imports --spotify off|waiting|connected` stub `shell.openExternal` and answer HTTPS on the net client's own `nusic-net` session with `protocol.handle`; the test then calls the real loopback listener with the code and state, as a browser would.
+- `tests/net/spotify.net.test.ts`: without credentials, one call with a made-up Client ID (Spotify answers 400). With `NUSIC_TEST_SPOTIFY_CLIENT_ID`, the maintainer signs in for real in the browser and the test reads the account, playlists, one own playlist, an editorial playlist (must be refused) and Liked Songs, then refreshes once. It only reads.
+**Consequences.** The fake can drift from the real API; the net test is the check, run by the maintainer.
+
 ## ADR-220 — Main decides each join; the engine makes it and reports `advanced`
 
 **Context.** §4.1 needs boundaries on the audio clock, so the engine must start the next track without a round trip through main. But the queue, shuffle, repeat and settings live in main (architecture.md §8).
