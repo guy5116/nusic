@@ -3063,3 +3063,51 @@ Commands that read a setting to change it use the stored value (`SettingsStore.s
 **Context.** Rule 2. 6.4 was assigned on a branch from `76884bd` while earlier milestones are open.
 **Decision.** It uses 6.1–6.3 and existing commands and prompts only. The settings UI (6.6) doesn't exist, so the stylesheet is reached from the app menu, the palette and its commands.
 **Consequences.** For the maintainer: confirm the reordering. Remote pairing (5.5) and integrations (5.6) must follow ADR-412 and ADR-415 when built.
+
+## ADR-420 — Safe mode shows the default layout too
+
+**Context.** The 6.5 brief: safe mode must reset layout to defaults, or say why not. ADR-412 flagged appearance and integrations; a broken layout (a hidden sidebar, a 200% scale, no title bar on a desktop that needs one) can lock a user out as well as a broken stylesheet.
+**Decision.** Every `layout.*`, `window.*` and new `appearance.*` setting in profile or app scope is `offInSafeMode`, including `window.titlebar`, which ADR-412 left alone: safe mode makes the window with the custom title bar, solid backdrop and 100% scale. As in ADR-412, writes are kept and the saved layout returns on a normal restart. The unit test that holds flagged defaults to "off or empty" exempts the layout, window and appearance categories by name and asserts instead that each of their profile- and app-scope settings is flagged. Pinned playlists (`layout.pinnedPlaylists`, library scope) aren't reset: they only add links. In safe mode the panel's place isn't remembered, so a session there doesn't overwrite other views' places.
+**Consequences.** For the maintainer: confirm the title bar is included. A layout setting added later must be flagged, or the test fails.
+
+## ADR-421 — Panels: right, under or floating, remembered per view
+
+**Context.** §6.5: panels (queue, lyrics, info) right, bottom or floating, resizable, remembered per view. The right-panel slot (`useUi.panel`) is shared by Up Next, lyrics and the theme editor.
+**Decision.** `layout.panels` maps a view key (the route's first segment: `songs`, `albums`, `playlist`, …; at most 64) to `{panel, position, width, height}`. Opening, closing, moving or resizing a panel saves the current view's entry; entering a view with an entry restores it, and a view without one keeps what was showing. Positions: `right` (a column), `bottom` (a row under the content, spanning content and panel columns) and `floating` (over the content's bottom-right corner, `shadow-2`). The edge toward the content is a `role="separator"` (`data-ui="panel-resizer"`): drag, or arrows ±16 px and Home/End, within 240–720 px wide and 160–640 px high. **Panel position** (`view.setPanelPosition`) is in the panel's header and the palette; with no panel open it opens Up Next. The theme editor always docks right and isn't remembered. There is no "info" panel: nothing in the app owns track info yet; it slots in as a third `PANEL_KINDS` entry.
+**Consequences.** Remembering is per route kind, not per playlist. A narrow window with a wide right panel squeezes the content; the floating place is the escape.
+
+## ADR-422 — Album-grouped Songs and row art come from main
+
+**Context.** §6.5: track list row density, zebra striping, per-row art and an album-grouped mode. The list is virtualized (ADR-010) and Songs must stay within its 50k budget.
+**Decision.** `layout.groupByAlbum` applies to Songs sorted by artist, album, track or year (`ALBUM_SORTS`), where an album's tracks are contiguous. `library.list` then returns `starts` (the indexes where an album begins) from the same covering scan, plucking one number per track, `album_id × 2³² + id`, because a two-column or `lag()` read was 1.5–3× slower (budget test: ≤ 16 ms at 50k for every grouped sort). The heading band (`data-ui="track-group"`) is `aria-hidden`: the row's album cell already says it, and the grid's row count and indexes are unchanged. Row art is `coalesce(track cover, album cover)` over ready covers, joined in the row query. Density scales the row, group and tile heights through `--density`; the virtualizer reads row heights once, so the app remounts on a density change.
+**Consequences.** The packing holds while album ids < 2²¹ and track ids < 2³² (marked `ponytail:`). Grouping by title or date-added order isn't offered: albums aren't contiguous there.
+
+## ADR-423 — Bar presets, bar position and the sidebar are CSS over root attributes
+
+**Context.** §6.5: now-playing presets (classic, centered, minimal, art-forward), top or bottom; a sidebar whose items reorder, hide, pin playlists and collapse to icons.
+**Decision.** The app root carries `data-bar-preset`, `data-bar-position`, `data-sidebar` and `data-panel-position`; each preset and place is a CSS rule set (grid areas, bar height, art size, which controls show). Minimal hides shuffle, repeat, speed, A-B, sleep and love; the commands stay in the palette and keys. A top bar sits right of the sidebar, under the title bar. Sidebar order is `layout.sidebarItems`, a list of `{id, hidden}` that unknown or missing ids can't break (missing links come back at the end). Hide, move and customize are in each link's context menu; Alt+↑/↓ moves the focused link (`list.moveUp/Down`, as for queues); Settings has a checkbox and up/down buttons per link. Pins are at most 20, under the links, and stay when collapsed; the collapsed search field opens over the content on focus. All of these are commands (`view.toggleSidebar`, `view.toggleSidebarItem`, `view.moveSidebarItem`, `playlist.pin`, `playlist.unpin`, `view.setBarPreset`, `view.setBarPosition`, `view.setDensity`).
+**Consequences.** Themes can restyle each preset through the same attributes (THEMING.md). Drag-reordering the sidebar isn't built; the keyboard and the menu cover it.
+
+## ADR-424 — Fonts: a typed name is data; the scale is zoom
+
+**Context.** §6.5: bundled pairings or any installed font, `queryLocalFonts()` behind the UI's `local-fonts` check (ADR-011) with a free-text fallback; base size, UI scale, tabular numerals. A font name from the user must never reach CSS unescaped.
+**Decision.** `appearance.fontPairing` picks a stack (theme's, bundled, sans, serif, mono, system); `appearance.fontUi` and `appearance.fontDisplay` put one family before it. A family must match `FontNameSchema` (≤ 100 letters, marks, digits, spaces and `._'&+-`), checked in the settings registry (main refuses anything else) and again before use; the engine writes it as a CSS string (`"…"`, with `\` and `"` escaped) into a custom property through CSSOM `setProperty`, so a name can't end the declaration (fast-check test). The field suggests installed families from `queryLocalFonts()` (cached once, filtered by the same schema; empty on refusal) and takes any typed name. `appearance.fontSize` (11–20 px) scales every `--font-size-*` token; `appearance.tabularNumerals` sets `--numerals`. `window.uiScale` (75–200 %) is Chromium zoom on the UI window; zoom applies to every window of the origin, so the mini player's content size is scaled with it.
+**Consequences.** No permission is widened. A family the system lacks falls through to the stack. Zoom also scales the mini player, which the setting's description says.
+
+## ADR-425 — Window chrome: chosen at launch, shown honestly
+
+**Context.** §6.5: custom, native or no title bar; Windows 11 Mica/Acrylic (`backgroundMaterial`), macOS vibrancy, Linux transparency where the compositor supports it, else in-app blur. A change that needs a re-create must say so.
+**Decision.** `window.titlebar` (custom, native, none) and `window.backdrop` (solid, artBlur, mica, acrylic, vibrancy, transparent) are app scope. Main works out what this system draws (`backdropsHere`): Mica and Acrylic on Windows build ≥ 22621, vibrancy on macOS, a transparent window on Linux under Wayland (not with `--ozone-platform=x11`); X11 isn't offered transparency because Electron can't tell whether a compositor runs. Anything else falls back to the blurred album art. The window gets only `frame`, `backgroundColor`, `backgroundMaterial`, `vibrancy`/`visualEffectState` and `transparent` from these (`windowChrome`); `webPreferences` stay `hardenedPreferences`. Frame and system materials are fixed at creation, so a change shows **This shows after Nusic restarts** with **Restart now** (`app.restart`, the same relaunch as leaving safe mode, keeping `--safe-mode` if set); the in-page backdrops (solid, artBlur) switch at once. `app.info` reports the chrome the window was made with, so the page never claims a state it isn't in. Under a system material the page base becomes translucent while raised surfaces stay opaque.
+**Consequences.** Unverified here: Mica/Acrylic on Windows 11, vibrancy on macOS and translucency on a compositor without blur (a [manual] look check). Re-creating the window live was rejected: it reloads the renderer and loses its state.
+
+## ADR-426 — Motion and icon weight
+
+**Context.** §6.5: motion full, reduced or none, defaulting to the OS; Phosphor weight thin to duotone.
+**Decision.** `appearance.motion` is `auto` (follows `prefers-reduced-motion`), `full`, `reduced` or `none`; the engine sets `html[data-motion]` to the value in effect, and CSS replaces the old media query with it: reduced keeps quick fades and drops movement and smooth scrolling; none stops every transition and animation. `appearance.iconWeight` sets Phosphor's `IconContext` for the UI and the mini player.
+**Consequences.** Code that animates from script must read `motion()` (lyrics scrolling does).
+
+## ADR-427 — Milestone 6.5 was built ahead of order
+
+**Context.** Rule 2. 6.5 was assigned on a branch from `f3d6b2b` while earlier milestones are open; the maintainer allowed parallel milestones.
+**Decision.** It builds on 6.1–6.4 and the settings registry; layout state is settings, with no migration. The generated settings page gains a Window category and editors for the sidebar links and fonts; 6.6 may restyle them.
+**Consequences.** For the maintainer: confirm the reordering.
