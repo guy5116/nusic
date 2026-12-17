@@ -32,6 +32,11 @@ function mpegFrame(head: Uint8Array): boolean {
   return false;
 }
 
+/** The ASF header object's GUID, which starts every WMA file. */
+const ASF = [
+  0x30, 0x26, 0xb2, 0x75, 0x8e, 0x66, 0xcf, 0x11, 0xa6, 0xd9, 0x00, 0xaa, 0x00, 0x62, 0xce, 0x6c,
+];
+
 /** By format: true when the file's first bytes (an ID3v2 tag included) fit it. */
 export const AUDIO_MAGIC = {
   mp3: (h: Uint8Array): boolean => id3(h) || mpegFrame(h),
@@ -40,10 +45,25 @@ export const AUDIO_MAGIC = {
   flac: (h: Uint8Array): boolean => at(h, 'fLaC') || id3(h),
   ogg: (h: Uint8Array): boolean => at(h, 'OggS'),
   wav: (h: Uint8Array): boolean => (at(h, 'RIFF') || at(h, 'RF64')) && at(h, 'WAVE', 8),
+  // Played from a transcode (phase-4 §4.4).
+  wma: (h: Uint8Array): boolean => ASF.every((b, i) => h[i] === b),
+  aiff: (h: Uint8Array): boolean => at(h, 'FORM') && (at(h, 'AIFF', 8) || at(h, 'AIFC', 8)),
+  ape: (h: Uint8Array): boolean => at(h, 'MAC ') || id3(h),
+  wv: (h: Uint8Array): boolean => at(h, 'wvpk') || id3(h),
 } as const;
 
 /** True when the bytes (after any ID3v2 tag) start like any format we support. */
 export function sniffAudio(head: Uint8Array): boolean {
-  const { m4a, ogg, wav } = AUDIO_MAGIC;
-  return at(head, 'fLaC') || ogg(head) || wav(head) || m4a(head) || mpegFrame(head);
+  const { m4a, ogg, wav, wma, aiff } = AUDIO_MAGIC;
+  return (
+    at(head, 'fLaC') ||
+    ogg(head) ||
+    wav(head) ||
+    m4a(head) ||
+    wma(head) ||
+    aiff(head) ||
+    at(head, 'MAC ') ||
+    at(head, 'wvpk') ||
+    mpegFrame(head)
+  );
 }

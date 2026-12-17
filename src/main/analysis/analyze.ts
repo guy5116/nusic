@@ -37,8 +37,12 @@ export interface Analysis {
 }
 
 const ogg = { demuxer: 'ogg', magic: AUDIO_MAGIC.ogg };
+const aiff = { demuxer: 'aiff', magic: AUDIO_MAGIC.aiff };
 
-/** By extension (scanner-protocol's SUPPORTED_EXT): the demuxer ffmpeg must use, and its magic. */
+/**
+ * By extension (scanner-protocol's SUPPORTED_EXT and FALLBACK_EXT): the demuxer ffmpeg must use,
+ * and its magic. The fallback transcode (phase-4 §4.4) vets files the same way.
+ */
 export const DEMUXERS: Readonly<
   Record<string, { demuxer: string; magic: (h: Uint8Array) => boolean }>
 > = {
@@ -50,6 +54,12 @@ export const DEMUXERS: Readonly<
   '.opus': ogg,
   '.flac': { demuxer: 'flac', magic: AUDIO_MAGIC.flac },
   '.wav': { demuxer: 'wav', magic: AUDIO_MAGIC.wav },
+  '.wma': { demuxer: 'asf', magic: AUDIO_MAGIC.wma },
+  '.aif': aiff,
+  '.aiff': aiff,
+  '.aifc': aiff,
+  '.ape': { demuxer: 'ape', magic: AUDIO_MAGIC.ape },
+  '.wv': { demuxer: 'wv', magic: AUDIO_MAGIC.wv },
 };
 
 /**

@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { hostileTitles } from '../tests/fixtures/hostile';
 import { writePlaylistFixtures } from '../tests/fixtures/playlists';
 import { ffmpeg, hasEncoder, hasFfmpeg } from './lib/ffmpeg';
+import { writeFallbackSet } from './lib/fallback-set';
 import { id3v24 } from './lib/id3';
 import { writeSeekSet } from './lib/seek-set';
 import { noise, sine, wav } from './lib/wav';
@@ -167,6 +168,9 @@ if (!hasFfmpeg()) {
 
   // Seek accuracy (ADR-018): the frequency-coded 180 s seek set.
   missing.push(...writeSeekSet(audio));
+
+  // Fallback playback (phase-4 §4.4): formats played from a transcode.
+  missing.push(...writeFallbackSet(join(root, 'fallback')));
 
   // Hostile images: oversized dimensions, corrupt bytes.
   ffmpeg([

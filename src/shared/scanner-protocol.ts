@@ -24,14 +24,20 @@ export const SUPPORTED_EXT: ReadonlySet<string> = new Set([
   '.flac',
   '.wav',
 ]);
-/** Audio Nusic cannot play yet (fallback in 4.4): listed as "Couldn't import", never silently. */
-export const UNSUPPORTED_EXT: ReadonlySet<string> = new Set([
+/**
+ * What Chromium can't decode but ffmpeg can (phase-4 §4.4): indexed like any track, and played
+ * from a transcode in the app cache (`fallbackOf`).
+ */
+export const FALLBACK_EXT: ReadonlySet<string> = new Set([
   '.wma',
   '.aif',
   '.aiff',
   '.aifc',
   '.ape',
   '.wv',
+]);
+/** Audio Nusic cannot play: listed as "Couldn't import", never silently. */
+export const UNSUPPORTED_EXT: ReadonlySet<string> = new Set([
   '.mpc',
   '.dsf',
   '.dff',
@@ -55,10 +61,25 @@ export function extensionOf(path: string): string {
 
 export const isAudioName = (path: string): boolean => {
   const ext = extensionOf(path);
-  return SUPPORTED_EXT.has(ext) || UNSUPPORTED_EXT.has(ext);
+  return SUPPORTED_EXT.has(ext) || FALLBACK_EXT.has(ext) || UNSUPPORTED_EXT.has(ext);
 };
 /** A song's lyrics sidecar: its name with `.lrc`, in any case (ADR-281). */
 export const isLrcName = (path: string): boolean => extensionOf(path) === '.lrc';
+
+/** A track's extension is one the library indexes. */
+export const isTrackExt = (ext: string): boolean => SUPPORTED_EXT.has(ext) || FALLBACK_EXT.has(ext);
+
+/**
+ * What a track plays from (phase-4 §4.4): null for the file itself, else the codec of its
+ * transcode. Lossless sources become FLAC, lossy ones Opus. ALAC hides in `.m4a`, so the codec
+ * the scanner read (music-metadata's name) decides there.
+ */
+export function fallbackOf(path: string, codec: string | null): 'flac' | 'opus' | null {
+  const ext = extensionOf(path);
+  if (ext === '.m4a') return codec?.toUpperCase() === 'ALAC' ? 'flac' : null;
+  if (!FALLBACK_EXT.has(ext)) return null;
+  return ext === '.wma' && !/lossless/i.test(codec ?? '') ? 'opus' : 'flac';
+}
 
 /** A file the walk skips: macOS `._` metadata, or a file the app is mid-write on (TEMP_FILE_PREFIX). */
 export const isSkippedFileName = (name: string): boolean =>
@@ -69,7 +90,7 @@ export function isTrackPath(rel: string): boolean {
   const parts = rel.split('/');
   const name = parts.at(-1) ?? '';
   return (
-    SUPPORTED_EXT.has(extensionOf(name)) &&
+    isTrackExt(extensionOf(name)) &&
     !isSkippedFileName(name) &&
     parts.slice(0, -1).every((dir) => !dir.startsWith('.'))
   );
@@ -125,6 +146,8 @@ export type Tags = z.output<typeof TagsSchema>;
 
 export const issueReasons = [
   'unsupported',
+  /** A fallback format while ffmpeg is missing (phase-4 §4.4); main lists these, not the scanner. */
+  'needs_ffmpeg',
   'not_audio',
   'unreadable',
   'folder_unreadable',

@@ -161,7 +161,7 @@ async function setup(): Promise<Env> {
   );
   copyFileSync(join(audio, 'sine.flac'), join(root, 'Odd/sine.flac'));
   writeFileSync(join(root, 'Odd/untagged.mp3'), body);
-  writeFileSync(join(root, 'Odd/old.wma'), 'not really wma');
+  writeFileSync(join(root, 'Odd/old.mpc'), 'not really wma');
   copyFileSync(join(hostile, 'playlist-as-audio.mp3'), join(root, 'Odd/playlist.mp3'));
   writeFileSync(join(root, 'Odd/cover.jpg'), 'ignored: not audio');
 
@@ -272,7 +272,7 @@ describe('library scan', () => {
   it('lists files it could not import, with a reason, and skips them when unchanged', async () => {
     await env.scan();
     expect(issues(env.sqlite)).toEqual({
-      'Odd/old.wma': 'unsupported',
+      'Odd/old.mpc': 'unsupported',
       'Odd/playlist.mp3': 'not_audio',
     });
     const before = env.changes();
@@ -599,7 +599,7 @@ describe('library scan', () => {
     it('never stores a track the walk could not have returned', async () => {
       const abs = join(env.root, 'Album A/01.mp3');
       const good = await readFile({ rel: 'Album A/01.mp3', abs, size: 1, mtimeMs: 1 });
-      const records = ['notes.txt', '.private/a.mp3', 'old.wma', 'Album A/01.mp3'].map((rel) => ({
+      const records = ['notes.txt', '.private/a.mp3', 'old.mpc', 'Album A/01.mp3'].map((rel) => ({
         ...good,
         rel,
       }));

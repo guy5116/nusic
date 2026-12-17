@@ -134,6 +134,25 @@ describe('magic bytes', () => {
     }
   });
 
+  it('reads the formats played from a transcode as tracks (phase-4 §4.4)', async () => {
+    const dir = join(audio, '../fallback');
+    const read = (rel: string) =>
+      readFile({ rel, abs: join(dir, rel), size: 1, mtimeMs: 1 }).then((r) => [
+        r.error,
+        r.tags?.title,
+      ]);
+    for (const f of ['alac.m4a', 'aiff.aiff', 'wma.wma', 'wavpack.wv'])
+      expect(await read(f)).toEqual([null, `Fallback ${f.slice(0, f.indexOf('.'))}`]);
+    // ALAC hides in .m4a: the codec tells it apart (fallbackOf).
+    const alac = await readFile({
+      rel: 'alac.m4a',
+      abs: join(dir, 'alac.m4a'),
+      size: 1,
+      mtimeMs: 1,
+    });
+    expect(alac.tags?.codec).toBe('ALAC');
+  });
+
   it('rejects a playlist or text file posing as audio', async () => {
     expect(await looksLikeAudio(join(hostile, 'playlist-as-audio.mp3'))).toBe(false);
     expect(sniffAudio(new TextEncoder().encode('#EXTM3U\n/etc/passwd'))).toBe(false);
@@ -158,10 +177,10 @@ describe('magic bytes', () => {
       Buffer.concat([Buffer.from('fLaC'), Buffer.alloc(64, 7)]),
     );
     copyFileSync(join(hostile, 'playlist-as-audio.mp3'), join(dir, 'p.mp3'));
-    writeFileSync(join(dir, 'x.ape'), 'x');
+    writeFileSync(join(dir, 'x.mpc'), 'x');
     expect((await readFile(entry('gone.mp3'))).error).toBe('unreadable');
     expect((await readFile(entry('p.mp3'))).error).toBe('not_audio');
-    expect((await readFile(entry('x.ape'))).error).toBe('unsupported');
+    expect((await readFile(entry('x.mpc'))).error).toBe('unsupported');
     expect((await readFile(entry('fake.flac'))).error).toBe('corrupt');
     expect((await readFile(entry('empty.flac'))).error).toBe('not_audio');
   });

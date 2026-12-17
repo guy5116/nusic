@@ -7,7 +7,7 @@ import type Database from 'better-sqlite3';
 import type { CoverResult } from '../../shared/covers';
 import type { EventPayload, RequestOutput } from '../../shared/ipc/contract';
 import { ok, type Result } from '../../shared/result';
-import type { IssueReason } from '../../shared/scanner-protocol';
+import { FALLBACK_EXT, type IssueReason } from '../../shared/scanner-protocol';
 import { onMainCommand } from '../commands/dispatcher';
 import type { MediaTarget } from '../security/media-protocol';
 import { Covers } from './covers';
@@ -30,6 +30,8 @@ export interface LibraryDeps {
   onScan: (p: EventPayload<'library.scan'>) => void;
   onChanged: (p: EventPayload<'library.changed'>) => void;
   now?: () => number;
+  /** ffmpeg is missing, so tracks in fallback formats can't play (phase-4 §4.4). */
+  fallbackBlocked?: () => boolean;
 }
 
 export interface Library {
@@ -46,6 +48,18 @@ export interface Library {
   /** Scans `rootId` for a file just filed there; its track ID, or null if it did not index. */
   index(rootId: number, rel: string): Promise<number | null>;
 }
+
+/**
+ * Tracks that play only from a transcode (`fallbackOf`): the fallback extensions, and ALAC,
+ * which music-metadata names in `codec`. Built from constants only.
+ */
+const extLike = (col: string): string =>
+  [...FALLBACK_EXT].map((e) => `${col} LIKE '%${e}'`).join(' OR ');
+const FALLBACK_SQL = `(${extLike('t.rel_path')} OR (t.rel_path LIKE '%.m4a' AND t.codec = 'ALAC'))`;
+/** Unplayable while ffmpeg is missing: listed with the files that couldn't be imported. */
+const BLOCKED = `SELECT t.root_id, t.rel_path, 'needs_ffmpeg' AS reason FROM tracks t
+  JOIN library_roots r ON r.id = t.root_id AND r.removed_at IS NULL
+  WHERE t.scan_error IS NULL AND t.missing_since IS NULL AND ${FALLBACK_SQL}`;
 
 const home = homedir();
 /** Paths are shown, never handed back: renderers cannot open them (ADR-032). */
@@ -145,6 +159,13 @@ export function createLibrary(deps: LibraryDeps): Library {
   return {
     scanner,
     start() {
+      // Files listed as unsupported before 4.4 that now play from a transcode: the scan below
+      // reads them again.
+      sqlite
+        .prepare(
+          `DELETE FROM scan_issues WHERE reason = 'unsupported' AND (${extLike('rel_path')})`,
+        )
+        .run();
       syncWatch();
       // Reconcile whatever changed while Nusic was closed (and after a database restore).
       for (const r of roots.active()) void scanner.enqueue(r.id);
@@ -180,10 +201,14 @@ export function createLibrary(deps: LibraryDeps): Library {
             .all() as { id: number; tracks: number; missing: number; errors: number }[]
         ).map((c) => [c.id, c]),
       );
+      const blocked = deps.fallbackBlocked?.() ? ` UNION ALL SELECT root_id FROM (${BLOCKED})` : '';
       const issues = new Map(
         (
           sqlite
-            .prepare('SELECT root_id AS id, count(*) AS n FROM scan_issues GROUP BY root_id')
+            .prepare(
+              `SELECT root_id AS id, count(*) AS n FROM (SELECT root_id FROM scan_issues${blocked})
+               GROUP BY root_id`,
+            )
             .all() as { id: number; n: number }[]
         ).map((c) => [c.id, c.n]),
       );
@@ -220,7 +245,8 @@ export function createLibrary(deps: LibraryDeps): Library {
         UNION ALL
         SELECT t.root_id, t.rel_path, t.scan_error FROM tracks t
           JOIN library_roots r ON r.id = t.root_id AND r.removed_at IS NULL
-          WHERE t.scan_error IS NOT NULL)`;
+          WHERE t.scan_error IS NOT NULL
+        ${deps.fallbackBlocked?.() ? `UNION ALL ${BLOCKED}` : ''})`;
       const total = sqlite.prepare(`SELECT count(*) ${from}`).pluck().get() as number;
       const rows = sqlite
         .prepare(`SELECT root_id, rel_path, reason ${from} ORDER BY rel_path LIMIT ? OFFSET ?`)

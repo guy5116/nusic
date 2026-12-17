@@ -67,7 +67,7 @@ test('library folders: 2,000-track scan budget, no-op rescan, watcher, media by 
   );
   expect(gen.status, gen.stderr).toBe(0);
   mkdirSync(join(music, 'odd'));
-  writeFileSync(join(music, 'odd/old.wma'), 'not supported yet');
+  writeFileSync(join(music, 'odd/old.mpc'), 'not supported yet');
   copyFileSync(
     join(repo, 'tests/fixtures/generated/hostile/playlist-as-audio.mp3'),
     join(music, 'odd/playlist.mp3'),
@@ -139,7 +139,7 @@ test('library folders: 2,000-track scan budget, no-op rescan, watcher, media by 
     await expect(ui.getByTestId('root-count')).toHaveText('2,001 songs');
     const issues = ui.locator('[data-ui="scan-issues"]').getByRole('option');
     await expect(issues).toHaveCount(2);
-    await expect(issues.filter({ hasText: 'odd/old.wma' })).toContainText(
+    await expect(issues.filter({ hasText: 'odd/old.mpc' })).toContainText(
       'Format not supported yet',
     );
     await expect(issues.filter({ hasText: 'odd/playlist.mp3' })).toContainText('Not an audio file');
