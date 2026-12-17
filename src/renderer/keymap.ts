@@ -154,6 +154,8 @@ function onKeyDown(e: KeyboardEvent): void {
     return;
   }
   reset();
+  // A held F11 would flash the whole window at the key-repeat rate (security.md §8; ADR-441).
+  if (e.repeat && m.command === 'view.toggleStage') return;
   run(m);
 }
 

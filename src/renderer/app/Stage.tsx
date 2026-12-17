@@ -176,14 +176,17 @@ function Backdrop({ hash }: { hash: string | null | undefined }): React.JSX.Elem
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (layers.length < 2) return;
-    const fade = box.current?.lastElementChild
+    const newest = box.current?.lastElementChild;
+    const fade = newest
       ?.getAnimations()
       .find((a) => a instanceof CSSAnimation && a.animationName.includes('fade-in'));
     let live = true;
     const done = (): void => {
       if (live) setLayers((l) => l.slice(-1));
     };
-    void (fade?.finished ?? Promise.resolve()).then(done, done);
+    // And once its cover has loaded (or failed), so the glow never shows between two covers.
+    const loaded = newest instanceof HTMLImageElement ? newest.decode() : null;
+    void Promise.all([fade?.finished, loaded]).then(done, done);
     return () => {
       live = false;
     };

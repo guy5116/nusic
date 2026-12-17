@@ -146,6 +146,15 @@ test('F11 opens Stage over the app with the song and its cover; Escape and F11 l
   await ui.keyboard.press('F11');
   await expect(stage()).toHaveCount(0);
   await expect(item).toBeFocused();
+  // A held F11 opens Stage once; its repeats don't flash it on and off.
+  await ui.keyboard.down('F11');
+  await ui.keyboard.down('F11'); // a repeat: it would close Stage again
+  await ui.keyboard.up('F11');
+  await expect(stage()).toBeVisible();
+  await ui.waitForTimeout(300);
+  await expect(stage()).toBeVisible();
+  await ui.keyboard.press('F11');
+  await expect(stage()).toHaveCount(0);
 });
 
 test('synced lyrics follow the song line by line and word by word', async () => {

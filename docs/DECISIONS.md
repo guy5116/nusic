@@ -3182,8 +3182,8 @@ Commands that read a setting to change it use the stored value (`SettingsStore.s
 ## ADR-441 — Escape leaves Stage view (7.1)
 
 **Context.** keybindings.md binds F11 to Stage and says nothing about leaving it but F11 again. Escape is what people press to leave a full-window view.
-**Decision.** A default binding: Escape → `view.closeStage` when `stage && !modalOpen`, so Escape in the palette or a dialog over Stage closes that first. keybindings.md §2 has the row. The `stage` context key is true while `[data-ui="stage"]` is in the document.
-**Consequences.** Remappable like every binding.
+**Decision.** A default binding: Escape → `view.closeStage` when `stage && !modalOpen`, so Escape in the palette or a dialog over Stage closes that first. keybindings.md §2 has the row. The `stage` context key is true while `[data-ui="stage"]` is in the document. A key held on `view.toggleStage` runs it once: its repeats would flash the whole window on and off (security.md §8).
+**Consequences.** Remappable like every binding. Other toggles still repeat while held (panels, the queue); none covers the window, but a general "toggles ignore repeats" rule may be worth deciding in 5.2.
 
 ## ADR-442 — Enhanced LRC word times are kept as optional `words` on each line (7.1)
 
@@ -3196,7 +3196,7 @@ Commands that read a setting to change it use the stored value (`SettingsStore.s
 **Context.** §7.1 offers "blurred art with slow drift, or a WebGL gradient mesh from the art palette". Untrusted image bytes are never decoded in main (security.md); covers reach the UI only as the tasks window's WebP thumbnails over `nusic-media://`.
 **Decision.**
 - The 64 px thumbnail as an `<img>` 140% of the window under `filter: blur(var(--stage-blur)) saturate(1.4)`, with a 40 s alternating transform (scale, translate, a few degrees of rotation) as its only animation, so the compositor runs it.
-- A cover change never cuts (security.md §8): the new cover, or the glow for a song without one, fades in over the last for `--dur-art`, and the layer under it goes only once that fade has ended. A change meanwhile waits for it and for at least 600 ms after the last, so however fast songs are skipped the backdrop changes under 2 Hz and only by crossfades; while a song's details load, the last cover stays. Under reduced motion there is no fade, and the 600 ms hold still applies.
+- A cover change never cuts (security.md §8): the new cover, or the glow for a song without one, fades in over the last for `--dur-art`, and the layer under it goes only once that fade has ended and the new cover has loaded. A change meanwhile waits for it and for at least 600 ms after the last, so however fast songs are skipped the backdrop changes under 2 Hz and only by crossfades; while a song's details load, the last cover stays. Under reduced motion there is no fade, and the 600 ms hold still applies.
 - `--stage-scrim` (the base surface at 80%) lies over the art; it follows the theme, so light themes get a light veil. Measured with `color.ts` over the worst covers (white and black) in every built-in theme, `--text-1` keeps at least 5.6:1 and `--text-0` 9.3:1; `--text-2` drops to 3.6:1, so Stage sets `--text-2` to `--text-1` for its own text and the bar's controls in it. Lyric lines that aren't playing are `--text-0` at 0.55 opacity: at least 3.3:1, above AA's 3:1 for their size (24 px and up, bold). At 58% the art showed more but `--text-0` fell to 4.0:1 over a white cover.
 - No cover: a glow of the accent on the base surface. No WebGL mesh: blurred art gives the same effect with no shader, no canvas and no image beyond the thumbnails the UI already shows.
 - Reduced motion: no drift, in Stage's own media query. global.css shortens every animation to 0.01 ms, which would make an infinite drift jump every frame.
