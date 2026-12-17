@@ -1,7 +1,7 @@
 // npm run shot -- <view>... [--theme <id>] [--scheme light|dark] [--size 1440x900]
 //   [--library <dir> | --no-library]
 //   [--play <trackId>] [--search <query>] [--playlists <n>] [--find <query>] [--palette <query>]
-//   [--playlist-file [--start]] [--edit <n>]
+//   [--playlist-file [--start]] [--edit <n>] [--mini strip,art,text]
 // Launches the app with the generated library (testing.md §7), opens each view and writes PNGs to
 // .artifacts/shots/. The library defaults to tests/fixtures/generated/library-2000 when present.
 import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
@@ -9,7 +9,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import type { ElectronApplication, Page } from '@playwright/test';
-import { launch, uiWindow } from '../tests/e2e/launch';
+import { MINI_LAYOUTS, MINI_SIZES, type MiniLayout } from '../src/shared/windows';
+import { launch, uiWindow, windowByUrl } from '../tests/e2e/launch';
 import { installFakeYtdlp } from '../tests/fixtures/fake-tools/install';
 
 const { values, positionals } = parseArgs({
@@ -49,6 +50,11 @@ const { values, positionals } = parseArgs({
      * its preview after an UPPER CASE fix and a new album name.
      */
     edit: { type: 'string' },
+    /**
+     * Opens the mini player and writes one PNG per layout (`mini-<layout>`), at its own size;
+     * the art layout also as `-hover`, with its controls showing.
+     */
+    mini: { type: 'string' },
   },
 });
 const views = positionals.length > 0 ? positionals : ['shell'];
@@ -193,7 +199,8 @@ try {
     await page.waitForSelector('[data-ui="find-card"]');
     await page.waitForTimeout(3000); // the thumbnails
   }
-  for (const view of views) {
+  if (values.mini !== undefined) await miniShots(app, page, values.mini.split(','));
+  for (const view of values.mini === undefined ? views : []) {
     await page.evaluate((v) => {
       window.location.hash = v === 'shell' ? '#/' : `#/${v}`;
     }, view);
@@ -246,4 +253,33 @@ try {
   }
 } finally {
   await app.close();
+}
+
+async function miniShots(app: ElectronApplication, page: Page, layouts: string[]): Promise<void> {
+  const send = (id: string, args: object) =>
+    page.evaluate(([i, a]) => window.nusic.commands.dispatch({ id: i, args: a, origin: 'menu' }), [
+      id,
+      args,
+    ] as const);
+  await send('mini.toggle', {});
+  const mini = await windowByUrl(app, '/mini/');
+  for (const layout of layouts) {
+    if (!(MINI_LAYOUTS as readonly string[]).includes(layout))
+      throw new Error(`no layout ${layout}`);
+    await send('mini.setLayout', { layout });
+    await mini.setViewportSize(MINI_SIZES[layout as MiniLayout]);
+    await mini.waitForSelector(`[data-ui="mini"][data-layout="${layout}"]`);
+    // No pointer has entered the page yet, so the art layout shows the bare cover first.
+    await mini.waitForTimeout(800);
+    const file = (suffix: string): string =>
+      join(outDir, `mini-${layout}${suffix}${values.theme ? `-${values.theme}` : ''}.png`);
+    await mini.screenshot({ path: file('') });
+    console.log(file(''));
+    if (layout === 'art') {
+      await mini.mouse.move(120, 120);
+      await mini.waitForTimeout(400);
+      await mini.screenshot({ path: file('-hover') });
+      console.log(file('-hover'));
+    }
+  }
 }
