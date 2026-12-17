@@ -332,8 +332,18 @@ test('three launches in a row that crash offer safe mode; a clean quit starts th
   await exited;
   expect(count()).toEqual({ unfinished: 3 });
 
-  // The offer, answered yes by the test hook (a native dialog otherwise).
-  app = await launch({ userData, env: { NUSIC_TEST_SAFE_OFFER: 'yes' } });
+  // The offer, answered yes by the test hook (a native dialog otherwise). On Windows the killed
+  // app's lock can outlive it for a moment, and a launch that loses the lock quits before it
+  // counts (index.ts takes the lock first), so try again a few times.
+  for (let i = 0; ; i++) {
+    try {
+      app = await launch({ userData, env: { NUSIC_TEST_SAFE_OFFER: 'yes' } });
+      break;
+    } catch (e) {
+      if (i === 4) throw e;
+      await new Promise((r) => setTimeout(r, 1000));
+    }
+  }
   ui = await uiWindow(app);
   await expect(ui.locator('[data-ui="safe-mode"]')).toBeVisible();
   await app.close();
