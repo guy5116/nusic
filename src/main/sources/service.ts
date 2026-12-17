@@ -49,11 +49,18 @@ export function createSources(deps: SourcesDeps): Sources {
   const sleep = deps.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
   let last = -Infinity;
   let busy = false;
+  let turn = Promise.resolve();
+  /** The last listing's names, for playlists a full read never fetched. */
+  const listed = new Map<string, string>();
 
-  async function pace(): Promise<void> {
-    const wait = last + SPACING_MS - now();
-    if (wait > 0) await sleep(wait);
-    last = now();
+  /** Every request of every source waits its turn, a second after the one before. */
+  function pace(): Promise<void> {
+    turn = turn.then(async () => {
+      const wait = last + SPACING_MS - now();
+      if (wait > 0) await sleep(wait);
+      last = now();
+    });
+    return turn;
   }
 
   /** Told as a notice too: a read may come from the palette, not the card. */
@@ -82,7 +89,7 @@ export function createSources(deps: SourcesDeps): Sources {
         const r = await deezerPlaylist(deps.http, id, pace);
         if (!r.ok) return fail(r.error);
         const { name, owner, items, skipped } = r.value;
-        deps.draft('deezer', owner ?? 'Deezer', [
+        deps.draft('deezer', owner ?? t('sources.deezer.title'), [
           { name, liked: false, items, skipped, ref: `deezer:playlist:${id}` },
         ]);
         return ok({});
@@ -116,7 +123,11 @@ export function createSources(deps: SourcesDeps): Sources {
       const c = deps.listenbrainz();
       if (!c) return err('SOURCE_NOT_CONNECTED', 'error.sources.listenbrainzNotConnected');
       const r = await userPlaylists(deps.http, c.token, c.user, pace);
-      if (r.ok) return ok({ playlists: r.value });
+      if (r.ok) {
+        listed.clear();
+        for (const p of r.value) listed.set(p.id, p.name);
+        return ok({ playlists: r.value });
+      }
       const e = readError(r.error);
       return err(e.code, e.messageKey);
     },
@@ -134,6 +145,11 @@ export function createSources(deps: SourcesDeps): Sources {
         const left: string[] = [];
         let room = FILE_ITEMS_MAX;
         for (const id of new Set(ids)) {
+          // Once the draft is full, the rest are named, not fetched.
+          if (room < 0) {
+            left.push(listed.get(id) ?? id);
+            continue;
+          }
           await pace();
           const r = await playlistSongs(deps.http, c.token, id);
           // Deleted, or private to someone else, since it was listed.
@@ -158,7 +174,7 @@ export function createSources(deps: SourcesDeps): Sources {
         if (left.length > 0)
           deps.notify({
             level: 'warning',
-            messageKey: 'notice.sources.full',
+            messageKey: 'notice.spotify.full',
             params: { count: left.length, names: left.map((n) => `“${n}”`).join(', ') },
           });
         if (lists.length > 0) deps.draft('listenbrainz', c.user, lists);

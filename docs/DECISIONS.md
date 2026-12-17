@@ -1610,7 +1610,7 @@ Variant markers (Live, Acoustic, Part 2…) stay in the title, so a live version
 **Decision.**
 - Every source ends in the same import draft as a file (`imports.fromLists`, ADR-183), so matching, review, ghosts and resume are unchanged. Formats `deezer`, `lastfm` and `listenbrainz` join `spotify-api` as `API_FORMATS`: they never come from the parser, and a session of one shows no file name.
 - Each session's `source_ref` says where its list lives, for 3.6: `deezer:playlist:<id>`, `lastfm:user:<name>:loved`, `listenbrainz:playlist:<mbid>`. No migration.
-- YouTube Music playlists and albums need no matching: yt-dlp lists their songs. Their card opens the import sheet (2.5), which previews the entries and queues them, with "New playlist" to keep them together. A unit test replays a YouTube Music playlist through the fake yt-dlp. Linking one is 3.6's job.
+- YouTube Music playlists and albums need no matching: yt-dlp lists their songs. Their card opens the import sheet (2.5), which previews the entries and queues them, with "New playlist" to keep them together. A unit test replays a YouTube Music playlist through the fake yt-dlp; that scenario was written by hand from playlist.resolve, not captured, and album links (`browse/MPREb_…`, `OLAK5uy_…` lists) are untested: both need a real run with the pinned yt-dlp. Linking one is 3.6's job.
 - Apple Music and iTunes: the library XML (ADR-195) or a single playlist's "Unicode text" export, which 3.1's CSV adapter already reads (UTF-16, tabs).
 **Consequences.** The Import playlists page holds every source. A YouTube Music playlist becomes a normal playlist of downloaded files, not an import session, so it has no review queue; nothing in it needs one.
 
@@ -1621,7 +1621,7 @@ Variant markers (Live, Acoustic, Part 2…) stay in the title, so a live version
 - Open: `GET https://api.deezer.com/playlist/{id}` answers without a token: `title`, `creator.name`, `nb_tracks`, `public`. `GET /playlist/{id}/tracks?index=N&limit=1000` pages the songs as `{data[], total, next?}`; `limit=1000` returned a whole 100-song list in one page. Nusic sends nothing else: no token, no cookie (the net client omits them, though Deezer sets some).
 - From a song: `type` (only `track` is kept, so episodes are left out and counted), `title`, `artist.name`, `album.title`, `duration` (seconds), `isrc` (kept when valid). `readable: false` (not playable in the server's country) is still a song and is kept.
 - Errors come with HTTP 200 as `{"error": {"type", "message", "code"}}`: 800 "no data" (private or missing) says the playlist can't be read; 4 (quota) says to try later; anything else says Deezer can't be reached.
-- Links: a playlist number, or `deezer.com/[lang/]playlist/<id>` over HTTPS, with no credentials. Short links (`deezer.page.link`, `link.deezer.com`) are refused with a hint to open them and copy the full link: following them means a request Nusic doesn't otherwise need, to a host that isn't listed.
+- Links: a playlist number, or `deezer.com/[lang/]playlist/<id>` over HTTP or HTTPS (only the number is used; the request always goes to `https://api.deezer.com`), with no credentials. Short links (`deezer.page.link`, `link.deezer.com`) are refused with a hint to open them and copy the full link: following them means a request Nusic doesn't otherwise need, to a host that isn't listed.
 **Consequences.** If Deezer closes the API, reads fail as "can't be reached" and the card stays; `tests/net/sources.net.test.ts` reads an editorial playlist to notice. The page size and quota could not be read in the docs; Nusic sends one request a second (ADR-194).
 
 ## ADR-192 — Last.fm loved tracks with the Scrobbling page's connection (3.5)
@@ -1647,7 +1647,7 @@ Variant markers (Live, Acoustic, Part 2…) stay in the title, so a live version
 
 **Context.** services.md asks every service to be polite; Deezer had "caching" as its politeness.
 **Decision.**
-- `src/main/sources/service.ts` reads one source at a time (a second click says one is already being read) and spaces every request a second apart, across all three APIs.
+- `src/main/sources/service.ts` reads one source at a time (a second click says one is already being read) and spaces every request a second apart, across all three APIs and the ListenBrainz listing: requests wait their turn in one queue. A read requests at most 100 pages (`PAGES_MAX`), and a listing at most 1,000 playlists' worth, however many the server says are left. Once the draft is full (100,000 songs), the remaining ListenBrainz playlists are not fetched; the notice names them from the last listing.
 - No response cache: every read is a click, and a cached list could hide an edit the user just made. The ListenBrainz listing runs once each time its card shows.
 - Errors become one notice each; the ListenBrainz listing's show on its card instead.
 **Consequences.** A 10,000-song Deezer playlist takes about 10 requests and 10 s; a Last.fm account with 10,000 loved songs the same.
@@ -1659,7 +1659,7 @@ Variant markers (Live, Acoustic, Part 2…) stay in the title, so a live version
 - The adapter runs in the parser utility. Only Apple's exact plist DOCTYPE (`-//Apple//DTD PLIST 1.0//EN` or the older `-//Apple Computer//…`, with Apple's DTD URL and no internal subset) is removed before parsing; anything else, such as an internal subset or a second DOCTYPE, still refuses the file. The plist becomes plain data (a `__proto__` key is dropped) and is checked with zod.
 - One list per user playlist, in the file's order. The Library (Master), built-in lists (`Distinguished Kind`: Music, Movies, Podcasts…) and folders are skipped. With no user playlists, the Library itself is the list. Videos and podcast episodes are left out and counted.
 - `Location` (`file://localhost/C:/…` on Windows, `file:///Users/…` on macOS) is read as a path, as M3U paths are: matched against the library, never opened.
-- The 32 MiB file cap stays: about 15,000 to 20,000 songs of library XML.
+- The 32 MiB file cap stays: about 15,000 to 20,000 songs of library XML. 3.1's 100,000-entry cap across a file's playlists still drops the playlists past it without naming them (ADR-150); a library with many large playlists can reach it. Follow-up: count and name them in the draft.
 **Consequences.** Bigger libraries should export single playlists instead; the error says the file is too large. Apple Music on Windows (the new app) exports the same format: unverified, no sample.
 
 ## ADR-196 — The cards, their commands and their tests (3.5)

@@ -1148,9 +1148,7 @@
     },
     "sources": {
       "gone_one": "{{count, number}} playlist is gone from ListenBrainz or private, so it wasn’t read.",
-      "gone_other": "{{count, number}} playlists are gone from ListenBrainz or private, so they weren’t read.",
-      "full_one": "{{names}} wasn’t read: one import holds at most 100,000 songs. Read it on its own after this one.",
-      "full_other": "{{names}} weren’t read: one import holds at most 100,000 songs. Read them on their own after this one."
+      "gone_other": "{{count, number}} playlists are gone from ListenBrainz or private, so they weren’t read."
     }
   },
   "dialog": {

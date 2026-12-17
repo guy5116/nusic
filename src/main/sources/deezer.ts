@@ -4,7 +4,7 @@
 // `GET /playlist/{id}/tracks?index&limit`. Errors come back with status 200 as
 // `{"error": {"code"}}`: 800 is "no data" (no such playlist, or a private one), 4 the quota.
 import { z } from 'zod';
-import { ITEMS_MAX, type ImportItem } from '../../shared/playlist-import';
+import { ITEMS_MAX, PAGES_MAX, type ImportItem } from '../../shared/playlist-import';
 import { err, ok, type Result } from '../../shared/result';
 import { tagText } from '../../shared/sanitize';
 import { isrcOf } from '../import/formats';
@@ -86,7 +86,7 @@ export async function deezerPlaylist(
   if (!head.ok) return head;
   const items: ImportItem[] = [];
   let skipped = 0;
-  for (let index = 0; items.length < ITEMS_MAX;) {
+  for (let index = 0, n = 0; items.length < ITEMS_MAX && n < PAGES_MAX; n++) {
     const page = await get(
       `/playlist/${id}/tracks?index=${String(index)}&limit=${String(DEEZER_PAGE)}`,
       TracksSchema,

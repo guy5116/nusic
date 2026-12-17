@@ -10,6 +10,11 @@ export const FILE_MAX_BYTES = 32 * 1024 * 1024;
 export const ITEMS_MAX = 10_000;
 /** Playlists one file may hold (a Spotify export has one per playlist). */
 export const LISTS_MAX = 1_000;
+/**
+ * Pages one API read may request, whatever the server says is left: 10,000 songs at 100 a page.
+ * Stops a server that keeps promising more pages of skipped entries.
+ */
+export const PAGES_MAX = 100;
 /** Entries one file may hold across its playlists. */
 export const FILE_ITEMS_MAX = 100_000;
 /** Characters a pasted list may hold. */

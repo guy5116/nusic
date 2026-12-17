@@ -6,7 +6,7 @@
 // the signature against the live service with the maintainer's own key (ADR-301).
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
-import { ITEMS_MAX, MBID, type ImportItem } from '../../shared/playlist-import';
+import { ITEMS_MAX, MBID, PAGES_MAX, type ImportItem } from '../../shared/playlist-import';
 import { err, ok, type Result } from '../../shared/result';
 import { tagText } from '../../shared/sanitize';
 import type { Scrobble } from '../../shared/scrobble';
@@ -235,7 +235,7 @@ export async function lovedTracks(
       if (i) items.push(i);
       else skipped++;
     }
-    pages = p.data.lovedtracks['@attr']?.totalPages ?? page;
+    pages = Math.min(PAGES_MAX, p.data.lovedtracks['@attr']?.totalPages ?? page);
   }
   return ok({
     items: items.slice(0, ITEMS_MAX),

@@ -135,7 +135,8 @@ export async function userPlaylists(
   const out: ListenBrainzPlaylist[] = [];
   const seen = new Set<string>();
   for (const createdFor of [false, true]) {
-    for (let offset = 0; out.length < LISTS_MAX; offset += PLAYLISTS_PAGE) {
+    // Offsets past LISTS_MAX would list nothing kept, whatever playlist_count says.
+    for (let offset = 0; out.length < LISTS_MAX && offset < LISTS_MAX; offset += PLAYLISTS_PAGE) {
       await pace();
       const path = `/user/${encodeURIComponent(user)}/playlists${createdFor ? '/createdfor' : ''}`;
       const r = await http.json(

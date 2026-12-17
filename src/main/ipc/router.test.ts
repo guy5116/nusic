@@ -138,7 +138,13 @@ describe('Spotify import (phase-3 §3.4)', () => {
     kind,
   });
   it('answers the UI window only', () => {
-    for (const channel of ['spotify.status', 'spotify.signIn', 'spotify.playlists'] as const) {
+    // ListenBrainz's playlist listing (3.5, ADR-196) too.
+    for (const channel of [
+      'spotify.status',
+      'spotify.signIn',
+      'spotify.playlists',
+      'listenbrainz.playlists',
+    ] as const) {
       expect(checkSender(from('ui'), channel, allowed).ok).toBe(true);
       for (const other of ['mini', 'engine', 'tasks'] as const)
         expect(checkSender(from(other), channel, allowed).ok).toBe(false);

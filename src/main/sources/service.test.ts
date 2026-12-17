@@ -19,7 +19,7 @@ import {
   LOVED_MBID,
   type Reply,
 } from '../../../tests/fixtures/sources';
-import type { ApiFormat } from '../../shared/playlist-import';
+import { PAGES_MAX, type ApiFormat } from '../../shared/playlist-import';
 import type { RefList } from '../import/sessions';
 import { createNetClient, type TransportRequest } from '../net/client';
 import { sign } from '../scrobble/lastfm';
@@ -39,6 +39,7 @@ describe('other import sources', () => {
   let sent: Sent[];
   let route: (s: Sent) => Reply;
   let notices: string[];
+  let params: unknown[];
   let drafts: { format: ApiFormat; source: string; lists: RefList[] }[];
   let lastfm: typeof LASTFM | null;
   let lb: { token: string; user: string } | null;
@@ -59,6 +60,7 @@ describe('other import sources', () => {
     sent = [];
     route = answer;
     notices = [];
+    params = [];
     drafts = [];
     lastfm = { ...LASTFM };
     lb = { token: LB_TOKEN, user: LB_USER };
@@ -92,7 +94,10 @@ describe('other import sources', () => {
       http,
       lastfm: () => lastfm,
       listenbrainz: () => lb,
-      notify: (n) => notices.push(n.messageKey),
+      notify: (n) => {
+        notices.push(n.messageKey);
+        params.push(n.params);
+      },
       draft: (format, source, lists) => drafts.push({ format, source, lists }),
       now: () => clock,
       sleep: (ms) => {
@@ -193,6 +198,27 @@ describe('other import sources', () => {
       gate = null;
       expect(await first).toEqual({ ok: true, value: {} });
     });
+
+    it('stops at the page cap however many pages Deezer promises', async () => {
+      route = (s) =>
+        s.url.pathname.endsWith('/tracks')
+          ? { status: 200, body: { data: [null], total: 1e9 } }
+          : answer(s);
+      await src.deezer(DEEZER_ID);
+      expect(sent).toHaveLength(1 + PAGES_MAX);
+    });
+
+    it('keeps a second between requests from two sources at once', async () => {
+      await Promise.all([src.deezer(DEEZER_ID), src.listenbrainzPlaylists()]);
+      expect(sent.map((s) => s.url.host).sort()).toEqual([
+        'api.deezer.com',
+        'api.deezer.com',
+        'api.deezer.com',
+        'api.listenbrainz.org',
+        'api.listenbrainz.org',
+      ]);
+      paced();
+    });
   });
 
   describe('Last.fm loved tracks', () => {
@@ -241,6 +267,20 @@ describe('other import sources', () => {
       });
       expect(await src.lastfmLoved()).toMatchObject({ error: { code: 'SOURCE_EMPTY' } });
       expect(drafts).toEqual([]);
+    });
+
+    it('stops at the page cap however many pages Last.fm promises', async () => {
+      route = () => ({
+        status: 200,
+        body: {
+          lovedtracks: {
+            track: { name: '', artist: { name: '' } },
+            '@attr': { totalPages: '1000000000' },
+          },
+        },
+      });
+      await src.lastfmLoved();
+      expect(sent).toHaveLength(PAGES_MAX);
     });
   });
 
@@ -308,6 +348,44 @@ describe('other import sources', () => {
       // The listing's errors show on the card; a read's are told as a notice too.
       expect(notices).toEqual(['error.sources.listenbrainzToken']);
       expect(drafts).toEqual([]);
+    });
+
+    it('stops reading once the draft is full and names the rest from the listing', async () => {
+      // Lists of 10,000 songs (one list's most): ten fill the draft's 100,000, the eleventh is
+      // read and doesn't fit, the twelfth (a listed one) isn't read at all.
+      const big = (title: string): Reply => ({
+        status: 200,
+        body: {
+          playlist: { title, track: Array.from({ length: 10_000 }, () => ({ title: 'x' })) },
+        },
+      });
+      await src.listenbrainzPlaylists();
+      sent = [];
+      route = (s) => big(`Read ${s.url.pathname.slice(-2)}`);
+      const made = Array.from(
+        { length: 11 },
+        (_, i) => `00000000-0000-4000-8000-0000000000${String(i).padStart(2, '0')}`,
+      );
+      const last = LB_LISTS[2];
+      expect(await src.listenbrainz([...made, last?.id ?? ''])).toEqual({ ok: true, value: {} });
+      expect(sent.map((s) => s.url.pathname)).toEqual(made.map((id) => `/1/playlist/${id}`));
+      expect(drafts[0]?.lists).toHaveLength(10);
+      expect(notices).toEqual(['notice.spotify.full']);
+      expect(params).toEqual([{ count: 2, names: `“Read 10”, “${last?.title ?? ''}”` }]);
+    });
+
+    it('lists at most a thousand playlists’ worth of pages', async () => {
+      route = () => ({ status: 200, body: { playlists: [], playlist_count: 1e9 } });
+      expect(await src.listenbrainzPlaylists()).toEqual({ ok: true, value: { playlists: [] } });
+      // Empty pages end each listing at once.
+      expect(sent).toHaveLength(2);
+      route = () => ({
+        status: 200,
+        body: { playlists: [{ playlist: { identifier: 'nope' } }], playlist_count: 1e9 },
+      });
+      sent = [];
+      await src.listenbrainzPlaylists();
+      expect(sent).toHaveLength(20);
     });
   });
 });

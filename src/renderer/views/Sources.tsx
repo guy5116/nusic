@@ -2,7 +2,8 @@
 // Spotify's card. YouTube Music opens the import sheet (yt-dlp downloads its songs directly);
 // Apple Music and iTunes are their exported files; Deezer, Last.fm and ListenBrainz are read
 // through their APIs into an import draft. Last.fm and ListenBrainz use the connections made on
-// the Scrobbling page. Each card says what it sends, and where, before anything is sent.
+// the Scrobbling page. Each card says what it sends, and where; only the ListenBrainz listing is
+// sent without a click, once the account is connected (ADR-194).
 import { useEffect, useState } from 'react';
 import { t } from '../../shared/i18n';
 import type { ScrobbleService, ScrobbleStatus } from '../../shared/scrobble';
