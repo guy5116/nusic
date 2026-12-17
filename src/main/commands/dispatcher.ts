@@ -12,13 +12,16 @@ import { logger } from '../util/logger';
 
 const log = logger('commands');
 
-type MainHandler = (args: unknown) => unknown;
+type MainHandler = (args: unknown, origin: CommandOrigin) => unknown;
 const mainHandlers = new Map<string, MainHandler>();
 
 export function onMainCommand<Id extends CommandId>(
   id: Id,
-  /** May return a Result; a failed Result is passed back to the caller. */
-  handler: (args: CommandArgs<Id>) => unknown,
+  /**
+   * May return a Result; a failed Result is passed back to the caller. `origin` has already
+   * passed the allowlist; a handler checks it only for args one origin alone may give.
+   */
+  handler: (args: CommandArgs<Id>, origin: CommandOrigin) => unknown,
 ): void {
   mainHandlers.set(id, handler as MainHandler);
 }
@@ -69,7 +72,7 @@ export async function dispatch(
     case 'main': {
       const handler = mainHandlers.get(id);
       if (!handler) return err('CMD_NO_HANDLER', 'error.cmd.noHandler');
-      const r: unknown = await handler(parsed.data);
+      const r: unknown = await handler(parsed.data, origin);
       return isFailure(r) ? r : ok({});
     }
     case 'engine':

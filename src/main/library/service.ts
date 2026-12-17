@@ -12,7 +12,7 @@ import { onMainCommand } from '../commands/dispatcher';
 import type { MediaTarget } from '../security/media-protocol';
 import { Covers } from './covers';
 import { LibraryRepo } from './repo';
-import { Roots, type Root } from './roots';
+import { Roots, type Root, type RootMode } from './roots';
 import { Scanner, type ScannerChild, type ScanSummary } from './scan';
 import { RootWatcher } from './watch';
 
@@ -47,6 +47,8 @@ export interface Library {
   managedRoot(id?: number | null): Root | undefined;
   /** Scans `rootId` for a file just filed there; its track ID, or null if it did not index. */
   index(rootId: number, rel: string): Promise<number | null>;
+  /** Adds a folder the user dropped on the window and agreed to, watched (ADR-334). */
+  addFolder(path: string): Promise<Result<object>>;
 }
 
 /**
@@ -107,14 +109,7 @@ export function createLibrary(deps: LibraryDeps): Library {
     void watcher.sync(roots.active());
   };
 
-  onMainCommand('library.addFolder', async ({ mode }): Promise<Result<object>> => {
-    let path: string | null;
-    let created: string | undefined;
-    if (mode === 'managed') {
-      path = deps.managedDir();
-      created = await mkdir(path, { recursive: true });
-    } else path = await deps.pickFolder();
-    if (path === null) return ok({});
+  async function addRoot(path: string, mode: RootMode, created?: string): Promise<Result<object>> {
     const added = await roots.add(path, mode, now());
     if (!added.ok) {
       // Refused (say, inside a watched ~/Music, ADR-037): don't leave an empty folder behind.
@@ -124,6 +119,14 @@ export function createLibrary(deps: LibraryDeps): Library {
     syncWatch();
     void scanner.enqueue(added.value.id);
     return ok({});
+  }
+  onMainCommand('library.addFolder', async ({ mode }): Promise<Result<object>> => {
+    if (mode === 'managed') {
+      const path = deps.managedDir();
+      return addRoot(path, mode, await mkdir(path, { recursive: true }));
+    }
+    const path = await deps.pickFolder();
+    return path === null ? ok({}) : addRoot(path, mode);
   });
   onMainCommand('library.removeFolder', ({ rootId }) => {
     if (roots.remove(rootId, now())) {
@@ -175,6 +178,7 @@ export function createLibrary(deps: LibraryDeps): Library {
       watcher.close();
     },
     resolveTrack: (id) => roots.resolveTrack(id),
+    addFolder: (path) => addRoot(path, 'watched'),
     managedRoot(id) {
       const managed = roots.active().filter((r) => r.mode === 'managed');
       return managed.find((r) => r.id === id) ?? managed[0];

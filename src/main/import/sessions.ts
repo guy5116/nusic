@@ -11,7 +11,7 @@
 // the network itself. A matched song's download turns its ghost row into the track.
 import { randomBytes } from 'node:crypto';
 import { realpath, stat } from 'node:fs/promises';
-import { basename, dirname } from 'node:path';
+import { basename, dirname, extname, isAbsolute } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import type Database from 'better-sqlite3';
 import { t } from '../../shared/i18n';
@@ -21,6 +21,7 @@ import type { EventPayload } from '../../shared/ipc/contract';
 import { PLAYLIST_NAME_MAX } from '../../shared/library';
 import {
   FILE_MAX_BYTES,
+  IMPORT_EXTENSIONS,
   ImportItemSchema,
   SAMPLE_ROWS,
   SESSIONS_LISTED,
@@ -48,6 +49,8 @@ import {
 } from './matcher';
 
 const log = logger('import');
+
+const extOf = (path: string): string => extname(path).slice(1).toLowerCase();
 
 /** Items matched per transaction. */
 const BATCH = 200;
@@ -109,6 +112,8 @@ export interface ImportsDeps {
 }
 
 export interface Imports {
+  /** A playlist file named outside the open dialog (dropped, `--import`) into a draft. */
+  readFile(path: string): Promise<Result<Record<string, never>>>;
   list(): SessionRow[];
   /** The draft waiting to be confirmed, for a view that opens after it was read. */
   draft(): Draft | null;
@@ -567,9 +572,11 @@ export function createImports(deps: ImportsDeps): Imports {
     return rows.length;
   });
 
-  onMainCommand('import.chooseFile', async () => {
-    const path = await deps.pickFile();
-    if (path === null) return ok({});
+  /** A playlist file the user chose, dropped or named on the command line, into a draft. */
+  async function readFile(path: string): Promise<Result<Record<string, never>>> {
+    // A path from outside the open dialog: only a playlist file, never a FIFO or a device.
+    if (!isAbsolute(path) || !(IMPORT_EXTENSIONS as readonly string[]).includes(extOf(path)))
+      return fail('IMPORT_FILE_UNREADABLE', 'error.importFile.unreadable');
     const s = await stat(path).catch(() => null);
     // Only a regular file: a FIFO or device would block the reader (security.md threat 17).
     if (!s?.isFile()) return fail('IMPORT_FILE_UNREADABLE', 'error.importFile.unreadable');
@@ -577,6 +584,14 @@ export function createImports(deps: ImportsDeps): Imports {
     const folder = await realpath(dirname(path)).catch(() => dirname(path));
     // A file name may hold control characters; it names the playlist and the session.
     return read({ path }, tagText(basename(path), 255), folder);
+  }
+
+  onMainCommand('import.chooseFile', async ({ path }, origin) => {
+    // Only `nusic --import <file>` names a file; the UI always asks with the dialog (ADR-333).
+    if (path !== undefined)
+      return origin === 'cli' ? readFile(path) : err('CMD_FORBIDDEN', 'error.cmd.forbidden');
+    const chosen = await deps.pickFile();
+    return chosen === null ? ok({}) : readFile(chosen);
   });
   onMainCommand('import.pasteList', ({ text }) => read({ text }, '', null));
   onMainCommand('import.discard', () => {
@@ -642,6 +657,7 @@ export function createImports(deps: ImportsDeps): Imports {
   });
 
   return {
+    readFile,
     draft: () => pending?.draft ?? null,
     list: () =>
       sqlite

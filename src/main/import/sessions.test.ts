@@ -299,6 +299,27 @@ describe('other formats', () => {
     await command('import.chooseFile'); // canceled: nothing happens
     expect(s.drafts).toEqual([]);
   });
+
+  it('reads a file named by `nusic --import`, and only from the command line (ADR-333)', async () => {
+    const s = setup();
+    const file = join(s.dir, 'cli.txt');
+    writeFileSync(file, textList(s.library.slice(0, 2)));
+    const code = async (args: unknown, origin: 'cli' | 'menu') => {
+      const r = await dispatch('import.chooseFile', args, origin);
+      return r.ok ? null : r.error.code;
+    };
+    expect(await code({ path: file }, 'menu')).toBe('CMD_FORBIDDEN');
+    expect(s.drafts).toEqual([]);
+    // Not a playlist file, not absolute, not a regular file.
+    writeFileSync(join(s.dir, 'id_rsa'), 'secret');
+    expect(await code({ path: join(s.dir, 'id_rsa') }, 'cli')).toBe('IMPORT_FILE_UNREADABLE');
+    expect(await code({ path: 'cli.txt' }, 'cli')).toBe('IMPORT_FILE_UNREADABLE');
+    mkdirSync(join(s.dir, 'dir.m3u'));
+    expect(await code({ path: join(s.dir, 'dir.m3u') }, 'cli')).toBe('IMPORT_FILE_UNREADABLE');
+    expect(s.drafts).toEqual([]);
+    expect(await code({ path: file }, 'cli')).toBeNull();
+    expect(s.drafts.at(-1)).toMatchObject({ source: 'cli.txt', lists: [{ name: 'cli' }] });
+  });
 });
 
 describe('resuming', () => {

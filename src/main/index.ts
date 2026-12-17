@@ -1,5 +1,5 @@
 // Lifecycle, single-instance lock, argv → commands (architecture.md §1, §5).
-import { readFileSync, statSync } from 'node:fs';
+import { readFileSync, rmSync, statSync } from 'node:fs';
 import { availableParallelism } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -22,7 +22,6 @@ import {
   DEFAULT_MANAGED_DIR_NAME,
   READY_SENTINEL,
   SCHEME_APP,
-  SCHEME_DEEPLINK,
   SCHEME_MEDIA,
   SCHEME_VIZ,
   THEME_PACK_EXT,
@@ -43,7 +42,8 @@ import { MINI_SIZES, type WindowKind } from '../shared/windows';
 import { analyzeFile } from './analysis/analyze';
 import { resolveMode, trackGainDb } from './analysis/gain';
 import { createAnalysis, type AnalysisQueue } from './analysis/service';
-import { parseArgv, type CliAction } from './cli';
+import { clipboardLink, parseArgv, sentArgv, wantsStatus, type CliAction } from './cli';
+import { handleDrop } from './drops';
 import { dispatch, onMainCommand, setDispatchTransport } from './commands/dispatcher';
 import {
   APP_SCHEMA_VERSION,
@@ -86,6 +86,7 @@ import { DeckMemoSchema, Player, registerPlayerCommands, ResumeSchema } from './
 import { QueueStateSchema } from './player/queue';
 import { jsonFile } from './player/session';
 import { installFatalHandlers, watchEngine, watchUi } from './recovery';
+import { STATUS_FILE, StatusFileSchema, statusLine, statusWriter } from './status';
 import { linuxPasswordStore, SecretStore } from './secrets';
 import { createDownloads } from './downloads/service';
 import { createMusicBrainz } from './downloads/musicbrainz';
@@ -195,12 +196,24 @@ let fallback: Fallback | undefined;
 /** ffmpeg can't run, so those formats can't play: they are listed as unsupported. */
 let ffmpegMissing = false;
 
-if (!app.requestSingleInstanceLock()) {
-  app.quit();
+// `--status` only asks (ADR-332): it prints what the running Nusic plays, or that none runs, and
+// exits. It never starts Nusic or raises its window.
+const statusOnly = wantsStatus(process.argv);
+const statusPath = join(app.getPath('userData'), STATUS_FILE);
+// The arguments go along as sent: the `argv` Chromium forwards has its switches moved ahead of
+// their values (ADR-330).
+if (!app.requestSingleInstanceLock({ argv: process.argv })) {
+  if (statusOnly) printStatus(true);
+  else app.quit();
+} else if (statusOnly) {
+  printStatus(false);
 } else {
-  app.on('second-instance', (_e, argv) => {
+  // Until this run writes its own, nothing plays: never a status left by the last run.
+  rmSync(statusPath, { force: true });
+  app.on('second-instance', (_e, forwarded, cwd, data) => {
+    const argv = sentArgv(data) ?? forwarded;
     // A second launch with nothing to do raises the window, even from the tray (phase-5 §5.1).
-    void runActions(parseArgv(argv), true);
+    void runActions(parseArgv(argv, cwd), !wantsStatus(argv));
   });
   app.on('before-quit', () => {
     quitting = true;
@@ -214,6 +227,18 @@ if (!app.requestSingleInstanceLock()) {
     });
 }
 
+function printStatus(running: boolean): void {
+  let file: unknown = null;
+  try {
+    if (running) file = JSON.parse(readFileSync(statusPath, 'utf8'));
+  } catch {
+    // Not written yet: nothing plays.
+  }
+  process.stdout.write(`${statusLine(running, file, Date.now())}\n`, () => {
+    app.exit(0);
+  });
+}
+
 async function start(): Promise<void> {
   log.info(`starting ${APP_NAME} ${APP_VERSION} (${FLAVOR})`);
   installNavigationGuards();
@@ -223,10 +248,6 @@ async function start(): Promise<void> {
 
   protocol.handle(SCHEME_APP, createAppProtocolHandler(join(import.meta.dirname, '../renderer')));
   protocol.handle(SCHEME_MEDIA, createMediaProtocolHandler(mediaResolver(), allowedOrigins));
-  if (app.isPackaged && process.platform === 'win32') {
-    // Everything after `--` is data, never flags (security.md threat 10).
-    app.setAsDefaultProtocolClient(SCHEME_DEEPLINK, process.execPath, ['--']);
-  }
 
   const userData = app.getPath('userData');
   const dbFile = join(userData, 'library.sqlite');
@@ -486,6 +507,16 @@ async function start(): Promise<void> {
     if (id.startsWith('analysis.')) analysisQueue.kick();
   };
   const reader = new Search(sqlite);
+  // `nusic --play <query>` and the palette (phase-5 §5.3): what a library search finds, in order.
+  onMainCommand('library.play', ({ query }) => {
+    const { tracks } = reader.search(query);
+    if (tracks.length === 0) {
+      notify({ level: 'info', messageKey: 'notice.library.noMatch', params: { query } });
+      return err('LIBRARY_NO_MATCH', 'notice.library.noMatch');
+    }
+    player.activate({ kind: 'search', name: query }, tracks, 0);
+    return ok({});
+  });
   // Native, so no theme can restyle or hide it (security.md §7). Cancel is the default.
   const confirm = async ({
     message,
@@ -788,6 +819,15 @@ async function start(): Promise<void> {
       settingById.get(input.id)?.hidden
         ? err('SETTING_UNKNOWN', 'error.setting.unknown')
         : settings.reset(input.id),
+    // Files and folders dropped on the window: asked about natively first (ADR-334).
+    'drop.files': ({ paths }) =>
+      handleDrop(paths, {
+        confirm,
+        addFolder: (path) => lib.addFolder(path),
+        readPlaylist: (path) => imports.readFile(path),
+        displayPath,
+        notify,
+      }),
     'tools.status': async () => ok(await tools.status()),
     'themes.list': async () => {
       await themesLoaded;
@@ -913,10 +953,16 @@ async function start(): Promise<void> {
   });
   onMainCommand('mini.setLayout', ({ layout }) => settings.set('mini.layout', layout));
 
+  // `nusic --status` reads what plays from a file (phase-5 §5.3, ADR-332).
+  const statusFile = jsonFile(statusPath, StatusFileSchema);
+  const writeStatus = statusWriter((st) => {
+    statusFile.write(st);
+  });
   // The tray, launch at login, the taskbar and global keys (phase-5 §5.1).
   desktop = createDesktop({
     settings,
     run: (id, origin) => void dispatch(id, {}, origin),
+    // Asked on every change of track, state or library: the status file follows too.
     nowPlaying: (): NowPlaying => {
       const id = player.currentTrack;
       if (id !== null && summary?.id !== id) {
@@ -926,7 +972,7 @@ async function start(): Promise<void> {
           : null;
       }
       const known = id !== null && summary?.id === id ? summary : null;
-      return {
+      const np = {
         trackId: id,
         playing: player.playing,
         title: known?.title ?? null,
@@ -934,6 +980,8 @@ async function start(): Promise<void> {
         position: player.position(),
         duration: known?.duration ?? 0,
       };
+      writeStatus(np, Date.now());
+      return np;
     },
     ui: () => getWindow('ui'),
     miniOpen: () => getWindow('mini') !== undefined,
@@ -990,7 +1038,7 @@ async function start(): Promise<void> {
       toolsStarted();
     });
   // This launch's own arguments; it shows the window itself, unless it starts minimized.
-  await runActions(parseArgv(process.argv), false);
+  await runActions(parseArgv(process.argv, process.cwd()), false);
 }
 
 function openUi(mode: Parameters<typeof createUiWindow>[1] = 'normal'): BrowserWindow {
@@ -1006,7 +1054,24 @@ function openUi(mode: Parameters<typeof createUiWindow>[1] = 'normal'): BrowserW
   ui.on('closed', () => {
     if (!quitting) app.quit();
   });
+  ui.on('focus', () => void checkClipboard());
   return ui;
+}
+
+/** The clipboard's text when the window last gained focus. */
+let lastClipboard: string | null = null;
+
+/**
+ * The opt-in clipboard check (phase-5 §5.3, ADR-336): only as the window gains focus, never
+ * polled or logged. A new link waits in the import sheet like a deep link's.
+ */
+async function checkClipboard(): Promise<void> {
+  if (!settings.get('import.clipboard')) return;
+  const text = await clipboard.readText().catch(() => '');
+  const url = clipboardLink(text, lastClipboard);
+  lastClipboard = text;
+  if (url !== null)
+    await runActions([{ id: 'import.openSheet', args: { url }, origin: 'clipboard' }], false);
 }
 
 /** The mini player: a sandboxed renderer like the UI, with its own preload and port. */

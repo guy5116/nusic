@@ -65,6 +65,16 @@ export const hostileDeepLinks: readonly string[] = [
   'nusic://import',
   'nusic:/../../etc/passwd',
   `nusic://import?url=${'a'.repeat(10_000)}`,
+  // Phase 5.3: other commands, paths, extra parameters, and links that could pass for another.
+  'nusic://playback.toggle',
+  'nusic://downloads.start?url=https%3A%2F%2Fexample.com%2F',
+  'nusic://import/../../etc/passwd?url=https%3A%2F%2Fexample.com%2F',
+  'nusic://import?url=https%3A%2F%2Fexample.com%2F&cmd=tools.install',
+  'nusic://import?url=https%3A%2F%2Fmusic.youtube.com%40evil.example%2F',
+  'nusic://import?url=https%3A%2F%2Fevil.example%2F%E2%80%AEmoc.ebutuoy',
+  'nusic://import?url=https%3A%2F%2Fexample.com%2F%00%0A--inspect',
+  'nusic://import?url=https%3A%2F%2Fexample.com%2F%C0%AE%C0%AE%2F',
+  'nusic://import?url=https%3A%2F%2Fexample.com%2F%3Cimg%2Fsrc%3Dx%2Fonerror%3Dalert(1)%3E',
 ];
 
 /**

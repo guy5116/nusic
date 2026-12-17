@@ -175,6 +175,10 @@ export const UserThemesSchema = z.object({
   themes: z.array(z.object({ id: ThemeIdSchema, file: ThemeFileSchema })).max(1000),
 });
 
+/** Items one drop on the window may hold, and the longest path among them. */
+export const DROP_MAX = 100;
+const DROP_PATH_MAX = 4096;
+
 export const requests = {
   'app.info': { input: empty, output: AppInfoSchema, windows: ['ui', 'mini'] },
   'commands.dispatch': {
@@ -188,6 +192,15 @@ export const requests = {
     windows: ['ui', 'mini', 'engine'],
   },
   'settings.set': { input: z.object({ id, value: z.unknown() }), output: empty, windows: ['ui'] },
+  /**
+   * Files and folders dropped on the window. Sent by the preload's `dropFiles`, which turns the
+   * page's File objects into paths; main asks natively before it reads or adds any (ADR-334).
+   */
+  'drop.files': {
+    input: z.object({ paths: z.array(z.string().max(DROP_PATH_MAX)).min(1).max(DROP_MAX) }),
+    output: empty,
+    windows: ['ui'],
+  },
   'settings.reset': { input: z.object({ id }), output: empty, windows: ['ui'] },
   'diagnostics.get': { input: empty, output: DiagnosticsSchema, windows: ['ui'] },
   /** The user's themes; later changes arrive as `themes.changed`. */
@@ -549,6 +562,11 @@ export type NusicApi = {
 } & {
   on<E extends EventName>(event: E, cb: (payload: EventPayload<E>) => void): () => void;
 };
+
+/** What the UI preload adds to `window.nusic`: dropped files go to main as paths (ADR-334). */
+export interface DropApi {
+  dropFiles(files: File[]): Promise<unknown>;
+}
 
 /** IPC channel names used on the wire. */
 export const EVENT_CHANNEL = 'nusic:event';

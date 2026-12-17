@@ -61,7 +61,8 @@
     "library": {
       "addFolder": "Add a folder to the library…",
       "removeFolder": "Remove folder from the library",
-      "rescan": "Rescan library folders"
+      "rescan": "Rescan library folders",
+      "play": "Play the songs a search finds"
     },
     "playlist": {
       "create": "New playlist",
@@ -358,6 +359,10 @@
     "importSearch": {
       "label": "Look for imported songs on YouTube",
       "desc": "Start each import with “Look for the songs you don’t have on YouTube” ticked. Their titles and artists are sent to YouTube. You can change it for each import."
+    },
+    "importClipboard": {
+      "label": "Offer links from the clipboard",
+      "desc": "When you switch to {{app}} with a link on the clipboard, the import sheet opens showing it. Nothing is looked up until you ask. The clipboard is read only at that moment, and never saved or logged."
     },
     "autoThreshold": {
       "label": "Accept matches from",
@@ -850,6 +855,12 @@
     "lyrics": {
       "saved": "Saved the lyrics.",
       "savedFile": "Saved the lyrics, and an .lrc file beside the song."
+    },
+    "library": {
+      "noMatch": "No songs in your library match “{{query}}”."
+    },
+    "drop": {
+      "nothing": "There was nothing to add. Drop folders, songs or a playlist file, or a link."
     }
   },
   "dialog": {
@@ -865,6 +876,14 @@
       "message": "Delete the theme “{{name}}”?",
       "detail": "It is moved to the trash.",
       "yes": "Delete theme"
+    },
+    "drop": {
+      "title": "Add what you dropped?",
+      "folder": "Add the folder {{path}} to your library",
+      "playlist": "Import the playlist file {{path}}",
+      "skipped_one": "Leave out {{count, number}} other item",
+      "skipped_other": "Leave out {{count, number}} other items",
+      "yes": "Add"
     }
   },
   "nav": {
@@ -1415,6 +1434,7 @@
     "results": "Results",
     "none": "Nothing matches.",
     "goTo": "Go to {{view}}",
+    "playMatches": "Play the songs matching “{{query}}”",
     "kind": {
       "command": "Command",
       "view": "View",

@@ -565,6 +565,17 @@ export const settingList = [
     hidden: true,
   }),
   defineSetting({
+    // Opt-in (phase-5 §5.3, ADR-336): when the window gains focus, a link on the clipboard opens
+    // the import sheet, waiting. Never polled, never logged, never looked up unasked.
+    id: 'import.clipboard',
+    schema: z.boolean(),
+    default: false,
+    scope: 'app',
+    category: 'import',
+    labelKey: 'set.importClipboard.label',
+    descriptionKey: 'set.importClipboard.desc',
+  }),
+  defineSetting({
     // Whether the import screen's "Look on YouTube" starts ticked (phase-3 §3.2, ADR-160). Off:
     // it sends titles and artists off the device, and onboarding doesn't disclose it yet
     // (security.md checklist).

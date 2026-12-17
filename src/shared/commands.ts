@@ -13,7 +13,7 @@ import {
   SLEEP_MINUTES,
   SPEEDS,
 } from './player';
-import { CsvMappingSchema, LISTS_MAX, PASTE_MAX } from './playlist-import';
+import { CsvMappingSchema, LISTS_MAX, LOCATION_MAX, PASTE_MAX } from './playlist-import';
 import { SmartRulesSchema } from './smart';
 import { ACCEPT_MIN } from './review';
 import { ThemeFileSchema, ThemeIdSchema } from './theme/theme';
@@ -32,6 +32,7 @@ export type CommandOrigin =
   | 'smtc'
   | 'cli'
   | 'deeplink'
+  | 'clipboard'
   | 'remote'
   | 'guest';
 
@@ -832,10 +833,11 @@ export const commandList = [
   }),
   defineCommand({
     // Playlist files (phase-3 §3.1): main's open dialog, then the parser utility reads the file
-    // into a draft (an `import.draft` event). Nothing is saved until `import.start`.
+    // into a draft (an `import.draft` event). Nothing is saved until `import.start`. `path` skips
+    // the dialog, and only `nusic --import <file>` may give one (phase-5 §5.3, ADR-333).
     id: 'import.chooseFile',
     titleKey: 'cmd.import.chooseFile',
-    args: none,
+    args: z.object({ path: z.string().min(1).max(LOCATION_MAX).optional() }),
     target: 'main',
     when: 'always',
     needsVisibleUi: false,
@@ -1070,6 +1072,15 @@ export const commandList = [
     needsVisibleUi: false,
   }),
   defineCommand({
+    // `nusic --play <query>` (phase-5 §5.3): the songs a library search finds, in its order.
+    id: 'library.play',
+    titleKey: 'cmd.library.play',
+    args: z.object({ query: z.string().trim().min(1).max(QUERY_MAX) }),
+    target: 'main',
+    when: 'always',
+    needsVisibleUi: false,
+  }),
+  defineCommand({
     id: 'library.removeFolder',
     titleKey: 'cmd.library.removeFolder',
     args: z.object({ rootId: z.number().int().positive() }),
@@ -1160,8 +1171,17 @@ const originPatterns: Record<CommandOrigin, readonly string[]> = {
   mini: ['playback.*', 'queue.next', 'queue.previous', 'player.*', 'window.show', 'mini.*'],
   mpris: transport,
   smtc: transport,
-  cli: ['playback.*', 'queue.*', 'library.play', 'import.openSheet', 'window.show'],
+  cli: [
+    'playback.*',
+    'queue.*',
+    'library.play',
+    'import.openSheet',
+    'import.chooseFile',
+    'window.show',
+  ],
   deeplink: ['import.openSheet'],
+  // A link found on the clipboard as the window gains focus (phase-5 §5.3, ADR-336).
+  clipboard: ['import.openSheet'],
   remote: ['playback.*', 'queue.add', 'queue.next', 'queue.previous', 'library.search'],
   guest: ['party.request'],
 };

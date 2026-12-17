@@ -57,9 +57,15 @@ export const SEARCH_INPUT = '[data-ui="search-field"] input';
 const ownDrag = (types: readonly string[]): boolean =>
   types.some((x) => x.startsWith('application/x-nusic'));
 
+/** Files or folders from outside (a file manager may add their URIs as text too). */
+const draggedFiles = (types: readonly string[]): boolean =>
+  !ownDrag(types) && types.includes('Files');
+
 /** Links in a drag from outside: a URL list or plain text. */
 const draggedText = (types: readonly string[]): boolean =>
   !ownDrag(types) && (types.includes('text/uri-list') || types.includes('text/plain'));
+
+const dropsHere = (types: readonly string[]): boolean => draggedFiles(types) || draggedText(types);
 
 export function App(): React.JSX.Element {
   const openImport = useUi((s) => s.openImport);
@@ -133,17 +139,22 @@ export function App(): React.JSX.Element {
     [],
   );
   // Links or text dropped anywhere on the window open the import sheet, waiting (phase-2 §2.5).
+  // Files and folders go to main, which asks before it adds or reads any (phase-5 §5.3, ADR-334).
   // Drops a view handles itself (React Aria's useDrop) are already default-prevented.
   useEffect(() => {
     const over = (e: DragEvent): void => {
-      if (e.defaultPrevented || !e.dataTransfer || !draggedText(e.dataTransfer.types)) return;
+      if (e.defaultPrevented || !e.dataTransfer || !dropsHere(e.dataTransfer.types)) return;
       e.preventDefault();
       e.dataTransfer.dropEffect = 'copy';
     };
     const drop = (e: DragEvent): void => {
-      if (e.defaultPrevented || !e.dataTransfer || !draggedText(e.dataTransfer.types)) return;
+      if (e.defaultPrevented || !e.dataTransfer || !dropsHere(e.dataTransfer.types)) return;
       e.preventDefault();
       const d = e.dataTransfer;
+      if (draggedFiles(d.types)) {
+        void window.nusic.dropFiles([...d.files]);
+        return;
+      }
       const links = linksIn(`${d.getData('text/uri-list')}\n${d.getData('text/plain')}`);
       if (links.length === 0) return;
       addLinks(links, 'dropped');

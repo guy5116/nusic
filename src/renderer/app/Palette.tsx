@@ -403,6 +403,20 @@ function libraryEntries(r: SearchResult, query: string): Ranked[] {
       i,
     );
   });
+  // All of them at once, as `nusic --play` does (phase-5 §5.3).
+  if (r.tracks.length > 1)
+    out.push({
+      entry: {
+        key: 'song:all',
+        kind: 'command',
+        title: t('palette.playMatches', { query }),
+        run: () => {
+          dispatch('library.play', { query });
+        },
+      },
+      score: LIBRARY_SCORE,
+      positions: [],
+    });
   r.tracks.forEach((id, i) => {
     out.push({
       entry: {
