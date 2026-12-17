@@ -23,7 +23,7 @@ _Last updated: 2026-12-16_
 - **Phase 4:** 4.1 (gapless and crossfade, ADR-220–228) and 4.2 (analysis and normalization, ADR-230–238) are built, ahead of order.
 - **Phase 5:** 5.2 (palette and keybindings) is built (ADR-320–329), ahead of order.
 - **Phase 6:** 6.1 (theme engine) is done, and on main (ADR-380–388), ahead of order (ADR-388).
-- **Parallel tracks:** the maintainer allowed anything that speeds things up. 3.5, 6.5, 7.1 and the 4.9 removal follow-up (ADR-307) are being built; each merges only on green CI.
+- **Parallel tracks:** the maintainer allowed anything that speeds things up. 6.5 is in review; 7.1 and the 4.9 removal follow-up (ADR-307) are being built; each merges only on green CI.
 
 ## Decisions for the maintainer
 
@@ -267,6 +267,15 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
   - **Fixed on the way:** type-to-find swallowed a Space pressed within 800 ms of a letter; it now ends at any other key or a click.
   - **Verified:** check passes (792 tests after the rebase), and the full E2E passes (82, 3 skipped), including the `[local]` keyboard walkthrough in `tests/e2e/keys.spec.ts`.
   - **Not verified:** Windows key handling (Meta counted as Ctrl, AltGr).
+- **3.5, other sources** (ADR-190–197).
+  - **Apple Music and iTunes (ADR-195):** the library XML, read in the parser utility; only Apple's exact plist DOCTYPE is let through, and any other DOCTYPE or ENTITY still refuses the file. The user's own playlists are kept, not the built-in ones. The text export was already read by 3.1's CSV adapter. 32 MiB cap (about 15,000–20,000 songs).
+  - **Deezer (ADR-191):** a public playlist by its link, no account; sends only the playlist's number to `api.deezer.com`. Checked live 2026-12-17 (its docs need a login). Short links are refused.
+  - **Last.fm loved tracks and ListenBrainz playlists (ADR-192, 193):** through the accounts connected on the Scrobbling page (4.9's stored credentials and clients). ListenBrainz's docs were read and the API checked live on 2026-12-17; Last.fm's docs answered 402, so `user.getLovedTracks` at 1,000 a page is unverified.
+  - **Pacing (ADR-194):** one read at a time across the three, a second apart, with a cap on pages per read; no response cache.
+  - **YouTube Music:** its card opens the existing import sheet (yt-dlp, no matching).
+  - **Scrobbling change (ADR-197):** connecting a Last.fm or ListenBrainz account now only signs in; scrobbling starts with its switch. Before, connecting turned it on (ADR-300), so connecting to import would have started sending every song played.
+  - **Verified:** 1,431 unit tests after the rebase; E2E for sources, stats, Spotify, import, integrations and security (16); the opt-in `tests/net/sources.net.test.ts` ran live (4 pass, 2 skip without credentials). Sources screenshot read after the rebase.
+  - **Left:** 3.1's 100,000-song cap per file drops playlists past it without naming them (ADR-150, ADR-195).
 - **5.6, integrations** (ADR-360–367).
   - **Discord Rich Presence (ADR-360, 361):** an in-house client for Discord's local IPC (`src/main/net/discord.ts`; frames capped at 64 KB and checked by zod, the socket's owner checked). It sends the title and artist only, and drops a title that is just the file name. `DISCORD_APP_ID` is empty until you create the Discord app, so the switch is disabled with a note and nothing connects.
   - **Track notifications (ADR-363):** opt-in; through the session bus on Linux and a toast on Windows (text escaped for XML), never through `nativeImage`, so the system's do-not-disturb applies. None while a Nusic window has focus.
@@ -473,11 +482,11 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
 
 ## In progress (exact next step)
 
-- On main (76884bd, green on Ubuntu and Windows): Phases 0–1, 2.1–2.7, 3.1–3.3, 4.1–4.7, 5.1–5.3 and 6.1–6.3. Merge `m4.9-stats` → `m4.8-doctor` → `m6.4-custom-css` → `m5.4-folders` → `m3.4-spotify` → `m5.6-integrations`: Windows CI failed on the middle tips for test-only reasons fixed at `m3.4-spotify`, so main fast-forwards straight to the top tip once it is green.
+- On main (76884bd, green on Ubuntu and Windows): Phases 0–1, 2.1–2.7, 3.1–3.3, 4.1–4.7, 5.1–5.3 and 6.1–6.3. Merge `m4.9-stats` → `m4.8-doctor` → `m6.4-custom-css` → `m5.4-folders` → `m3.4-spotify` → `m5.6-integrations` → `m3.5-sources`: Windows CI failed on the middle tips for test-only reasons fixed at `m3.4-spotify`, so main fast-forwards straight to the top tip once it is green.
 
 ## Next up
 
-- 3.5 other sources, then 3.6 linked playlists.
+- 3.6 linked playlists, then 3.7 history import.
 - Phase 1's open items are your decisions, not gates (rule 3).
 
 ## Awaiting maintainer (`[manual]` checks)
@@ -528,6 +537,9 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
   - **Vim `d d`** can delete a sidebar playlist (after a confirm).
   - **ADR-327:** a generated Settings page until 6.6.
   - **ADR-329:** the lyrics key says lyrics are coming, until 4.7.
+- 3.5 choices to confirm: no Deezer response cache though services.md said "caching" (ADR-194); Deezer short links refused; connecting a scrobbling account no longer turns scrobbling on (ADR-197, reversing part of ADR-300).
+- `[manual]` 3.5: import a real YouTube Music playlist and album; import a real Apple Music library export, from the Windows app too.
+- `[local]` 3.5: `npm run test:net` with `NUSIC_TEST_LISTENBRAINZ_TOKEN` and `NUSIC_TEST_LASTFM_KEY`, `_SECRET`, `_SESSION`, `_USER`.
 - 5.6 choices to confirm: an empty Discord ID until you create the app (ADR-360), notifications through the OS service only (ADR-363), the `writeFileAtomic` change (ADR-365), built ahead of order (ADR-367).
 - `[manual]` 5.6: create the Discord app, put its ID in `DISCORD_APP_ID` (`src/shared/constants.ts`), and check a real profile.
 - `[manual]` 5.6: notifications stay silent under do-not-disturb on GNOME, KDE and Niri, and under Windows Focus Assist.
