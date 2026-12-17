@@ -40,14 +40,19 @@ import {
 const DIR = join(import.meta.dirname, '../tests/fixtures/golden');
 const [mode, ...rest] = process.argv.slice(2);
 
+/** The playlist's entries, without their file paths or links: those are never committed. */
 async function items(file: string): Promise<ImportItem[]> {
   const r = await runParseJob({ path: file });
   if (!r.ok) throw new Error(`${file}: ${r.error}`);
   const p = r.value;
-  if (p.format !== 'csv') return p.lists.flatMap((l) => l.items);
-  const mapping = detectMapping(p.table.header);
-  if (!mapping) throw new Error(`${file}: no title and artist columns this script recognizes`);
-  return itemsFromTable(p.table, mapping);
+  let all: ImportItem[];
+  if (p.format !== 'csv') all = p.lists.flatMap((l) => l.items);
+  else {
+    const mapping = detectMapping(p.table.header);
+    if (!mapping) throw new Error(`${file}: no title and artist columns this script recognizes`);
+    all = itemsFromTable(p.table, mapping);
+  }
+  return all.map((i) => ({ ...i, location: null }));
 }
 
 async function record(): Promise<void> {
@@ -99,6 +104,12 @@ async function record(): Promise<void> {
       }
       budget.succeeded('youtube');
       const by = pagesByQuery(r.value);
+      const lost = queries.filter((q) => !by.has(normalize(q)));
+      if (lost.length > 0) {
+        // A target that failed isn't "no results": stop, and the next run asks again.
+        console.error(`stopped at item ${String(n + 1)}: no answer for ${lost.join(' | ')}`);
+        break;
+      }
       const pages = Object.fromEntries(
         queries.map((q) => [q, (by.get(normalize(q)) ?? []).map(keep)]),
       );
