@@ -1473,7 +1473,7 @@ Variant markers (Live, Acoustic, Part 2…) stay in the title, so a live version
 ## ADR-171 — What the queue holds, and in what order
 
 **Context.** matching.md says what goes to review; it doesn't say whether "not found" items belong to the queue, or the order.
-**Decision.** The queue holds every `review` and `not_found` item of every session that isn't canceled, oldest session first, each in playlist order. `/review/<session>` shows one session; the import card's "N to review" link opens it. Not-found items include imports that didn't look on YouTube, so the user can search for them by hand. The list stops at 10,000 rows (`REVIEW_LISTED`) and says so; the bulk actions still reach every row.
+**Decision.** The queue holds every `review` and `not_found` item of every session whose playlist still exists, oldest session first, each in playlist order. `/review/<session>` shows one session; the import card's "N to review" link opens it. Not-found items include imports that didn't look on YouTube, so the user can search for them by hand. The list stops at 10,000 rows (`REVIEW_LISTED`) and says so; the bulk actions still reach every row.
 **Consequences.** Skipped items leave the queue and stay ghost rows. For the maintainer: confirm that not-found items from imports without searching belong here.
 
 ## ADR-172 — Candidate thumbnails: the URL stays in main, the UI gets the image cache's
@@ -1495,7 +1495,7 @@ Variant markers (Live, Acoustic, Part 2…) stay in the title, so a live version
 
 **Context.** "Batch operations show a preview and can be undone."
 **Decision.** Accept, skip and both bulk actions write one `review` undo entry each: the new status and, per item, the old status, the chosen candidate and the channels credited and debited. Ctrl+Z, or the notice's Undo, puts back items still in the state the decision left them and reverses their trust. An accept that made an item `owned` (its ghost row already filled) isn't undoable. The bulk buttons show how many songs they will change.
-**Consequences.** Once an accepted song has downloaded (`done`), undo leaves it alone and says nothing could be undone.
+**Consequences.** Once an accepted song has downloaded (`done`), undo leaves it alone and says nothing could be undone. Undo doesn't cancel a download already queued: when it finishes, the song is in the library and the item is back in review, where accepting that video makes it `owned` at once.
 
 ## ADR-175 — Accept every song above a score
 
