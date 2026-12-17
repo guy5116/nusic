@@ -52,10 +52,34 @@ describe('redact', () => {
     for (const s of secrets) expect(each).not.toContain(s);
   });
 
+  it('redacts the quoted value of a cookie option, as the report quotes a Windows path', () => {
+    const lines = [
+      `yt-dlp --cookies-from-browser 'firefox:C:\\Users\\Jo Q\\Profiles\\ab12.default' -- x`,
+      `yt-dlp --cookies 'C:\\Users\\it'\\''s\\cookies.txt' -- x`,
+      `yt-dlp --cookies="D:\\c k\\jar.txt" -- x`,
+      `yt-dlp --cookies-from-browser 'chrome:unterminated profile`,
+    ];
+    const out = lines.map(redact).join('\n');
+    for (const s of ['ab12', 'Jo Q', 'cookies.txt', 's\\', 'jar', 'unterminated'])
+      expect(out).not.toContain(s);
+    expect(out.match(/\[redacted\] -- x/g)).toHaveLength(3);
+  });
+
   it('takes linear time on long hostile lines (security.md threat 17)', () => {
     // Each of these took seconds when a repeat before a fixed text was unbounded.
     const n = 64 * 1024;
-    for (const unit of ['x-', '/', '\\', '__Secure-', 'a', 'a-', 'http://', 'a.', '?&']) {
+    for (const unit of [
+      'x-',
+      '/',
+      '\\',
+      '__Secure-',
+      'a',
+      'a-',
+      'http://',
+      'a.',
+      '?&',
+      "--cookies '",
+    ]) {
       const line = `[info] x: ${unit.repeat(Math.ceil(n / unit.length))}`;
       const start = performance.now();
       redact(line);

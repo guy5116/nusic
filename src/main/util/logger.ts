@@ -41,8 +41,13 @@ const patterns: [RegExp, string][] = [
     '$1[redacted]',
   ],
   // A cookie option's value when it names a file or a browser profile ("--cookies for the
-  // authentication" in yt-dlp's own hint is left alone).
-  [/(--cookies(?:-from-browser)?(?:=|\s+))([^\s"']*[\\/.:][^\s"']*)/gi, '$1[redacted]'],
+  // authentication" in yt-dlp's own hint is left alone), bare or quoted: the debug report quotes
+  // a Windows path for a POSIX shell ('\'' inside). The closing quote is optional, so an
+  // unterminated value can't make the scan backtrack.
+  [
+    /(--cookies(?:-from-browser)?(?:=|\s+))('(?:[^']|'\\'')*'?|"[^"]*"?|[^\s"']*[\\/.:][^\s"']*)/gi,
+    '$1[redacted]',
+  ],
   // Credentials inside a URL (a proxy's user:password@).
   [/\b([a-z][\w+.-]{0,30}:\/\/)[^\s/@"'<>]+@/gi, '$1[redacted]@'],
 ];
