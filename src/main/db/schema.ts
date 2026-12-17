@@ -167,6 +167,8 @@ export const tracks = sqliteTable(
       index('tracks_by_duration').on(t.durationMs, t.id).where(present),
       index('tracks_by_added').on(t.addedAt, t.id).where(present),
       index('tracks_by_plays').on(t.playCount, t.id).where(present),
+      index('tracks_by_rating').on(t.rating, t.id).where(present),
+      index('tracks_by_loved').on(t.loved, t.id).where(present),
       index('tracks_by_dir').on(t.rootId, t.dir, t.relPath).where(present),
       // The analyzer's backlog, newest first (phase-4 §4.2, ADR-233).
       index('tracks_analysis_todo')
