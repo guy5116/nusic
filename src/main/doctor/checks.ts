@@ -61,8 +61,10 @@ export function createChecks(db: Database.Database) {
   const bestCover = db.prepare(`SELECT c.hash, min(c.width, c.height) AS side FROM tracks t
     JOIN covers c ON c.hash = t.cover_hash
     WHERE t.album_id = ? AND c.state = 'ready' ORDER BY side DESC LIMIT 1`);
-  const coverless = db.prepare(`SELECT id, rel_path AS rel FROM tracks
-    WHERE id IN (SELECT value FROM json_each(?)) AND cover_hash IS NOT ?`);
+  // In the order of the album's song list (disc, track, ID), as the preview shows them.
+  const coverless = db.prepare(`SELECT t.id, t.rel_path AS rel
+    FROM json_each(?) j JOIN tracks t ON t.id = j.value
+    WHERE t.cover_hash IS NOT ? ORDER BY j.key`);
 
   const finders: Record<CheckId, () => Raw[]> = {
     missing: () =>

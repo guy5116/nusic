@@ -251,10 +251,10 @@ describe('the checks', () => {
       .findings.find((f) => f.songs[0]?.album === 'Fixtures');
     expect(fixtures?.value).toBe(300);
     expect(small).toMatch(/^[0-9a-f]{64}$/);
-    expect(fixtures?.edits.map((e) => [e.trackId, e.cover])).toEqual([
-      [id('A/one.flac'), big],
-      [id('B/one copy.flac'), big],
-    ]);
+    // Both songs are track 1 of disc 1: their order is their IDs', which follow the scan.
+    expect(fixtures?.edits.map((e) => `${String(e.trackId)} ${String(e.cover)}`).sort()).toEqual(
+      [`${String(id('A/one.flac'))} ${big}`, `${String(id('B/one copy.flac'))} ${big}`].sort(),
+    );
   });
 
   it('reads artist and title from a file name only when it names both', () => {
