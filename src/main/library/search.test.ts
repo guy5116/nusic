@@ -9,6 +9,7 @@ import type Database from 'better-sqlite3';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { planLibrary, planRecords } from '../../../scripts/lib/library-plan';
 import { columnIds, type ListSource } from '../../shared/library';
+import { plainLyrics } from '../../shared/lyrics';
 import type { ScanRecord, Tags } from '../../shared/scanner-protocol';
 import { openDatabase } from '../db/database';
 import { LibraryRepo } from './repo';
@@ -117,8 +118,10 @@ describe('parseQuery', () => {
       artist: ['Daft Punk'],
       album: ['x'],
       genre: ['jazz'],
+      lyrics: [],
       year: [1990, 1999],
     });
+    expect(parseQuery('LYRICS:"we are" lyrics:').lyrics).toEqual(['we are']);
     expect(parseQuery('YEAR:2001').year).toEqual([2001, 2001]);
     expect(parseQuery('year:2001..1999').year).toEqual([1999, 2001]);
     expect(parseQuery('year:soon "two words" other:thing').terms).toEqual([
@@ -131,6 +134,7 @@ describe('parseQuery', () => {
       artist: [],
       album: [],
       genre: [],
+      lyrics: [],
       year: null,
     });
   });
@@ -151,6 +155,7 @@ describe('browse and search on a small library', () => {
         year: 2001,
         genres: ['Electronic'],
         durationMs: 320_000,
+        lyrics: plainLyrics("One more time\nWe're gonna celebrate"),
       }),
       record('Daft Punk/Discovery/02.mp3', {
         title: 'Aerodynamic',
@@ -170,6 +175,7 @@ describe('browse and search on a small library', () => {
         year: 2016,
         genres: ['Pop'],
         durationMs: 200_000,
+        lyrics: plainLyrics('Bonjour café\n\nDancing tonight'),
       }),
       record('jp/夜明けのうた.mp3', {
         title: '夜明けのうた',
@@ -354,6 +360,19 @@ describe('browse and search on a small library', () => {
     // A name match narrowed by a filter.
     expect(s.search('discovery year:2016').albums).toEqual([]);
     expect(s.search('discovery year:2001').albums.map((a) => a.title)).toEqual(['Discovery']);
+  });
+
+  it('finds songs by their lyrics, with the words in context (phase-4 §4.7)', () => {
+    const hits = (q: string): [string | undefined, string][] =>
+      s.search(q).lyrics.map((h) => [titles([h.id])[0], h.line]);
+    expect(hits('celebr')).toEqual([['One More Time', "One more time / We're gonna celebrate"]]);
+    expect(s.search('celebr').tracks).toEqual([]); // not a title, artist or album
+    expect(titles(s.search('lyrics:celebr').tracks)).toEqual(['One More Time']);
+    expect(titles(s.search('lyrics:cafe').tracks)).toEqual(['Café Société']); // no diacritics
+    expect(hits('tonight year:2001')).toEqual([]);
+    expect(hits('tonight year:2016')).toEqual([['Café Société', 'Bonjour café / Dancing tonight']]);
+    expect(hits('artist:daft')).toEqual([]); // no words: no group
+    expect(hits('"')).toEqual([]);
   });
 
   it('migration 0004 backfills the same sort keys the repository writes', () => {

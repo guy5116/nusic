@@ -134,11 +134,17 @@ export const SEARCH_TRACKS = 1000;
 /** Albums and artists a search returns. */
 export const SEARCH_GROUP = 12;
 
+/** A song whose lyrics hold the searched words, and the words in context. */
+export const LyricsHitSchema = z.object({ id, line: z.string() });
+export type LyricsHit = z.output<typeof LyricsHitSchema>;
+
 export const SearchResultSchema = z.object({
   tracks: z.array(id),
   trackTotal: int,
   albums: z.array(AlbumRowSchema),
   artists: z.array(ArtistRowSchema),
+  /** At most SEARCH_GROUP, best first (phase-4 §4.7). */
+  lyrics: z.array(LyricsHitSchema),
 });
 export type SearchResult = z.output<typeof SearchResultSchema>;
 

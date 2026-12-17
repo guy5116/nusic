@@ -1,5 +1,6 @@
 // Library search (phase-1 §1.3, architecture.md §11): free text plus `artist:`, `album:`,
-// `year:` and `genre:` filters, grouped into tracks, albums and artists. Words match by prefix in
+// `year:`, `genre:` and `lyrics:` filters, grouped into tracks, albums, artists and the songs whose
+// lyrics hold the words (phase-4 §4.7, ADR-282). Words match by prefix in
 // the diacritic-insensitive word index; a query with CJK, or one the word index finds nothing
 // for, falls back to substrings in the trigram index (ADR-061).
 import {
@@ -7,6 +8,7 @@ import {
   SEARCH_TRACKS,
   type AlbumRow,
   type ArtistRow,
+  type LyricsHit,
   type SearchResult,
 } from '../../shared/library';
 import { ALBUM_COLUMNS, ALBUM_FROM, ALBUM_PRESENT, Browse } from './browse';
@@ -18,19 +20,20 @@ export interface ParsedQuery {
   artist: string[];
   album: string[];
   genre: string[];
+  lyrics: string[];
   /** Inclusive range. */
   year: [number, number] | null;
 }
 
-const TOKEN = /(?:(artist|album|year|genre):)?(?:"([^"]*)"?|(\S+))/giu;
+const TOKEN = /(?:(artist|album|year|genre|lyrics):)?(?:"([^"]*)"?|(\S+))/giu;
 
 export function parseQuery(q: string): ParsedQuery {
-  const out: ParsedQuery = { terms: [], artist: [], album: [], genre: [], year: null };
+  const out: ParsedQuery = { terms: [], artist: [], album: [], genre: [], lyrics: [], year: null };
   for (const m of q.matchAll(TOKEN)) {
-    const key = m[1]?.toLowerCase() as 'artist' | 'album' | 'year' | 'genre' | undefined;
+    const key = m[1]?.toLowerCase() as 'artist' | 'album' | 'year' | 'genre' | 'lyrics' | undefined;
     const value = (m[2] ?? m[3] ?? '').trim();
     // A filter still being typed (`artist:`) is ignored, not searched for.
-    if (value === '' || (!key && /^(artist|album|year|genre):$/i.test(value))) continue;
+    if (value === '' || (!key && /^(artist|album|year|genre|lyrics):$/i.test(value))) continue;
     if (key === 'year') {
       const y = /^(\d{1,4})(?:\s*(?:-|\.\.)\s*(\d{1,4}))?$/.exec(value);
       if (y) {
@@ -72,7 +75,7 @@ export class Search extends Browse {
     const q = parseQuery(query);
     const filters = this.filterClauses(q);
     if (q.terms.length === 0 && filters.length === 0)
-      return { tracks: [], trackTotal: 0, albums: [], artists: [] };
+      return { tracks: [], trackTotal: 0, albums: [], artists: [], lyrics: [] };
 
     // Free text: word prefixes first; substrings when the query is CJK, or when it has a term of
     // three or more characters and the prefixes find nothing.
@@ -97,10 +100,31 @@ export class Search extends Browse {
       trackTotal,
       albums: this.albumGroup(q, filters, tracks, substring),
       artists: this.artistGroup(q, filters, tracks, substring),
+      lyrics: this.lyricsGroup(q, filters),
     };
   }
 
-  /** `artist:`, `album:`, `genre:` as column filters on the word index; `year:` on the table. */
+  /**
+   * Songs whose lyrics hold the words (free text and `lyrics:`), narrowed by the filters, with the
+   * words in context. Word prefixes only: lyrics have no substring index.
+   */
+  private lyricsGroup(q: ParsedQuery, filters: readonly Clause[]): LyricsHit[] {
+    const words = prefixes([...q.terms, ...q.lyrics]);
+    if (words === '') return [];
+    const w = this.where(filters);
+    const rows = this.st(
+      `SELECT t.id, snippet(lyrics_fts, 1, '', '', '…', 10) AS line
+       FROM lyrics_fts f JOIN tracks t ON t.id = f.rowid
+       WHERE lyrics_fts MATCH ? AND ${w.sql} ORDER BY f.rank, t.id
+       LIMIT ${String(SEARCH_GROUP)}`,
+    ).all(words, ...w.params) as LyricsHit[];
+    return rows.map((r) => ({ id: r.id, line: r.line.replace(/\s*\n\s*/g, ' / ') }));
+  }
+
+  /**
+   * `artist:`, `album:`, `genre:` as column filters on the word index; `lyrics:` on the lyrics
+   * index; `year:` on the table.
+   */
   private filterClauses(q: ParsedQuery): Clause[] {
     const fts = (
       [
@@ -113,6 +137,11 @@ export class Search extends Browse {
       .map(([col, v]) => `${col} : (${prefixes(v)})`);
     const out: Clause[] = [];
     if (fts.length > 0) out.push({ sql: `t.id IN (${FTS_MATCH})`, params: [fts.join(' AND ')] });
+    if (q.lyrics.length > 0)
+      out.push({
+        sql: 't.id IN (SELECT rowid FROM lyrics_fts WHERE lyrics_fts MATCH ?)',
+        params: [prefixes(q.lyrics)],
+      });
     if (q.year) out.push({ sql: 't.year BETWEEN ? AND ?', params: q.year });
     return out;
   }
