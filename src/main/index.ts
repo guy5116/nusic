@@ -144,6 +144,7 @@ import { linuxPasswordStore, SecretStore } from './secrets';
 import { createDownloads } from './downloads/service';
 import { createMusicBrainz } from './downloads/musicbrainz';
 import { registerUndo, UndoLog } from './library/undo';
+import { createRemoval, type Question } from './library/removal';
 import { createAcoustid } from './tags/acoustid';
 import { createTagEditor } from './tags/editor';
 import { createLrclib } from './lyrics/lrclib';
@@ -799,15 +800,7 @@ async function start(): Promise<void> {
   });
   const coverPalette = createCoverPalettes(join(userData, 'covers'), coverSwatches);
   // Native, so no theme can restyle or hide it (security.md §7). Cancel is the default.
-  const confirm = async ({
-    message,
-    detail,
-    yes,
-  }: {
-    message: string;
-    detail: string;
-    yes: string;
-  }): Promise<boolean> => {
+  const ask = async ({ message, detail, yes, checkbox }: Question) => {
     const ui = getWindow('ui');
     const opts = {
       type: 'warning' as const,
@@ -817,10 +810,12 @@ async function start(): Promise<void> {
       defaultId: 1,
       cancelId: 1,
       noLink: true,
+      ...(checkbox ? { checkboxLabel: checkbox.label, checkboxChecked: checkbox.checked } : {}),
     };
     const r = ui ? await dialog.showMessageBox(ui, opts) : await dialog.showMessageBox(opts);
-    return r.response === 0;
+    return { yes: r.response === 0, checked: r.checkboxChecked };
   };
+  const confirm = async (q: Omit<Question, 'checkbox'>): Promise<boolean> => (await ask(q)).yes;
   seedBuiltins(sqlite);
   const playlists = createPlaylists({
     sqlite,
@@ -1067,13 +1062,40 @@ async function start(): Promise<void> {
   onMainCommand('scrobble.cancelSignIn', () => {
     scrobbles.cancelSignIn();
   });
+  // Removing songs (phase-4 §4.9): "Remove from library" and "Delete file…" from the song menu, the
+  // palette and the Stats page, and the Doctor's fixes, all through one path (ADR-200–203).
+  const removal = createRemoval({
+    sqlite,
+    repo: new LibraryRepo(sqlite),
+    undoLog,
+    ask,
+    trash: (path) => osShell.trashItem(path),
+    notify,
+    changed: (gone) => {
+      if (gone.size > 0) player.dropTracks(gone);
+      emit('library.changed', { kinds: ['tracks', 'albums', 'artists', 'playlists'] });
+    },
+    rescan: (rootId) => void lib.scanner.enqueue(rootId),
+  });
+  onMainCommand('track.removeFromLibrary', ({ trackIds }) =>
+    removal.remove(trackIds, { ask: true }),
+  );
+  onMainCommand('track.deleteFile', ({ trackIds }) =>
+    removal.trash(
+      trackIds.map((trackId) => ({ trackId, keep: null })),
+      { offerExclude: true },
+    ),
+  );
+  onMainCommand('library.addBackRemoved', ({ rootId }) => {
+    removal.addBack(rootId);
+  });
   // The Library Doctor (phase-4 §4.8): checks over the library; fixes only from its preview. The
   // prober utility reads the files (ADR-291); the checks run on a worker thread.
   const doctorChecks = checksOffThread(dbFile, join(import.meta.dirname, 'doctor-checks.js'));
   const doctor = createDoctor({
     sqlite,
     checks: doctorChecks,
-    repo: new LibraryRepo(sqlite),
+    removal,
     prober: createProber(() =>
       utilityProcess.fork(join(import.meta.dirname, 'prober.js'), [], {
         serviceName: `${APP_NAME} prober`,
@@ -1083,7 +1105,6 @@ async function start(): Promise<void> {
     tools,
     userData,
     confirm,
-    trash: (path) => osShell.trashItem(path),
     notify,
     rescan: (rootId) => lib.scanner.enqueue(rootId),
     analyze: () => {
@@ -1091,9 +1112,6 @@ async function start(): Promise<void> {
     },
     changed: () => {
       emit('doctor.changed', {});
-    },
-    libraryChanged: () => {
-      emit('library.changed', { kinds: ['tracks', 'albums', 'artists', 'playlists'] });
     },
   });
   doctorSpectrum = (id) => doctor.resolveSpectrum(id);
@@ -1117,6 +1135,7 @@ async function start(): Promise<void> {
     doctorChecks.stop();
   });
   registerUndo(undoLog, notify, {
+    ...removal.undo,
     ...doctor.undo,
     review: (e) => {
       review.undo(e.payload);

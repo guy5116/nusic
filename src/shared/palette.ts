@@ -69,6 +69,8 @@ export const REACHED_BY: Readonly<Record<string, string>> = {
   'find.search': 'find.open',
   'find.preview': 'find.open',
   'tags.apply': 'list.editTags, doctor.fix',
+  'track.removeFromLibrary': 'list.removeFromLibrary',
+  'track.deleteFile': 'list.deleteFile',
   'doctor.remove': 'doctor.fix',
   'doctor.trash': 'doctor.fix',
   'doctor.remux': 'doctor.fix',

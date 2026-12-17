@@ -115,6 +115,8 @@ export const RootInfoSchema = z.object({
   tracks: int,
   missing: int,
   issues: int,
+  /** Files whose songs were removed from the library: scans leave them out (ADR-200). */
+  removed: int,
   available: z.boolean(),
   watch: z.enum(['native', 'periodic', 'off']),
   watchReason: z.enum(['network', 'limit']).nullable(),

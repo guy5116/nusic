@@ -1,7 +1,8 @@
 // The Library Doctor (phase-4 §4.8): its checks, the prober pass that feeds two of them, and the
 // fixes. Every fix is a user's command after a preview, and goes in the undo log. Files change
 // only through the tag editor (art, album artists, names), the prober's seek-header splice, and
-// the OS trash, which asks first in a native dialog (security.md §7). Nothing goes online.
+// the OS trash, which asks first in a native dialog (security.md §7). Removing songs and moving
+// files to the trash are the library's one removal path (removal.ts). Nothing goes online.
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { mkdir, readdir, rename, rm } from 'node:fs/promises';
@@ -12,8 +13,8 @@ import { t } from '../../shared/i18n';
 import type { EventPayload } from '../../shared/ipc/contract';
 import { err, ok, type Result } from '../../shared/result';
 import type { AnalyzeDeps } from '../analysis/analyze';
-import type { LibraryRepo } from '../library/repo';
-import type { Removed, RemuxUndo, Row, UndoEntry, UndoLog } from '../library/undo';
+import { listed, pathOf, trackFiles, type Removal, type TrackFile } from '../library/removal';
+import type { RemuxUndo, UndoEntry, UndoLog } from '../library/undo';
 import type { MediaTarget } from '../security/media-protocol';
 import { logger } from '../util/logger';
 import { remux, spectrogram } from './ffmpeg';
@@ -26,14 +27,13 @@ const log = logger('doctor');
 const BATCH = 100;
 /** While the prober runs, the view hears of its progress at most this often. */
 const PROGRESS_MS = 1000;
-/** Files a confirmation names before "and N more". */
-const LISTED = 12;
 
 export interface DoctorDeps {
   sqlite: Database.Database;
   /** The checks, off main's thread (worker.ts). */
   checks: ChecksApi;
-  repo: Pick<LibraryRepo, 'removeTracks' | 'restoreTracks'>;
+  /** Removing songs and the trash (removal.ts). */
+  removal: Pick<Removal, 'remove' | 'trash'>;
   prober: Prober;
   undoLog: UndoLog;
   /** ffmpeg, for the remux and the spectrogram. */
@@ -41,8 +41,6 @@ export interface DoctorDeps {
   userData: string;
   /** A native yes/no dialog. */
   confirm: (q: { message: string; detail: string; yes: string }) => Promise<boolean>;
-  /** Moves a file to the OS trash. */
-  trash: (path: string) => Promise<void>;
   notify: (n: EventPayload<'app.notice'>) => void;
   /** Rescans a root and resolves when done. */
   rescan: (rootId: number) => Promise<unknown>;
@@ -50,20 +48,10 @@ export interface DoctorDeps {
   analyze: () => void;
   /** The Doctor's lists changed. */
   changed: () => void;
-  /** Songs came or went. */
-  libraryChanged: () => void;
   now?: () => number;
 }
 
-interface FileRow {
-  id: number;
-  rootId: number;
-  root: string;
-  rel: string;
-  mtime: number;
-  mode: string;
-  ms: number | null;
-}
+type FileRow = TrackFile;
 
 export function createDoctor(deps: DoctorDeps) {
   const db = deps.sqlite;
@@ -74,21 +62,7 @@ export function createDoctor(deps: DoctorDeps) {
   const progress = { done: 0, total: 0 };
   let stopped = false;
 
-  const files = (ids: readonly number[], where = 'TRUE'): FileRow[] =>
-    db
-      .prepare(
-        `SELECT t.id, t.root_id AS rootId, r.path AS root, t.rel_path AS rel,
-          t.mtime_ms AS mtime, r.mode, t.duration_ms AS ms
-        FROM tracks t JOIN library_roots r ON r.id = t.root_id
-        WHERE t.id IN (SELECT value FROM json_each(?)) AND r.removed_at IS NULL AND ${where}`,
-      )
-      .all(JSON.stringify(ids)) as FileRow[];
-  const pathOf = (f: { root: string; rel: string }): string => join(f.root, f.rel);
-  const listed = (fs: readonly FileRow[]): string => {
-    const names = fs.slice(0, LISTED).map((f) => f.rel);
-    if (fs.length > LISTED) names.push(t('doctor.confirm.more', { count: fs.length - LISTED }));
-    return names.join('\n');
-  };
+  const files = (ids: readonly number[], where = 'TRUE'): FileRow[] => trackFiles(db, ids, where);
   const pushUndo = (e: UndoEntry): number | null => {
     deps.undoLog.push(e);
     return deps.undoLog.newest();
@@ -148,94 +122,20 @@ export function createDoctor(deps: DoctorDeps) {
       });
   }
 
-  // -- Removal and the trash (data-model.md §Undo `library_remove`, `trash`).
-  function remove(trackIds: readonly number[]): Result<object> {
+  // -- Removal and the trash: only songs whose files are gone are removed; duplicates, transcodes
+  // and clipped files go to the trash (ADR-290, ADR-295).
+  async function remove(trackIds: readonly number[]): Promise<Result<object>> {
     const gone = files(trackIds, 't.missing_since IS NOT NULL').map((f) => f.id);
     if (gone.length === 0) return err('DOCTOR_NOTHING', 'error.doctor.nothing');
-    const removed = db.transaction(() => {
-      const r = deps.repo.removeTracks(gone);
-      return { r, entry: pushUndo({ kind: 'library_remove', payload: r }) };
-    })();
-    deps.notify({
-      level: 'info',
-      messageKey: 'notice.doctor.removed',
-      params: { count: removed.r.tracks.length },
-      ...(removed.entry === null ? {} : { undo: removed.entry }),
-    });
-    deps.libraryChanged();
+    const r = await deps.removal.remove(gone, { ask: false });
     deps.changed();
-    return ok({});
+    return r;
   }
 
   async function trash(items: readonly TrashItem[]): Promise<Result<object>> {
-    const doomed = new Set(items.map((i) => i.trackId));
-    const targets = files([...doomed], 't.missing_since IS NULL');
-    if (targets.length === 0) return err('DOCTOR_NOTHING', 'error.doctor.nothing');
-    // A copy to keep must stay: never one that is going too.
-    const keepIds = items.flatMap((i) => (i.keep !== null && !doomed.has(i.keep) ? [i.keep] : []));
-    const kept = new Set(files(keepIds, 't.missing_since IS NULL').map((f) => f.id));
-    const yes = await deps.confirm({
-      message: t('doctor.confirm.trash', { count: targets.length }),
-      detail: `${t('doctor.confirm.trashDetail')}\n\n${listed(targets)}`,
-      yes: t('doctor.confirm.trashYes'),
-    });
-    if (!yes) return ok({});
-    const moved: FileRow[] = [];
-    for (const f of targets) {
-      try {
-        await deps.trash(pathOf(f));
-        moved.push(f);
-      } catch (e) {
-        log.warn('a file could not go to the trash', e instanceof Error ? e.name : e);
-      }
-    }
-    if (moved.length > 0) {
-      const keep = new Map<number, number>();
-      for (const i of items) if (i.keep !== null && kept.has(i.keep)) keep.set(i.trackId, i.keep);
-      const entry = db.transaction(() => {
-        const r = deps.repo.removeTracks(
-          moved.map((f) => f.id),
-          keep,
-        );
-        return pushUndo({ kind: 'trash', payload: r });
-      })();
-      deps.notify({
-        level: 'info',
-        messageKey: 'notice.doctor.trashed',
-        params: { count: moved.length },
-        ...(entry === null ? {} : { undo: entry }),
-      });
-    }
-    if (moved.length < targets.length)
-      deps.notify({
-        level: 'warning',
-        messageKey: 'notice.doctor.trashFailed',
-        params: { count: targets.length - moved.length },
-      });
-    deps.libraryChanged();
+    const r = await deps.removal.trash(items, { offerExclude: false });
     deps.changed();
-    return ok({});
-  }
-
-  function restore(r: Removed): number {
-    const roots = new Map(
-      (
-        db.prepare('SELECT id, path FROM library_roots').all() as { id: number; path: string }[]
-      ).map((x) => [x.id, x.path]),
-    );
-    const present = (row: Row): boolean => {
-      const root = roots.get(Number(row.root_id));
-      return root !== undefined && existsSync(join(root, String(row.rel_path)));
-    };
-    let back: number[] = [];
-    try {
-      back = deps.repo.restoreTracks(r, now(), present);
-    } catch (e) {
-      log.error('a removal could not be undone', e);
-    }
-    deps.libraryChanged();
-    deps.changed();
-    return back.length;
+    return r;
   }
 
   // -- Ignore (ADR-296).
@@ -441,14 +341,6 @@ export function createDoctor(deps: DoctorDeps) {
     },
     /** Undo handlers (registerUndo). */
     undo: {
-      library_remove: (e: Extract<UndoEntry, { kind: 'library_remove' }>): void => {
-        const n = restore(e.payload);
-        deps.notify({ level: 'info', messageKey: 'notice.undo.removed', params: { count: n } });
-      },
-      trash: (e: Extract<UndoEntry, { kind: 'trash' }>): void => {
-        const n = restore(e.payload);
-        deps.notify({ level: 'info', messageKey: 'notice.undo.trash', params: { count: n } });
-      },
       doctor_ignore: (e: Extract<UndoEntry, { kind: 'doctor_ignore' }>): void => {
         unignore(e.payload.keys);
         deps.notify({ level: 'info', messageKey: 'notice.undo.ignored' });

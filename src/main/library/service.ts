@@ -195,6 +195,11 @@ export function createLibrary(deps: LibraryDeps): Library {
       return managed.find((r) => r.id === id) ?? managed[0];
     },
     async index(rootId, rel) {
+      // Filed on purpose (a download, a watch-folder import): a song removed from this path
+      // before no longer keeps it out (ADR-200).
+      sqlite
+        .prepare('DELETE FROM removed_files WHERE root_id = ? AND rel_path = ?')
+        .run(rootId, rel);
       await scanner.enqueue(rootId); // incremental: only the new file is parsed
       const row = sqlite
         .prepare(
@@ -215,6 +220,13 @@ export function createLibrary(deps: LibraryDeps): Library {
             )
             .all() as { id: number; tracks: number; missing: number; errors: number }[]
         ).map((c) => [c.id, c]),
+      );
+      const removed = new Map(
+        (
+          sqlite
+            .prepare('SELECT root_id AS id, count(*) AS n FROM removed_files GROUP BY root_id')
+            .all() as { id: number; n: number }[]
+        ).map((c) => [c.id, c.n]),
       );
       const blocked = deps.fallbackBlocked?.() ? ` UNION ALL SELECT root_id FROM (${BLOCKED})` : '';
       const issues = new Map(
@@ -239,6 +251,7 @@ export function createLibrary(deps: LibraryDeps): Library {
           tracks: (c?.tracks ?? 0) - (c?.missing ?? 0),
           missing: c?.missing ?? 0,
           issues: (issues.get(r.id) ?? 0) + (c?.errors ?? 0),
+          removed: removed.get(r.id) ?? 0,
           available: summary?.reachable ?? true,
           watch: w.mode,
           watchReason: w.mode === 'periodic' ? w.reason : null,

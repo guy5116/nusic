@@ -26,6 +26,10 @@ function prepare(db: Database.Database) {
   return {
     knownTracks: p('SELECT rel_path, size, mtime_ms, lrc_sig FROM tracks WHERE root_id = ?'),
     knownIssues: p('SELECT rel_path, size, mtime_ms FROM scan_issues WHERE root_id = ?'),
+    knownRemoved: p('SELECT rel_path, size, mtime_ms FROM removed_files WHERE root_id = ?'),
+    // A removed file stays out (ADR-200); a changed one is read again only to be left out again.
+    stillRemoved: p(`UPDATE removed_files SET size = ?, mtime_ms = ?
+      WHERE root_id = ? AND rel_path = ?`),
     knownArt: p('SELECT rel_path, art_sig FROM tracks WHERE root_id = ? AND scan_error IS NULL'),
     // A cover whose bytes never got stored leaves art_sig NULL, so the next scan tries again.
     setCover: p(`UPDATE tracks SET cover_hash = (SELECT hash FROM covers WHERE hash = @hash),
@@ -133,8 +137,9 @@ export class LibraryRepo {
   }
 
   /**
-   * Every file main already knows under a root (tracks and "Couldn't import" entries); a track
-   * also carries the signature of the .lrc it was read with (ADR-281).
+   * Every file main already knows under a root (tracks, "Couldn't import" entries and files whose
+   * songs were removed, ADR-200); a track also carries the signature of the .lrc it was read with
+   * (ADR-281).
    */
   known(rootId: number): ScanJob['known'] {
     type Row = { rel_path: string; size: number; mtime_ms: number };
@@ -142,11 +147,9 @@ export class LibraryRepo {
       ...(this.s.knownTracks.all(rootId) as (Row & { lrc_sig: string | null })[]).map(
         (r): ScanJob['known'][number] => [r.rel_path, r.size, r.mtime_ms, r.lrc_sig],
       ),
-      ...(this.s.knownIssues.all(rootId) as Row[]).map((r): ScanJob['known'][number] => [
-        r.rel_path,
-        r.size,
-        r.mtime_ms,
-      ]),
+      ...([...this.s.knownIssues.all(rootId), ...this.s.knownRemoved.all(rootId)] as Row[]).map(
+        (r): ScanJob['known'][number] => [r.rel_path, r.size, r.mtime_ms],
+      ),
     ];
   }
 
@@ -202,6 +205,7 @@ export class LibraryRepo {
     const artistIds: ArtistCache = new Map();
     this.db.transaction(() => {
       for (const r of records) {
+        if (this.s.stillRemoved.run(r.size, r.mtimeMs, rootId, r.rel).changes > 0) continue;
         const existing = this.s.byPath.get(rootId, r.rel) as { id: number } | undefined;
         if (!r.tags) {
           counts.failed++;
@@ -381,10 +385,22 @@ export class LibraryRepo {
   /**
    * Removes songs from the library, the only way tracks are deleted (data-model.md §Playlists).
    * A playlist item of one moves to the copy `keep` names, or becomes a ghost (`removed`) that
-   * shows what it was. Returns everything `restoreTracks` needs to put them back.
+   * shows what it was. With `keepOut`, a file still there stays out of later scans (ADR-200); with
+   * `exclude`, a downloaded song's sources are not downloaded again and its items are `excluded`
+   * ghosts (data-model.md §Downloads). Returns everything `restoreTracks` needs to put them back.
    */
-  removeTracks(ids: readonly number[], keep: ReadonlyMap<number, number> = new Map()): Removed {
+  removeTracks(
+    ids: readonly number[],
+    o: {
+      keep?: ReadonlyMap<number, number>;
+      keepOut?: boolean;
+      exclude?: boolean;
+      at?: number;
+    } = {},
+  ): Removed {
     const db = this.db;
+    const keep = o.keep ?? new Map<number, number>();
+    const at = o.at ?? Date.now();
     const list = JSON.stringify(ids);
     const IN = '(SELECT value FROM json_each(@list))';
     const rows = (sql: string, extra: object = {}): Row[] =>
@@ -418,14 +434,28 @@ export class LibraryRepo {
       const move = db.prepare('UPDATE playlist_items SET track_id = ? WHERE id = ?');
       for (const [t, item, , to] of removed.links)
         if (t === 'playlist_items' && to) move.run(to, item);
+      const exclude = o.exclude ? 1 : 0;
       db.prepare(
-        `UPDATE playlist_items SET ghost_reason = 'removed', ghost_json = (
+        `UPDATE playlist_items SET ghost_reason = CASE WHEN @exclude AND EXISTS (SELECT 1
+          FROM track_sources s WHERE s.track_id = playlist_items.track_id) THEN 'excluded'
+          ELSE 'removed' END, ghost_json = (
         SELECT json_object('title', t.title, 'artists', json((SELECT json_group_array(a.name
           ORDER BY ta.position) FROM track_artists ta JOIN artists a ON a.id = ta.artist_id
           WHERE ta.track_id = t.id AND ta.role = 'primary')),
         'album', (SELECT title FROM albums WHERE id = t.album_id), 'durationMs', t.duration_ms)
         FROM tracks t WHERE t.id = playlist_items.track_id) WHERE track_id IN ${IN}`,
-      ).run({ list });
+      ).run({ list, exclude });
+      if (o.exclude)
+        db.prepare(
+          `INSERT OR IGNORE INTO excluded_sources (kind, source_id, reason, at)
+          SELECT kind, source_id, 'deleted', @at FROM track_sources WHERE track_id IN ${IN}`,
+        ).run({ list, at });
+      if (o.keepOut)
+        db.prepare(
+          `INSERT OR REPLACE INTO removed_files (root_id, rel_path, size, mtime_ms, at)
+          SELECT root_id, rel_path, size, mtime_ms, @at FROM tracks
+          WHERE id IN ${IN} AND missing_since IS NULL`,
+        ).run({ list, at });
       for (const sql of [
         `DELETE FROM tracks_fts WHERE rowid IN ${IN}`,
         `DELETE FROM tracks_tri WHERE rowid IN ${IN}`,
@@ -475,10 +505,17 @@ export class LibraryRepo {
         if (insert('tracks', row)) back.add(Number(t.id));
       }
       for (const [table, row] of r.owned) if (back.has(Number(row.track_id))) insert(table, row);
+      // Back on purpose: its file is scanned again, and its sources may be downloaded again.
+      const unremove = db.prepare('DELETE FROM removed_files WHERE root_id = ? AND rel_path = ?');
+      const unexclude = db.prepare('DELETE FROM excluded_sources WHERE kind = ? AND source_id = ?');
+      for (const t of r.tracks) if (back.has(Number(t.id))) unremove.run(t.root_id, t.rel_path);
+      for (const [table, row] of r.owned)
+        if (table === 'track_sources' && back.has(Number(row.track_id)))
+          unexclude.run(row.kind, row.source_id);
       const relink = {
         playlist_items: db.prepare(`UPDATE playlist_items SET track_id = @track,
           ghost_json = NULL, ghost_reason = NULL WHERE id = @id
-          AND (track_id IS NULL AND ghost_reason = 'removed' OR track_id IS @keep)`),
+          AND (track_id IS NULL AND ghost_reason IN ('removed', 'excluded') OR track_id IS @keep)`),
         plays: db.prepare('UPDATE plays SET track_id = @track WHERE id = @id AND track_id IS NULL'),
         import_items: db.prepare(
           'UPDATE import_items SET track_id = @track WHERE id = @id AND track_id IS NULL',

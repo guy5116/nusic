@@ -76,6 +76,7 @@
       "addFolder": "Add a folder to the library…",
       "removeFolder": "Remove folder from the library",
       "rescan": "Rescan library folders",
+      "addBackRemoved": "Bring back songs removed from the library",
       "play": "Play the songs a search finds",
       "createPortable": "Create a portable library…",
       "openPortable": "Open a portable library…",
@@ -139,7 +140,9 @@
       "moveUp": "Move up",
       "moveDown": "Move down",
       "rename": "Rename",
-      "editTags": "Edit tags of the selection…"
+      "editTags": "Edit tags of the selection…",
+      "removeFromLibrary": "Remove the selection from the library",
+      "deleteFile": "Delete the selection’s files…"
     },
     "tags": {
       "apply": "Write tag changes"
@@ -150,7 +153,9 @@
     },
     "track": {
       "rate": "Rate the playing song",
-      "love": "Love / unlove the playing song"
+      "love": "Love / unlove the playing song",
+      "removeFromLibrary": "Remove songs from the library",
+      "deleteFile": "Move songs’ files to the trash"
     },
     "output": {
       "select": "Output device"
@@ -849,7 +854,8 @@
       "notFolder": "That is not a folder.",
       "unreadable": "{{app}} can't open that folder.",
       "exists": "That folder is already in your library.",
-      "overlap": "That folder is inside another library folder, or contains one. Library folders can't overlap."
+      "overlap": "That folder is inside another library folder, or contains one. Library folders can't overlap.",
+      "nothing": "Those songs aren’t in the library any more."
     },
     "playlist": {
       "unknown": "That playlist no longer exists.",
@@ -1179,7 +1185,18 @@
       "savedFile": "Saved the lyrics, and an .lrc file beside the song."
     },
     "library": {
-      "noMatch": "No songs in your library match “{{query}}”."
+      "noMatch": "No songs in your library match “{{query}}”.",
+      "removed_one": "Removed {{count, number}} song from the library. Its file stays where it is.",
+      "removed_other": "Removed {{count, number}} songs from the library. Their files stay where they are.",
+      "trashed_one": "Moved {{count, number}} file to the trash.",
+      "trashed_other": "Moved {{count, number}} files to the trash.",
+      "trashFailed_one": "{{count, number}} file couldn’t be moved to the trash; it was left where it was.",
+      "trashFailed_other": "{{count, number}} files couldn’t be moved to the trash; they were left where they were.",
+      "nothingToDelete": "Those songs’ files are missing already. Remove them from the library instead.",
+      "tooMany": "Remove or delete up to {{max, number}} songs at a time.",
+      "addedBack_one": "{{count, number}} removed song comes back with the next scan.",
+      "addedBack_other": "{{count, number}} removed songs come back with the next scan.",
+      "addedBackNone": "No songs were removed from the library."
     },
     "drop": {
       "nothing": "There was nothing to add. Drop folders, songs or a playlist file, or a link."
@@ -1200,12 +1217,6 @@
       }
     },
     "doctor": {
-      "removed_one": "Removed {{count, number}} song from the library.",
-      "removed_other": "Removed {{count, number}} songs from the library.",
-      "trashed_one": "Moved {{count, number}} file to the trash.",
-      "trashed_other": "Moved {{count, number}} files to the trash.",
-      "trashFailed_one": "{{count, number}} file couldn’t be moved to the trash; it was left where it was.",
-      "trashFailed_other": "{{count, number}} files couldn’t be moved to the trash; they were left where they were.",
       "ignored_one": "Set {{count, number}} problem aside.",
       "ignored_other": "Set {{count, number}} problems aside.",
       "remuxed_one": "Added a seek header to {{count, number}} MP3.",
@@ -1515,6 +1526,10 @@
       "songs_one": "{{count, number}} song",
       "songs_other": "{{count, number}} songs",
       "missing": "{{count, number}} missing",
+      "addBack_one": "Bring back {{count, number}} removed song",
+      "addBack_other": "Bring back {{count, number}} removed songs",
+      "addBackLabel_one": "Bring back the song removed from {{name}}",
+      "addBackLabel_other": "Bring back the {{count, number}} songs removed from {{name}}",
       "unavailable": "Not available. Is the drive connected?",
       "walking": "Looking for music…",
       "parsing": "Reading {{done, number}} of {{total, number}}",
@@ -1530,6 +1545,19 @@
       "issuesBody": "{{app}} couldn't read these files. Songs it read before keep their earlier details. Nothing was changed on disk.",
       "issuesMore": "Showing the first {{shown, number}} of {{total, number}}.",
       "noIssues": "Every file was imported."
+    },
+    "confirm": {
+      "more": "…and {{count, number}} more",
+      "remove_one": "Remove {{count, number}} song from the library?",
+      "remove_other": "Remove {{count, number}} songs from the library?",
+      "removeDetail": "Their files stay where they are, and scans leave them out until you bring them back from Library folders. Playlists keep them as unavailable songs. Undo puts them back.",
+      "removeYes": "Remove from library",
+      "trash_one": "Move {{count, number}} file to the trash?",
+      "trash_other": "Move {{count, number}} files to the trash?",
+      "trashDetail": "Their songs leave the library. Undo brings the songs back; the files wait in the trash until you empty it.",
+      "trashYes": "Move to trash",
+      "dontDownload_one": "Don’t download this song again",
+      "dontDownload_other": "Don’t download these songs again"
     },
     "issue": {
       "unsupported": "Format not supported yet",
@@ -1585,7 +1613,9 @@
     "rating": "Rating",
     "stars_one": "{{count, number}} star",
     "stars_other": "{{count, number}} stars",
-    "noRating": "No rating"
+    "noRating": "No rating",
+    "removeFromLibrary": "Remove from library",
+    "deleteFile": "Delete file…"
   },
   "drag": {
     "tracks_one": "{{count, number}} song",
@@ -2517,7 +2547,8 @@
     "importedCount_one": "{{count, number}} imported",
     "importedCount_other": "{{count, number}} imported",
     "showAll": "Show all {{count, number}}",
-    "showFewer": "Show fewer"
+    "showFewer": "Show fewer",
+    "songMenu": "Actions for “{{name}}”"
   },
   "scrobble": {
     "title": "Scrobbling",
@@ -2670,11 +2701,6 @@
       "names": "artist “{{artist}}”, title “{{title}}”"
     },
     "confirm": {
-      "more": "…and {{count, number}} more",
-      "trash_one": "Move {{count, number}} file to the trash?",
-      "trash_other": "Move {{count, number}} files to the trash?",
-      "trashDetail": "Their songs leave the library. Undo brings the songs back; the files wait in the trash until you empty it.",
-      "trashYes": "Move to trash",
       "remux_one": "Change {{count, number}} MP3 in a folder you watch?",
       "remux_other": "Change {{count, number}} MP3s in folders you watch?",
       "remuxDetail": "These are your own files. {{app}} adds a seek header and leaves the audio and tags as they are; Undo takes it out.",

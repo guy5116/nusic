@@ -29,6 +29,7 @@ import { runJob } from '../../utility/scan-core';
 import { dispatch } from '../commands/dispatcher';
 import { openDatabase } from '../db/database';
 import { Covers } from '../library/covers';
+import { createRemoval } from '../library/removal';
 import { LibraryRepo } from '../library/repo';
 import { Roots } from '../library/roots';
 import { Scanner } from '../library/scan';
@@ -133,32 +134,42 @@ async function setup(o: { answer?: boolean } = {}) {
   const undoLog = new UndoLog(sqlite, Date.now);
   const analyze = vi.fn();
   const checks = createChecks(sqlite);
+  const confirm = (q: { detail: string }): Promise<boolean> => {
+    asked.push(q.detail);
+    return Promise.resolve(o.answer ?? true);
+  };
+  const removal = createRemoval({
+    sqlite,
+    repo: new LibraryRepo(sqlite),
+    undoLog,
+    ask: async (q) => ({ yes: await confirm(q), checked: false }),
+    trash: (path) => {
+      renameSync(path, join(trash, basename(path)));
+      return Promise.resolve();
+    },
+    notify: (n) => notices.push(n),
+    changed: () => undefined,
+    rescan: () => undefined,
+  });
   const doctor = createDoctor({
     sqlite,
     checks: {
       summary: () => Promise.resolve(checks.summary()),
       findings: (check) => Promise.resolve(checks.findings(check)),
     },
-    repo: new LibraryRepo(sqlite),
+    removal,
     prober: createProber(() => child<ProbeJob>(runProbeJob, { done: true })),
     undoLog,
     tools: { resolve: () => Promise.resolve(ok(exe)) },
     userData: join(dir, 'userData'),
-    confirm: (q) => {
-      asked.push(q.detail);
-      return Promise.resolve(o.answer ?? true);
-    },
-    trash: (path) => {
-      renameSync(path, join(trash, basename(path)));
-      return Promise.resolve();
-    },
+    confirm,
     notify: (n) => notices.push(n),
     rescan: scan,
     analyze,
     changed: () => undefined,
-    libraryChanged: () => undefined,
   });
   registerUndo(undoLog, (n) => notices.push(n), {
+    ...removal.undo,
     ...doctor.undo,
     playlist_edit: () => undefined,
     playlist_delete: () => undefined,
@@ -334,8 +345,8 @@ describe('the fixes', () => {
     const before = fts();
     expect(before).toContain(gone);
 
-    expect(doctor.remove([id('A/one.flac')])).toMatchObject({ ok: false }); // not missing
-    expect(doctor.remove([gone])).toEqual(ok({}));
+    expect(await doctor.remove([id('A/one.flac')])).toMatchObject({ ok: false }); // not missing
+    expect(await doctor.remove([gone])).toEqual(ok({}));
     expect(id('F/gone.opus')).toBeUndefined();
     expect(row()).toMatchObject({ track_id: null, ghost_reason: 'removed' });
     expect(JSON.parse((row() as { ghost_json: string }).ghost_json)).toMatchObject({

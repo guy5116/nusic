@@ -427,6 +427,26 @@ const playlists = [
     needsVisibleUi: false,
   }),
   defineCommand({
+    // "Remove from library" (phase-4 §4.9): the songs leave the database; their files stay, and
+    // scans leave them out (ADR-200). More than one song is confirmed natively first (ADR-201).
+    id: 'track.removeFromLibrary',
+    titleKey: 'cmd.track.removeFromLibrary',
+    args: z.object({ trackIds }),
+    target: 'main',
+    when: 'always',
+    needsVisibleUi: false,
+  }),
+  defineCommand({
+    // "Delete file…": the files go to the OS trash after a native confirmation, which offers
+    // "don't download again" for downloaded songs (data-model.md §Downloads, ADR-202).
+    id: 'track.deleteFile',
+    titleKey: 'cmd.track.deleteFile',
+    args: z.object({ trackIds }),
+    target: 'main',
+    when: 'always',
+    needsVisibleUi: false,
+  }),
+  defineCommand({
     // The tag editor's Apply (phase-4 §4.6): the edits its preview showed. Files in a folder the
     // user watches are changed only after a native confirmation that lists them (ADR-272).
     id: 'tags.apply',
@@ -641,6 +661,8 @@ const list = (
     ['list.moveDown', 'listFocus'],
     ['list.rename', 'listFocus'],
     ['list.editTags', 'listFocus && hasSelection'],
+    ['list.removeFromLibrary', 'listFocus && hasSelection'],
+    ['list.deleteFile', 'listFocus && hasSelection'],
   ] as const
 ).map(([id, when]) =>
   defineCommand({
@@ -1317,6 +1339,15 @@ export const commandList = [
   defineCommand({
     id: 'library.rescan',
     titleKey: 'cmd.library.rescan',
+    args: z.object({ rootId: z.number().int().positive().optional() }),
+    target: 'main',
+    when: 'always',
+    needsVisibleUi: false,
+  }),
+  defineCommand({
+    // Songs removed from the library come back with the next scan, of one folder or all (ADR-200).
+    id: 'library.addBackRemoved',
+    titleKey: 'cmd.library.addBackRemoved',
     args: z.object({ rootId: z.number().int().positive().optional() }),
     target: 'main',
     when: 'always',
