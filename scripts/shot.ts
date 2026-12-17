@@ -2,7 +2,8 @@
 //   [--library <dir> | --no-library]
 //   [--play <trackId>] [--search <query>] [--playlists <n>] [--find <query>] [--palette <query>]
 //   [--playlist-file [--start]] [--edit <n>] [--mini strip,art,text] [--smart] [--review <n>]
-//   [--theme-editor <token>] [--lyrics panel|edit]
+//   [--theme-editor <token>] [--lyrics panel|edit] [--art-color accent|surfaces]
+//   [--desktop-palette <file>] [--desktop-palette-dialog] [--suffix <name>]
 // Launches the app with the generated library (testing.md §7), opens each view and writes PNGs to
 // .artifacts/shots/. The library defaults to tests/fixtures/generated/library-2000 when present.
 import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
@@ -75,6 +76,14 @@ const { values, positionals } = parseArgs({
      * `edit` opens the tap-to-sync editor and taps three lines.
      */
     lyrics: { type: 'string' },
+    /** Album-art color for the theme showing (6.3): `accent` or `surfaces`. Use with --play. */
+    'art-color': { type: 'string' },
+    /** Syncs this palette file (pywal's colors.json, say) through the real command (6.3). */
+    'desktop-palette': { type: 'string' },
+    /** Opens the desktop palette dialog. */
+    'desktop-palette-dialog': { type: 'boolean', default: false },
+    /** Added to each PNG's name, to keep shots of the same view apart (two covers, say). */
+    suffix: { type: 'string', default: '' },
   },
 });
 const views = positionals.length > 0 ? positionals : ['shell'];
@@ -132,6 +141,34 @@ try {
     await page.waitForFunction((id) => document.documentElement.dataset.theme === id, values.theme);
   }
   if (library) await addLibrary(app, page, library);
+  if (values['art-color']) {
+    await page.evaluate(
+      (strength) =>
+        window.nusic.commands.dispatch({
+          id: 'view.setArtColor',
+          args: { strength },
+          origin: 'menu',
+        }),
+      values['art-color'],
+    );
+  }
+  if (values['desktop-palette']) {
+    await app.evaluate(({ dialog }, f) => {
+      dialog.showOpenDialog = () => Promise.resolve({ canceled: false, filePaths: [f] });
+    }, values['desktop-palette']);
+    await page.evaluate(() =>
+      window.nusic.commands.dispatch({
+        id: 'theme.chooseDesktopPalette',
+        args: {},
+        origin: 'menu',
+      }),
+    );
+  }
+  if (values['desktop-palette-dialog']) {
+    await page.evaluate(() =>
+      window.nusic.commands.dispatch({ id: 'theme.desktopPalette', args: {}, origin: 'menu' }),
+    );
+  }
   if (values.play) {
     await page.evaluate(
       (trackId) =>
@@ -328,7 +365,7 @@ try {
     const name = (suffix: string): string =>
       join(
         outDir,
-        `${view.replaceAll('/', '-')}${values.lyrics ? `-lyrics-${values.lyrics}` : ''}${suffix}${values.theme ? `-${values.theme}` : ''}${values.scheme ? `-${values.scheme}` : ''}-${String(width)}x${String(height)}.png`,
+        `${view.replaceAll('/', '-')}${values.lyrics ? `-lyrics-${values.lyrics}` : ''}${suffix}${values.suffix ? `-${values.suffix}` : ''}${values.theme ? `-${values.theme}` : ''}${values.scheme ? `-${values.scheme}` : ''}-${String(width)}x${String(height)}.png`,
       );
     const main = values['theme-editor'] === undefined ? '' : '-theme-editor';
     await page.screenshot({ path: name(main) });
