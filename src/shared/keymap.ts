@@ -287,6 +287,7 @@ export const DEFAULT_KEYMAP: readonly Binding[] = [
   { key: 'ctrl+shift+f', command: 'find.open', when: 'always' },
   { key: 'shift+q', command: 'list.playNext', when: onSelection },
   { key: 'q', command: 'list.addToQueue', when: onSelection },
+  { key: 'ctrl+l', command: 'track.love', when: 'always' },
   { key: 'ctrl+shift+q', command: 'view.toggleQueue', when: 'always' },
   { key: 'ctrl+shift+l', command: 'view.toggleLyrics', when: 'always' },
   { key: 's', command: 'player.shuffle', when: typing },

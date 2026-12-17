@@ -32,6 +32,7 @@ import {
 } from '../player';
 import type { Result } from '../result';
 import { IssueReasonSchema } from '../scanner-protocol';
+import { SmartRulesSchema } from '../smart';
 import {
   AcoustidStateSchema,
   EDIT_MAX,
@@ -301,6 +302,12 @@ export const requests = {
   'playlists.get': {
     input: z.object({ id: dbId }),
     output: z.object({ playlist: PlaylistDetailSchema.nullable() }),
+    windows: ['ui'],
+  },
+  /** How many songs smart playlist rules match now: the rule editor's live count (§4.5). */
+  'playlists.preview': {
+    input: z.object({ rules: SmartRulesSchema }),
+    output: z.object({ count: int }),
     windows: ['ui'],
   },
   /** A window of Up Next beyond the snapshot's first entries (ADR-063). */

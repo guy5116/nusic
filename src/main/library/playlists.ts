@@ -1,7 +1,9 @@
 // Manual playlists (phase-1 §1.6, data-model.md §Playlists). Items have their own IDs, so a track
 // can appear twice. Positions are fractional: an insert or move writes only the items it places,
 // and the playlist is renumbered 1..n when neighbors get closer than MIN_GAP. Every edit to items
-// first snapshots them and logs an undo entry, in the same transaction (ADR-076).
+// first snapshots them and logs an undo entry, in the same transaction (ADR-076). A smart playlist
+// (phase-4 §4.5) has rules and no items: its songs are what the rules match on each read, and
+// item edits leave it alone (ADR-264).
 import type Database from 'better-sqlite3';
 import {
   GhostSchema,
@@ -10,7 +12,9 @@ import {
   type PlaylistDetail,
   type PlaylistRow,
 } from '../../shared/library';
+import type { SmartRules } from '../../shared/smart';
 import { CREDITS } from './browse';
+import { rulesOf, smartTracks } from './smart';
 import {
   SnapItemsSchema,
   UndoLog,
@@ -85,11 +89,15 @@ export class PlaylistRepo {
   }
 
   list(): PlaylistRow[] {
-    return this.st(
-      `SELECT p.id, p.name, p.updated_at AS updatedAt,
+    const rows = this.st(
+      `SELECT p.id, p.name, p.kind, p.updated_at AS updatedAt,
          (SELECT count(*) FROM playlist_items i WHERE i.playlist_id = p.id) AS count
        FROM playlists p ORDER BY p.position, p.id`,
     ).all() as PlaylistRow[];
+    const at = this.now();
+    for (const p of rows)
+      if (p.kind === 'smart') p.count = smartTracks(this.db, p.id, at)?.length ?? 0;
+    return rows;
   }
 
   name(id: number): string | null {
@@ -102,6 +110,8 @@ export class PlaylistRepo {
   get(id: number): PlaylistDetail | null {
     const name = this.name(id);
     if (name === null) return null;
+    const rules = rulesOf(this.db, id);
+    if (rules !== null) return this.smart(id, name, rules === 'invalid' ? null : rules);
     const items = this.st(
       `SELECT i.id, t.id AS trackId, CASE WHEN t.id IS NULL THEN i.ghost_json END AS ghost
        FROM playlist_items i
@@ -129,13 +139,77 @@ export class PlaylistRepo {
     return {
       id,
       name,
+      kind: this.kind(id) ?? 'manual',
       count: items.length,
       durationMs,
       art: art ?? null,
       itemIds: items.map((i) => i.id),
       trackIds: items.map((i) => i.trackId),
       ghosts: items.map((i) => ghostOf(i.ghost)),
+      rules: null,
     };
+  }
+
+  /** A smart playlist as the page shows it: the tracks its rules match now, keyed by track. */
+  private smart(id: number, name: string, rules: SmartRules | null): PlaylistDetail {
+    const ids = rules === null ? [] : (smartTracks(this.db, id, this.now()) ?? []);
+    const json = JSON.stringify(ids);
+    const durationMs = this.st(
+      `SELECT coalesce(sum(duration_ms), 0) FROM tracks
+       WHERE id IN (SELECT value FROM json_each(?))`,
+    )
+      .pluck()
+      .get(json) as number;
+    // The first song with a cover, in the playlist's order.
+    const art = this.st(
+      `SELECT coalesce(tc.hash, ac.hash) FROM json_each(?) j
+         JOIN tracks t ON t.id = j.value
+         LEFT JOIN albums al ON al.id = t.album_id
+         LEFT JOIN covers tc ON tc.hash = t.cover_hash AND tc.state = 'ready'
+         LEFT JOIN covers ac ON ac.hash = al.cover_hash AND ac.state = 'ready'
+       WHERE coalesce(tc.hash, ac.hash) IS NOT NULL ORDER BY j.key LIMIT 1`,
+    )
+      .pluck()
+      .get(json) as string | undefined;
+    return {
+      id,
+      name,
+      kind: 'smart',
+      count: ids.length,
+      durationMs,
+      art: art ?? null,
+      itemIds: ids,
+      trackIds: ids,
+      ghosts: ids.map(() => null),
+      rules,
+    };
+  }
+
+  kind(id: number): PlaylistDetail['kind'] | null {
+    const k = this.st('SELECT kind FROM playlists WHERE id = ?').pluck().get(id) as
+      PlaylistDetail['kind'] | undefined;
+    return k ?? null;
+  }
+
+  /** A new smart playlist at the end of the sidebar. */
+  createSmart(name: string, rules: SmartRules): number {
+    const at = this.now();
+    return Number(
+      this.st(
+        `INSERT INTO playlists (name, kind, rules_json, created_at, updated_at, position)
+         VALUES (?, 'smart', ?, ?, ?, (SELECT coalesce(max(position), 0) + 1 FROM playlists))`,
+      ).run(name, JSON.stringify(rules), at, at).lastInsertRowid,
+    );
+  }
+
+  /** New name and rules for a smart playlist; false when `id` is not one. */
+  updateSmart(id: number, name: string, rules: SmartRules): boolean {
+    return (
+      this.st(
+        `UPDATE playlists SET name = ?, rules_json = ?, updated_at = ?
+         WHERE id = ? AND kind = 'smart'`,
+      ).run(name, JSON.stringify(rules), this.now(), id).changes > 0
+    );
   }
 
   /** A new playlist at the end of the sidebar, holding `trackIds` in order. */
@@ -163,11 +237,16 @@ export class PlaylistRepo {
     );
   }
 
-  /** A copy named `name`, placed right after the original. */
+  /** A copy named `name`, placed right after the original; a smart one keeps its rules. */
   duplicate(id: number, name: string): number | null {
     return this.db.transaction(() => {
       if (this.name(id) === null) return null;
       const copy = this.create(name);
+      this.st(
+        `UPDATE playlists SET kind = o.kind, rules_json = o.rules_json
+         FROM (SELECT kind, rules_json FROM playlists WHERE id = ?) o
+         WHERE playlists.id = ? AND o.kind = 'smart'`,
+      ).run(id, copy);
       this.st(
         `INSERT INTO playlist_items (playlist_id, track_id, ghost_json, ghost_reason, position)
          SELECT ?, track_id, ghost_json, ghost_reason, position FROM playlist_items
@@ -301,8 +380,17 @@ export class PlaylistRepo {
     })();
   }
 
-  /** Every item in order with where its file is (export). */
+  /** Every item in order with where its file is (export); a smart playlist's songs as of now. */
   exportRows(id: number): ExportRow[] {
+    const smart = smartTracks(this.db, id, this.now());
+    if (smart !== null)
+      return this.st(
+        `SELECT r.path AS root, t.rel_path AS relPath, t.title, ${CREDITS} AS artist,
+           t.duration_ms AS durationMs
+         FROM json_each(?) j JOIN tracks t ON t.id = j.value
+           JOIN library_roots r ON r.id = t.root_id
+         ORDER BY j.key`,
+      ).all(JSON.stringify(smart)) as ExportRow[];
     return this.st(
       `SELECT r.path AS root, t.rel_path AS relPath, t.title, ${CREDITS} AS artist,
          t.duration_ms AS durationMs
@@ -324,7 +412,9 @@ export class PlaylistRepo {
     const nothing = new Error('nothing changed');
     try {
       this.db.transaction(() => {
-        if (this.name(id) === null) throw nothing;
+        // A smart playlist's songs come from its rules, never from edits (ADR-264).
+        const kind = this.kind(id);
+        if (kind === null || kind === 'smart') throw nothing;
         const at = this.now();
         const snapshotId = Number(
           this.st(

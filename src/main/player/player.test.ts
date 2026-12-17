@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { EventPayload } from '../../shared/ipc/contract';
 import type { DeckState } from '../../shared/player';
 import type { JoinSettings } from './join';
+import { isPlay, type Listen } from './listens';
 import { Player, type PlayerDeps } from './player';
 import type { QueueState } from './queue';
 
@@ -14,6 +15,7 @@ function setup(ready = true) {
   /** Normalization gains by track, in dB; 0 when absent. */
   const gains = new Map<number, number>();
   let saved: QueueState | null = null;
+  const listens: Listen[] = [];
   const deps: PlayerDeps = {
     load: (p) => loads.push(p),
     next: (p) => nexts.push(p),
@@ -39,6 +41,7 @@ function setup(ready = true) {
     }),
     now: () => now,
     rng: () => 0.5,
+    listened: (l) => listens.push(l),
   };
   const player = new Player(deps);
   if (ready) player.engineReady();
@@ -71,6 +74,7 @@ function setup(ready = true) {
     join,
     gains,
     notices,
+    listens,
     last,
     state,
     saved: () => saved,
@@ -324,5 +328,102 @@ describe('Player', () => {
     t.join.skipSilence = true;
     t.player.activate(album, [4], 0);
     expect(t.last()).toMatchObject({ trackId: 4, position: 1.5, next: null });
+  });
+});
+
+describe('listens (ADR-260)', () => {
+  /** The engine says the loaded track is playing (or not) now. */
+  const heard = (t: ReturnType<typeof setup>, playing = true): void => {
+    t.player.report({ event: 'state', seq: t.last().seq, state: t.state({ playing }) });
+  };
+
+  it('counts a play at 30 s or half a short track, pauses excluded, at the track change', () => {
+    const t = setup();
+    t.player.activate(album, [2, 3, 1], 0); // 2 and 3: length unknown
+    heard(t);
+    t.tick(20_000);
+    heard(t, false); // paused
+    t.tick(600_000);
+    heard(t);
+    t.tick(10_000);
+    expect(t.listens).toEqual([]); // nothing until the listen ends
+    t.player.report({ event: 'ended', seq: t.last().seq, state: t.state({ playing: false }) });
+    expect(t.listens).toEqual([
+      { trackId: 2, startedAt: 1_000, msListened: 30_000, completed: true, skipped: false },
+    ]);
+    // Track 3: 29 s and gone by itself is neither a play nor a skip, but history.
+    heard(t);
+    t.tick(29_000);
+    t.player.report({ event: 'ended', seq: t.last().seq, state: t.state({ playing: false }) });
+    expect(t.listens[1]).toMatchObject({ trackId: 3, completed: false, skipped: false });
+    // Track 1 (180 s): half is 90 s, past 30 s anyway.
+    heard(t);
+    t.tick(30_000);
+    t.player.endListen(); // quit
+    expect(t.listens[2]).toMatchObject({ trackId: 1, msListened: 30_000, completed: true });
+  });
+
+  it('a skip is leaving for another track after 2 s and before it counted', () => {
+    const t = setup();
+    t.player.activate(album, [2, 3, 4, 5], 0);
+    heard(t);
+    t.tick(1_500);
+    t.player.next(); // under 2 s: no trace
+    heard(t);
+    t.tick(12_000);
+    t.player.next(); // a skip of 3
+    heard(t);
+    t.tick(12_000);
+    t.player.activate(album, [4, 5], 0); // the same track again: not leaving it
+    heard(t);
+    t.tick(40_000);
+    t.player.next(); // already a play
+    expect(t.listens.map((l) => [l.trackId, l.completed, l.skipped])).toEqual([
+      [3, false, true],
+      [4, false, false],
+      [4, true, false],
+    ]);
+  });
+
+  it('repeat one and Previous after 3 s start a new listen of the same track', () => {
+    const t = setup();
+    t.player.activate(album, [2, 3], 0);
+    t.player.repeat('one');
+    heard(t);
+    t.tick(40_000);
+    t.player.report({ event: 'ended', seq: t.last().seq, state: t.state({ playing: false }) });
+    heard(t);
+    t.tick(10_000);
+    t.player.previous(); // a restart, not a skip
+    expect(t.listens.map((l) => [l.trackId, l.completed, l.skipped])).toEqual([
+      [2, true, false],
+      [2, false, false],
+    ]);
+  });
+
+  it('a join into the next track ends the listen; an engine restart continues it', () => {
+    const t = setup();
+    t.player.activate(album, [1, 2, 3], 0);
+    heard(t);
+    t.tick(5_000);
+    t.player.engineGone(false);
+    t.tick(60_000); // the engine is away: no time
+    t.player.engineReady();
+    heard(t);
+    t.tick(30_000);
+    t.player.report({ event: 'advanced', seq: t.last().seq, state: t.state({ trackId: 2 }) });
+    expect(t.listens).toEqual([
+      { trackId: 1, startedAt: 1_000, msListened: 35_000, completed: true, skipped: false },
+    ]);
+    t.tick(3_000);
+    t.player.next();
+    expect(t.listens[1]).toMatchObject({ trackId: 2, msListened: 3_000, skipped: true });
+  });
+
+  it('a very short track played through is a play, though under 2 s', () => {
+    expect(isPlay(1_500, 2_500)).toBe(true);
+    expect(isPlay(1_000, 2_500)).toBe(false);
+    expect(isPlay(29_999, null)).toBe(false);
+    expect(isPlay(30_000, 600_000)).toBe(true);
   });
 });

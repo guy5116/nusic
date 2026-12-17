@@ -16,6 +16,7 @@ import type {
   TrackRow,
 } from '../../shared/library';
 import { TOP_TRACKS } from '../../shared/library';
+import { smartTracks } from './smart';
 import { sortKey } from './text';
 
 const ALBUM_ORDER = 'album_sort, album_id, disc_no, track_no, id';
@@ -29,6 +30,9 @@ const ORDER: Record<ColumnId, string> = {
   genre: 'genres_json, id',
   duration: 'duration_ms, id',
   plays: 'play_count, id',
+  // Unrated is NULL, which sorts like 0 (migration 0011).
+  rating: 'rating, id',
+  loved: 'loved, id',
   added: 'added_at, id',
 };
 const descending = (order: string): string =>
@@ -47,7 +51,7 @@ const ROWS = `SELECT t.id, t.title, ${CREDITS} AS artist,
     AND ta.role != 'remixer') AS artistId,
   coalesce(al.title, '') AS album, t.album_id AS albumId, t.year, t.genres_json AS genres,
   t.track_no AS trackNo, t.disc_no AS discNo, t.duration_ms AS durationMs, t.play_count AS plays,
-  t.added_at AS addedAt
+  coalesce(t.rating, 0) AS rating, t.loved, t.added_at AS addedAt
 FROM tracks t LEFT JOIN albums al ON al.id = t.album_id
 WHERE t.id IN (SELECT value FROM json_each(?))`;
 
@@ -136,10 +140,13 @@ export class Browse {
       }
       case 'playlist':
         // Played as a context: tracks that are gone or missing are left out, as elsewhere.
-        return this.ids(
-          `SELECT i.track_id FROM playlist_items i JOIN tracks t ON t.id = i.track_id
+        return (
+          smartTracks(this.db, source.id, Date.now()) ??
+          this.ids(
+            `SELECT i.track_id FROM playlist_items i JOIN tracks t ON t.id = i.track_id
            WHERE i.playlist_id = ? AND t.missing_since IS NULL ORDER BY i.position, i.id`,
-          source.id,
+            source.id,
+          )
         );
     }
   }
@@ -162,10 +169,15 @@ export class Browse {
   /** Display rows for these tracks; unknown IDs are left out. */
   rows(ids: readonly number[]): TrackRow[] {
     if (ids.length === 0) return [];
-    const rows = this.st(ROWS).all(JSON.stringify(ids)) as (Omit<TrackRow, 'genre'> & {
+    const rows = this.st(ROWS).all(JSON.stringify(ids)) as (Omit<TrackRow, 'genre' | 'loved'> & {
       genres: string;
+      loved: number;
     })[];
-    return rows.map(({ genres, ...r }) => ({ ...r, genre: parseGenres(genres).join(', ') }));
+    return rows.map(({ genres, loved, ...r }) => ({
+      ...r,
+      loved: loved === 1,
+      genre: parseGenres(genres).join(', '),
+    }));
   }
 
   /**

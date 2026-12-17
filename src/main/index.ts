@@ -57,7 +57,8 @@ import { APP_VERSION, FLAVOR } from './flavor';
 import { emit, registerIpc } from './ipc/router';
 import { createParser } from './import/parser';
 import { createImports } from './import/sessions';
-import { createPlaylists } from './library/playlist-service';
+import { createListening } from './library/listening';
+import { createPlaylists, seedBuiltins } from './library/playlist-service';
 import { Search } from './library/search';
 import { Roots } from './library/roots';
 import { createLibrary, displayPath, type Library } from './library/service';
@@ -321,6 +322,17 @@ async function start(): Promise<void> {
     }),
     now: Date.now,
     rng: Math.random,
+    listened: (l) => {
+      listening.record(l);
+    },
+  });
+  // Plays, skips, ratings and Loved (phase-4 §4.5, ADR-260).
+  const listening = createListening({
+    sqlite,
+    current: () => player.snapshot().current,
+    changed: () => {
+      emit('library.changed', { kinds: ['tracks'] });
+    },
   });
   player.restore(await queueFile.read(), await deckFile.read());
   registerPlayerCommands(player);
@@ -328,6 +340,7 @@ async function start(): Promise<void> {
   let flushing = false;
   app.on('before-quit', (e) => {
     if (flushing) return;
+    player.endListen();
     player.persist();
     if (!queueFile.busy && !deckFile.busy) return;
     flushing = true;
@@ -422,6 +435,7 @@ async function start(): Promise<void> {
     const r = ui ? await dialog.showMessageBox(ui, opts) : await dialog.showMessageBox(opts);
     return r.response === 0;
   };
+  seedBuiltins(sqlite);
   const playlists = createPlaylists({
     sqlite,
     upNext: () => player.upNextTracks(),
@@ -699,6 +713,7 @@ async function start(): Promise<void> {
     'player.upNext': ({ section, offset, limit }) => ok(player.upNext(section, offset, limit)),
     'playlists.list': () => ok({ playlists: playlists.list() }),
     'playlists.get': ({ id }) => ok({ playlist: playlists.get(id) }),
+    'playlists.preview': ({ rules }) => ok({ count: playlists.preview(rules) }),
     'imports.list': () => ok({ sessions: imports.list(), draft: imports.draft() }),
     'tags.load': async ({ ids, albums }) =>
       ok({ tracks: tagEditor.load(ids, albums), acoustid: await tagEditor.autoTagState() }),

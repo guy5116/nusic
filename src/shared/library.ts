@@ -2,6 +2,7 @@
 // Lists travel as ordered track IDs; row details are fetched by ID for what is on screen
 // (ADR-060), so no request ships a whole library.
 import { z } from 'zod';
+import { SmartRulesSchema } from './smart';
 
 const id = z.number().int().positive();
 const int = z.number().int();
@@ -16,6 +17,8 @@ export const columnIds = [
   'track',
   'duration',
   'plays',
+  'rating',
+  'loved',
   'added',
 ] as const;
 export const ColumnIdSchema = z.enum(columnIds);
@@ -40,7 +43,7 @@ export type TrackColumns = z.output<typeof TrackColumnsSchema>;
 
 export const DEFAULT_COLUMNS: TrackColumns = {
   order: [...columnIds],
-  hidden: ['genre', 'track', 'plays', 'added'],
+  hidden: ['genre', 'track', 'plays', 'loved', 'added'],
   widths: {},
   sort: { by: 'artist', desc: false },
 };
@@ -86,6 +89,9 @@ export const TrackRowSchema = z.object({
   discNo: int.nullable(),
   durationMs: int.nullable(),
   plays: int,
+  /** 0–5 stars; 0 when unrated. */
+  rating: int,
+  loved: z.boolean(),
   addedAt: int,
 });
 export type TrackRow = z.output<typeof TrackRowSchema>;
@@ -157,7 +163,17 @@ export const PlaylistNameSchema = z
   .max(PLAYLIST_NAME_MAX)
   .regex(/^[^\p{Cc}]*$/u);
 
-export const PlaylistRowSchema = z.object({ id, name: z.string(), count: int, updatedAt: int });
+export const PlaylistKindSchema = z.enum(['manual', 'smart', 'linked']);
+export type PlaylistKind = z.output<typeof PlaylistKindSchema>;
+
+/** `count`: a smart playlist's songs as of now (phase-4 §4.5). */
+export const PlaylistRowSchema = z.object({
+  id,
+  name: z.string(),
+  kind: PlaylistKindSchema,
+  count: int,
+  updatedAt: int,
+});
 export type PlaylistRow = z.output<typeof PlaylistRowSchema>;
 
 /**
@@ -181,6 +197,8 @@ export const PlaylistDetailSchema = PlaylistRowSchema.omit({ updatedAt: true }).
   trackIds: z.array(id.nullable()),
   /** For each item without a track, the song it stands for, when known; else null. */
   ghosts: z.array(GhostSchema.nullable()),
+  /** A smart playlist's rules; its items are the tracks they match now, keyed by track ID. */
+  rules: SmartRulesSchema.nullable(),
 });
 export type PlaylistDetail = z.output<typeof PlaylistDetailSchema>;
 

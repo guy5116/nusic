@@ -65,4 +65,5 @@ export const REACHED_BY: Readonly<Record<string, string>> = {
   'find.search': 'find.open',
   'find.preview': 'find.open',
   'tags.apply': 'list.editTags',
+  'playlist.saveSmart': 'playlist.newSmart',
 };

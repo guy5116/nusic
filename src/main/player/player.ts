@@ -13,6 +13,7 @@ import {
 } from '../../shared/player';
 import { onMainCommand } from '../commands/dispatcher';
 import { joinFor, startOf, type JoinSettings, type Playback } from './join';
+import { ListenClock, type Listen } from './listens';
 import * as q from './queue';
 
 /** The deck part of the session, saved on every report. */
@@ -44,6 +45,8 @@ export interface PlayerDeps {
   playback(trackId: number): Playback;
   now(): number;
   rng: q.Rng;
+  /** A listen ended that lasted long enough to be history (ADR-260). */
+  listened(l: Listen): void;
 }
 
 /** Consecutive unplayable tracks before auto-advance gives up. */
@@ -71,7 +74,17 @@ export class Player {
    */
   private gain: { trackId: number; db: number } | null = null;
 
-  constructor(private readonly deps: PlayerDeps) {}
+  /** The current listen: what becomes a play, a skip and history (ADR-260). */
+  private readonly listens: ListenClock;
+
+  constructor(private readonly deps: PlayerDeps) {
+    this.listens = new ListenClock(
+      () => deps.now(),
+      (l) => {
+        deps.listened(l);
+      },
+    );
+  }
 
   /** Session restore: everything comes back, always paused (architecture.md §8). */
   restore(queue: q.QueueState | null, deck: DeckMemo | null): void {
@@ -86,6 +99,11 @@ export class Player {
   /** Saves the deck now, with the extrapolated position (on quit). */
   persist(): void {
     this.saveDeck();
+  }
+
+  /** Quit: the listen so far goes into the history; leaving the app is not a skip. */
+  endListen(): void {
+    this.listens.end(false);
   }
 
   snapshot(): QueueSnapshot {
@@ -144,6 +162,7 @@ export class Player {
   engineGone(repeated: boolean): void {
     const { playing, trackId } = this.deck;
     this.deck = { ...this.deck, position: this.position(), playing: false };
+    this.listens.tick(null, false);
     this.engineUp = false;
     this.resumeOnReady = playing && trackId !== null && !repeated;
   }
@@ -159,6 +178,9 @@ export class Player {
       return;
     }
     const intended = this.deck.playing;
+    // Before and after the step this report causes: time goes to the listen it was heard in.
+    const heard = state.playing && r.event !== 'error';
+    this.listens.tick(state.trackId, heard);
     this.deck = {
       trackId: state.trackId,
       position: state.position,
@@ -171,6 +193,7 @@ export class Player {
     else if (r.event === 'advanced') this.advanced(state.trackId);
     else if (r.event === 'error') this.failed(intended);
     else if (r.event === 'started') this.failures = 0;
+    this.listens.tick(state.trackId, heard);
   }
 
   /**
@@ -188,6 +211,8 @@ export class Player {
       return;
     }
     if (this.told?.item.trackId === trackId) this.gain = { trackId, db: this.told.item.gainDb };
+    this.listens.end(false);
+    this.listens.begin(trackId, this.deps.playback(trackId).durationMs);
     this.setQueue(step.state, false);
     this.sendNext(true);
   }
@@ -260,17 +285,18 @@ export class Player {
   activate(source: ContextSource, trackIds: readonly number[], index: number): void {
     const opts = { clearManual: this.deps.clearManualOnActivate(), rng: this.deps.rng };
     this.failures = 0;
-    this.apply({ state: q.activate(this.queue, source, trackIds, index, opts), action: 'play' });
+    const state = q.activate(this.queue, source, trackIds, index, opts);
+    this.apply({ state, action: 'play' }, true);
   }
 
   next(): void {
     this.failures = 0;
-    this.apply(q.next(this.queue, { auto: false, rng: this.deps.rng }));
+    this.apply(q.next(this.queue, { auto: false, rng: this.deps.rng }), true);
   }
 
   previous(): void {
     this.failures = 0;
-    this.apply(q.previous(this.queue, this.position()));
+    this.apply(q.previous(this.queue, this.position()), true);
   }
 
   shuffle(on: boolean | undefined): void {
@@ -310,9 +336,11 @@ export class Player {
     this.setQueue(q.dropTracks(this.queue, trackIds));
   }
 
-  private apply({ state, action }: q.Step): void {
-    this.setQueue(state);
+  /** `user`: a command moved on, so leaving the current track early is a skip (ADR-260). */
+  private apply({ state, action }: q.Step, user = false): void {
     const id = state.current?.trackId ?? null;
+    if (action !== 'none') this.listens.end(user && id !== this.listens.trackId);
+    this.setQueue(state);
     if (action === 'play' || action === 'restart') this.load(id, 0, true);
     else if (action === 'stop') this.load(id, 0, false);
   }
@@ -320,6 +348,11 @@ export class Player {
   private load(trackId: number | null, position: number, play: boolean): void {
     this.seq += 1;
     const known = trackId === null ? null : this.deps.playback(trackId);
+    // A reload of the same track (engine restart) goes on with its listen.
+    if (trackId !== this.listens.trackId) {
+      this.listens.end(false);
+      if (trackId !== null) this.listens.begin(trackId, known?.durationMs ?? null);
+    }
     // Skip silence: a track started from the top starts where its sound does (ADR-224).
     if (position === 0 && known && this.deps.joinSettings().skipSilence) position = startOf(known);
     this.deck = { trackId, position, at: this.deps.now(), playing: play };

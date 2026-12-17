@@ -67,7 +67,9 @@
       "remove": "Remove from playlist",
       "move": "Move in playlist",
       "reorder": "Move playlist in the sidebar",
-      "export": "Export playlist as M3U8…"
+      "export": "Export playlist as M3U8…",
+      "saveSmart": "Save a smart playlist",
+      "newSmart": "New smart playlist…"
     },
     "edit": {
       "undo": "Undo"
@@ -120,6 +122,10 @@
     "mini": {
       "toggle": "Mini player",
       "setLayout": "Mini player layout"
+    },
+    "track": {
+      "rate": "Rate the playing song",
+      "love": "Love / unlove the playing song"
     }
   },
   "set": {
@@ -534,7 +540,8 @@
     "playlist": {
       "unknown": "That playlist no longer exists.",
       "exportFailed": "{{app}} couldn’t write the playlist file. Check that you can save in that folder.",
-      "exportNotM3u": "Nothing was exported: the file name must end in .m3u8 or .m3u."
+      "exportNotM3u": "Nothing was exported: the file name must end in .m3u8 or .m3u.",
+      "smart": "Smart playlists fill themselves from their rules; songs can’t be added by hand."
     },
     "queue": {
       "empty": "Up Next is empty, so there is nothing to save."
@@ -733,7 +740,8 @@
     "theme": "Theme",
     "find": "Find music",
     "settings": "Settings",
-    "shortcuts": "Keyboard shortcuts"
+    "shortcuts": "Keyboard shortcuts",
+    "newSmart": "New smart playlist…"
   },
   "diagnostics": {
     "title": "Diagnostics",
@@ -813,7 +821,8 @@
     "remaining": "−{{time}}",
     "lyricsLater": "Lyrics (arrive with lyrics support)",
     "announce": "Now playing: {{title}} by {{artist}}",
-    "announceTitle": "Now playing: {{title}}"
+    "announceTitle": "Now playing: {{title}}",
+    "love": "Love"
   },
   "gallery": {
     "title": "Controls",
@@ -915,7 +924,9 @@
     "track": "Track",
     "duration": "Time",
     "plays": "Plays",
-    "added": "Added"
+    "added": "Added",
+    "rating": "Rating",
+    "loved": "Loved"
   },
   "table": {
     "selected_one": "{{count, number}} song selected",
@@ -940,7 +951,13 @@
     "goToArtist": "Go to artist",
     "moveUp": "Move up",
     "moveDown": "Move down",
-    "editTags": "Edit tags…"
+    "editTags": "Edit tags…",
+    "love": "Love",
+    "unlove": "Unlove",
+    "rating": "Rating",
+    "stars_one": "{{count, number}} star",
+    "stars_other": "{{count, number}} stars",
+    "noRating": "No rating"
   },
   "drag": {
     "tracks_one": "{{count, number}} song",
@@ -1004,7 +1021,10 @@
     },
     "ghost": "Not in your library",
     "missing_one": "{{count, number}} not in your library",
-    "missing_other": "{{count, number}} not in your library"
+    "missing_other": "{{count, number}} not in your library",
+    "smartKicker": "Smart playlist",
+    "editRules": "Edit rules…",
+    "smartEmpty": "No songs match these rules right now. The playlist fills itself as your library and listening change."
   },
   "tools": {
     "title": "Download tools",
@@ -1431,5 +1451,87 @@
     "expand": "Show {{app}}",
     "close": "Close the mini player",
     "layout": "Next layout"
+  },
+  "smart": {
+    "builtin": {
+      "recentlyAdded": "Recently Added",
+      "mostPlayed": "Most Played",
+      "neverPlayed": "Never Played",
+      "rediscover": "Rediscover",
+      "heavyRotation": "Heavy Rotation"
+    },
+    "title": {
+      "new": "New smart playlist",
+      "edit": "Edit smart playlist"
+    },
+    "name": "Name",
+    "match": "Songs match",
+    "matchAll": "all of these rules",
+    "matchAny": "any of these rules",
+    "field": "Field",
+    "op": "Condition",
+    "value": "Value",
+    "unit": "Unit",
+    "addRule": "Add rule",
+    "addGroup": "Add group",
+    "remove": "Remove",
+    "limit": "Limit the number of songs",
+    "limitCount": "Songs",
+    "sortBy": "Sorted by",
+    "order": "Order",
+    "asc": "Ascending",
+    "desc": "Descending",
+    "count_one": "{{count, number}} song matches right now",
+    "count_other": "{{count, number}} songs match right now",
+    "invalid": "Check the values marked in red.",
+    "noRules": "No rules: every song matches.",
+    "cancel": "Cancel",
+    "create": "Create",
+    "save": "Save",
+    "yes": "yes",
+    "no": "no",
+    "fields": {
+      "title": "Title",
+      "artist": "Artist",
+      "album": "Album",
+      "genre": "Genre",
+      "year": "Year",
+      "duration": "Length (seconds)",
+      "rating": "Rating (stars)",
+      "plays": "Plays",
+      "skips": "Skips",
+      "loved": "Loved",
+      "added": "Date added",
+      "lastPlayed": "Last played"
+    },
+    "ops": {
+      "contains": "contains",
+      "notContains": "does not contain",
+      "is": "is",
+      "isNot": "is not",
+      "startsWith": "starts with",
+      "atLeast": "is at least",
+      "atMost": "is at most",
+      "inLast": "is in the last",
+      "notInLast": "is not in the last"
+    },
+    "units": {
+      "days": "days",
+      "weeks": "weeks",
+      "months": "months"
+    },
+    "sorts": {
+      "title": "Title",
+      "artist": "Artist",
+      "album": "Album",
+      "year": "Year",
+      "duration": "Length",
+      "rating": "Rating",
+      "plays": "Plays",
+      "skips": "Skips",
+      "added": "Date added",
+      "lastPlayed": "Last played",
+      "recentPlays": "Plays in the last 30 days"
+    }
   }
 }

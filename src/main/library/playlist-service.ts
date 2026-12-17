@@ -7,11 +7,13 @@ import { i18n, t } from '../../shared/i18n';
 import type { EventPayload } from '../../shared/ipc/contract';
 import { PLAYLIST_NAME_MAX, type PlaylistDetail, type PlaylistRow } from '../../shared/library';
 import { err, ok, type Result } from '../../shared/result';
+import { BUILTIN_SMART, type SmartRules } from '../../shared/smart';
 import { onMainCommand } from '../commands/dispatcher';
 import { writeFileAtomic } from '../util/atomic';
 import { logger } from '../util/logger';
 import { exportFileName, m3u8 } from './m3u';
 import { PlaylistRepo } from './playlists';
+import { smartQuery } from './smart';
 import type { UndoEntry } from './undo';
 
 const log = logger('playlists');
@@ -41,9 +43,24 @@ export interface Playlists {
   create(name: string): number;
   /** For an import: finished tracks go at the end. */
   append(id: number, trackIds: number[]): void;
+  /** How many songs `rules` match now: the rule editor's live count. */
+  preview(rules: SmartRules): number;
 }
 
 const unknown = (): Result<never> => err('PLAYLIST_UNKNOWN', 'error.playlist.unknown');
+
+/**
+ * The built-in smart playlists, once per library and in its language; then they are the user's
+ * to edit, rename or delete (ADR-262).
+ */
+export function seedBuiltins(sqlite: Database.Database): void {
+  if (sqlite.prepare("SELECT 1 FROM meta WHERE key = 'smart_builtins'").get() !== undefined) return;
+  const repo = new PlaylistRepo(sqlite);
+  sqlite.transaction(() => {
+    for (const b of BUILTIN_SMART) repo.createSmart(t(`smart.builtin.${b.key}`), b.rules);
+    sqlite.prepare("INSERT INTO meta (key, value) VALUES ('smart_builtins', '1')").run();
+  })();
+}
 
 export function createPlaylists(deps: PlaylistDeps): Playlists {
   const now = deps.now ?? Date.now;
@@ -70,6 +87,18 @@ export function createPlaylists(deps: PlaylistDeps): Playlists {
     return name;
   };
   const dates = new Intl.DateTimeFormat(i18n.language, { dateStyle: 'medium' });
+
+  onMainCommand('playlist.saveSmart', ({ id, name, rules }) => {
+    if (id === undefined) {
+      const made = repo.createSmart(name, rules);
+      deps.onChanged();
+      deps.open(`playlist/${String(made)}`);
+      return ok({});
+    }
+    if (!repo.updateSmart(id, name, rules)) return unknown();
+    deps.onChanged();
+    return ok({});
+  });
 
   onMainCommand('playlist.create', ({ name, trackIds }) => {
     const id = repo.create(name ?? freshName(t('playlist.newName')), trackIds ?? []);
@@ -115,6 +144,7 @@ export function createPlaylists(deps: PlaylistDeps): Playlists {
   onMainCommand('playlist.add', ({ id, trackIds, at }) => {
     const name = repo.name(id);
     if (name === null) return unknown();
+    if (repo.kind(id) === 'smart') return fail('PLAYLIST_SMART', 'error.playlist.smart');
     const count = repo.add(id, trackIds, at);
     if (count > 0) {
       deps.onChanged();
@@ -184,5 +214,6 @@ export function createPlaylists(deps: PlaylistDeps): Playlists {
     append(id, trackIds) {
       if (repo.add(id, trackIds) > 0) deps.onChanged();
     },
+    preview: (rules) => smartQuery(deps.sqlite, rules, now()).length,
   };
 }

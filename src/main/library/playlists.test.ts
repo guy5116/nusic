@@ -8,10 +8,11 @@ import fc from 'fast-check';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { planLibrary, planRecords } from '../../../scripts/lib/library-plan';
 import type { EventPayload } from '../../shared/ipc/contract';
+import type { SmartRules } from '../../shared/smart';
 import { dispatch } from '../commands/dispatcher';
 import { openDatabase } from '../db/database';
 import { Browse } from './browse';
-import { createPlaylists, type PlaylistDeps } from './playlist-service';
+import { createPlaylists, seedBuiltins, type PlaylistDeps } from './playlist-service';
 import { MIN_GAP, PlaylistRepo, positionsBetween } from './playlists';
 import { LibraryRepo } from './repo';
 import { registerUndo, UNDO_MAX, UNDO_TTL_MS, UndoLog } from './undo';
@@ -83,8 +84,8 @@ describe('PlaylistRepo', () => {
     const a = repo.create('A', [t(0), t(1), t(0)]);
     const b = repo.create('B');
     expect(repo.list()).toEqual([
-      { id: a, name: 'A', count: 3, updatedAt: clock },
-      { id: b, name: 'B', count: 0, updatedAt: clock },
+      { id: a, name: 'A', kind: 'manual', count: 3, updatedAt: clock },
+      { id: b, name: 'B', kind: 'manual', count: 0, updatedAt: clock },
     ]);
     const detail = repo.get(a);
     expect(detail?.trackIds).toEqual([t(0), t(1), t(0)]);
@@ -387,6 +388,74 @@ describe('playlist commands', () => {
     await run('playlist.duplicate', { id });
     expect(names()).toEqual(['P', 'P (copy)']);
     expect(changes - before).toBe(4);
+  });
+
+  it('smart playlists: saved and opened, fill from their rules, refuse edits, duplicate, delete and undo', async () => {
+    const rules: SmartRules = {
+      match: 'all',
+      rules: [{ field: 'year', op: 'atLeast', value: 0 }],
+      sort: { by: 'year', desc: false },
+      limit: 3,
+    };
+    await run('playlist.saveSmart', { name: 'Three', rules });
+    const id = service.list()[0]?.id ?? 0;
+    expect(opened).toEqual([`playlist/${String(id)}`]);
+    const smart = service.get(id);
+    expect(smart).toMatchObject({ kind: 'smart', count: 3, rules });
+    expect(smart?.itemIds).toEqual(smart?.trackIds);
+    // Songs can't be added, removed or moved by hand.
+    expect(await run('playlist.add', { id, trackIds: [tracks[0] ?? 0] })).toMatchObject({
+      ok: false,
+      error: { code: 'PLAYLIST_SMART' },
+    });
+    await run('playlist.remove', { id, itemIds: [smart?.itemIds[0] ?? 0] });
+    expect(service.get(id)?.trackIds).toEqual(smart?.trackIds);
+    expect(db.prepare('SELECT count(*) FROM playlist_items').pluck().get()).toBe(0);
+    // Edited in place; a duplicate keeps the rules.
+    await run('playlist.saveSmart', { id, name: 'Five', rules: { ...rules, limit: 5 } });
+    expect(service.get(id)).toMatchObject({ name: 'Five', count: 5 });
+    await run('playlist.duplicate', { id });
+    const copy = service.list()[1];
+    expect(copy).toMatchObject({ name: 'Five (copy)', kind: 'smart', count: 5 });
+    // Delete and undo bring it back whole.
+    await run('playlist.delete', { id });
+    await run('edit.undo', {});
+    expect(service.get(id)).toMatchObject({ kind: 'smart', count: 5, rules: { limit: 5 } });
+    // A manual playlist is not made smart, and preview counts without saving.
+    await run('playlist.create', { name: 'Plain' });
+    const plain = service.list().find((p) => p.name === 'Plain')?.id ?? 0;
+    expect(await run('playlist.saveSmart', { id: plain, name: 'x', rules })).toMatchObject({
+      ok: false,
+    });
+    expect(service.preview({ ...rules, limit: null })).toBe(tracks.length);
+  });
+
+  it('exports a smart playlist as its songs are now', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'nusic-smart-export-'));
+    const rules: SmartRules = {
+      match: 'all',
+      rules: [],
+      sort: { by: 'year', desc: false },
+      limit: 2,
+    };
+    await run('playlist.saveSmart', { name: 'Two', rules });
+    saveTo = join(dir, 'two.m3u8');
+    await run('playlist.export', { id: service.list()[0]?.id ?? 0 });
+    expect(readFileSync(saveTo, 'utf8').match(/^#EXTINF/gm)).toHaveLength(2);
+  });
+
+  it('seeds the built-in smart playlists once per library', () => {
+    seedBuiltins(db);
+    expect(service.list().map((p) => [p.name, p.kind])).toEqual([
+      ['Recently Added', 'smart'],
+      ['Most Played', 'smart'],
+      ['Never Played', 'smart'],
+      ['Rediscover', 'smart'],
+      ['Heavy Rotation', 'smart'],
+    ]);
+    db.prepare('DELETE FROM playlists').run();
+    seedBuiltins(db);
+    expect(service.list()).toEqual([]);
   });
 
   it('names stay within the limit, however long the original', async () => {

@@ -5,6 +5,7 @@ import { ChosenOptionsSchema, MAX_ENTRIES, URL_MAX } from './import';
 import { ItemTargetSchema, PlaylistNameSchema } from './library';
 import { CONTEXT_MAX, ContextSourceSchema, QueueKeySchema, RepeatSchema } from './player';
 import { CsvMappingSchema, LISTS_MAX, PASTE_MAX } from './playlist-import';
+import { SmartRulesSchema } from './smart';
 import { BUILTIN_THEMES, ThemeIdSchema } from './theme/theme';
 import { EDIT_MAX, TagEditSchema } from './tag-edit';
 import { ToolBinarySchema, ToolInstallSchema } from './tools';
@@ -312,6 +313,56 @@ const playlists = [
     id: 'playlist.export',
     titleKey: 'cmd.playlist.export',
     args: z.object({ id: playlistId }),
+    target: 'main',
+    when: 'always',
+    needsVisibleUi: false,
+  }),
+  defineCommand({
+    // A smart playlist's name and rules (phase-4 §4.5): a new one without `id`, which opens.
+    id: 'playlist.saveSmart',
+    titleKey: 'cmd.playlist.saveSmart',
+    args: z.object({
+      id: playlistId.optional(),
+      name: PlaylistNameSchema,
+      rules: SmartRulesSchema,
+    }),
+    target: 'main',
+    when: 'always',
+    needsVisibleUi: false,
+  }),
+  defineCommand({
+    // Opens the rule editor for a new smart playlist; saving it is `playlist.saveSmart`.
+    id: 'playlist.newSmart',
+    titleKey: 'cmd.playlist.newSmart',
+    args: none,
+    target: 'ui',
+    when: 'always',
+    needsVisibleUi: true,
+  }),
+  defineCommand({
+    // 0–5 stars, 0 for none (phase-4 §4.5). Without track IDs, the playing track.
+    id: 'track.rate',
+    titleKey: 'cmd.track.rate',
+    args: z.object({
+      trackIds: trackIds.optional(),
+      rating: z.union([
+        z.literal(0),
+        z.literal(1),
+        z.literal(2),
+        z.literal(3),
+        z.literal(4),
+        z.literal(5),
+      ]),
+    }),
+    target: 'main',
+    when: 'always',
+    needsVisibleUi: false,
+  }),
+  defineCommand({
+    // keybindings.md: Ctrl+L. Without `loved` it toggles; without track IDs, the playing track.
+    id: 'track.love',
+    titleKey: 'cmd.track.love',
+    args: z.object({ trackIds: trackIds.optional(), loved: z.boolean().optional() }),
     target: 'main',
     when: 'always',
     needsVisibleUi: false,
