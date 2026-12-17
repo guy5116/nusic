@@ -37,6 +37,14 @@ describe('planDrop', () => {
     ]);
     expect(plan).toEqual({ folders: [loose, albums], playlist: join(dir, 'x.m3u8'), skipped: 5 });
   });
+
+  it('never looks at a UNC path, or one with a control or bidi character', async () => {
+    const { dir } = tree();
+    const sneaky = join(dir, 'evil\u202eoc.m3u');
+    mkdirSync(sneaky);
+    const plan = await planDrop(['\\\\host\\share\\music', '//host/share/music', sneaky]);
+    expect(plan).toEqual({ folders: [], playlist: null, skipped: 3 });
+  });
 });
 
 describe('handleDrop', () => {

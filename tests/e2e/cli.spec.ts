@@ -86,6 +86,17 @@ const dispatch = (id: string, args: object = {}) =>
     args,
   ] as const);
 
+/** Shows or hides the main window; whether it is visible. */
+const shown = (show?: boolean) =>
+  app.evaluate(({ BrowserWindow }, v) => {
+    const win = BrowserWindow.getAllWindows().find((w) =>
+      w.webContents.getURL().includes('/renderer/'),
+    );
+    if (v === true) win?.show();
+    if (v === false) win?.hide();
+    return win?.isVisible();
+  }, show);
+
 /** Launches Nusic again with `args` on the same profile, and waits for it to hand over and exit. */
 async function second(args: string[], cwd?: string): Promise<{ code: number | null; out: string }> {
   const cmd = appCommand(args);
@@ -108,6 +119,19 @@ const draft = () => ui.locator('[data-ui="imports-view"][data-state="draft"]');
 test('dropped songs and a playlist file are asked about natively, then added', async () => {
   // Files the page makes itself carry no path: nothing reaches main.
   await ui.evaluate(() => window.nusic.dropFiles([new File(['x'], 'x.m3u')]));
+  expect(await seen()).toEqual([]);
+  // A browser's image drag carries such a file and a link: the link still counts.
+  await ui.evaluate(() => {
+    const dt = new DataTransfer();
+    dt.items.add(new File(['x'], 'cover.jpg'));
+    dt.setData('text/uri-list', 'https://www.youtube.com/watch?v=drag');
+    window.dispatchEvent(
+      new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true }),
+    );
+  });
+  const dragged = ui.locator('[data-ui="import-card"]', { hasText: 'watch?v=drag' });
+  await expect(dragged).toHaveAttribute('data-state', 'waiting');
+  await ui.keyboard.press('Escape');
   expect(await seen()).toEqual([]);
 
   await ui.evaluate(() => {
@@ -181,16 +205,6 @@ test('--status prints what plays as JSON, never raising the window or starting N
     expect(r.code).toBe(0);
     return statusOf(r.out);
   };
-  /** Shows or hides the main window; whether it is visible. */
-  const shown = (show?: boolean) =>
-    app.evaluate(({ BrowserWindow }, v) => {
-      const win = BrowserWindow.getAllWindows().find((w) =>
-        w.webContents.getURL().includes('/renderer/'),
-      );
-      if (v === true) win?.show();
-      if (v === false) win?.hide();
-      return win?.isVisible();
-    }, show);
   await shown(false);
   const blue = expect.stringMatching(/^Blue (Train|Moon)$/);
   await expect
@@ -214,33 +228,50 @@ test('--status prints what plays as JSON, never raising the window or starting N
 });
 
 test('--import and --add from a second launch show the file and the link, waiting', async () => {
+  // From the tray too: the window comes back to show them.
+  await shown(false);
   // A relative path is read from the directory the command ran in.
   expect((await second(['--import', join('lists', 'mix.txt')], base)).code).toBe(0);
   await expect(draft()).toBeVisible();
   await expect(draft()).toContainText('mix');
+  expect(await shown()).toBe(true);
   expect((await dispatch('import.discard')).ok).toBe(true);
 
+  await shown(false);
   const link = 'https://www.youtube.com/watch?v=cli';
   await second(['--add', link]);
   const card = ui.locator('[data-ui="import-card"]', { hasText: link });
   await expect(card).toHaveAttribute('data-state', 'waiting');
+  expect(await shown()).toBe(true);
   await ui.keyboard.press('Escape');
+
+  // A refused deep link does nothing at all: not even raise the window (ADR-331).
+  await shown(false);
+  expect((await second(['--', 'nusic://playback.toggle'])).code).toBe(0);
+  expect(await shown()).toBe(false);
+  await shown(true);
 });
 
 test('the clipboard check offers a new link as the window gains focus, only when on', async () => {
-  const offer = async (text: string): Promise<void> => {
-    await app.evaluate(({ BrowserWindow, clipboard }, t) => {
-      clipboard.readText = () => Promise.resolve(t);
-      const win = BrowserWindow.getAllWindows().find((w) =>
-        w.webContents.getURL().includes('/renderer/'),
-      );
-      win?.emit('focus');
-    }, text);
+  /** Puts `text` on the (stubbed) clipboard, and gains focus unless `focus` is false. */
+  const offer = async (text: string, focus = true): Promise<void> => {
+    await app.evaluate(
+      ({ BrowserWindow, clipboard }, [t, f]) => {
+        clipboard.readText = () => Promise.resolve(t);
+        const win = BrowserWindow.getAllWindows().find((w) =>
+          w.webContents.getURL().includes('/renderer/'),
+        );
+        if (f) win?.emit('focus');
+      },
+      [text, focus] as const,
+    );
   };
   const cards = ui.locator('[data-ui="import-card"]');
   const off = 'https://www.youtube.com/watch?v=off';
   await offer(off);
   const on = 'https://www.youtube.com/watch?v=clip';
+  // The window may still gain focus for real from the last test: let that find the next link.
+  await offer(`  ${on}\n`, false);
   await ui.evaluate(() => window.nusic.settings.set({ id: 'import.clipboard', value: true }));
   await offer(`  ${on}\n`);
   await expect(cards.filter({ hasText: on })).toHaveAttribute('data-state', 'waiting');

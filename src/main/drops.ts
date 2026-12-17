@@ -1,6 +1,8 @@
 // Files and folders dropped on the window (phase-5 §5.3, ADR-334). The UI preload turns the
-// dropped files into paths and sends them here, so the page never sees one. A path still comes
-// from a renderer, so nothing is read or added until the user agrees in a native dialog.
+// dropped files into paths and sends them here, so the page never sees one. A compromised page
+// could still send any path itself, so nothing is read or added until the user agrees in a
+// native dialog, and paths that could reach the network or disguise themselves are not even
+// looked at.
 // Folders, and the folders of dropped songs, become watched library folders; the first playlist
 // file is read into a draft. Links dropped as text go to the import sheet instead (ADR-131).
 import { stat } from 'node:fs/promises';
@@ -19,6 +21,12 @@ export interface DropPlan {
   skipped: number;
 }
 
+/**
+ * A UNC path (`\\host\share`) would have Windows connect to a host the page named before the
+ * user agrees; control and bidi characters could make the dialog show a different path.
+ */
+const UNSAFE_PATH = /^[\\/]{2}|[\p{Cc}\u200e\u200f\u202a-\u202e\u2066-\u2069]/u;
+
 const isPlaylist = (path: string): boolean =>
   (IMPORT_EXTENSIONS as readonly string[]).includes(extname(path).slice(1).toLowerCase());
 
@@ -28,7 +36,7 @@ export async function planDrop(paths: readonly string[]): Promise<DropPlan> {
   let playlist: string | null = null;
   let skipped = 0;
   for (const p of paths) {
-    const s = isAbsolute(p) ? await stat(p).catch(() => null) : null;
+    const s = isAbsolute(p) && !UNSAFE_PATH.test(p) ? await stat(p).catch(() => null) : null;
     if (s?.isDirectory()) folders.push(p);
     else if (s?.isFile() && playlist === null && isPlaylist(p)) playlist = p;
     else if (s?.isFile() && isAudioName(p)) folders.push(dirname(p));

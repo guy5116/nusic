@@ -42,7 +42,14 @@ import { MINI_SIZES, type WindowKind } from '../shared/windows';
 import { analyzeFile } from './analysis/analyze';
 import { resolveMode, trackGainDb } from './analysis/gain';
 import { createAnalysis, type AnalysisQueue } from './analysis/service';
-import { clipboardLink, parseArgv, sentArgv, wantsStatus, type CliAction } from './cli';
+import {
+  clipboardLink,
+  parseArgv,
+  raisesWindow,
+  sentArgv,
+  wantsStatus,
+  type CliAction,
+} from './cli';
 import { handleDrop } from './drops';
 import { dispatch, onMainCommand, setDispatchTransport } from './commands/dispatcher';
 import {
@@ -206,6 +213,8 @@ if (!app.requestSingleInstanceLock({ argv: process.argv })) {
   if (statusOnly) printStatus(true);
   else app.quit();
 } else if (statusOnly) {
+  // Held only by accident: a real launch in the meantime must start, not hand over to this.
+  app.releaseSingleInstanceLock();
   printStatus(false);
 } else {
   // Until this run writes its own, nothing plays: never a status left by the last run.
@@ -213,10 +222,14 @@ if (!app.requestSingleInstanceLock({ argv: process.argv })) {
   app.on('second-instance', (_e, forwarded, cwd, data) => {
     const argv = sentArgv(data) ?? forwarded;
     // A second launch with nothing to do raises the window, even from the tray (phase-5 §5.1).
-    void runActions(parseArgv(argv, cwd), !wantsStatus(argv));
+    void runActions(parseArgv(argv, cwd), raisesWindow(argv));
   });
   app.on('before-quit', () => {
     quitting = true;
+  });
+  // What played stays on disk only while Nusic runs (ADR-332).
+  app.on('will-quit', () => {
+    rmSync(statusPath, { force: true });
   });
   app
     .whenReady()

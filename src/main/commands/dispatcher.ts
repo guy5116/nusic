@@ -80,13 +80,9 @@ export async function dispatch(
         ? ok({})
         : err('ENGINE_UNAVAILABLE', 'error.engine.unavailable');
     case 'ui': {
+      // Shown first, even from the tray or minimized: a sheet in a hidden window is lost (§5.3).
+      if (def.needsVisibleUi) await transport?.showUi();
       if (transport?.forward('ui', id, parsed.data)) return ok({});
-      if (
-        def.needsVisibleUi &&
-        (await transport?.showUi()) &&
-        transport?.forward('ui', id, parsed.data)
-      )
-        return ok({});
       log.info('dropped ui command without a window', id);
       return err('UI_UNAVAILABLE', 'error.ui.unavailable');
     }

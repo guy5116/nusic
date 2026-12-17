@@ -151,14 +151,19 @@ export function App(): React.JSX.Element {
       if (e.defaultPrevented || !e.dataTransfer || !dropsHere(e.dataTransfer.types)) return;
       e.preventDefault();
       const d = e.dataTransfer;
-      if (draggedFiles(d.types)) {
-        void window.nusic.dropFiles([...d.files]);
-        return;
-      }
+      // Read now: the drag's data is gone once this handler returns.
       const links = linksIn(`${d.getData('text/uri-list')}\n${d.getData('text/plain')}`);
-      if (links.length === 0) return;
-      addLinks(links, 'dropped');
-      useUi.getState().openImport();
+      const openLinks = (): void => {
+        if (links.length === 0) return;
+        addLinks(links, 'dropped');
+        useUi.getState().openImport();
+      };
+      // A browser's image or link drag can carry a file with no path: then its link counts.
+      if (draggedFiles(d.types))
+        void window.nusic.dropFiles([...d.files]).then((r) => {
+          if (r === null) openLinks();
+        });
+      else openLinks();
     };
     window.addEventListener('dragover', over);
     window.addEventListener('drop', drop);

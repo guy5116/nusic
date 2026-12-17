@@ -103,6 +103,15 @@ export function wantsStatus(argv: readonly string[]): boolean {
 }
 
 /**
+ * Whether a second launch that leads to no command raises the window (phase-5 §5.1). Never for
+ * `--status`, nor for a deep link: one that is refused does nothing at all (ADR-331).
+ */
+export function raisesWindow(argv: readonly string[]): boolean {
+  const own = ownArgs(argv);
+  return own !== null && !own.includes('--status', 1);
+}
+
+/**
  * Parses a full argv. Unknown tokens (Chromium switches, the app path) are ignored. A relative
  * `--import` path is resolved against `cwd`, the directory the command ran in.
  */

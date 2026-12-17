@@ -4,6 +4,7 @@ import { dispatch, onMainCommand, setDispatchTransport } from './dispatcher';
 
 const forwarded: { target: string; id: string; args: unknown }[] = [];
 let uiOpen = false;
+let shown = 0;
 setDispatchTransport({
   forward: (target, id, args) => {
     if (target === 'ui' && !uiOpen) return false;
@@ -12,6 +13,7 @@ setDispatchTransport({
   },
   showUi: () => {
     uiOpen = true;
+    shown++;
     return Promise.resolve(true);
   },
 });
@@ -45,6 +47,15 @@ describe('dispatch', () => {
     uiOpen = false;
     expect((await dispatch('import.openSheet', { url: 'https://x' }, 'deeplink', 0)).ok).toBe(true);
     expect(uiOpen).toBe(true);
+  });
+
+  it('shows a hidden window before a command that needs it', async () => {
+    uiOpen = true;
+    shown = 0;
+    expect((await dispatch('import.openSheet', {}, 'palette')).ok).toBe(true);
+    expect(shown).toBe(1);
+    expect((await dispatch('review.pick', { n: 1 }, 'palette')).ok).toBe(true);
+    expect(shown).toBe(1);
   });
 
   it('enforces origin allowlists', async () => {
@@ -81,9 +92,10 @@ describe('dispatch', () => {
 });
 
 describe('originAllows', () => {
-  it('limits deeplink to import.openSheet and guests to party.request', () => {
+  it('limits deeplink and clipboard to import.openSheet and guests to party.request', () => {
     for (const c of commandList) {
       expect(originAllows('deeplink', c.id)).toBe(c.id === 'import.openSheet');
+      expect(originAllows('clipboard', c.id)).toBe(c.id === 'import.openSheet');
       expect(originAllows('guest', c.id)).toBe(false);
     }
     const all: CommandOrigin[] = ['palette', 'keybinding', 'menu', 'tray'];

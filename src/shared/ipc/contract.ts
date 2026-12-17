@@ -194,7 +194,8 @@ export const requests = {
   'settings.set': { input: z.object({ id, value: z.unknown() }), output: empty, windows: ['ui'] },
   /**
    * Files and folders dropped on the window. Sent by the preload's `dropFiles`, which turns the
-   * page's File objects into paths; main asks natively before it reads or adds any (ADR-334).
+   * page's File objects into paths. Page script can send paths too, so main trusts none: it skips
+   * UNC and disguised paths, and asks natively before it reads or adds any (ADR-334).
    */
   'drop.files': {
     input: z.object({ paths: z.array(z.string().max(DROP_PATH_MAX)).min(1).max(DROP_MAX) }),
@@ -565,6 +566,7 @@ export type NusicApi = {
 
 /** What the UI preload adds to `window.nusic`: dropped files go to main as paths (ADR-334). */
 export interface DropApi {
+  /** Null when none of the files has a path (the page made them), so nothing was sent. */
   dropFiles(files: File[]): Promise<unknown>;
 }
 

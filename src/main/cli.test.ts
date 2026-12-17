@@ -9,6 +9,7 @@ import {
   clipboardLink,
   parseArgv,
   parseDeepLink,
+  raisesWindow,
   SafeLinkSchema,
   sentArgv,
   wantsStatus,
@@ -117,6 +118,16 @@ describe('wantsStatus', () => {
     expect(wantsStatus(['nusic', '--', '--status'])).toBe(false);
     expect(wantsStatus(['nusic', '--status', deep])).toBe(false);
     expect(parseArgv(['nusic', '--status'])).toEqual([]);
+  });
+});
+
+describe('raisesWindow', () => {
+  it('is a plain second launch, never --status or a deep link, refused or not', () => {
+    expect(raisesWindow(['nusic'])).toBe(true);
+    expect(raisesWindow(['nusic', '--', '--status'])).toBe(true);
+    expect(raisesWindow(['nusic', '--status'])).toBe(false);
+    expect(raisesWindow(['nusic', deep])).toBe(false);
+    expect(raisesWindow(['nusic', '--', 'nusic://playback.toggle'])).toBe(false);
   });
 });
 
