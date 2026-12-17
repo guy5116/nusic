@@ -50,4 +50,20 @@ describe('LRCLIB', () => {
     json.mockResolvedValueOnce({ ok: false, error: { code: 'NET_FAILED', messageKey: 'x' } });
     expect((await l.get(q)).ok).toBe(false);
   });
+
+  it('sends one request at a time, even when asked for several at once', async () => {
+    let open = 0;
+    let most = 0;
+    const json = vi.fn(async (): Promise<{ ok: false; error: NetError }> => {
+      most = Math.max(most, ++open);
+      await new Promise((r) => setTimeout(r, 5));
+      open--;
+      return { ok: false, error: { code: 'NET_STATUS', messageKey: 'x', status: 404 } };
+    });
+    const l = createLrclib({ http: { json }, sleep: () => Promise.resolve() });
+    const all = await Promise.all([l.get(q), l.get(q), l.get(q)]);
+    expect(all.every((r) => r.ok)).toBe(true);
+    expect(json).toHaveBeenCalledTimes(3);
+    expect(most).toBe(1);
+  });
 });

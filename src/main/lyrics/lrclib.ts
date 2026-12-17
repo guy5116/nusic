@@ -64,16 +64,13 @@ export function createLrclib(deps: {
 }): Lrclib {
   const now = deps.now ?? Date.now;
   const sleep = deps.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+  /** When the next request may start: SPACING_MS after the last one ended. */
   let next = 0;
-  /** Waits for this request's turn, in the order asked. */
-  const turn = async (): Promise<void> => {
-    const at = Math.max(now(), next);
-    next = at + SPACING_MS;
-    if (at > now()) await sleep(at - now());
-  };
-  return {
-    async get(q) {
-      await turn();
+  /** The requests asked for, one at a time in the order asked. */
+  let queue: Promise<unknown> = Promise.resolve();
+  const ask = async (q: LyricsQuery): Promise<Result<Lyrics | null, NetError>> => {
+    if (next > now()) await sleep(next - now());
+    try {
       const r = await deps.http.json(
         {
           url: lrclibUrl(q),
@@ -86,6 +83,15 @@ export function createLrclib(deps: {
       );
       if (r.ok) return ok(recordLyrics(r.value));
       return r.error.status === 404 ? ok(null) : r;
+    } finally {
+      next = now() + SPACING_MS;
+    }
+  };
+  return {
+    get(q) {
+      const r = queue.then(() => ask(q));
+      queue = r.catch(() => undefined);
+      return r;
     },
   };
 }
