@@ -9,7 +9,15 @@
 //   [--panel queue|lyrics]
 // Launches the app with the generated library (testing.md §7), opens each view and writes PNGs to
 // .artifacts/shots/. The library defaults to tests/fixtures/generated/library-2000 when present.
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
@@ -241,11 +249,17 @@ const userData =
   values['user-data'] ??
   (fake || windowSets.length > 0 ? mkdtempSync(join(tmpdir(), 'nusic-shot-')) : undefined);
 if (fake && userData) await installFakeYtdlp(userData);
-if (windowSets.length > 0 && userData)
+if (windowSets.length > 0 && userData) {
+  // Merged into the profile's own settings, if it has any.
+  const file = join(userData, 'settings.json');
+  const had = existsSync(file)
+    ? (JSON.parse(readFileSync(file, 'utf8')) as { values?: Record<string, unknown> }).values
+    : {};
   writeFileSync(
-    join(userData, 'settings.json'),
-    JSON.stringify({ schemaVersion: 1, values: Object.fromEntries(windowSets) }),
+    file,
+    JSON.stringify({ schemaVersion: 1, values: { ...had, ...Object.fromEntries(windowSets) } }),
   );
+}
 const app = await launch({
   ...(userData ? { userData } : {}),
   ...(values['safe-mode'] ? { args: ['--safe-mode'] } : {}),

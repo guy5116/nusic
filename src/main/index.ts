@@ -1503,7 +1503,7 @@ async function start(): Promise<void> {
   onMainCommand('app.restart', () => {
     restart(safeMode);
   });
-  registerLayoutCommands(settings);
+  registerLayoutCommands(settings, (id) => playlists.get(id) !== null);
   onMainCommand('mini.toggle', () => {
     const mini = getWindow('mini');
     if (mini) mini.close();

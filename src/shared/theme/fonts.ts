@@ -66,9 +66,10 @@ export function appearanceTokens(
   const out: Record<string, string> = {
     '--font-ui': family(a.ui, ui),
     '--font-display': family(a.display, display),
-    '--numerals': a.tabular ? 'tabular-nums' : 'normal',
     '--density': String(a.density),
   };
+  // On, the theme's --numerals stands (tabular by default); off, proportional figures.
+  if (!a.tabular) out['--numerals'] = 'normal';
   const scale = a.size / BASE_FONT_SIZE;
   if (scale !== 1)
     for (const [name, value] of Object.entries(tokens))

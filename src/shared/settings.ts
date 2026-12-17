@@ -376,7 +376,6 @@ export const settingList = [
     category: 'appearance',
     labelKey: 'set.showRemainingTime.label',
     descriptionKey: 'set.showRemainingTime.desc',
-    offInSafeMode: true,
   }),
   defineSetting({
     // naming.md §1. A track with an album; the optional segment drops a missing number (ADR-122).
@@ -526,7 +525,6 @@ export const settingList = [
     category: 'layout',
     labelKey: 'set.trackColumns.label',
     descriptionKey: 'set.trackColumns.desc',
-    offInSafeMode: true,
   }),
   defineSetting({
     id: 'layout.albumArtSize',
@@ -536,7 +534,6 @@ export const settingList = [
     category: 'layout',
     labelKey: 'set.albumArtSize.label',
     descriptionKey: 'set.albumArtSize.desc',
-    offInSafeMode: true,
   }),
   // Layout and behavior (phase-6 §6.5). Profile settings, so profiles carry them (6.6); safe mode
   // reads each as its default (ADR-420).

@@ -145,7 +145,7 @@ test('the sidebar hides, moves and collapses its links, and pins a playlist', as
   await pin.click({ button: 'right' });
   await ui.getByRole('menuitem', { name: t('cmd.playlist.unpin') }).click();
   await expect(pin).toHaveCount(0);
-  expect(await setting('layout.pinnedPlaylists')).toEqual([]);
+  await expect.poll(() => setting('layout.pinnedPlaylists')).toEqual([]);
 });
 
 test('the panel sits right, under or floating, resizes, and is remembered per view', async () => {
@@ -184,10 +184,12 @@ test('the panel sits right, under or floating, resizes, and is remembered per vi
   await expect.poll(() => height('[data-ui="right-panel"]')).toBe(352);
   await go('albums');
   await expect(panel).toHaveCount(0);
-  expect(await setting('layout.panels')).toMatchObject({
-    songs: { panel: 'queue', position: 'bottom', height: 352 },
-    albums: { panel: null, position: 'floating' },
-  });
+  await expect
+    .poll(() => setting('layout.panels'))
+    .toMatchObject({
+      songs: { panel: 'queue', position: 'bottom', height: 352 },
+      albums: { panel: null, position: 'floating' },
+    });
   // Opening the lyrics there puts them where the view's panel goes.
   await run('view.toggleLyrics');
   await expect(panel).toHaveAttribute('data-state', 'lyrics');
@@ -298,7 +300,7 @@ test('fonts: a typed family is quoted, a hostile one refused; size, numerals, ic
   await field.fill('x"; } body { display: none');
   await field.press('Enter');
   await expect(field).toHaveAttribute('aria-invalid', 'true');
-  expect(await setting('appearance.fontUi')).toBe('Nusic Test Sans');
+  await expect.poll(() => setting('appearance.fontUi')).toBe('Nusic Test Sans');
   const r = await ui.evaluate(() =>
     window.nusic.settings.set({ id: 'appearance.fontUi', value: 'a;b{}' }),
   );
@@ -399,7 +401,7 @@ test('safe mode shows the default layout and keeps the saved one', async () => {
   await expect(appRoot()).toHaveAttribute('data-sidebar', 'expanded');
   await expect(appRoot()).toHaveAttribute('data-titlebar', 'custom');
   await expect(ui.locator('[data-ui="titlebar"]')).toBeVisible();
-  expect(await setting('layout.density')).toBe('comfortable');
+  await expect.poll(() => setting('layout.density')).toBe('comfortable');
   await app.close();
 
   app = await launch({ userData });
@@ -407,5 +409,5 @@ test('safe mode shows the default layout and keeps the saved one', async () => {
   await expect(appRoot()).toHaveAttribute('data-bar-preset', 'minimal');
   await expect(appRoot()).toHaveAttribute('data-sidebar', 'collapsed');
   await expect(appRoot()).toHaveAttribute('data-titlebar', 'none');
-  expect(await setting('layout.density')).toBe('compact');
+  await expect.poll(() => setting('layout.density')).toBe('compact');
 });

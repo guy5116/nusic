@@ -92,16 +92,31 @@ describe('SettingsStore', () => {
   it('turns safe-mode integrations off: the default of each is off or empty', () => {
     const off = settingList.filter((d) => d.offInSafeMode);
     expect(off.length).toBeGreaterThan(10);
-    // Layout, appearance and window chrome go back to their defaults instead (ADR-420).
-    const look = (d: (typeof off)[number]): boolean =>
-      ['layout', 'window', 'appearance'].includes(d.category);
+    // Layout, window chrome, type, icons and motion go back to their defaults instead (ADR-420).
+    const LOOK = [
+      'appearance.fontPairing',
+      'appearance.fontUi',
+      'appearance.fontDisplay',
+      'appearance.fontSize',
+      'appearance.tabularNumerals',
+      'appearance.iconWeight',
+      'appearance.motion',
+    ];
+    const look = (d: (typeof settingList)[number]): boolean =>
+      d.category === 'layout' || d.category === 'window' || LOOK.includes(d.id);
     for (const d of off.filter((x) => !look(x)))
       expect([false, null, '', DEFAULT_THEME, '{}']).toContainEqual(
         typeof d.default === 'object' && d.default !== null ? JSON.stringify(d.default) : d.default,
       );
-    // Every layout setting resets in safe mode, so a broken layout can't lock the window up.
-    const layout = settingList.filter((d) => d.category === 'layout' || d.category === 'window');
-    expect(layout.filter((d) => d.scope !== 'library' && !d.offInSafeMode)).toEqual([]);
+    // Each of those resets, so a broken layout can't lock the window up. Kept: what a view edits
+    // in place (columns and sort, art size, the time toggle) and the pins (library scope).
+    const kept = ['layout.trackColumns', 'layout.albumArtSize', 'layout.showRemainingTime'];
+    expect(
+      settingList
+        .filter((d) => look(d) && d.scope !== 'library' && !kept.includes(d.id))
+        .filter((d) => !d.offInSafeMode)
+        .map((d) => d.id),
+    ).toEqual([]);
   });
 
   it('resets to the default', async () => {

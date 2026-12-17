@@ -109,7 +109,12 @@ export function RestartNotice({ id }: { id: 'window.titlebar' | 'window.backdrop
       : chromeShown(made, made.titlebar, backdrop).restart;
   if (!missing && !restart) return null;
   return (
-    <div className={styles.notice} role="status" data-ui="restart-notice">
+    <div
+      className={styles.notice}
+      role="status"
+      data-ui="restart-notice"
+      data-state={restart ? 'restart' : 'missing'}
+    >
       {missing && <p className={styles.desc}>{t('settings.backdropMissing')}</p>}
       {restart && (
         <>

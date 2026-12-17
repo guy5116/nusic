@@ -60,6 +60,7 @@ describe('appearance tokens', () => {
 
   it('scales the type, sets numerals and density', () => {
     expect(tokens({})['--font-size-md']).toBeUndefined();
+    expect(tokens({})['--numerals']).toBeUndefined();
     const big = tokens({ size: 18, tabular: false, density: 0.8 });
     expect(big['--font-size-md']).toBe(`calc(14px * ${String(18 / 14)})`);
     expect(big['--font-size-hero']).toBe(`calc(clamp(32px, 4.5vw, 56px) * ${String(18 / 14)})`);

@@ -84,6 +84,8 @@ h2 {
   scroll-behavior: auto !important;
   animation-duration: 0.01ms !important;
   animation-iteration-count: 1 !important;
+  transition-property:
+    opacity, color, background-color, border-color, outline-color, fill, stroke !important;
 }
 
 :root[data-motion='none'],

@@ -5,7 +5,11 @@ import { err } from '../../shared/result';
 import type { SettingsStore } from '../settings/store';
 import { onMainCommand } from './dispatcher';
 
-export function registerLayoutCommands(settings: SettingsStore): void {
+/** `playlistExists`: whether playlist `id` is still there (smart ones included). */
+export function registerLayoutCommands(
+  settings: SettingsStore,
+  playlistExists: (id: number) => boolean,
+): void {
   onMainCommand('view.toggleSidebar', () =>
     settings.set('layout.sidebarCollapsed', !settings.stored('layout.sidebarCollapsed')),
   );
@@ -24,7 +28,9 @@ export function registerLayoutCommands(settings: SettingsStore): void {
         ),
   );
   onMainCommand('playlist.pin', ({ id }) => {
-    const pinned = settings.stored('layout.pinnedPlaylists');
+    if (!playlistExists(id)) return err('PLAYLIST_UNKNOWN', 'error.playlist.unknown');
+    // Pins of deleted playlists go here, so they never fill the list unseen.
+    const pinned = settings.stored('layout.pinnedPlaylists').filter(playlistExists);
     if (pinned.includes(id)) return undefined;
     if (pinned.length >= PINNED_MAX) return err('PINS_FULL', 'error.layout.pinsFull');
     return settings.set('layout.pinnedPlaylists', [...pinned, id]);

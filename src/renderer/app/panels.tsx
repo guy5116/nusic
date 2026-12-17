@@ -33,7 +33,11 @@ export function rememberPanel(): void {
 /** Shows the panel as the view last had it. The theme editor, while open, keeps the slot. */
 export function usePanelMemory(): void {
   const [location] = useLocation();
-  const saved = useSettings((s) => s['layout.panels'][viewKey(location)]);
+  const saved = useSettings((s) => {
+    const all = s['layout.panels'];
+    const view = viewKey(location);
+    return Object.hasOwn(all, view) ? all[view] : undefined;
+  });
   useEffect(() => {
     if (!saved || useEditor.getState().open) return;
     const { panel, ...place } = saved;
