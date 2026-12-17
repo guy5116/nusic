@@ -70,7 +70,9 @@ describe('SettingsStore', () => {
     expect(safe.get('appearance.customCssFile')).toBeNull();
     expect(safe.get('lyrics.online')).toBe(false);
     expect(safe.getAll()['appearance.theme']).toBe('nightshift');
-    expect(safe.get('window.titlebar')).toBe('none'); // not a look or an integration
+    // The layout and window chrome go back to their defaults too (ADR-420).
+    expect(safe.get('window.titlebar')).toBe('custom');
+    expect(safe.stored('window.titlebar')).toBe('none');
     // Read-modify-write reads what is saved, so safe mode doesn't drop it.
     expect(safe.stored('appearance.theme')).toBe('paper');
     // A change is stored for the next normal start; windows are told what shows now.
@@ -87,13 +89,19 @@ describe('SettingsStore', () => {
     expect(normal.get('lyrics.online')).toBe(true);
   });
 
-  it('turns safe-mode settings off: the default of each is off or empty', () => {
+  it('turns safe-mode integrations off: the default of each is off or empty', () => {
     const off = settingList.filter((d) => d.offInSafeMode);
     expect(off.length).toBeGreaterThan(10);
-    for (const d of off)
+    // Layout, appearance and window chrome go back to their defaults instead (ADR-420).
+    const look = (d: (typeof off)[number]): boolean =>
+      ['layout', 'window', 'appearance'].includes(d.category);
+    for (const d of off.filter((x) => !look(x)))
       expect([false, null, '', DEFAULT_THEME, '{}']).toContainEqual(
         typeof d.default === 'object' && d.default !== null ? JSON.stringify(d.default) : d.default,
       );
+    // Every layout setting resets in safe mode, so a broken layout can't lock the window up.
+    const layout = settingList.filter((d) => d.category === 'layout' || d.category === 'window');
+    expect(layout.filter((d) => d.scope !== 'library' && !d.offInSafeMode)).toEqual([]);
   });
 
   it('resets to the default', async () => {

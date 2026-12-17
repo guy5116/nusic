@@ -11,7 +11,27 @@ import { EMPTY_PALETTE_MAP, PaletteMapSchema } from './theme/desktop';
 import { SYNC_FORMATS, WATCH_FOLDERS_MAX, WatchFolderSchema } from './portability';
 import { DEFAULT_THEME, ThemeIdSchema } from './theme/theme';
 import { ToolBinarySchema } from './tools';
-import { MINI_LAYOUTS } from './windows';
+import {
+  ART_SHAPES,
+  BAR_POSITIONS,
+  BAR_PRESETS,
+  DENSITIES,
+  GRID_CAPTIONS,
+  ICON_WEIGHTS,
+  MOTIONS,
+  PanelViewsSchema,
+  PINNED_MAX,
+  DEFAULT_SIDEBAR,
+  SidebarItemsSchema,
+} from './layout';
+import {
+  BASE_FONT_SIZE,
+  FONT_PAIRINGS,
+  FONT_SIZE_MAX,
+  FONT_SIZE_MIN,
+  FontNameSchema,
+} from './theme/fonts';
+import { BACKDROPS, MINI_LAYOUTS, TITLEBARS, UI_SCALE_MAX, UI_SCALE_MIN } from './windows';
 
 /** Album grid tile sizes in px (the size slider's range). */
 export const ALBUM_ART_MIN = 120;
@@ -31,7 +51,8 @@ export interface SettingDef<Id extends string = string, S extends z.ZodType = z.
   readonly hidden?: boolean;
   /**
    * Safe mode reads it as its default, whatever is stored (phase-6 §6.4, ADR-412): the theme and
-   * its layers, the user's stylesheet, and every integration. A new integration's switch sets it.
+   * its layers, the user's stylesheet, every integration, and the layout, fonts and window chrome
+   * (ADR-420). A new integration's switch sets it.
    */
   readonly offInSafeMode?: boolean;
 }
@@ -64,13 +85,37 @@ const accelerator = z.string().max(64).regex(GLOBAL_ACCELERATOR);
 
 export const settingList = [
   defineSetting({
+    // Set when the window is made: a change shows after a restart, and the UI says so (ADR-425).
     id: 'window.titlebar',
-    schema: z.enum(['custom', 'native', 'none']),
+    schema: z.enum(TITLEBARS),
     default: 'custom',
     scope: 'app',
-    category: 'appearance',
+    category: 'window',
     labelKey: 'set.titlebar.label',
     descriptionKey: 'set.titlebar.desc',
+    offInSafeMode: true,
+  }),
+  defineSetting({
+    // phase-6 §6.5: a system material this system lacks falls back to the in-page blur (ADR-425).
+    id: 'window.backdrop',
+    schema: z.enum(BACKDROPS),
+    default: 'solid',
+    scope: 'app',
+    category: 'window',
+    labelKey: 'set.backdrop.label',
+    descriptionKey: 'set.backdrop.desc',
+    offInSafeMode: true,
+  }),
+  defineSetting({
+    // The UI window's zoom in percent; every window of the app's origin follows it (ADR-424).
+    id: 'window.uiScale',
+    schema: z.number().int().min(UI_SCALE_MIN).max(UI_SCALE_MAX),
+    default: 100,
+    scope: 'app',
+    category: 'window',
+    labelKey: 'set.uiScale.label',
+    descriptionKey: 'set.uiScale.desc',
+    offInSafeMode: true,
   }),
   defineSetting({
     // phase-5 §5.1. Only with a tray to come back from: no StatusNotifierItem host on Linux turns
@@ -331,6 +376,7 @@ export const settingList = [
     category: 'appearance',
     labelKey: 'set.showRemainingTime.label',
     descriptionKey: 'set.showRemainingTime.desc',
+    offInSafeMode: true,
   }),
   defineSetting({
     // naming.md §1. A track with an album; the optional segment drops a missing number (ADR-122).
@@ -480,6 +526,7 @@ export const settingList = [
     category: 'layout',
     labelKey: 'set.trackColumns.label',
     descriptionKey: 'set.trackColumns.desc',
+    offInSafeMode: true,
   }),
   defineSetting({
     id: 'layout.albumArtSize',
@@ -489,6 +536,216 @@ export const settingList = [
     category: 'layout',
     labelKey: 'set.albumArtSize.label',
     descriptionKey: 'set.albumArtSize.desc',
+    offInSafeMode: true,
+  }),
+  // Layout and behavior (phase-6 §6.5). Profile settings, so profiles carry them (6.6); safe mode
+  // reads each as its default (ADR-420).
+  defineSetting({
+    id: 'layout.sidebarItems',
+    schema: SidebarItemsSchema,
+    default: DEFAULT_SIDEBAR,
+    scope: 'profile',
+    category: 'layout',
+    labelKey: 'set.sidebarItems.label',
+    descriptionKey: 'set.sidebarItems.desc',
+    offInSafeMode: true,
+  }),
+  defineSetting({
+    id: 'layout.sidebarCollapsed',
+    schema: z.boolean(),
+    default: false,
+    scope: 'profile',
+    category: 'layout',
+    labelKey: 'set.sidebarCollapsed.label',
+    descriptionKey: 'set.sidebarCollapsed.desc',
+    offInSafeMode: true,
+  }),
+  defineSetting({
+    // Playlist IDs belong to the library, so the pins travel with it (as sync.playlists do).
+    id: 'layout.pinnedPlaylists',
+    schema: z.array(z.number().int().positive()).max(PINNED_MAX),
+    default: [],
+    scope: 'library',
+    category: 'layout',
+    labelKey: 'set.pinnedPlaylists.label',
+    descriptionKey: 'set.pinnedPlaylists.desc',
+  }),
+  defineSetting({
+    // Which panel each view shows, where and how large; a view not in it keeps what showed (ADR-421).
+    id: 'layout.panels',
+    schema: PanelViewsSchema,
+    default: {},
+    scope: 'profile',
+    category: 'layout',
+    labelKey: 'set.panels.label',
+    descriptionKey: 'set.panels.desc',
+    offInSafeMode: true,
+  }),
+  defineSetting({
+    id: 'layout.barPreset',
+    schema: z.enum(BAR_PRESETS),
+    default: 'classic',
+    scope: 'profile',
+    category: 'layout',
+    labelKey: 'set.barPreset.label',
+    descriptionKey: 'set.barPreset.desc',
+    offInSafeMode: true,
+  }),
+  defineSetting({
+    id: 'layout.barPosition',
+    schema: z.enum(BAR_POSITIONS),
+    default: 'bottom',
+    scope: 'profile',
+    category: 'layout',
+    labelKey: 'set.barPosition.label',
+    descriptionKey: 'set.barPosition.desc',
+    offInSafeMode: true,
+  }),
+  defineSetting({
+    id: 'layout.density',
+    schema: z.enum(DENSITIES),
+    default: 'comfortable',
+    scope: 'profile',
+    category: 'layout',
+    labelKey: 'set.density.label',
+    descriptionKey: 'set.density.desc',
+    offInSafeMode: true,
+  }),
+  defineSetting({
+    id: 'layout.zebra',
+    schema: z.boolean(),
+    default: false,
+    scope: 'profile',
+    category: 'layout',
+    labelKey: 'set.zebra.label',
+    descriptionKey: 'set.zebra.desc',
+    offInSafeMode: true,
+  }),
+  defineSetting({
+    id: 'layout.rowArt',
+    schema: z.boolean(),
+    default: false,
+    scope: 'profile',
+    category: 'layout',
+    labelKey: 'set.rowArt.label',
+    descriptionKey: 'set.rowArt.desc',
+    offInSafeMode: true,
+  }),
+  defineSetting({
+    // Songs sorted by artist, album, track or year, under a heading per album (ADR-422).
+    id: 'layout.groupByAlbum',
+    schema: z.boolean(),
+    default: false,
+    scope: 'profile',
+    category: 'layout',
+    labelKey: 'set.groupByAlbum.label',
+    descriptionKey: 'set.groupByAlbum.desc',
+    offInSafeMode: true,
+  }),
+  defineSetting({
+    id: 'layout.gridCaptions',
+    schema: z.enum(GRID_CAPTIONS),
+    default: 'both',
+    scope: 'profile',
+    category: 'layout',
+    labelKey: 'set.gridCaptions.label',
+    descriptionKey: 'set.gridCaptions.desc',
+    offInSafeMode: true,
+  }),
+  defineSetting({
+    // A play button over a tile's art while the pointer is on it.
+    id: 'layout.gridHoverPlay',
+    schema: z.boolean(),
+    default: true,
+    scope: 'profile',
+    category: 'layout',
+    labelKey: 'set.gridHoverPlay.label',
+    descriptionKey: 'set.gridHoverPlay.desc',
+    offInSafeMode: true,
+  }),
+  defineSetting({
+    id: 'layout.artShape',
+    schema: z.enum(ART_SHAPES),
+    default: 'rounded',
+    scope: 'profile',
+    category: 'layout',
+    labelKey: 'set.artShape.label',
+    descriptionKey: 'set.artShape.desc',
+    offInSafeMode: true,
+  }),
+  defineSetting({
+    // Bundled pairings (ADR-027), or the theme's own families (ADR-424).
+    id: 'appearance.fontPairing',
+    schema: z.enum(FONT_PAIRINGS),
+    default: 'theme',
+    scope: 'profile',
+    category: 'appearance',
+    labelKey: 'set.fontPairing.label',
+    descriptionKey: 'set.fontPairing.desc',
+    offInSafeMode: true,
+  }),
+  defineSetting({
+    // An installed family, listed with queryLocalFonts() or typed (ADR-424); '' for the pairing's.
+    id: 'appearance.fontUi',
+    schema: FontNameSchema,
+    default: '',
+    scope: 'profile',
+    category: 'appearance',
+    labelKey: 'set.fontUi.label',
+    descriptionKey: 'set.fontUi.desc',
+    offInSafeMode: true,
+  }),
+  defineSetting({
+    id: 'appearance.fontDisplay',
+    schema: FontNameSchema,
+    default: '',
+    scope: 'profile',
+    category: 'appearance',
+    labelKey: 'set.fontDisplay.label',
+    descriptionKey: 'set.fontDisplay.desc',
+    offInSafeMode: true,
+  }),
+  defineSetting({
+    // Body text in px; the type scale follows.
+    id: 'appearance.fontSize',
+    schema: z.number().int().min(FONT_SIZE_MIN).max(FONT_SIZE_MAX),
+    default: BASE_FONT_SIZE,
+    scope: 'profile',
+    category: 'appearance',
+    labelKey: 'set.fontSize.label',
+    descriptionKey: 'set.fontSize.desc',
+    offInSafeMode: true,
+  }),
+  defineSetting({
+    id: 'appearance.tabularNumerals',
+    schema: z.boolean(),
+    default: true,
+    scope: 'profile',
+    category: 'appearance',
+    labelKey: 'set.tabularNumerals.label',
+    descriptionKey: 'set.tabularNumerals.desc',
+    offInSafeMode: true,
+  }),
+  defineSetting({
+    id: 'appearance.iconWeight',
+    schema: z.enum(ICON_WEIGHTS),
+    default: 'regular',
+    scope: 'profile',
+    category: 'appearance',
+    labelKey: 'set.iconWeight.label',
+    descriptionKey: 'set.iconWeight.desc',
+    offInSafeMode: true,
+  }),
+  defineSetting({
+    // `auto` follows prefers-reduced-motion (ADR-426).
+    id: 'appearance.motion',
+    schema: z.enum(MOTIONS),
+    default: 'auto',
+    scope: 'profile',
+    category: 'appearance',
+    labelKey: 'set.motion.label',
+    descriptionKey: 'set.motion.desc',
+    offInSafeMode: true,
   }),
   defineSetting({
     // Refuses all egress: the net client, import screening, downloads and update checks (security.md §4).

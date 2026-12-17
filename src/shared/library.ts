@@ -55,8 +55,12 @@ export function visibleColumns(c: TrackColumns): ColumnId[] {
 }
 
 /** A list of tracks. Only `all` (the Songs view) takes a sort; the others have a natural order. */
+/** Sorts whose order keeps each album's tracks together, so the list can group by album (ADR-422). */
+export const ALBUM_SORTS: ReadonlySet<ColumnId> = new Set(['artist', 'album', 'track', 'year']);
+
 export const ListSourceSchema = z.discriminatedUnion('kind', [
-  z.object({ kind: z.literal('all'), sort: SortSchema }),
+  /** `groups`: also the rows where each album's run starts (`starts`), for an album sort. */
+  z.object({ kind: z.literal('all'), sort: SortSchema, groups: z.boolean().optional() }),
   z.object({ kind: z.literal('album'), id }),
   z.object({ kind: z.literal('artist'), id }),
   z.object({ kind: z.literal('genre'), name: z.string().max(1000) }),
@@ -93,6 +97,8 @@ export const TrackRowSchema = z.object({
   rating: int,
   loved: z.boolean(),
   addedAt: int,
+  /** The track's cover, else its album's, once its thumbnails exist (per-row art, phase-6 §6.5). */
+  art: z.string().nullable(),
 });
 export type TrackRow = z.output<typeof TrackRowSchema>;
 

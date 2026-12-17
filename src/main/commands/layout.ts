@@ -1,0 +1,43 @@
+// Layout commands (phase-6 §6.5): each changes one layout setting. Read-modify-write uses the
+// stored value, so a change made in safe mode keeps what safe mode hides (ADR-412).
+import { moveSidebarItem, PINNED_MAX, toggleSidebarItem } from '../../shared/layout';
+import { err } from '../../shared/result';
+import type { SettingsStore } from '../settings/store';
+import { onMainCommand } from './dispatcher';
+
+export function registerLayoutCommands(settings: SettingsStore): void {
+  onMainCommand('view.toggleSidebar', () =>
+    settings.set('layout.sidebarCollapsed', !settings.stored('layout.sidebarCollapsed')),
+  );
+  onMainCommand('view.toggleSidebarItem', ({ item }) =>
+    settings.set(
+      'layout.sidebarItems',
+      toggleSidebarItem(settings.stored('layout.sidebarItems'), item),
+    ),
+  );
+  onMainCommand('view.moveSidebarItem', ({ item, by }) =>
+    by === 0
+      ? undefined
+      : settings.set(
+          'layout.sidebarItems',
+          moveSidebarItem(settings.stored('layout.sidebarItems'), item, by < 0 ? -1 : 1),
+        ),
+  );
+  onMainCommand('playlist.pin', ({ id }) => {
+    const pinned = settings.stored('layout.pinnedPlaylists');
+    if (pinned.includes(id)) return undefined;
+    if (pinned.length >= PINNED_MAX) return err('PINS_FULL', 'error.layout.pinsFull');
+    return settings.set('layout.pinnedPlaylists', [...pinned, id]);
+  });
+  onMainCommand('playlist.unpin', ({ id }) =>
+    settings.set(
+      'layout.pinnedPlaylists',
+      settings.stored('layout.pinnedPlaylists').filter((x) => x !== id),
+    ),
+  );
+  onMainCommand('view.setBarPreset', ({ preset }) => settings.set('layout.barPreset', preset));
+  onMainCommand('view.setBarPosition', ({ position }) =>
+    settings.set('layout.barPosition', position),
+  );
+  onMainCommand('view.setDensity', ({ density }) => settings.set('layout.density', density));
+}

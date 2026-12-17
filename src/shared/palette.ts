@@ -92,4 +92,7 @@ export const REACHED_BY: Readonly<Record<string, string>> = {
   'spotify.read': 'spotify.connect',
   'import.deezer': 'import.fromSource',
   'import.listenbrainz': 'import.fromSource',
+  'view.moveSidebarItem': 'list.moveUp, list.moveDown',
+  'playlist.pin': 'palette: the current playlist',
+  'playlist.unpin': 'palette: the current playlist',
 };

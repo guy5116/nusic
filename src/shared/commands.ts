@@ -24,6 +24,7 @@ import { ART_STRENGTHS } from './theme/art';
 import { ThemeFileSchema, ThemeIdSchema } from './theme/theme';
 import { EDIT_MAX, TagEditSchema } from './tag-edit';
 import { ToolBinarySchema, ToolInstallSchema } from './tools';
+import { BAR_POSITIONS, BAR_PRESETS, DENSITIES, NavItemSchema, PANEL_POSITIONS } from './layout';
 import { MINI_LAYOUTS } from './windows';
 
 export type CommandTarget = 'main' | 'engine' | 'ui';
@@ -1495,6 +1496,90 @@ export const commandList = [
     id: 'view.setArtColor',
     titleKey: 'cmd.view.setArtColor',
     args: z.object({ strength: z.enum(ART_STRENGTHS) }),
+    target: 'main',
+    when: 'always',
+    needsVisibleUi: false,
+  }),
+  // Layout (phase-6 §6.5): each sets a layout setting; the panel's place is the UI's (ADR-421).
+  defineCommand({
+    id: 'view.toggleSidebar',
+    titleKey: 'cmd.view.toggleSidebar',
+    args: none,
+    target: 'main',
+    when: 'always',
+    needsVisibleUi: false,
+  }),
+  defineCommand({
+    id: 'view.toggleSidebarItem',
+    titleKey: 'cmd.view.toggleSidebarItem',
+    args: z.object({ item: NavItemSchema }),
+    target: 'main',
+    when: 'always',
+    needsVisibleUi: false,
+  }),
+  defineCommand({
+    // One place up (-1) or down (1) among the links shown.
+    id: 'view.moveSidebarItem',
+    titleKey: 'cmd.view.moveSidebarItem',
+    args: z.object({ item: NavItemSchema, by: z.number().int().min(-1).max(1) }),
+    target: 'main',
+    when: 'always',
+    needsVisibleUi: false,
+  }),
+  defineCommand({
+    id: 'playlist.pin',
+    titleKey: 'cmd.playlist.pin',
+    args: z.object({ id: z.number().int().positive() }),
+    target: 'main',
+    when: 'always',
+    needsVisibleUi: false,
+  }),
+  defineCommand({
+    id: 'playlist.unpin',
+    titleKey: 'cmd.playlist.unpin',
+    args: z.object({ id: z.number().int().positive() }),
+    target: 'main',
+    when: 'always',
+    needsVisibleUi: false,
+  }),
+  defineCommand({
+    // Right of the content, under it, or floating over it; remembered for the view (ADR-421).
+    id: 'view.setPanelPosition',
+    titleKey: 'cmd.view.setPanelPosition',
+    args: z.object({ position: z.enum(PANEL_POSITIONS) }),
+    target: 'ui',
+    when: 'always',
+    needsVisibleUi: true,
+  }),
+  defineCommand({
+    id: 'view.setBarPreset',
+    titleKey: 'cmd.view.setBarPreset',
+    args: z.object({ preset: z.enum(BAR_PRESETS) }),
+    target: 'main',
+    when: 'always',
+    needsVisibleUi: false,
+  }),
+  defineCommand({
+    id: 'view.setBarPosition',
+    titleKey: 'cmd.view.setBarPosition',
+    args: z.object({ position: z.enum(BAR_POSITIONS) }),
+    target: 'main',
+    when: 'always',
+    needsVisibleUi: false,
+  }),
+  defineCommand({
+    id: 'view.setDensity',
+    titleKey: 'cmd.view.setDensity',
+    args: z.object({ density: z.enum(DENSITIES) }),
+    target: 'main',
+    when: 'always',
+    needsVisibleUi: false,
+  }),
+  defineCommand({
+    // Shows a title bar or backdrop change, which takes a new window (ADR-425).
+    id: 'app.restart',
+    titleKey: 'cmd.app.restart',
+    args: none,
     target: 'main',
     when: 'always',
     needsVisibleUi: false,

@@ -15,7 +15,8 @@
     },
     "app": {
       "quit": "Quit",
-      "leaveSafeMode": "Leave safe mode (restart)"
+      "leaveSafeMode": "Leave safe mode (restart)",
+      "restart": "Restart {{app}}"
     },
     "import": {
       "openSheet": "Import…",
@@ -39,7 +40,14 @@
       "toggleLyrics": "Show / hide lyrics",
       "toggleRemainingTime": "Show length / time remaining",
       "setTheme": "Switch theme",
-      "setArtColor": "Album-art color"
+      "setArtColor": "Album-art color",
+      "toggleSidebar": "Collapse / expand the sidebar",
+      "toggleSidebarItem": "Show / hide in the sidebar",
+      "moveSidebarItem": "Move a sidebar link",
+      "setPanelPosition": "Put the panel",
+      "setBarPreset": "Now-playing bar layout",
+      "setBarPosition": "Now-playing bar position",
+      "setDensity": "Row density"
     },
     "player": {
       "seek": "Seek",
@@ -84,7 +92,9 @@
       "reorder": "Move playlist in the sidebar",
       "export": "Export playlist as M3U8…",
       "saveSmart": "Edit smart playlist rules",
-      "newSmart": "New smart playlist…"
+      "newSmart": "New smart playlist…",
+      "pin": "Pin to the sidebar",
+      "unpin": "Unpin from the sidebar"
     },
     "edit": {
       "undo": "Undo"
@@ -553,6 +563,94 @@
     "nowPlayingFolder": {
       "label": "Now-playing folder",
       "desc": "Where now-playing.json and cover.jpg are written."
+    },
+    "backdrop": {
+      "label": "Backdrop",
+      "desc": "What shows behind the window: the base color, the playing album's art blurred, or the system's material where it has one (Mica or Acrylic on Windows 11, vibrancy on macOS, a see-through window on Wayland)."
+    },
+    "uiScale": {
+      "label": "Interface scale (%)",
+      "desc": "Makes everything larger or smaller, the mini player too: 100 is the usual size."
+    },
+    "sidebarItems": {
+      "label": "Sidebar links",
+      "desc": "Which links the sidebar shows, in which order."
+    },
+    "sidebarCollapsed": {
+      "label": "Collapse the sidebar",
+      "desc": "Shows the sidebar as icons only."
+    },
+    "pinnedPlaylists": {
+      "label": "Pinned playlists",
+      "desc": "Playlists that stay at the top of the sidebar, also when it is collapsed."
+    },
+    "panels": {
+      "label": "Panel places",
+      "desc": "Where Up Next and the lyrics sit, and how large, for each view."
+    },
+    "barPreset": {
+      "label": "Now-playing bar",
+      "desc": "Classic, centered controls, minimal, or large art."
+    },
+    "barPosition": {
+      "label": "Now-playing bar position",
+      "desc": "At the bottom of the window or at the top."
+    },
+    "density": {
+      "label": "Row density",
+      "desc": "How tall rows are in song lists, Up Next and the sidebar."
+    },
+    "zebra": {
+      "label": "Striped rows",
+      "desc": "Shades every other row of a song list."
+    },
+    "rowArt": {
+      "label": "Art in rows",
+      "desc": "Shows each song's cover at the start of its row."
+    },
+    "groupByAlbum": {
+      "label": "Group songs by album",
+      "desc": "Puts a heading over each album's songs when Songs is sorted by artist, album, track or year."
+    },
+    "gridCaptions": {
+      "label": "Album captions",
+      "desc": "What shows under each album in a grid."
+    },
+    "gridHoverPlay": {
+      "label": "Play button on hover",
+      "desc": "Shows a play button over an album's art while the pointer is on it."
+    },
+    "artShape": {
+      "label": "Art shape",
+      "desc": "The corners of album art in grids."
+    },
+    "fontPairing": {
+      "label": "Fonts",
+      "desc": "The theme's fonts, a bundled pairing, or the system's."
+    },
+    "fontUi": {
+      "label": "Interface font",
+      "desc": "An installed font for the interface, used first; leave empty for the pairing's."
+    },
+    "fontDisplay": {
+      "label": "Title font",
+      "desc": "An installed font for titles and headings, used first; leave empty for the pairing's."
+    },
+    "fontSize": {
+      "label": "Text size",
+      "desc": "The size of body text in pixels; headings follow."
+    },
+    "tabularNumerals": {
+      "label": "Tabular numerals",
+      "desc": "Digits of times and counts take the same width, so columns line up."
+    },
+    "iconWeight": {
+      "label": "Icon weight",
+      "desc": "The stroke of the icons, from thin to duotone."
+    },
+    "motion": {
+      "label": "Motion",
+      "desc": "Automatic follows the system's reduced-motion setting. Reduced stops movement; None stops all animation."
     }
   },
   "titlebar": {
@@ -971,6 +1069,9 @@
       "listenbrainzToken": "ListenBrainz no longer accepts your token. Enter it again on the Scrobbling page.",
       "listenbrainzSlow": "ListenBrainz asked {{app}} to slow down. Try again in a few minutes.",
       "listenbrainzUnreachable": "Couldn’t reach ListenBrainz. Check your connection and try again."
+    },
+    "layout": {
+      "pinsFull": "The sidebar holds no more pinned playlists. Unpin one first."
     }
   },
   "notice": {
@@ -1245,7 +1346,16 @@
     "doctor": "Library Doctor",
     "customCss": "Custom stylesheet…",
     "stopCustomCss": "Stop using {{name}}",
-    "sync": "Sync and export"
+    "sync": "Sync and export",
+    "expand": "Expand the sidebar",
+    "collapse": "Collapse the sidebar",
+    "moveUp": "Move up",
+    "moveDown": "Move down",
+    "hide": "Hide from the sidebar",
+    "customize": "Customize the sidebar…",
+    "pinned": "Pinned playlists",
+    "moveUpNamed": "Move {{name}} up",
+    "moveDownNamed": "Move {{name}} down"
   },
   "diagnostics": {
     "title": "Diagnostics",
@@ -1460,7 +1570,8 @@
     "show": "Show {{column}}",
     "reset": "Reset columns",
     "columnMenu": "{{column}} column",
-    "resize": "Resize {{column}}"
+    "resize": "Resize {{column}}",
+    "noAlbum": "No album"
   },
   "menu": {
     "play": "Play",
@@ -1493,7 +1604,8 @@
     "artist": "Artist",
     "topTracks": "Most played",
     "noGenres": "Songs with a genre tag show up here.",
-    "missing": "This is no longer in your library."
+    "missing": "This is no longer in your library.",
+    "playTile": "Play {{name}}"
   },
   "search": {
     "title": "Search",
@@ -1792,7 +1904,27 @@
       "lastfm": "Last.fm",
       "youtube-music": "YouTube Music",
       "apple": "Apple Music or iTunes",
-      "deezer": "Deezer"
+      "deezer": "Deezer",
+      "songs": "Songs",
+      "albums": "Albums",
+      "artists": "Artists",
+      "genres": "Genres",
+      "folderTree": "Folders",
+      "recent": "Recently added",
+      "stats": "Stats",
+      "find": "Find music",
+      "downloads": "Downloads",
+      "right": "right",
+      "bottom": "bottom",
+      "floating": "floating",
+      "top": "top",
+      "classic": "classic",
+      "centered": "centered",
+      "minimal": "minimal",
+      "artForward": "large art",
+      "compact": "compact",
+      "comfortable": "comfortable",
+      "spacious": "spacious"
     }
   },
   "settings": {
@@ -1813,7 +1945,8 @@
       "lyrics": "Lyrics",
       "scrobbling": "Scrobbling",
       "sync": "Device sync",
-      "integrations": "Integrations"
+      "integrations": "Integrations",
+      "window": "Window"
     },
     "value": {
       "320": "320 kbps",
@@ -1841,14 +1974,51 @@
       "all": "In every folder",
       "mp3-320": "MP3 320 kbps",
       "mp3-192": "MP3 192 kbps",
-      "mp3-128": "MP3 128 kbps"
+      "mp3-128": "MP3 128 kbps",
+      "solid": "Solid",
+      "artBlur": "Album art, blurred",
+      "mica": "Mica",
+      "acrylic": "Acrylic",
+      "vibrancy": "Vibrancy",
+      "transparent": "See-through",
+      "classic": "Classic",
+      "centered": "Centered",
+      "minimal": "Minimal",
+      "artForward": "Large art",
+      "bottom": "Bottom",
+      "top": "Top",
+      "compact": "Compact",
+      "comfortable": "Comfortable",
+      "spacious": "Spacious",
+      "both": "Title and artist",
+      "title": "Title only",
+      "rounded": "Rounded",
+      "square": "Square",
+      "circle": "Circle",
+      "theme": "The theme's",
+      "bundled": "Instrument Sans and Fraunces",
+      "sans": "Instrument Sans",
+      "serif": "Fraunces",
+      "mono": "JetBrains Mono",
+      "system": "System",
+      "thin": "Thin",
+      "light": "Light",
+      "regular": "Regular",
+      "bold": "Bold",
+      "fill": "Fill",
+      "duotone": "Duotone",
+      "full": "Full",
+      "reduced": "Reduced"
     },
     "openShortcuts": "Open Keyboard shortcuts",
     "ownView": "Change it where it is shown.",
     "openSound": "Open Sound",
     "openSync": "Open Sync and export",
     "discordUnavailable": "Not available in this build: it needs a Discord application ID, which hasn’t been set up yet.",
-    "chooseFolder": "Choose folder…"
+    "chooseFolder": "Choose folder…",
+    "restartNeeded": "This shows after {{app}} restarts.",
+    "restartNow": "Restart now",
+    "backdropMissing": "This system can’t draw that material, so the blurred album art shows instead."
   },
   "shortcuts": {
     "title": "Keyboard shortcuts",
@@ -2524,17 +2694,17 @@
   },
   "safeMode": {
     "title": "Safe mode",
-    "body": "{{app}} started with the default theme, without theme or custom stylesheets, and with integrations off. Your settings are kept and come back when you leave.",
+    "body": "{{app}} started with the default theme and layout, without theme or custom stylesheets, and with integrations off. Your settings are kept and come back when you leave.",
     "leave": "Restart normally",
     "offer": {
       "message": "{{app}} didn’t finish starting the last {{count}} times",
-      "detail": "Safe mode starts it with the default theme, without theme or custom stylesheets, and with integrations off. Your settings are kept.",
+      "detail": "Safe mode starts it with the default theme and layout, without theme or custom stylesheets, and with integrations off. Your settings are kept.",
       "yes": "Start in safe mode",
       "no": "Start normally"
     },
     "shift": {
       "message": "Restart {{app}} in safe mode?",
-      "detail": "Shift was held as {{app}} started. Safe mode uses the default theme, without theme or custom stylesheets, and with integrations off. Your settings are kept.",
+      "detail": "Shift was held as {{app}} started. Safe mode uses the default theme and layout, without theme or custom stylesheets, and with integrations off. Your settings are kept.",
       "yes": "Restart in safe mode"
     }
   },
@@ -2672,6 +2842,16 @@
       "read_one": "Read {{count, number}} playlist",
       "read_other": "Read {{count, number}} playlists",
       "reading": "Reading from ListenBrainz…"
+    }
+  },
+  "panel": {
+    "resizeWidth": "Panel width",
+    "resizeHeight": "Panel height",
+    "position": "Panel position",
+    "at": {
+      "right": "Right of the content",
+      "bottom": "Under the content",
+      "floating": "Floating over the content"
     }
   }
 }

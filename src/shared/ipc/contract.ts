@@ -62,7 +62,7 @@ import { CssTextSchema, UserCssSchema } from '../theme/css';
 import { DesktopPaletteSchema } from '../theme/desktop';
 import { ThemeFileSchema, ThemeIdSchema } from '../theme/theme';
 import { ToolsStatusSchema } from '../tools';
-import type { WindowKind } from '../windows';
+import { BACKDROPS, TITLEBARS, type WindowKind } from '../windows';
 
 interface RequestDef {
   readonly input: z.ZodType;
@@ -89,6 +89,12 @@ export const AppInfoSchema = z.object({
   flavor: z.enum(['dev', 'release', 'e2e']),
   /** Started in safe mode (phase-6 §6.4): default theme, no custom CSS, integrations off. */
   safeMode: z.boolean(),
+  /** The UI window's chrome as made, and the backdrops this system draws (ADR-425). */
+  window: z.object({
+    titlebar: z.enum(TITLEBARS),
+    backdrop: z.enum(BACKDROPS),
+    backdrops: z.array(z.enum(BACKDROPS)).max(BACKDROPS.length),
+  }),
 });
 
 const int = z.number().int();
@@ -285,7 +291,7 @@ export const requests = {
   // fetched by ID for what is on screen.
   'library.list': {
     input: z.object({ source: ListSourceSchema }),
-    output: z.object({ ids: z.array(dbId) }),
+    output: z.object({ ids: z.array(dbId), starts: z.array(int.min(0)).optional() }),
     windows: ['ui'],
   },
   'library.rows': {
