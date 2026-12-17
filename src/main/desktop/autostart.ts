@@ -2,7 +2,7 @@
 // cover Linux, so there Nusic writes an XDG autostart entry; it rewrites it at every launch, so a
 // moved AppImage is followed, and it only ever removes an entry it wrote itself.
 import { readFile, rm, mkdir } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { dirname, posix } from 'node:path';
 import { APP_NAME, APP_SLUG } from '../../shared/constants';
 import { writeFileAtomic } from '../util/atomic';
 
@@ -27,8 +27,11 @@ export function launchCommand(l: LaunchEnv): string[] {
 }
 
 export function autostartFile(env: NodeJS.ProcessEnv, home: string): string {
-  const config = env.XDG_CONFIG_HOME?.startsWith('/') ? env.XDG_CONFIG_HOME : join(home, '.config');
-  return join(config, 'autostart', `${APP_SLUG}.desktop`);
+  // An XDG path: POSIX on every platform (only Linux reads it).
+  const config = env.XDG_CONFIG_HOME?.startsWith('/')
+    ? env.XDG_CONFIG_HOME
+    : posix.join(home, '.config');
+  return posix.join(config, 'autostart', `${APP_SLUG}.desktop`);
 }
 
 /**

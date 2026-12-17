@@ -35,7 +35,7 @@ describe('autostartFile', () => {
   it('honors an absolute XDG_CONFIG_HOME and ignores a relative one', () => {
     expect(autostartFile({ XDG_CONFIG_HOME: '/c' }, '/home/a')).toBe('/c/autostart/nusic.desktop');
     expect(autostartFile({ XDG_CONFIG_HOME: 'rel' }, '/home/a')).toBe(
-      join('/home/a', '.config', 'autostart', 'nusic.desktop'),
+      '/home/a/.config/autostart/nusic.desktop',
     );
   });
 });
