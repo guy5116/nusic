@@ -98,6 +98,11 @@ describe('smart playlist rules', () => {
       .get(ids[0]) as string;
     const byArtist = run(rules([{ field: 'artist', op: 'is', value: artist.toUpperCase() }]));
     expect(byArtist).toContain(ids[0]);
+    // Empty text: every song contains it, even one with no artist or genre.
+    db.prepare('DELETE FROM track_artists WHERE track_id = ?').run(ids[0]);
+    expect(run(rules([{ field: 'artist', op: 'contains', value: '' }]))).toHaveLength(8);
+    expect(run(rules([{ field: 'genre', op: 'startsWith', value: '' }]))).toHaveLength(8);
+    expect(run(rules([{ field: 'artist', op: 'notContains', value: '' }]))).toEqual([]);
   });
 
   it('compares numbers, Loved and relative dates', () => {
@@ -193,11 +198,16 @@ describe('smart playlist rules', () => {
       rules: [{ field: 'year', op: 'is', value: 1 } as const],
     }));
     expect(SmartRulesSchema.safeParse(rules(many)).success).toBe(false);
+    const rating = (value: number) => rules([{ field: 'rating', op: 'atLeast', value }]);
+    expect(SmartRulesSchema.safeParse(rating(5)).success).toBe(true);
+    expect(SmartRulesSchema.safeParse(rating(6)).success).toBe(false);
     for (const b of BUILTIN_SMART) expect(SmartRulesSchema.safeParse(b.rules).success).toBe(true);
   });
 
   it('counts calendar months back from now', () => {
-    expect(cutoff(Date.UTC(2026, 2, 31), 1, 'months')).toBe(Date.UTC(2026, 2, 3)); // Feb has 28
+    expect(cutoff(Date.UTC(2026, 2, 31, 9), 1, 'months')).toBe(Date.UTC(2026, 1, 28, 9));
+    expect(cutoff(Date.UTC(2026, 2, 31), 13, 'months')).toBe(Date.UTC(2025, 1, 28));
+    expect(cutoff(Date.UTC(2024, 4, 15), 3, 'months')).toBe(Date.UTC(2024, 1, 15));
     expect(cutoff(NOW, 2, 'weeks')).toBe(NOW - 14 * DAY);
   });
 

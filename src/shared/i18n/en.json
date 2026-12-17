@@ -68,7 +68,7 @@
       "move": "Move in playlist",
       "reorder": "Move playlist in the sidebar",
       "export": "Export playlist as M3U8…",
-      "saveSmart": "Save a smart playlist",
+      "saveSmart": "Edit smart playlist rules",
       "newSmart": "New smart playlist…"
     },
     "edit": {

@@ -38,6 +38,7 @@ export interface Playlists {
   undo(e: Extract<UndoEntry, { kind: 'playlist_edit' | 'playlist_delete' }>): void;
   list(): PlaylistRow[];
   get(id: number): PlaylistDetail | null;
+  /** Whether an import can add to playlist `id`: it exists and isn't smart (ADR-264). */
   exists(id: number): boolean;
   /** For an import (phase-2 §2.5): a new empty playlist named `name`, or "name 2"…; its ID. */
   create(name: string): number;
@@ -205,7 +206,7 @@ export function createPlaylists(deps: PlaylistDeps): Playlists {
     },
     list: () => repo.list(),
     get: (id) => repo.get(id),
-    exists: (id) => repo.name(id) !== null,
+    exists: (id) => (repo.kind(id) ?? 'smart') !== 'smart',
     create(name) {
       const id = repo.create(freshName(name));
       deps.onChanged();

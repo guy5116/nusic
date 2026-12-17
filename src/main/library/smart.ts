@@ -59,8 +59,13 @@ const like = (s: string): string => s.replace(/[\\%_]/g, (c) => `\\${c}`);
 export function cutoff(now: number, amount: number, unit: 'days' | 'weeks' | 'months'): number {
   if (unit === 'days') return now - amount * DAY;
   if (unit === 'weeks') return now - amount * 7 * DAY;
+  // The same day of the month, or the month's last day if it is shorter (31 March → 28 February).
   const d = new Date(now);
+  const day = d.getUTCDate();
+  d.setUTCDate(1);
   d.setUTCMonth(d.getUTCMonth() - amount);
+  const last = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)).getUTCDate();
+  d.setUTCDate(Math.min(day, last));
   return d.getTime();
 }
 
@@ -92,6 +97,8 @@ function rule(r: SmartRule, now: number, params: unknown[]): string {
   }
   const text = TEXT[r.field] ?? { col: "''" };
   const v = normalize(r.value);
+  // Every text contains and starts with nothing, even a song with no artist or genre.
+  if (v === '' && r.op !== 'is' && r.op !== 'isNot') return r.op === 'notContains' ? '0' : '1';
   const negated = r.op === 'notContains' || r.op === 'isNot';
   let test: string;
   if (r.op === 'is' || r.op === 'isNot') {

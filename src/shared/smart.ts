@@ -47,7 +47,7 @@ const DateRuleSchema = z.object({
 });
 export const SmartRuleSchema = z.union([
   TextRuleSchema,
-  NumberRuleSchema,
+  NumberRuleSchema.refine((r) => r.field !== 'rating' || r.value <= 5, { path: ['value'] }),
   LovedRuleSchema,
   DateRuleSchema,
 ]);

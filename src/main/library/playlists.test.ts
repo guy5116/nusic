@@ -408,6 +408,7 @@ describe('playlist commands', () => {
       ok: false,
       error: { code: 'PLAYLIST_SMART' },
     });
+    expect(service.exists(id)).toBe(false); // nor by an import
     await run('playlist.remove', { id, itemIds: [smart?.itemIds[0] ?? 0] });
     expect(service.get(id)?.trackIds).toEqual(smart?.trackIds);
     expect(db.prepare('SELECT count(*) FROM playlist_items').pluck().get()).toBe(0);

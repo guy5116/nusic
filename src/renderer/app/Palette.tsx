@@ -203,11 +203,16 @@ export function staticEntries(
       on(cmd, () => {
         dispatch(cmd, { id });
       });
+    // The rule editor, which saves with this command (as Rename's dialog does).
+    if (current.kind === 'smart')
+      on('playlist.saveSmart', () => {
+        useUi.getState().editSmart(id);
+      });
   }
   // The selection of the list it was opened from.
   const tracks = opener.ctx.hasSelection ? (listAt(opener.el)?.tracks?.() ?? []) : [];
   if (tracks.length > 0)
-    for (const p of playlists)
+    for (const p of playlists.filter((x) => x.kind !== 'smart'))
       out.push({
         key: `add:${String(p.id)}`,
         kind: 'command',

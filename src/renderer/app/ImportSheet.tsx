@@ -403,7 +403,9 @@ function PlaylistChoice({
       options={[
         { value: 'none', label: t('import.options.playlistNone') },
         { value: 'new', label: t('import.options.playlistNew') },
-        ...lists.map((p) => ({ value: String(p.id), label: p.name })),
+        ...lists
+          .filter((p) => p.kind !== 'smart')
+          .map((p) => ({ value: String(p.id), label: p.name })),
       ]}
       onChange={onChange}
     />
