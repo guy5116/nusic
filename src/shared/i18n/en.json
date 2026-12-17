@@ -182,6 +182,16 @@
       "connect": "Connect a scrobbling service",
       "disconnect": "Disconnect a scrobbling service",
       "cancelSignIn": "Cancel Last.fm sign-in"
+    },
+    "doctor": {
+      "check": "Check the library for problems",
+      "measure": "Measure clipping and cutoff in older songs",
+      "fix": "Fix the chosen problems…",
+      "ignore": "Set the chosen problems aside",
+      "unignore": "Show problems set aside again",
+      "remove": "Remove missing songs from the library",
+      "trash": "Move files to the trash",
+      "remux": "Write seek headers into MP3s"
     }
   },
   "set": {
@@ -800,6 +810,10 @@
       "notYet": "Last.fm hasn’t been told you allow access yet.",
       "unreachable": "Couldn’t reach the service. Check your connection and try again.",
       "canceled": "Sign-in was canceled."
+    },
+    "doctor": {
+      "nothing": "Nothing to fix: those problems are gone already.",
+      "ffmpeg": "ffmpeg couldn’t read the file."
     }
   },
   "notice": {
@@ -846,7 +860,16 @@
       "tagsSome_other": "{{count, number}} files couldn’t be put back: they are gone or busy, or their old names are taken. Undo tries again.",
       "review_one": "Put {{count, number}} song back in the review queue.",
       "review_other": "Put {{count, number}} songs back in the review queue.",
-      "reviewGone": "Those songs were decided again or downloaded since, so nothing was put back."
+      "reviewGone": "Those songs were decided again or downloaded since, so nothing was put back.",
+      "removed_one": "Put {{count, number}} song back in the library.",
+      "removed_other": "Put {{count, number}} songs back in the library.",
+      "trash_one": "Put {{count, number}} song back in the library. Restore its file from the trash to play it.",
+      "trash_other": "Put {{count, number}} songs back in the library. Restore their files from the trash to play them.",
+      "ignored": "Those problems are listed again.",
+      "remux_one": "Took the seek header out of {{count, number}} MP3.",
+      "remux_other": "Took the seek headers out of {{count, number}} MP3s.",
+      "remuxPartly_one": "{{count, number}} MP3 changed since, so its header stayed.",
+      "remuxPartly_other": "{{count, number}} MP3s changed since, so their headers stayed."
     },
     "tools": {
       "installed": "Installed {{name}} {{version}}.",
@@ -912,6 +935,20 @@
         "disconnected_other": "Disconnected from Last.fm. {{app}} forgot your API key, secret, session and the {{count, number}} scrobbles waiting to be sent.",
         "timeout": "Last.fm sign-in stopped waiting: access wasn’t allowed within 3 minutes. Sign in again when you’re ready."
       }
+    },
+    "doctor": {
+      "removed_one": "Removed {{count, number}} song from the library.",
+      "removed_other": "Removed {{count, number}} songs from the library.",
+      "trashed_one": "Moved {{count, number}} file to the trash.",
+      "trashed_other": "Moved {{count, number}} files to the trash.",
+      "trashFailed_one": "{{count, number}} file couldn’t be moved to the trash; it was left where it was.",
+      "trashFailed_other": "{{count, number}} files couldn’t be moved to the trash; they were left where they were.",
+      "ignored_one": "Set {{count, number}} problem aside.",
+      "ignored_other": "Set {{count, number}} problems aside.",
+      "remuxed_one": "Added a seek header to {{count, number}} MP3.",
+      "remuxed_other": "Added seek headers to {{count, number}} MP3s.",
+      "remuxFailed_one": "{{count, number}} MP3 was left as it was: it changed, or its audio didn’t copy exactly.",
+      "remuxFailed_other": "{{count, number}} MP3s were left as they were: they changed, or their audio didn’t copy exactly."
     }
   },
   "dialog": {
@@ -971,7 +1008,8 @@
     },
     "desktopPalette": "Desktop palette…",
     "stats": "Stats",
-    "scrobbling": "Scrobbling"
+    "scrobbling": "Scrobbling",
+    "doctor": "Library Doctor"
   },
   "diagnostics": {
     "title": "Diagnostics",
@@ -2089,6 +2127,132 @@
       "rejected": "Last.fm no longer accepts your sign-in. Sign in again to keep scrobbling.",
       "unreachable": "Last.fm couldn’t be reached; {{app}} will try again.",
       "rateLimited": "Last.fm asked {{app}} to slow down; it will try again shortly."
+    }
+  },
+  "doctor": {
+    "check": {
+      "missing": {
+        "title": "Missing files",
+        "body": "Songs whose files are gone from their folder. Removing them keeps them in playlists, greyed out, and in your listening history.",
+        "fix": "Remove from library…"
+      },
+      "duplicates": {
+        "title": "Exact duplicates",
+        "body": "Files with exactly the same audio, whatever their tags say. Pick the copy to keep; the others go to the trash, and playlists use the copy you keep.",
+        "fix": "Move copies to trash…"
+      },
+      "similar": {
+        "title": "Likely duplicates",
+        "body": "Songs with the same title and artist and about the same length, but not the same audio: often one song in two qualities. Pick the copy to keep.",
+        "fix": "Move copies to trash…"
+      },
+      "art": {
+        "title": "Missing or small covers",
+        "body": "Albums without a cover, or with one under 500 pixels. Where a song of the album has a larger cover, it can go into all of them.",
+        "fix": "Use the larger cover…"
+      },
+      "albumArtist": {
+        "title": "Split albums",
+        "body": "Songs in one folder with one album title but different album artists, so the album shows up more than once. Choose the album artist they all get.",
+        "fix": "Write the album artist…"
+      },
+      "transcode": {
+        "title": "Suspicious bitrate",
+        "body": "Files that claim high quality but have nothing above 19.5 kHz: usually a lossy file converted up. The spectrogram shows where the sound stops.",
+        "fix": "Move to trash…"
+      },
+      "clipping": {
+        "title": "Clipping",
+        "body": "Songs that hit the loudest possible level hundreds of times a minute, which flattens the peaks and can sound harsh. Nothing can restore them; a better copy can replace them.",
+        "fix": "Move to trash…"
+      },
+      "untagged": {
+        "title": "Untagged songs",
+        "body": "Songs with no artist. Where the file name reads “Artist - Title”, those go into its tags.",
+        "fix": "Tag from file names…"
+      },
+      "seekHeader": {
+        "title": "MP3s without a seek header",
+        "body": "MP3s with no Xing or VBRI header: seeking lands in the wrong place and their length can be wrong. The fix copies the audio unchanged and adds the header.",
+        "fix": "Add seek headers…"
+      }
+    },
+    "title": "Library Doctor",
+    "body": "Checks your library for problems. Nothing changes until you choose a fix and check its preview, and Undo puts it back.",
+    "checks": "Checks",
+    "reading": "Reading files: {{done, number}} of {{total, number}}",
+    "readingLabel": "Reading files",
+    "upToDate": "Every file has been read.",
+    "ignore": "Set aside",
+    "none": "Nothing found.",
+    "choose": "Include “{{name}}”",
+    "kbps": "{{kbps, number}} kbps",
+    "keep": "The copy to keep",
+    "keepThis": "Keep",
+    "trashThis": "To trash",
+    "albumArtist": "Album artist",
+    "noCover": "No cover",
+    "coverPx": "Cover {{px, number}} px",
+    "betterCover": "A larger cover from this album goes into every song.",
+    "noBetterCover": "No larger cover in your library.",
+    "fromName": "From the file name: {{artist}} — {{title}}",
+    "noName": "The file name names no artist.",
+    "hf": "{{db, number}} dB above 19.5 kHz",
+    "missingSince": "missing since {{date}}",
+    "spectrum": "Show spectrogram",
+    "spectrumFailed": "The spectrogram couldn’t be made. Is ffmpeg installed?",
+    "spectrumLoading": "Drawing the spectrogram…",
+    "khz": "{{khz, number}} kHz",
+    "spectrumAlt": "Spectrogram of a minute from the middle of the song, 0 to {{khz, number}} kHz from bottom to top.",
+    "analyzing_one": "{{count, number}} song still to analyze.",
+    "analyzing_other": "{{count, number}} songs still to analyze.",
+    "measure_one": "Measure {{count, number}} older song",
+    "measure_other": "Measure {{count, number}} older songs",
+    "unignore_one": "Show {{count, number}} set aside",
+    "unignore_other": "Show {{count, number}} set aside",
+    "chosen_one": "{{count, number}} of {{total, number}} chosen",
+    "chosen_other": "{{count, number}} of {{total, number}} chosen",
+    "plays_one": "{{count, number}} play",
+    "plays_other": "{{count, number}} plays",
+    "songs_one": "{{count, number}} song",
+    "songs_other": "{{count, number}} songs",
+    "split_one": "Split {{count, number}} way, {{songs, number}} songs",
+    "split_other": "Split {{count, number}} ways, {{songs, number}} songs",
+    "clips_one": "{{count, number}} clip a minute",
+    "clips_other": "{{count, number}} clips a minute",
+    "preview": {
+      "remove_one": "Removes {{count, number}} song from the library. Its file is already gone; it stays in playlists, greyed out.",
+      "remove_other": "Removes {{count, number}} songs from the library. Their files are already gone; they stay in playlists, greyed out.",
+      "trash_one": "Moves {{count, number}} file to the trash and removes its song from the library. {{app}} asks once more before it does.",
+      "trash_other": "Moves {{count, number}} files to the trash and removes their songs from the library. {{app}} asks once more before it does.",
+      "tags_one": "Writes new tags into {{count, number}} file.",
+      "tags_other": "Writes new tags into {{count, number}} files.",
+      "remux_one": "Adds a seek header to {{count, number}} MP3. The audio and tags stay exactly as they are.",
+      "remux_other": "Adds a seek header to {{count, number}} MP3s. The audio and tags stay exactly as they are.",
+      "none": "Nothing here can be fixed automatically.",
+      "more_one": "…and {{count, number}} more",
+      "more_other": "…and {{count, number}} more",
+      "cap": "One fix changes up to {{count, number}} songs; fix again for the rest.",
+      "removeUndo": "Undo puts the songs back with their plays, ratings and playlist places.",
+      "trashUndo": "Undo puts the songs back in the library; restore the files from the trash to play them.",
+      "tagsUndo": "Undo writes the old tags back.",
+      "remuxUndo": "Undo takes the header out again, byte for byte.",
+      "noneUndo": "",
+      "trashKeep": "{{file}} (keeping {{keep}})",
+      "cover": "the larger cover",
+      "albumArtist": "album artist “{{name}}”",
+      "names": "artist “{{artist}}”, title “{{title}}”"
+    },
+    "confirm": {
+      "more": "…and {{count, number}} more",
+      "trash_one": "Move {{count, number}} file to the trash?",
+      "trash_other": "Move {{count, number}} files to the trash?",
+      "trashDetail": "Their songs leave the library. Undo brings the songs back; the files wait in the trash until you empty it.",
+      "trashYes": "Move to trash",
+      "remux_one": "Change {{count, number}} MP3 in a folder you watch?",
+      "remux_other": "Change {{count, number}} MP3s in folders you watch?",
+      "remuxDetail": "These are your own files. {{app}} adds a seek header and leaves the audio and tags as they are; Undo takes it out.",
+      "remuxYes": "Add seek headers"
     }
   }
 }

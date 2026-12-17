@@ -1,6 +1,7 @@
 // Command registry metadata (architecture.md §5). Handlers live in the owning process.
 import { z } from 'zod';
 import { EqEditSchema, FiltersSchema, PRESET_NAME_MAX } from './eq';
+import { CheckIdSchema, FINDINGS_LISTED, FIX_MAX, TrashItemSchema } from './doctor';
 import { QUERY_MAX, VIDEO_ID } from './find';
 import { ChosenOptionsSchema, MAX_ENTRIES, URL_MAX } from './import';
 import { LyricsSchema } from './lyrics';
@@ -428,6 +429,91 @@ const playlists = [
     id: 'tags.apply',
     titleKey: 'cmd.tags.apply',
     args: z.object({ edits: z.array(TagEditSchema).min(1).max(EDIT_MAX) }),
+    target: 'main',
+    when: 'always',
+    needsVisibleUi: false,
+  }),
+  // The Library Doctor (phase-4 §4.8). Fixes run only from the Doctor's preview (`doctor.fix`);
+  // tag fixes go through `tags.apply`. Each is undoable (data-model.md §Undo).
+  defineCommand({
+    // Reads new and changed files for their audio hash and seek header (ADR-291).
+    id: 'doctor.check',
+    titleKey: 'cmd.doctor.check',
+    args: none,
+    target: 'main',
+    when: 'always',
+    needsVisibleUi: false,
+  }),
+  defineCommand({
+    // Analyzes again the songs measured before clipping and the high band were (ADR-292).
+    id: 'doctor.measure',
+    titleKey: 'cmd.doctor.measure',
+    args: none,
+    target: 'main',
+    when: 'always',
+    needsVisibleUi: false,
+  }),
+  defineCommand({
+    // The open check's fix for the chosen findings, after its preview.
+    id: 'doctor.fix',
+    titleKey: 'cmd.doctor.fix',
+    args: none,
+    target: 'ui',
+    when: 'always',
+    needsVisibleUi: true,
+  }),
+  defineCommand({
+    // Sets the chosen findings of the open check aside (ADR-296).
+    id: 'doctor.ignore',
+    titleKey: 'cmd.doctor.ignore',
+    args: none,
+    target: 'ui',
+    when: 'always',
+    needsVisibleUi: true,
+  }),
+  defineCommand({
+    id: 'doctor.unignore',
+    titleKey: 'cmd.doctor.unignore',
+    args: none,
+    target: 'main',
+    when: 'always',
+    needsVisibleUi: false,
+  }),
+  defineCommand({
+    // Songs whose files are gone, out of the library; their playlist items stay as ghosts.
+    id: 'doctor.remove',
+    titleKey: 'cmd.doctor.remove',
+    args: z.object({ trackIds: z.array(z.number().int().positive()).min(1).max(FIX_MAX) }),
+    target: 'main',
+    when: 'always',
+    needsVisibleUi: false,
+  }),
+  defineCommand({
+    // Files to the OS trash after a native confirmation; a duplicate's playlist items move to the
+    // copy kept.
+    id: 'doctor.trash',
+    titleKey: 'cmd.doctor.trash',
+    args: z.object({ items: z.array(TrashItemSchema).min(1).max(FIX_MAX) }),
+    target: 'main',
+    when: 'always',
+    needsVisibleUi: false,
+  }),
+  defineCommand({
+    // Writes a seek header into MP3s without one, by a stream-copy remux (ADR-293).
+    id: 'doctor.remux',
+    titleKey: 'cmd.doctor.remux',
+    args: z.object({ trackIds: z.array(z.number().int().positive()).min(1).max(FIX_MAX) }),
+    target: 'main',
+    when: 'always',
+    needsVisibleUi: false,
+  }),
+  defineCommand({
+    id: 'doctor.setIgnored',
+    titleKey: 'cmd.doctor.ignore',
+    args: z.object({
+      check: CheckIdSchema,
+      keys: z.array(z.string().min(1).max(300)).min(1).max(FINDINGS_LISTED),
+    }),
     target: 'main',
     when: 'always',
     needsVisibleUi: false,

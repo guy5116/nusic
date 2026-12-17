@@ -8,6 +8,7 @@ import {
   CoverResultSchema,
   SwatchResultSchema,
 } from '../covers';
+import { CheckIdSchema, DoctorSummarySchema, FINDINGS_LISTED, FindingSchema } from '../doctor';
 import { DownloadJobSchema, LOG_KEPT, QueueStateSchema } from '../downloads';
 import { FindResultsSchema } from '../find';
 import { PreviewSchema, URL_MAX } from '../import';
@@ -343,6 +344,28 @@ export const requests = {
     }),
     windows: ['ui'],
   },
+  /** The Library Doctor (phase-4 §4.8): how many findings each check has, and its progress. */
+  'doctor.summary': { input: empty, output: DoctorSummarySchema, windows: ['ui'] },
+  /** One check's findings, with their songs and their proposed tag fixes. */
+  'doctor.findings': {
+    input: z.object({ check: CheckIdSchema }),
+    output: z.object({
+      findings: z.array(FindingSchema).max(FINDINGS_LISTED),
+      total: z.number().int().nonnegative(),
+    }),
+    windows: ['ui'],
+  },
+  /**
+   * A suspected transcode's spectrogram, made with ffmpeg when first asked for (ADR-292): its
+   * `nusic-media://spectrum/` ID, and the sample rate its top edge is half of. Null: none could be made.
+   */
+  'doctor.spectrum': {
+    input: z.object({ trackId: dbId }),
+    output: z
+      .object({ id: z.string().regex(/^\d+-\d+$/), sampleRate: z.number().int().positive() })
+      .nullable(),
+    windows: ['ui'],
+  },
   /** The lyrics panel: a song's lyrics; may start an LRCLIB lookup (phase-4 §4.7, ADR-283). */
   'lyrics.get': {
     input: z.object({ trackId: dbId }),
@@ -554,6 +577,8 @@ export const events = {
     windows: ['ui', 'mini'],
   },
   /** A song's lyrics changed (found, saved or looked for); `lyrics.get` it again. */
+  /** The Doctor's findings or progress changed; fetch `doctor.summary` and the open check again. */
+  'doctor.changed': { payload: empty, windows: ['ui'] },
   'lyrics.changed': {
     payload: z.object({ trackId: z.number().int().positive() }),
     windows: ['ui'],

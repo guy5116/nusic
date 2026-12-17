@@ -28,6 +28,7 @@ import { FolderTree } from '../views/FolderTree';
 import { Imports } from '../views/Imports';
 import { Review } from '../views/Review';
 import { firstField, Scrobbling } from '../views/Scrobbling';
+import { Doctor } from '../views/Doctor';
 import { Gallery } from '../views/Gallery';
 import { LibraryFolders } from '../views/LibraryFolders';
 import { PlaylistPage } from '../views/Playlist';
@@ -259,6 +260,7 @@ function Content(): React.JSX.Element {
           <Route path="/review/:session">
             {({ session }) => <Review key={session} session={session} />}
           </Route>
+          <Route path="/doctor" component={Doctor} />
           <Route path="/about" component={About} />
           <Route path="/settings">
             <Settings />

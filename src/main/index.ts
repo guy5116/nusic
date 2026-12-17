@@ -76,6 +76,9 @@ import { createPlaylists, seedBuiltins } from './library/playlist-service';
 import { Search } from './library/search';
 import { Roots } from './library/roots';
 import { createLibrary, displayPath, type Library } from './library/service';
+import { LibraryRepo } from './library/repo';
+import { createProber } from './doctor/prober';
+import { createDoctor } from './doctor/service';
 import { createNetClient } from './net/client';
 import { electronTransport } from './net/electron-transport';
 import { sessionBusPath, statusNotifierHost } from './net/dbus';
@@ -191,6 +194,8 @@ let downloadsSetting = (_id: string): void => undefined;
 let downloadsThumb = (_id: string): MediaTarget | null => null;
 /** Find music's preview clips for `nusic-media://preview/…` (phase-2 §2.6). */
 let downloadsClip = (_token: string): MediaTarget | null => null;
+/** Spectrograms the Doctor drew, for `nusic-media://spectrum/…` (phase-4 §4.8). */
+let doctorSpectrum = (_id: string): MediaTarget | null => null;
 /** User themes (phase-6 §6.2); their pack images are `nusic-media://theme/<id>/<slot>`. */
 let themes: Themes | undefined;
 let desktopPalette: DesktopPaletteSync | undefined;
@@ -735,7 +740,10 @@ async function start(): Promise<void> {
     rescan: (rootId) => lib.scanner.enqueue(rootId),
     // A stored cover's original bytes, for the Doctor's art fix (ADR-294); the hash is schema-checked.
     cover: async (hash) => {
-      const mime: unknown = sqlite.prepare('SELECT mime FROM covers WHERE hash = ?').pluck().get(hash);
+      const mime: unknown = sqlite
+        .prepare('SELECT mime FROM covers WHERE hash = ?')
+        .pluck()
+        .get(hash);
       if (typeof mime !== 'string') return null;
       const data = await readFile(join(userData, 'covers', hash)).catch(() => null);
       return data && { data, mime };
@@ -818,7 +826,54 @@ async function start(): Promise<void> {
   onMainCommand('scrobble.cancelSignIn', () => {
     scrobbles.cancelSignIn();
   });
+  // The Library Doctor (phase-4 §4.8): checks over the library; fixes only from its preview. The
+  // prober utility reads the files (ADR-291).
+  const doctor = createDoctor({
+    sqlite,
+    repo: new LibraryRepo(sqlite),
+    prober: createProber(() =>
+      utilityProcess.fork(join(import.meta.dirname, 'prober.js'), [], {
+        serviceName: `${APP_NAME} prober`,
+      }),
+    ),
+    undoLog,
+    tools,
+    userData,
+    confirm,
+    trash: (path) => osShell.trashItem(path),
+    notify,
+    rescan: (rootId) => lib.scanner.enqueue(rootId),
+    analyze: () => {
+      analysisQueue.kick();
+    },
+    changed: () => {
+      emit('doctor.changed', {});
+    },
+    libraryChanged: () => {
+      emit('library.changed', { kinds: ['tracks', 'albums', 'artists', 'playlists'] });
+    },
+  });
+  doctorSpectrum = (id) => doctor.resolveSpectrum(id);
+  onMainCommand('doctor.check', () => {
+    doctor.check();
+  });
+  onMainCommand('doctor.measure', () => {
+    doctor.measure();
+  });
+  onMainCommand('doctor.unignore', () => {
+    doctor.unignore();
+  });
+  onMainCommand('doctor.setIgnored', ({ check, keys }) => {
+    doctor.ignore(check, keys);
+  });
+  onMainCommand('doctor.remove', ({ trackIds }) => doctor.remove(trackIds));
+  onMainCommand('doctor.trash', ({ items }) => doctor.trash(items));
+  onMainCommand('doctor.remux', ({ trackIds }) => doctor.remux(trackIds));
+  app.on('will-quit', () => {
+    doctor.stop();
+  });
   registerUndo(undoLog, notify, {
+    ...doctor.undo,
     review: (e) => {
       review.undo(e.payload);
     },
@@ -984,6 +1039,9 @@ async function start(): Promise<void> {
     'review.list': ({ session }) => ok(review.list(session)),
     'review.item': ({ id }) => ok({ item: review.item(id) }),
     'review.thumbs': async ({ id }) => ok({ thumbs: await review.thumbs(id) }),
+    'doctor.summary': () => ok(doctor.summary()),
+    'doctor.findings': ({ check }) => ok(doctor.findings(check)),
+    'doctor.spectrum': async ({ trackId }) => ok(await doctor.spectrum(trackId)),
     'lyrics.get': ({ trackId }) => ok(lyrics.get(trackId)),
     'stats.get': ({ period }) => ok(stats.get(period, Date.now())),
     'scrobble.status': () => ok(scrobbles.status()),
@@ -1423,6 +1481,7 @@ function mediaResolver(): MediaResolver {
     if (kind === 'art') return library?.resolveArt(id) ?? null;
     if (kind === 'thumb') return downloadsThumb(id);
     if (kind === 'preview') return downloadsClip(id);
+    if (kind === 'spectrum') return doctorSpectrum(id);
     if (kind === 'theme') {
       const [theme = '', slot = ''] = id.split('/');
       return themes?.asset(theme, slot) ?? null;
