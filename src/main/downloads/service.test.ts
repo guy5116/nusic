@@ -1,276 +1,22 @@
 // The downloads service with the fake yt-dlp (ADR-100), the real ffmpeg and the tagger run
 // in-process, through the real command dispatcher and a real database: the checks before a link is queued, the persisted
 // queue, each job's pipeline and its guards, and what is left behind.
-import { randomUUID } from 'node:crypto';
-import {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readdirSync,
-  readFileSync,
-  writeFileSync,
-} from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import Database from 'better-sqlite3';
 import { parseFile } from 'music-metadata';
-import { describe, expect, it, vi } from 'vitest';
-import { fakeTree, testFfmpegDir } from '../../../tests/fixtures/fake-tools/install';
-import { inProcessTagger } from '../../../tests/fixtures/tagger';
-import type { DownloadJob, JobStatus, QueueState } from '../../shared/downloads';
-import type { FindResults } from '../../shared/find';
-import type { ChosenOptions, Preview } from '../../shared/import';
-import { err, ok } from '../../shared/result';
-import type { ToolsStatus } from '../../shared/tools';
+import { describe, expect, it } from 'vitest';
+import {
+  ffmpegDir,
+  setupDownloads as setup,
+  TERMINAL,
+  waitFor,
+} from '../../../tests/fixtures/downloads';
+import type { Transport } from '../net/client';
 import { dispatch } from '../commands/dispatcher';
-import { openDatabase } from '../db/database';
-import { createNetClient, type NetLogRow, type Transport } from '../net/client';
-import type { ToolBinary } from '../tools/discover';
-import { defaultSettings } from '../../shared/settings';
-import { createTaglibTagWriter } from '../tags/taglib-tag-writer';
-import { createDownloads, type Downloads } from './service';
 
-const ffmpegDir = testFfmpegDir();
-const exe = (name: string): string => (process.platform === 'win32' ? `${name}.exe` : name);
 const IA = 'https://archive.org/details/musopen-chopin/Prelude+Op.+28+no.+14.mp3';
 const link = (scenario: string): string => `https://archive.org/details/nusic-${scenario}`;
-const TERMINAL: JobStatus[] = ['done', 'failed', 'canceled', 'skipped_duplicate', 'needs_review'];
-/**
- * vi.waitFor's 1 s default is too short where the fake yt-dlp starts slowly (Windows: a C#
- * launcher, then Node), so every wait here allows 20 s.
- */
-const waitFor = (fn: () => void): Promise<void> =>
-  vi.waitFor(fn, { timeout: 20_000, interval: 50 });
-
-function setup(
-  o: {
-    managed?: boolean;
-    accept?: boolean;
-    deno?: boolean;
-    dir?: string;
-    stallMs?: number;
-    hourly?: number;
-    /** The tasks window's crop fails: it can't start, or it answers `timeout`. */
-    art?: 'reject' | 'timeout';
-    /** The HTTP client's transport; by default every request fails. */
-    transport?: Transport;
-  } = {},
-) {
-  const dir = o.dir ?? mkdtempSync(join(tmpdir(), 'nusic-downloads-'));
-  const userData = join(dir, 'userData');
-  // Left by an earlier session: cleared at launch.
-  mkdirSync(join(userData, 'staging', 'old'), { recursive: true });
-  writeFileSync(join(userData, 'staging', 'old', 'x.part'), 'x');
-  const root = join(dir, 'Music');
-  mkdirSync(root, { recursive: true });
-  const opened = openDatabase({
-    file: join(userData, 'library.sqlite'),
-    migrationsDir: join(import.meta.dirname, '../db/migrations'),
-    backupsDir: join(userData, 'backups'),
-    appVersion: '0.0.1',
-  });
-  if (!opened.ok) throw new Error(opened.error.code);
-  const sqlite = opened.value.sqlite;
-  sqlite
-    .prepare("INSERT OR IGNORE INTO library_roots (id, path, mode) VALUES (1, ?, 'managed')")
-    .run(root);
-
-  const ytdlp = fakeTree(join(dir, 'tool'));
-  const paths: Partial<Record<ToolBinary, string>> = {
-    'yt-dlp': ytdlp,
-    ...(ffmpegDir
-      ? { ffmpeg: join(ffmpegDir, exe('ffmpeg')), ffprobe: join(ffmpegDir, exe('ffprobe')) }
-      : {}),
-    ...(o.deno ? { deno: '/opt/deno' } : {}),
-  };
-  const settings = new Map<string, unknown>([
-    ...Object.entries(defaultSettings()),
-    ['network.allowLocalSources', false],
-    ['network.offline', false],
-    ['downloads.noticeAccepted', o.accept !== false],
-    ['downloads.concurrency', 2],
-    ['downloads.hourlyLimit', o.hourly ?? 240],
-    ['downloads.diskFloorMb', 100],
-    ['downloads.lookalikes', 'ask'],
-    ['downloads.paused', false],
-  ]);
-  /** Every state each job went through, in order. */
-  const seen = new Map<string, JobStatus[]>();
-  const latest = new Map<string, DownloadJob>();
-  const queues: QueueState[] = [];
-  const asked: string[] = [];
-  const rows: NetLogRow[] = [];
-  const views: string[] = [];
-  const art: number[] = [];
-  const outside = new Set<string>();
-  const changed: ((id: string) => void)[] = [];
-  const requests: string[] = [];
-  const previews: Preview[] = [];
-  const found: FindResults[] = [];
-  const clips: (string | null)[] = [];
-  /** Playlists created for imports, and the tracks appended to each (the next ID is 7). */
-  const lists: { name: string; tracks: number[] }[] = [];
-  const rootsAsked: (number | null)[] = [];
-  /** Debug reports put on the clipboard. */
-  const copied: string[] = [];
-  const transport: Transport = (req) => {
-    requests.push(req.url);
-    return o.transport ? o.transport(req) : Promise.reject(new Error('no network in tests'));
-  };
-  const set = (id: string, value: unknown) => {
-    settings.set(id, value);
-    for (const f of changed) f(id);
-    return Promise.resolve(ok(value));
-  };
-  const resolve = (b: ToolBinary) => {
-    const p = paths[b];
-    return Promise.resolve(p ? ok(p) : err('TOOL_NOT_INSTALLED', 'error.tool.notInstalled'));
-  };
-  const service: Downloads = createDownloads({
-    userData,
-    toolsReady: Promise.resolve(),
-    sqlite,
-    tagWriter: createTaglibTagWriter({
-      spawn: inProcessTagger,
-      roots: () => [root],
-      staging: join(userData, 'staging'),
-    }),
-    // The tasks window's crop is an Electron page; here the thumbnail comes back as it is.
-    squareArt: (bytes) => {
-      art.push(bytes.byteLength);
-      if (o.art === 'reject') return Promise.reject(new Error('tasks window closed before use'));
-      if (o.art === 'timeout')
-        return Promise.resolve({ id: randomUUID(), ok: false, reason: 'timeout' });
-      return Promise.resolve({ id: randomUUID(), ok: true, side: 500, bytes });
-    },
-    tools: {
-      resolve,
-      status: () =>
-        Promise.resolve({
-          tools: [{ binaries: [{ binary: 'yt-dlp', found: { version: '2026.12.12' } }] }],
-        } as unknown as ToolsStatus),
-    },
-    http: createNetClient({ transport, isOffline: () => false, sleep: () => Promise.resolve() }),
-    playlists: {
-      exists: (id) => lists[id - 7] !== undefined,
-      create: (name) => lists.push({ name, tracks: [] }) + 6,
-      append: (id, tracks) => lists[id - 7]?.tracks.push(...tracks),
-    },
-    previewed: (p) => previews.push(p),
-    found: (r) => found.push(r),
-    playClip: (url) => clips.push(url),
-    library: {
-      managedRoot: (id?: number | null) => {
-        rootsAsked.push(id ?? null);
-        return o.managed === false ? undefined : { id: 1, path: root, mode: 'managed' };
-      },
-      index: (rootId: number, rel: string) =>
-        Promise.resolve(
-          Number(
-            sqlite
-              .prepare(
-                `INSERT INTO tracks (root_id, rel_path, size, mtime_ms, title, sort_key, duration_ms)
-                 VALUES (?, ?, 1, 1, 't', 't', 32350)`,
-              )
-              .run(rootId, rel).lastInsertRowid,
-          ),
-        ),
-    } as never,
-    settings: { get: ((id: string) => settings.get(id)) as never, set },
-    record: (r) => rows.push(r),
-    ask: ({ message }) => {
-      asked.push(message);
-      return Promise.resolve(o.accept !== false);
-    },
-    notify: () => undefined,
-    publish: (jobs) => {
-      for (const j of jobs) {
-        const states = seen.get(j.id) ?? [];
-        if (states.at(-1) !== j.status) states.push(j.status);
-        seen.set(j.id, states);
-        latest.set(j.id, j);
-      }
-    },
-    publishQueue: (q) => queues.push(q),
-    nav: (v) => views.push(v),
-    about: () => ({
-      name: 'Nusic',
-      version: '0.0.1',
-      flavor: 'dev',
-      electron: '45',
-      chrome: '144',
-      node: '24',
-      platform: process.platform,
-      arch: process.arch,
-    }),
-    copy: (text) => {
-      copied.push(text);
-      return Promise.resolve();
-    },
-    outside,
-    lookup: () => Promise.resolve(['207.241.224.2']),
-    spacing: { minMs: 0, maxMs: 0 },
-    ...(o.stallMs ? { timeouts: { resolveMs: 10_000, stallMs: o.stallMs, ppMinMs: 10_000 } } : {}),
-  });
-  changed.push((id) => {
-    service.settingChanged(id);
-  });
-  const start = (url: string, options?: ChosenOptions, entries?: string[]) =>
-    dispatch(
-      'downloads.start',
-      { url, ...(options ? { options } : {}), ...(entries ? { entries } : {}) },
-      'menu',
-    );
-  const lookUp = (url: string, dropped?: boolean) =>
-    dispatch('import.lookUp', { url, ...(dropped ? { dropped } : {}) }, 'menu');
-  const jobs = (): DownloadJob[] => service.list().jobs;
-  const only = (): DownloadJob => {
-    const all = jobs();
-    if (all.length !== 1) throw new Error(`expected one job, got ${String(all.length)}`);
-    return all[0] as DownloadJob;
-  };
-  /** Waits until every job has ended (or `until` holds), and staging is empty. */
-  const settle = async (until?: () => boolean): Promise<DownloadJob[]> => {
-    await waitFor(() => {
-      expect(until ? until() : jobs().every((j) => TERMINAL.includes(j.status))).toBe(true);
-    });
-    await waitFor(() => {
-      expect(readdirSync(join(userData, 'staging'))).toEqual([]);
-    });
-    return jobs();
-  };
-  const statusOf = (id: string) => jobs().find((j) => j.id === id)?.status;
-  return {
-    dir,
-    userData,
-    root,
-    sqlite,
-    service,
-    settings,
-    set,
-    seen,
-    latest,
-    queues,
-    asked,
-    rows,
-    views,
-    art,
-    outside,
-    requests,
-    previews,
-    found,
-    clips,
-    lists,
-    rootsAsked,
-    copied,
-    start,
-    lookUp,
-    jobs,
-    only,
-    settle,
-    statusOf,
-  };
-}
 
 /** Each run of the fake yt-dlp: `<pid> <mode> <args…>`. */
 const runs = (userData: string): string[] => {
@@ -1068,7 +814,7 @@ describe.skipIf(!ffmpegDir)('find music', () => {
     expect(readdirSync(join(s.userData, 'staging'))).toEqual([]);
   });
 
-  it('answers a repeated query from the session cache, with "in library" asked again', async () => {
+  it('answers a repeated query from match_cache, with "in library" asked again', async () => {
     const s = setup();
     await search('daft punk get lucky');
     await waitFor(() => {
@@ -1091,6 +837,19 @@ describe.skipIf(!ffmpegDir)('find music', () => {
     expect(s.rows).toHaveLength(2);
     expect(s.found[2]?.query).toBe('Daft  Punk GET lucky');
     expect(s.found[2]?.candidates[0]).toMatchObject({ id: '4D7u5KF7SP8', inLibrary: true });
+
+    // The cache outlives the session (ADR-161)…
+    s.service.stop();
+    const next = setup({ dir: s.dir });
+    await search('daft punk get lucky');
+    expect(runs(s.userData, 'search')).toHaveLength(1);
+    expect(next.found[0]?.candidates).toHaveLength(20);
+    // …for 30 days: older searches go at launch, and the query runs again.
+    next.service.stop();
+    next.sqlite.prepare('UPDATE match_cache SET fetched_at = ?').run(Date.now() - 31 * 86_400_000);
+    setup({ dir: s.dir });
+    await search('daft punk get lucky');
+    expect(runs(s.userData, 'search')).toHaveLength(2);
   });
 
   it('refuses offline and empty searches before anything runs', async () => {

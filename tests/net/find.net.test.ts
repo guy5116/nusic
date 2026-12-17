@@ -8,12 +8,20 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, expect, it } from 'vitest';
-import { findQueries, rank, searchArgs, splitPages } from '../../src/main/downloads/candidates';
+import { findQueries, pagesByQuery, rank, searchArgs } from '../../src/main/downloads/candidates';
+import { normalize } from '../../src/main/library/text';
 import { searchUrls } from '../../src/main/downloads/runner';
 import { createNetClient } from '../../src/main/net/client';
 import { toolEnv } from '../../src/main/tools/env';
 import { ToolManager } from '../../src/main/tools/manager';
 import { transport } from './transport';
+
+/** Find music's two pages, by their queries (ADR-140). */
+const splitPages = (pages: readonly unknown[], query: string) => {
+  const by = pagesByQuery(pages);
+  const [h = '', p = ''] = findQueries(query);
+  return { hinted: by.get(normalize(h)) ?? [], plain: by.get(normalize(p)) ?? [] };
+};
 
 const WORKER = fileURLToPath(new URL('../../src/main/tools/tree.ts', import.meta.url));
 const SCENARIOS = fileURLToPath(new URL('../fixtures/fake-tools/scenarios', import.meta.url));
@@ -68,6 +76,7 @@ const FIELDS = [
   'description',
   'duration',
   'channel',
+  'channel_id',
   'channel_is_verified',
   'live_status',
 ] as const;
@@ -96,7 +105,7 @@ it('a search returns rich entries, and the hinted one finds art tracks', async (
       [typeof e.id, typeof e.title, typeof e.duration, typeof e.channel],
       JSON.stringify(e.id),
     ).toEqual(['string', 'string', 'number', 'string']);
-  const { hinted, plain } = splitPages(pages);
+  const { hinted, plain } = splitPages(pages, 'daft punk get lucky');
   expect(hinted.length + plain.length).toBe(entries.length);
   expect(hinted.some((f) => f.artTrack)).toBe(true);
   const top = rank('daft punk get lucky', hinted, plain)[0];
@@ -125,7 +134,7 @@ it.each([
   'YOASOBI アイドル',
   'daft punk get lucky live',
 ])('Find music: "%s"', { timeout: 120_000 }, async (query) => {
-  const { hinted, plain } = splitPages(await search(query));
+  const { hinted, plain } = splitPages(await search(query), query);
   const ranked = rank(query, hinted, plain);
   expect(ranked.length).toBeGreaterThanOrEqual(10);
   console.log(

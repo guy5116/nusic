@@ -10,6 +10,7 @@ import { randomBytes } from 'node:crypto';
 import { mkdir, readdir, readFile, rm, stat, statfs } from 'node:fs/promises';
 import { dirname, extname, join } from 'node:path';
 import type Database from 'better-sqlite3';
+import { z } from 'zod';
 import {
   canCancel,
   canRetry,
@@ -49,7 +50,16 @@ import { toolEnv } from '../tools/env';
 import type { ToolManager } from '../tools/manager';
 import { logger, redact } from '../util/logger';
 import { bucketOf, burstOf, HOUR, RateBudget, SPACING } from './budget';
-import { cleanQuery, clipSection, findQueries, rank, searchArgs, splitPages } from './candidates';
+import {
+  cleanQuery,
+  clipSection,
+  findQueries,
+  FoundSchema,
+  pagesByQuery,
+  rank,
+  searchArgs,
+  type Found,
+} from './candidates';
 import { fileInto } from './filing';
 import {
   forUi,
@@ -120,6 +130,11 @@ export interface DownloadsDeps {
   previewed: (p: Preview) => void;
   /** Find music's candidates for a query (and again with their thumbnails). */
   found: (r: FindResults) => void;
+  /**
+   * A YouTube video is in the library now: downloaded, or found there by the duplicate guard.
+   * Import items matched to it get its track (3.2).
+   */
+  downloaded?: (sourceId: string, trackId: number) => void;
   /** The preview deck plays this `nusic-media://preview/…` clip, or stops (null). */
   playClip: (url: string | null) => void;
   /** The queue's pause, offline state or pacing changed. */
@@ -160,6 +175,13 @@ export interface Downloads {
   thumb(id: string): MediaTarget | null;
   /** `nusic-media://preview/<token>`: a Find music preview clip. */
   clip(token: string): MediaTarget | null;
+  /**
+   * YouTube's candidates for one query (the matcher, matching.md §1 step 3): from `match_cache`,
+   * else one yt-dlp search under the rate budget. Never opens a view.
+   */
+  search: (query: string, signal: AbortSignal) => Promise<Result<Found[]>>;
+  /** Queues YouTube links an import matched, each its own song (3.2). */
+  queueMatched: (urls: string[]) => Promise<Result<void>>;
 }
 
 interface Tools {
@@ -196,6 +218,9 @@ const errno = (e: unknown): string | undefined => (e as NodeJS.ErrnoException | 
 const youtube = (source: string): boolean => bucketOf(source) === 'youtube';
 /** Network Activity's host for a search or a preview clip: both ask YouTube. */
 const YOUTUBE_HOST = 'www.youtube.com';
+/** A search's results are kept this long (matching.md §1 step 3). */
+const CACHE_MS = 30 * 24 * HOUR;
+const CachedSchema = z.array(FoundSchema).max(100);
 const clipUrl = (token: string): string => `${SCHEME_MEDIA}://preview/${token}`;
 
 /** What yt-dlp may leave in staging: the audio in each format it extracts to, and a thumbnail. */
@@ -278,8 +303,6 @@ export function createDownloads(deps: DownloadsDeps): Downloads {
   const tried = new Set<string>();
   /** Lookups, searches and preview clips in flight, stopped at quit. */
   const looking = new Set<AbortController>();
-  /** Searches answered this session, by normalized query: a repeat costs nothing (ADR-142). */
-  const searches = new Map<string, Candidate[]>();
   /** Every video a search offered this session, with its length: the only ones a preview takes. */
   const offered = new Map<string, number | null>();
   /** Preview clips (ADR-143): kept for the session, the folder emptied at launch. */
@@ -309,7 +332,15 @@ export function createDownloads(deps: DownloadsDeps): Downloads {
     ),
     source: sqlite.prepare(`INSERT OR IGNORE INTO track_sources
       (track_id, kind, source_id, url, tool_version, downloaded_at) VALUES (?, ?, ?, ?, ?, ?)`),
+    cached: sqlite
+      .prepare('SELECT results_json FROM match_cache WHERE query_norm = ? AND fetched_at > ?')
+      .pluck(),
+    cache: sqlite.prepare(
+      'INSERT OR REPLACE INTO match_cache (query_norm, results_json, fetched_at) VALUES (?, ?, ?)',
+    ),
   };
+  // Searches older than the cache's 30 days go at launch.
+  sqlite.prepare('DELETE FROM match_cache WHERE fetched_at <= ?').run(Date.now() - CACHE_MS);
 
   // Quitting must not refill the budget: replay the last hour of yt-dlp runs (ADR-111).
   const runs = sqlite
@@ -599,50 +630,50 @@ export function createDownloads(deps: DownloadsDeps): Downloads {
     }
   }
 
-  /**
-   * Find music (phase-2 §2.6, ADR-140): YouTube's candidates for a typed query, ranked (ADR-141)
-   * and sent as `find.results`; thumbnails follow. One yt-dlp run with two targets, so two tokens
-   * from YouTube's budget. Only an explicit search runs: nothing searches as the user types.
-   */
-  async function search(raw: string): Promise<Result<void>> {
-    const q = cleanQuery(raw);
-    if (q === '') return err('FIND_EMPTY', 'error.find.empty');
-    if (settings.get('network.offline')) return err('NET_OFFLINE', 'error.net.offline');
-    const key = normalize(q);
-    // "In library" is asked again each time: a download may have landed since.
-    const send = (candidates: Candidate[]): void => {
-      if (stopped) return;
-      deps.found({
-        query: raw,
-        candidates: candidates.map((c) => ({ ...c, inLibrary: known('youtube', c.id) })),
-      });
-    };
-    const remember = (candidates: Candidate[]): void => {
-      searches.delete(key);
-      searches.set(key, candidates);
-      // ponytail: kept for the session, the newest 100; 3.2's match_cache keeps them 30 days.
-      for (const old of searches.keys()) if (searches.size > 100) searches.delete(old);
-    };
-    const hit = searches.get(key);
-    if (hit) {
-      remember(hit);
-      send(hit);
-      return ok(undefined);
+  /** A search's results from `match_cache`, if it ran in the last 30 days. */
+  function cached(query: string): Found[] | null {
+    const json = q.cached.get(normalize(query), Date.now() - CACHE_MS) as string | undefined;
+    if (json === undefined) return null;
+    try {
+      return CachedSchema.safeParse(JSON.parse(json)).data ?? null;
+    } catch {
+      return null;
     }
-    const tools = await findTools('search', true);
+  }
+
+  /**
+   * YouTube's candidates for each query (ADR-012, ADR-161): the ones searched in the last 30 days
+   * from `match_cache`, the rest in one yt-dlp run with a target each, one token from YouTube's
+   * budget and one Network Activity row per target. A target whose page didn't come back is
+   * null and not cached. `guide` opens Download tools when yt-dlp is missing (Find music).
+   */
+  async function searchFor(
+    queries: readonly string[],
+    o: { guide: boolean; signal?: AbortSignal },
+  ): Promise<Result<(Found[] | null)[]>> {
+    const answers = queries.map(cached);
+    const missing = queries.filter((_, i) => answers[i] === null);
+    if (missing.length === 0) return ok(answers);
+    if (settings.get('network.offline')) return err('NET_OFFLINE', 'error.net.offline');
+    const tools = await findTools('search', o.guide);
     if (!tools.ok) return tools;
     const abort = new AbortController();
+    const outer = o.signal;
+    const relay = (): void => {
+      abort.abort();
+    };
+    outer?.addEventListener('abort', relay);
+    if (outer?.aborted) abort.abort();
     looking.add(abort);
     const dir = join(stagingRoot, `search-${ulid()}`);
     try {
-      const queries = findQueries(q);
-      const allowed = await contact('youtube', YOUTUBE_HOST, queries.length, abort.signal);
+      const allowed = await contact('youtube', YOUTUBE_HOST, missing.length, abort.signal);
       if (!allowed.ok) return allowed;
       await cleaned;
       await mkdir(dir, { recursive: true });
       const r = await searchUrls(
         tools.value.ytdlp,
-        searchArgs({ cacheDir: join(userData, 'cache', 'yt-dlp') }, queries),
+        searchArgs({ cacheDir: join(userData, 'cache', 'yt-dlp') }, missing),
         { cwd: dir, env: toolEnv({ userData, tmpDir: dir, toolDirs: [] }), signal: abort.signal },
         timeouts,
       );
@@ -651,35 +682,64 @@ export function createDownloads(deps: DownloadsDeps): Downloads {
         return r;
       }
       budget.succeeded('youtube');
-      const { hinted, plain } = splitPages(r.value);
-      const ranked = rank(q, hinted, plain).slice(0, CANDIDATES_MAX);
-      for (const f of ranked) offered.set(f.id, f.durationS);
-      let candidates: Candidate[] = ranked.map((f) => ({
-        id: f.id,
-        title: f.title,
-        // A video's artist is its channel; an art track's are its credits (ADR-141).
-        artists: f.artTrack || !f.channel ? f.artists.slice(0, 20) : [f.channel],
-        durationS: f.durationS,
-        kind: f.artTrack ? 'song' : 'video',
-        variant: f.variant,
-        inLibrary: false,
-        thumb: null,
-      }));
-      remember(candidates);
-      send(candidates);
-      // The cards show now; their thumbnails follow, from the image host (not the site's budget).
-      void Promise.all(
-        ranked.map((f) => (f.thumbnail ? thumbs.cache(f.thumbnail) : Promise.resolve(null))),
-      ).then((urls) => {
-        candidates = candidates.map((c, i) => ({ ...c, thumb: urls[i] ?? null }));
-        remember(candidates);
-        send(candidates);
-      });
-      return ok(undefined);
+      const pages = pagesByQuery(r.value);
+      const at = Date.now();
+      return ok(
+        queries.map((query, i) => {
+          const page = answers[i] ?? pages.get(normalize(query)) ?? null;
+          if (page && answers[i] === null && !stopped)
+            q.cache.run(normalize(query), JSON.stringify(page), at);
+          return page;
+        }),
+      );
     } finally {
+      outer?.removeEventListener('abort', relay);
       looking.delete(abort);
       await rm(dir, { recursive: true, force: true }).catch(() => undefined);
     }
+  }
+
+  /**
+   * Find music (phase-2 §2.6, ADR-140): YouTube's candidates for a typed query, ranked (ADR-141)
+   * and sent as `find.results`; thumbnails follow. Two targets, so two tokens from YouTube's
+   * budget unless `match_cache` has them (ADR-161). Only an explicit search runs: nothing
+   * searches as the user types.
+   */
+  async function search(raw: string): Promise<Result<void>> {
+    const query = cleanQuery(raw);
+    if (query === '') return err('FIND_EMPTY', 'error.find.empty');
+    const r = await searchFor(findQueries(query), { guide: true });
+    if (!r.ok) return r;
+    const [hinted, plain] = r.value;
+    const ranked = rank(query, hinted ?? [], plain ?? []).slice(0, CANDIDATES_MAX);
+    for (const f of ranked) offered.set(f.id, f.durationS);
+    // "In library" is asked again each time: a download may have landed since.
+    const send = (candidates: Candidate[]): void => {
+      if (stopped) return;
+      deps.found({
+        query: raw,
+        candidates: candidates.map((c) => ({ ...c, inLibrary: known('youtube', c.id) })),
+      });
+    };
+    const candidates: Candidate[] = ranked.map((f) => ({
+      id: f.id,
+      title: f.title,
+      // A video's artist is its channel; an art track's are its credits (ADR-141).
+      artists: f.artTrack || !f.channel ? f.artists.slice(0, 20) : [f.channel],
+      durationS: f.durationS,
+      kind: f.artTrack ? 'song' : 'video',
+      variant: f.variant,
+      inLibrary: false,
+      thumb: null,
+    }));
+    send(candidates);
+    // The cards show now; their thumbnails follow, from the image host (not the site's budget).
+    void Promise.all(
+      ranked.map((f) => (f.thumbnail ? thumbs.cache(f.thumbnail) : Promise.resolve(null))),
+    ).then((urls) => {
+      send(candidates.map((c, i) => ({ ...c, thumb: urls[i] ?? null })));
+    });
+    return ok(undefined);
   }
 
   /**
@@ -820,6 +880,8 @@ export function createDownloads(deps: DownloadsDeps): Downloads {
     raw: string,
     entries: string[] | undefined,
     chosen: ChosenOptions = {},
+    /** The entries are separate songs (an import's matches), not one playlist's tracks. */
+    separate = false,
   ): Promise<Result<void>> {
     const link = raw.trim();
     const screened = screenUrl(link, allowLocal());
@@ -890,7 +952,7 @@ export function createDownloads(deps: DownloadsDeps): Downloads {
       musicbrainz: chosen.musicbrainz ?? settings.get('downloads.musicbrainz'),
       sponsorblock: chosen.sponsorblock ?? settings.get('downloads.sponsorblock'),
       playlistId,
-      group: entries === undefined ? null : screened.value.href,
+      group: entries === undefined || separate ? null : screened.value.href,
     };
     emit(
       store.add(
@@ -1167,6 +1229,9 @@ export function createDownloads(deps: DownloadsDeps): Downloads {
       );
       if (asked) {
         end(asked.error, { ...named, status: asked.status, trackId: asked.trackId });
+        // The same video is in the library already: an import waiting for it has its track.
+        if (asked.error.code === 'DUPLICATE' && asked.trackId !== null && youtube(job.source))
+          deps.downloaded?.(resolved.value.id, asked.trackId);
         return;
       }
       const free = await room([stagingRoot, root.path]);
@@ -1363,6 +1428,11 @@ export function createDownloads(deps: DownloadsDeps): Downloads {
       if (job.choices.playlistId !== null && deps.playlists.exists(job.choices.playlistId))
         deps.playlists.append(job.choices.playlistId, trackIds);
       save({ status: 'done', trackId: trackIds[0] ?? null, error: null });
+      if (youtube(job.source))
+        filedAs.forEach((f, i) => {
+          const trackId = trackIds[i];
+          if (trackId !== undefined) deps.downloaded?.(f.piece.sourceId, trackId);
+        });
       log.info('downloaded and filed', pieces.length, 'track(s)', job.source);
     } catch (e) {
       // An abort while waiting for a token rejects with its reason.
@@ -1533,6 +1603,17 @@ export function createDownloads(deps: DownloadsDeps): Downloads {
     clip: (token) => {
       const path = clips.get(token);
       return path ? { path, root: clipsRoot } : null;
+    },
+    search: async (query, signal) => {
+      const r = await searchFor([query], { guide: false, signal });
+      return r.ok ? ok(r.value[0] ?? []) : r;
+    },
+    queueMatched: (urls) => {
+      const [first] = urls;
+      if (first === undefined) return Promise.resolve(ok(undefined));
+      const next = starting.then(() => start(first, urls, {}, true));
+      starting = next.catch(() => undefined);
+      return next;
     },
   };
 }
