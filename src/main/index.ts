@@ -29,6 +29,7 @@ import {
   SCHEME_APP,
   SCHEME_MEDIA,
   SCHEME_VIZ,
+  PROFILE_EXT,
   THEME_PACK_EXT,
 } from '../shared/constants';
 import { DEV_STYLE_NONCE } from '../shared/dev';
@@ -42,6 +43,7 @@ import {
   type EventPayload,
 } from '../shared/ipc/contract';
 import { LOCK_BEAT_MS, LOCK_STALE_MS, MANIFEST_EXT } from '../shared/portability';
+import { DEFAULT_PROFILE, profileLabel, type ProfilesView } from '../shared/profile';
 import { err, ok, type Result } from '../shared/result';
 import { settingById } from '../shared/settings';
 import { guessMap, PALETTE_ROLES } from '../shared/theme/desktop';
@@ -158,6 +160,7 @@ import { createTaglibTagWriter } from './tags/taglib-tag-writer';
 import { deviceSettingsBackend, librarySettingsBackend } from './settings/db-backends';
 import { createOutput, type Output } from './output/output';
 import { DEFAULT_KEY } from '../shared/output';
+import { createProfiles, launchProfile, profileFile, type Profiles } from './settings/profiles';
 import { jsonFileBackend, SettingsStore } from './settings/store';
 import {
   createCoverPalettes,
@@ -230,6 +233,7 @@ let player: Player;
 let library: Library | undefined;
 let tools: ToolManager;
 let desktop: Desktop | undefined;
+let profiles: Profiles | undefined;
 let quitting = false;
 const notices: EventPayload<'app.notice'>[] = [];
 /** Links that arrived by deep link or command line; a download of one asks natively first. */
@@ -543,10 +547,16 @@ async function start(): Promise<void> {
   if (secrets.weak)
     log.warn('secret storage backend is basic_text; secrets would only be obfuscated');
 
+  // The profile in use (phase-6 §6.6): the one saved, if it is still there.
+  const profilesDir = join(userData, 'profiles');
+  const launchedProfile = await launchProfile(
+    profilesDir,
+    (await appSettings.load())['profiles.active'],
+  );
   settings = new SettingsStore(
     {
       app: appSettings,
-      profile: jsonFileBackend(join(userData, 'profiles', 'Default.json')),
+      profile: jsonFileBackend(profileFile(profilesDir, launchedProfile)),
       library: librarySettingsBackend(sqlite),
       // The output module binds the device's own profile once it knows the device (ADR-243).
       device: deviceSettingsBackend(sqlite, DEFAULT_KEY),
@@ -562,10 +572,29 @@ async function start(): Promise<void> {
       if (id === 'playback.fallbackCacheMb') fallback?.trim();
       if (id.startsWith('scrobble.') || id === 'network.offline') scrobbler?.kick();
       if (id.startsWith('integrations.')) integrationsSetting(id);
+      profiles?.settingChanged(id);
     },
     safeMode,
   );
   await settings.load();
+  // The tray asks for the list synchronously; it is kept as last published.
+  let profileView: ProfilesView | null = null;
+  const profileList = createProfiles({
+    dir: profilesDir,
+    active: launchedProfile,
+    settings,
+    publish: (view) => {
+      profileView = view;
+      emit('profiles.changed', view);
+      desktop?.refresh();
+    },
+    trash: (path) => osShell.trashItem(path),
+    scheduled: (name) => {
+      notify({ level: 'info', messageKey: 'notice.profile.scheduled', params: { name } });
+    },
+  });
+  profiles = profileList;
+  profileView = await profileList.view();
   // The desktop palette file the user synced (phase-6 §6.3), watched from now on. Only its
   // commands set the (hidden) setting, and they move the watch themselves.
   desktopPalette = createDesktopPalette((view) => {
@@ -1378,6 +1407,7 @@ async function start(): Promise<void> {
       settingById.get(input.id)?.hidden
         ? err('SETTING_UNKNOWN', 'error.setting.unknown')
         : settings.reset(input.id),
+    'profiles.get': async () => ok(await profileList.view()),
     // Files and folders dropped on the window: asked about natively first (ADR-334).
     'drop.files': ({ paths }) =>
       handleDrop(paths, {
@@ -1515,6 +1545,7 @@ async function start(): Promise<void> {
       : err('THEME_UNKNOWN', 'error.theme.unknown'),
   );
   registerThemeCommands(userThemes, confirm);
+  registerProfileCommands(profileList, confirm);
   onMainCommand('window.minimize', () => getWindow('ui')?.minimize());
   onMainCommand('window.toggleMaximize', () => {
     const ui = getWindow('ui');
@@ -1627,7 +1658,7 @@ async function start(): Promise<void> {
   // The tray, launch at login, the taskbar and global keys (phase-5 §5.1).
   desktop = createDesktop({
     settings,
-    run: (id, origin) => void dispatch(id, {}, origin),
+    run: (id, origin, args = {}) => void dispatch(id, args, origin),
     // Asked on every change of track, state or library: the status file follows too.
     nowPlaying: (): NowPlaying => {
       const id = player.currentTrack;
@@ -1665,6 +1696,7 @@ async function start(): Promise<void> {
     },
     ui: () => getWindow('ui'),
     miniOpen: () => getWindow('mini') !== undefined,
+    profiles: () => profileView,
     notify,
     probeHost: trayHostProbe(),
   });
@@ -1707,6 +1739,7 @@ async function start(): Promise<void> {
   setTimeout(() => {
     launches.finished();
   }, LAUNCH_SETTLED_MS).unref();
+  profileList.startSchedule();
   library.start();
   // Watch folders offer what arrived while Nusic was closed (phase-5 §5.4).
   rmSync(watchStaging, { recursive: true, force: true });
@@ -1990,6 +2023,57 @@ function registerThemeCommands(
     const saved = await settings.set('appearance.customCssFile', null);
     if (safeMode) emit('customCss.changed', safeCss());
     return saved;
+  });
+}
+
+/** Profiles' commands (phase-6 §6.6, ADR-431): files through main's own dialogs. */
+function registerProfileCommands(
+  list: Profiles,
+  confirm: (q: { message: string; detail: string; yes: string }) => Promise<boolean>,
+): void {
+  const filters = [{ name: t('profiles.filter'), extensions: [PROFILE_EXT.slice(1)] }];
+  const told = <T>(r: Result<T>): Result<T> => {
+    if (!r.ok) notify({ level: 'warning', messageKey: r.error.messageKey });
+    return r;
+  };
+  const inUse = async (): Promise<string> => (await list.view()).active;
+  onMainCommand('profile.switch', async ({ name }) => told(await list.switchTo(name)));
+  onMainCommand('profile.create', async ({ name }) => told(await list.create(name)));
+  onMainCommand('profile.delete', async ({ name }) => {
+    const target = name ?? (await inUse());
+    if (target === DEFAULT_PROFILE) return told(err('PROFILE_DEFAULT', 'error.profile.default'));
+    const yes = await confirm({
+      message: t('dialog.deleteProfile.message', { name: target }),
+      detail: t('dialog.deleteProfile.detail'),
+      yes: t('dialog.deleteProfile.yes'),
+    });
+    return yes ? told(await list.remove(target)) : ok({});
+  });
+  onMainCommand('profile.import', async () => {
+    const ui = getWindow('ui');
+    const opts = { properties: ['openFile' as const], filters };
+    const picked = ui ? await dialog.showOpenDialog(ui, opts) : await dialog.showOpenDialog(opts);
+    const file = picked.canceled ? undefined : picked.filePaths[0];
+    if (file === undefined) return ok({});
+    const r = await list.importFile(file);
+    if (!r.ok) return told(r);
+    notify({ level: 'info', messageKey: 'notice.profile.imported', params: r.value });
+    return ok({});
+  });
+  onMainCommand('profile.export', async ({ name }) => {
+    const target = name ?? (await inUse());
+    const ui = getWindow('ui');
+    const opts = {
+      defaultPath: join(app.getPath('documents'), `${profileLabel(target)}${PROFILE_EXT}`),
+      filters,
+      properties: ['showOverwriteConfirmation' as const, 'createDirectory' as const],
+    };
+    const picked = ui ? await dialog.showSaveDialog(ui, opts) : await dialog.showSaveDialog(opts);
+    if (picked.canceled || !picked.filePath) return ok({});
+    const r = await list.exportTo(target, picked.filePath);
+    if (r.ok)
+      notify({ level: 'info', messageKey: 'notice.profile.exported', params: { name: target } });
+    return told(r);
   });
 }
 

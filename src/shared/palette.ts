@@ -97,4 +97,6 @@ export const REACHED_BY: Readonly<Record<string, string>> = {
   'view.moveSidebarItem': 'list.moveUp, list.moveDown',
   'playlist.pin': 'palette: the current playlist',
   'playlist.unpin': 'palette: the current playlist',
+  'profile.switch': 'palette: profiles',
+  'profile.create': 'profile.new',
 };

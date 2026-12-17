@@ -159,3 +159,17 @@ describe('Spotify import (phase-3 §3.4)', () => {
     expect(signIn({ clientId: '   ' })).toBe(false);
   });
 });
+
+describe('profiles (phase-6 §6.6)', () => {
+  const from = (kind: 'ui' | 'mini' | 'engine' | 'tasks') => ({
+    isMainFrame: true,
+    origin: 'nusic-app://nusic',
+    kind,
+  });
+  it('lets only the UI ask for the profiles', () => {
+    expect(checkSender(from('ui'), 'profiles.get', allowed).ok).toBe(true);
+    for (const kind of ['mini', 'engine', 'tasks'] as const)
+      expect(checkSender(from(kind), 'profiles.get', allowed).ok).toBe(false);
+    expect(parseInput('profiles.get', {}).ok).toBe(true);
+  });
+});

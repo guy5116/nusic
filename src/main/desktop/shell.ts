@@ -16,6 +16,7 @@ import {
 import type { CommandId } from '../../shared/commands';
 import { t } from '../../shared/i18n';
 import type { EventPayload } from '../../shared/ipc/contract';
+import { profileLabel, type ProfilesView } from '../../shared/profile';
 import type { SettingId } from '../../shared/settings';
 import type { SettingsStore } from '../settings/store';
 import { logger } from '../util/logger';
@@ -35,21 +36,32 @@ export interface NowPlaying {
   duration: number;
 }
 
-/** A tray menu item: a command to run, a label to show, or a separator. */
+/** A tray menu item: a command to run, a label to show, a separator, or a submenu. */
 export type TrayItem =
   | { kind: 'label'; label: string }
   | { kind: 'separator' }
+  | { kind: 'submenu'; label: string; items: TrayItem[] }
   | {
       kind: 'command';
       label: string;
       id: CommandId;
+      args?: Record<string, unknown>;
       enabled: boolean;
       /** A checkbox, for the mini player. */
       checked?: boolean;
+      /** One of a submenu's choices, checked when it is the one in use. */
+      radio?: boolean;
     };
 
-/** The tray menu for what is playing (pure, so it is tested without a tray). */
-export function trayMenu(np: NowPlaying, miniOpen: boolean): TrayItem[] {
+/**
+ * The tray menu for what is playing (pure, so it is tested without a tray). With more than one
+ * profile, a Profile submenu switches between them (phase-6 §6.6).
+ */
+export function trayMenu(
+  np: NowPlaying,
+  miniOpen: boolean,
+  profiles: ProfilesView | null = null,
+): TrayItem[] {
   const has = np.trackId !== null;
   const title = np.title ?? t('player.unknownTrack');
   return [
@@ -79,6 +91,23 @@ export function trayMenu(np: NowPlaying, miniOpen: boolean): TrayItem[] {
       enabled: true,
       checked: miniOpen,
     },
+    ...(profiles && profiles.names.length > 1
+      ? [
+          {
+            kind: 'submenu' as const,
+            label: t('tray.profile'),
+            items: profiles.names.map((name) => ({
+              kind: 'command' as const,
+              id: 'profile.switch' as const,
+              args: { name },
+              label: profileLabel(name),
+              enabled: true,
+              checked: name === profiles.active,
+              radio: true,
+            })),
+          },
+        ]
+      : []),
     { kind: 'separator' },
     { kind: 'command', id: 'app.quit', label: t('cmd.app.quit'), enabled: true },
   ];
@@ -114,8 +143,10 @@ function glyphImage(glyph: Glyph, panel: 'light' | 'dark', base: number): Native
 
 export interface DesktopDeps {
   settings: SettingsStore;
-  run(id: CommandId, origin: 'tray' | 'keybinding'): void;
+  run(id: CommandId, origin: 'tray' | 'keybinding', args?: Record<string, unknown>): void;
   nowPlaying(): NowPlaying;
+  /** The profiles, for the tray's Profile submenu. */
+  profiles(): ProfilesView | null;
   ui(): BrowserWindow | undefined;
   miniOpen(): boolean;
   notify(n: EventPayload<'app.notice'>): void;
@@ -173,7 +204,7 @@ export function createDesktop(deps: DesktopDeps) {
   function refresh(): void {
     const np = deps.nowPlaying();
     if (tray) {
-      const items = trayMenu(np, deps.miniOpen());
+      const items = trayMenu(np, deps.miniOpen(), deps.profiles());
       const key = JSON.stringify(items);
       if (key !== menuKey) {
         menuKey = key;
@@ -186,18 +217,20 @@ export function createDesktop(deps: DesktopDeps) {
 
   function toMenuItem(item: TrayItem): MenuItemConstructorOptions {
     if (item.kind === 'separator') return { type: 'separator' };
-    // A track's title is text, not a mnemonic: `&&` shows one `&` (Windows and Linux menus).
-    if (item.kind === 'label')
-      return {
-        label: process.platform === 'darwin' ? item.label : item.label.replaceAll('&', '&&'),
-        enabled: false,
-      };
+    // A track's title or a profile's name is text, not a mnemonic: `&&` shows one `&` (Windows
+    // and Linux menus).
+    const text = (label: string): string =>
+      process.platform === 'darwin' ? label : label.replaceAll('&', '&&');
+    if (item.kind === 'label') return { label: text(item.label), enabled: false };
+    if (item.kind === 'submenu') return { label: item.label, submenu: item.items.map(toMenuItem) };
     return {
-      label: item.label,
+      label: item.radio ? text(item.label) : item.label,
       enabled: item.enabled,
-      ...(item.checked === undefined ? {} : { type: 'checkbox' as const, checked: item.checked }),
+      ...(item.checked === undefined
+        ? {}
+        : { type: item.radio ? ('radio' as const) : ('checkbox' as const), checked: item.checked }),
       click: () => {
-        deps.run(item.id, 'tray');
+        deps.run(item.id, 'tray', item.args);
       },
     };
   }

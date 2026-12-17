@@ -49,6 +49,36 @@ describe('the tray menu', () => {
       label: 'Small Hours',
     });
   });
+
+  it('switches profiles from a submenu once there is more than one (phase-6 §6.6)', () => {
+    const submenu = (names: string[]) =>
+      trayMenu(playing, false, { active: 'Night', names }).find((i) => i.kind === 'submenu');
+    expect(submenu(['Default'])).toBeUndefined();
+    const menu = submenu(['Default', 'Night']);
+    expect(menu).toMatchObject({ label: 'Profile' });
+    const items = menu?.kind === 'submenu' ? menu.items : [];
+    expect(items).toEqual([
+      {
+        kind: 'command',
+        id: 'profile.switch',
+        args: { name: 'Default' },
+        label: 'Default',
+        enabled: true,
+        checked: false,
+        radio: true,
+      },
+      {
+        kind: 'command',
+        id: 'profile.switch',
+        args: { name: 'Night' },
+        label: 'Night',
+        enabled: true,
+        checked: true,
+        radio: true,
+      },
+    ]);
+    expect(originAllows('tray', 'profile.switch')).toBe(true);
+  });
 });
 
 describe('start minimized', () => {

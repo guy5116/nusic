@@ -16,6 +16,7 @@ import { LyricsViewSchema } from '../lyrics';
 import { DEVICES_MAX, OutputApplySchema, OutputDeviceSchema, OutputViewSchema } from '../output';
 import { DraftSchema, SESSIONS_LISTED, SessionRowSchema } from '../playlist-import';
 import { PortabilityStateSchema } from '../portability';
+import { ProfilesViewSchema } from '../profile';
 import { ReviewItemSchema, ReviewListSchema, ReviewThumbsSchema } from '../review';
 import {
   AlbumDetailSchema,
@@ -230,6 +231,8 @@ export const requests = {
     windows: ['ui'],
   },
   'settings.reset': { input: z.object({ id }), output: empty, windows: ['ui'] },
+  /** The profiles and the one in use (phase-6 §6.6); later changes arrive as `profiles.changed`. */
+  'profiles.get': { input: empty, output: ProfilesViewSchema, windows: ['ui'] },
   'diagnostics.get': { input: empty, output: DiagnosticsSchema, windows: ['ui'] },
   /** The user's themes; later changes arrive as `themes.changed`. */
   'themes.list': { input: empty, output: UserThemesSchema, windows: ['ui', 'mini'] },
@@ -511,6 +514,8 @@ export const events = {
     windows: ['ui', 'mini', 'engine'],
   },
   'app.notice': { payload: NoticeSchema, windows: ['ui'] },
+  /** A profile was switched to, made, imported or deleted. */
+  'profiles.changed': { payload: ProfilesViewSchema, windows: ['ui'] },
   /** A theme was saved, imported or deleted: every user theme. */
   'themes.changed': { payload: UserThemesSchema, windows: ['ui', 'mini'] },
   /** The synced palette file changed, was chosen, stopped, or failed to read (6.3). */

@@ -15,6 +15,7 @@ import {
   SPEEDS,
 } from './player';
 import { CsvMappingSchema, LISTS_MAX, LOCATION_MAX, MBID, PASTE_MAX } from './playlist-import';
+import { ProfileNameSchema } from './profile';
 import { ScrobbleServiceSchema } from './scrobble';
 import { ImportSourceSchema } from './sources';
 import { SmartRulesSchema } from './smart';
@@ -947,6 +948,63 @@ const theme = [
   }),
 ] as const;
 
+/** Profiles (phase-6 §6.6, ADR-431). Files come from and go to main's own dialogs. */
+const profiles = [
+  defineCommand({
+    id: 'profile.switch',
+    titleKey: 'cmd.profile.switch',
+    args: z.object({ name: ProfileNameSchema }),
+    target: 'main',
+    when: 'always',
+    needsVisibleUi: false,
+  }),
+  defineCommand({
+    // Asks for a name, then `profile.create`.
+    id: 'profile.new',
+    titleKey: 'cmd.profile.new',
+    args: none,
+    target: 'ui',
+    when: 'always',
+    needsVisibleUi: true,
+  }),
+  defineCommand({
+    // The profile in use, saved under a new name, which is then in use.
+    id: 'profile.create',
+    titleKey: 'cmd.profile.create',
+    args: z.object({ name: ProfileNameSchema }),
+    target: 'main',
+    when: 'always',
+    needsVisibleUi: false,
+  }),
+  defineCommand({
+    // After a native confirmation, to the OS trash; the profile in use when `name` is left out.
+    id: 'profile.delete',
+    titleKey: 'cmd.profile.delete',
+    args: z.object({ name: ProfileNameSchema.optional() }),
+    target: 'main',
+    when: 'always',
+    needsVisibleUi: false,
+  }),
+  defineCommand({
+    // A `.nusicprofile` from main's open dialog: only its profile settings, as a new profile.
+    id: 'profile.import',
+    titleKey: 'cmd.profile.import',
+    args: none,
+    target: 'main',
+    when: 'always',
+    needsVisibleUi: false,
+  }),
+  defineCommand({
+    // To a `.nusicprofile` through main's save dialog; the profile in use when `name` is left out.
+    id: 'profile.export',
+    titleKey: 'cmd.profile.export',
+    args: z.object({ name: ProfileNameSchema.optional() }),
+    target: 'main',
+    when: 'always',
+    needsVisibleUi: false,
+  }),
+] as const;
+
 /** Folders and portability (phase-5 §5.4). Folders and files come from main's own dialogs. */
 const watchId = z.string().regex(/^[0-9a-f]{8}$/);
 const offerIds = z
@@ -1634,6 +1692,7 @@ export const commandList = [
     needsVisibleUi: false,
   }),
   ...theme,
+  ...profiles,
 ] as const;
 
 export type Command = (typeof commandList)[number];
