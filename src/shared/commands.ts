@@ -1369,6 +1369,16 @@ export const commandList = [
     needsVisibleUi: false,
   }),
   defineCommand({
+    // Copies the waiting sign-in's link, for a session where no browser opened (ADR-189). Main
+    // writes the clipboard; the link never reaches a window.
+    id: 'spotify.copySignInLink',
+    titleKey: 'cmd.spotify.copySignInLink',
+    args: none,
+    target: 'main',
+    when: 'always',
+    needsVisibleUi: false,
+  }),
+  defineCommand({
     // Forgets the Client ID and the tokens.
     id: 'spotify.disconnect',
     titleKey: 'cmd.spotify.disconnect',

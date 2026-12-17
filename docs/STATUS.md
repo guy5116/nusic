@@ -267,7 +267,7 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
   - **Fixed on the way:** type-to-find swallowed a Space pressed within 800 ms of a letter; it now ends at any other key or a click.
   - **Verified:** check passes (792 tests after the rebase), and the full E2E passes (82, 3 skipped), including the `[local]` keyboard walkthrough in `tests/e2e/keys.spec.ts`.
   - **Not verified:** Windows key handling (Meta counted as Ctrl, AltGr).
-- **3.4, Spotify** (ADR-180–188).
+- **3.4, Spotify** (ADR-180–189).
   - **Sign-in (ADR-181, 182):** the user's own Client ID (32 hex digits, checked in the UI and in main), PKCE, no secret. The authorize page opens in the system browser; the answer comes back to a one-shot listener on `127.0.0.1`, random port, path `/callback`, at most 5 minutes. It takes one GET with the exact `Host` and a matching `state` (constant-time), answers a static page under `default-src 'none'`, then closes; anything else gets a 404. Spotify's redirect-URI page, read 2026-12-17, confirms a PKCE request may use any loopback port once one `127.0.0.1` URI with that path is registered.
   - **Secrets:** the Client ID and refresh token live only in the secret store; the access token stays in memory. All three, and the auth code, are registered with `redactValue`.
   - **Scopes:** the two §3.4 asks for; `user-library-read` only through **Allow Liked Songs**.
@@ -275,7 +275,8 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
   - **Import (ADR-183):** picked playlists become a normal import draft (`spotify-api`, `source_ref` the Spotify URI), so matching and review work as for a file. The Spotify card on Import playlists shows the Premium and five-user notice first. The picker is virtualized.
   - **Verified:** 1,376 unit tests after the rebase (loopback 6, service 25); E2E for Spotify (a full round trip against a fake Web API), import, security, desktop, custom CSS and folders (19). Connected-card screenshot read after the rebase.
   - **Not verified:** Windows; the live API (the opt-in `tests/net` test made one call with a made-up Client ID and got the expected 400). Spotify's page on the Client ID format returned 404, so the 32-hex check is inferred.
-  - **Left:** if no browser opens (a bare Niri or Hyprland session with no URL handler), the card waits out the 5 minutes with no link to copy. A wrong but well-formed Client ID only shows Spotify's error page; the waiting text says to check it.
+  - **No browser (ADR-189):** if none opens (a bare Niri or Hyprland session with no URL handler), **Copy sign-in link** puts the link on the clipboard from main.
+  - **Left:** a wrong but well-formed Client ID only shows Spotify's error page; the waiting text says to check it.
 - **5.4, folders and portability** (ADR-340–349).
   - **Watch folders (ADR-340, 341):** new songs in a watched folder are offered; a per-folder switch imports them at once. Each file is realpath-checked inside its folder, checked by magic bytes, copied (never moved) to staging, read by the scanner utility and filed like a download.
   - **Portable library (ADR-342–345):** database and covers in the folder's `.nusic/`, its path reset on every open, its own queue and resume points. A lock file names the host and PID with a 30-second heartbeat; a stale lock is taken over only after a native prompt. A newer schema is refused. A network share gets a rollback journal with exclusive locking, and a notice. A read-only library opens from a copy in the profile, so edits are dropped; the notice says so.

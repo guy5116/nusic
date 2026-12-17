@@ -1164,6 +1164,7 @@ async function start(): Promise<void> {
     openExternal: (url) => {
       openExternalSafe(url);
     },
+    copy: (text) => clipboard.writeText(text),
     isOffline: () => settings.get('network.offline'),
     changed: (status) => {
       emit('spotify.changed', status);
@@ -1180,6 +1181,7 @@ async function start(): Promise<void> {
   onMainCommand('spotify.cancelSignIn', () => {
     spotify.cancelSignIn();
   });
+  onMainCommand('spotify.copySignInLink', () => spotify.copySignInLink());
   onMainCommand('spotify.disconnect', () => spotify.disconnect());
   onMainCommand('spotify.read', ({ ids, liked }) => spotify.read(ids, liked));
 

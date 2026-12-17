@@ -66,6 +66,14 @@ export function SpotifyCard(): React.JSX.Element {
             >
               {t('spotify.cancel')}
             </Button>
+            <Button
+              data-ui="spotify-copy-link"
+              onPress={() => {
+                runCommand('spotify.copySignInLink', {});
+              }}
+            >
+              {t('spotify.copyLink')}
+            </Button>
           </div>
         </>
       ) : state === 'expired' ? (

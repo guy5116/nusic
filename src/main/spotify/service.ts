@@ -57,6 +57,8 @@ export interface SpotifyDeps {
   secrets: Pick<SecretStore, 'weak' | 'get' | 'set' | 'delete'>;
   /** Opens the authorize page in the user's browser (never a window of the app). */
   openExternal(url: string): void;
+  /** Puts text on the clipboard from main: the sign-in link never reaches a window. */
+  copy(text: string): Promise<void>;
   isOffline(): boolean;
   changed(status: SpotifyStatus): void;
   notify(n: EventPayload<'app.notice'>): void;
@@ -79,6 +81,8 @@ export interface Spotify {
     liked?: boolean | undefined;
   }): Promise<Result<Record<string, never>>>;
   cancelSignIn(): void;
+  /** Copies the waiting sign-in's link to the clipboard, for when no browser opened (ADR-189). */
+  copySignInLink(): Promise<Result<object>>;
   /** Forgets the Client ID and the tokens. */
   disconnect(): Promise<void>;
   /** The user's playlists, for the picker. */
@@ -96,6 +100,8 @@ export function createSpotify(deps: SpotifyDeps): Spotify {
   /** Spotify ended the session: shown until the user connects again or disconnects. */
   let expired = false;
   let waiting: Loopback | null = null;
+  /** The authorize URL of the sign-in waiting, for when no browser opened (ADR-189). */
+  let link = '';
   /** Each sign-in's number; a newer one, a cancel or a disconnect makes an older one stale. */
   let runs = 0;
   let refreshing: Promise<Result<string>> | null = null;
@@ -340,15 +346,26 @@ export function createSpotify(deps: SpotifyDeps): Spotify {
       waiting = lb.value;
       publish();
       const scopes = [...SCOPES, ...(input.liked ? [LIKED_SCOPE] : [])];
-      deps.openExternal(
-        authorizeUrl({ clientId, redirectUri: lb.value.redirectUri, state, challenge, scopes }),
-      );
+      link = authorizeUrl({
+        clientId,
+        redirectUri: lb.value.redirectUri,
+        state,
+        challenge,
+        scopes,
+      });
+      deps.openExternal(link);
       void complete(run, lb.value, clientId, verifier);
       return ok({});
     },
     cancelSignIn() {
       cancelSignIn();
       publish();
+    },
+    async copySignInLink() {
+      if (waiting === null) return err('SPOTIFY_NOT_WAITING', 'error.spotify.notWaiting');
+      await deps.copy(link);
+      deps.notify({ level: 'info', messageKey: 'notice.spotify.linkCopied' });
+      return ok({});
     },
     async disconnect() {
       cancelSignIn();

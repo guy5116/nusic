@@ -41,6 +41,7 @@ describe('Spotify import', () => {
   let sent: Sent[];
   let route: (req: Sent) => Reply;
   let opened: string[];
+  let copied: string[];
   let notices: { key: string; params?: Record<string, string | number> | undefined }[];
   let statuses: SpotifyStatus[];
   let drafts: { lists: SourcedList[]; source: string }[];
@@ -114,6 +115,10 @@ describe('Spotify import', () => {
         },
       },
       openExternal: (url) => opened.push(url),
+      copy: (text) => {
+        copied.push(text);
+        return Promise.resolve();
+      },
       isOffline: () => offline,
       changed: (st) => statuses.push(st),
       notify: (n) => notices.push({ key: n.messageKey, params: n.params }),
@@ -146,6 +151,7 @@ describe('Spotify import', () => {
     sent = [];
     route = (s) => spotifyAnswer(s.method, s.url.href);
     opened = [];
+    copied = [];
     notices = [];
     statuses = [];
     drafts = [];
@@ -287,6 +293,18 @@ describe('Spotify import', () => {
       await settle();
       expect(sent).toEqual([]);
       expect(notices).toEqual([]);
+    });
+
+    it('copies the waiting sign-in’s link, and only while it waits (ADR-189)', async () => {
+      expect(await sp.copySignInLink()).toMatchObject({ ok: false });
+      await sp.signIn({ clientId: CLIENT_ID });
+      expect(await sp.copySignInLink()).toEqual(ok({}));
+      expect(copied).toEqual([opened.at(-1)]);
+      expect(copied[0]).toMatch(/^https:\/\/accounts\.spotify\.com\/authorize\?/);
+      expect(notices.at(-1)?.key).toBe('notice.spotify.linkCopied');
+      sp.cancelSignIn();
+      expect(await sp.copySignInLink()).toMatchObject({ ok: false });
+      expect(copied).toHaveLength(1);
     });
 
     it('a new sign-in replaces one still waiting', async () => {

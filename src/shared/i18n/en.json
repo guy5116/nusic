@@ -222,7 +222,8 @@
       "connect": "Import from Spotify",
       "cancelSignIn": "Cancel Spotify sign-in",
       "disconnect": "Disconnect Spotify",
-      "read": "Read Spotify playlists"
+      "read": "Read Spotify playlists",
+      "copySignInLink": "Copy Spotify sign-in link"
     }
   },
   "set": {
@@ -925,7 +926,8 @@
       "notListed": "Spotify refused this account. Add it under User Management on your app’s page in the Developer Dashboard, then connect again.",
       "noLiked": "Allow Liked Songs first: Spotify asks once more, for your saved songs.",
       "busy": "{{app}} is still reading from Spotify.",
-      "unreadable": "Spotify doesn’t let apps read this playlist."
+      "unreadable": "Spotify doesn’t let apps read this playlist.",
+      "notWaiting": "No Spotify sign-in is waiting."
     }
   },
   "notice": {
@@ -1093,7 +1095,8 @@
       "unreadable_one": "Spotify doesn’t let apps read {{names}}. Copy its songs into a playlist of your own in Spotify, then import that one.",
       "unreadable_other": "Spotify doesn’t let apps read {{names}}. Copy their songs into playlists of your own in Spotify, then import those.",
       "full_one": "{{names}} wasn’t read: one import holds at most 100,000 songs. Read it on its own after this one.",
-      "full_other": "{{names}} weren’t read: one import holds at most 100,000 songs. Read them on their own after this one."
+      "full_other": "{{names}} weren’t read: one import holds at most 100,000 songs. Read them on their own after this one.",
+      "linkCopied": "Spotify sign-in link copied. Paste it into your browser to finish signing in."
     }
   },
   "dialog": {
@@ -2539,7 +2542,7 @@
     "step4": "To import for someone else, add their Spotify account under User Management first.",
     "clientId": "Client ID",
     "connect": "Connect",
-    "waiting": "Finish signing in to Spotify in your browser. {{app}} waits up to 5 minutes. If Spotify shows an error instead, check the Client ID and the redirect URI in the Developer Dashboard, then cancel.",
+    "waiting": "Finish signing in to Spotify in your browser. If no browser opened, copy the sign-in link and paste it into one. {{app}} waits up to 5 minutes. If Spotify shows an error instead, check the Client ID and the redirect URI in the Developer Dashboard, then cancel.",
     "cancel": "Cancel",
     "connectedAs": "Connected as {{user}}",
     "disconnect": "Disconnect",
@@ -2558,6 +2561,7 @@
     "read_one": "Read {{count, number}} playlist",
     "read_other": "Read {{count, number}} playlists",
     "reading": "Reading from Spotify…",
-    "callback": "{{app}} has Spotify’s answer. You can close this tab."
+    "callback": "{{app}} has Spotify’s answer. You can close this tab.",
+    "copyLink": "Copy sign-in link"
   }
 }

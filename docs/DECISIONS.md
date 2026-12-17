@@ -1598,6 +1598,12 @@ Variant markers (Live, Acoustic, Part 2…) stay in the title, so a live version
 - `tests/net/spotify.net.test.ts`: without credentials, one call with a made-up Client ID (Spotify answers 400). With `NUSIC_TEST_SPOTIFY_CLIENT_ID`, the maintainer signs in for real in the browser and the test reads the account, playlists, one own playlist, an editorial playlist (must be refused) and Liked Songs, then refreshes once. It only reads.
 **Consequences.** The fake can drift from the real API; the net test is the check, run by the maintainer.
 
+## ADR-189 — When no browser opens, the sign-in link can be copied (3.4)
+
+**Context.** Spotify's sign-in opens in the system browser through `openExternalSafe`. On a bare tiling session (Niri, Hyprland) with no URL handler nothing opens, and the card waited out its 5 minutes with no way forward. Both compositors are first-class platforms.
+**Decision.** While a sign-in waits, the card has **Copy sign-in link** (`spotify.copySignInLink`, also in the palette). Main writes the authorize URL to the clipboard itself, as it does the debug report, so the link (with its `state`) never reaches a window. The command fails with a notice when no sign-in is waiting. The waiting text says to copy the link if no browser opened.
+**Consequences.** The link holds the `state` and the PKCE challenge, not the verifier, so a clipboard reader can't finish the sign-in with it alone; the listener still takes one callback with a matching `state`. One unit test covers the copy, and the refusal before and after a sign-in.
+
 ## ADR-220 — Main decides each join; the engine makes it and reports `advanced`
 
 **Context.** §4.1 needs boundaries on the audio clock, so the engine must start the next track without a round trip through main. But the queue, shuffle, repeat and settings live in main (architecture.md §8).
