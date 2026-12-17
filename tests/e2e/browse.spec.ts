@@ -280,11 +280,16 @@ test('albums, genres and folders open from the keyboard', async () => {
   await albums.getByRole('gridcell').first().focus();
   // Each key lands asynchronously: wait for focus to be in the grid, then to move, before Enter.
   await expect.poll(() => albums.evaluate((g) => g.contains(document.activeElement))).toBe(true);
-  const focused = (): Promise<string> =>
-    ui.evaluate(() => document.activeElement?.textContent ?? '');
-  const first = await focused();
+  // The tile that has focus, or null when focus left the grid (then Enter would open nothing).
+  const focused = (): Promise<string | null> =>
+    albums.evaluate((g) =>
+      g.contains(document.activeElement)
+        ? (document.activeElement?.getAttribute('data-tile') ?? null)
+        : null,
+    );
+  await expect.poll(focused).toBe('0');
   await ui.keyboard.press('ArrowRight');
-  await expect.poll(focused).not.toBe(first);
+  await expect.poll(focused).toBe('1');
   await ui.keyboard.press('Enter');
   await expect(ui).toHaveURL(/#\/album\/\d+$/);
   const page = ui.locator('[data-ui="album-view"]');
