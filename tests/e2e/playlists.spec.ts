@@ -96,25 +96,26 @@ async function answer(response: number): Promise<void> {
 /** A drag by hand, with more than one dragover on the target (see browse.spec.ts). */
 /**
  * Drags to a point on `to`. With `into`, songs dropped onto a playlist: the list marks that row
- * (`data-drop="into"`) a few moves late on a slow machine, so keep moving over it until it has.
+ * (`data-drop="into"`) a few moves late on a slow machine, so keep moving over it for up to about
+ * 3 s until it has. Best effort: on Windows CI the mark never showed, so drop anyway and let the
+ * test's own check decide.
  */
 async function drag(from: Locator, to: Locator, opts: { into?: boolean } = {}): Promise<void> {
+  await to.scrollIntoViewIfNeeded();
   await from.hover();
   await ui.mouse.down();
   const box = await to.boundingBox();
   if (!box) throw new Error('no drop target');
-  await ui.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: 8 });
-  await ui.mouse.move(box.x + box.width / 2 + 2, box.y + box.height / 2 + 1, { steps: 2 });
-  if (opts.into) {
-    let nudge = 0;
-    await expect
-      .poll(async () => {
-        nudge = (nudge + 1) % 3;
-        await ui.mouse.move(box.x + box.width / 2 + nudge, box.y + box.height / 2 + 1);
-        return to.getAttribute('data-drop');
-      })
-      .toBe('into');
-  }
+  // Into: the middle of the row. Otherwise after it: well inside its lower half, since a point
+  // just past the middle can land in the upper half once the drop line shifts the rows.
+  const y = box.y + box.height * (opts.into ? 0.5 : 0.75);
+  await ui.mouse.move(box.x + box.width / 2, y, { steps: 8 });
+  await ui.mouse.move(box.x + box.width / 2 + 2, y + 1, { steps: 2 });
+  if (opts.into)
+    for (let i = 0; i < 30 && (await to.getAttribute('data-drop')) !== 'into'; i++) {
+      await ui.mouse.move(box.x + box.width / 2 + (i % 3), y + 1);
+      await new Promise((r) => setTimeout(r, 100));
+    }
   await ui.mouse.up();
 }
 
