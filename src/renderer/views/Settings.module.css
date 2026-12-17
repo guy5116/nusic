@@ -59,6 +59,17 @@
   color: var(--accent);
 }
 
+/* Why a setting can't be turned on in this build (the Discord ID, ADR-360). */
+.unavailable {
+  margin: 0;
+  padding: calc(var(--space-unit) * 2) calc(var(--space-unit) * 3);
+  border-left: 3px solid var(--warning);
+  border-radius: var(--radius-1);
+  background: var(--surface-2);
+  color: var(--text-1);
+  font-size: var(--font-size-sm);
+}
+
 .number {
   display: flex;
   flex-direction: column;

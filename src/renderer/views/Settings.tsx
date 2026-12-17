@@ -12,10 +12,13 @@ import {
 } from 'react-aria-components';
 import { Link } from 'wouter';
 import { z } from 'zod';
+import type { CommandId } from '../../shared/commands';
 import { hasKey, t } from '../../shared/i18n';
+import { discordAvailable } from '../../shared/integrations';
 import { settingList, type Setting } from '../../shared/settings';
+import { runCommand } from '../commands';
 import { useSettings } from '../stores/settings';
-import { Choice, Switch, TextField } from '../ui/controls';
+import { Button, Choice, Switch, TextField } from '../ui/controls';
 import styles from './Settings.module.css';
 
 const save = (id: string, value: unknown): void => {
@@ -34,6 +37,16 @@ const OWN_VIEWS: Readonly<Record<string, readonly [string, string]>> = {
   'sync.playlists': ['/sync', 'settings.openSync'],
 };
 
+/** Switches this build can't offer, and why: Discord until it has an application ID (ADR-360). */
+const UNAVAILABLE: Readonly<Record<string, string>> = discordAvailable()
+  ? {}
+  : { 'integrations.discord': 'settings.discordUnavailable' };
+
+/** A command offered beside a setting, and its button's text. */
+const ACTIONS: Readonly<Record<string, readonly [CommandId, string]>> = {
+  'integrations.nowPlayingFile': ['integrations.chooseNowPlayingFolder', 'settings.chooseFolder'],
+};
+
 /** Literal choices of an enum or a union of literals; null for anything else. */
 function choicesOf(schema: z.ZodType): readonly (string | number)[] | null {
   if (schema instanceof z.ZodEnum) return schema.options;
@@ -49,11 +62,14 @@ function Control({ def }: { def: Setting }): React.JSX.Element {
   const label = t(def.labelKey);
   const desc = t(def.descriptionKey);
   const schema: z.ZodType = def.schema;
-  if (schema instanceof z.ZodBoolean)
+  if (schema instanceof z.ZodBoolean) {
+    const unavailable = UNAVAILABLE[def.id];
+    const action = ACTIONS[def.id];
     return (
       <>
         <Switch
-          isSelected={value === true}
+          isSelected={value === true && unavailable === undefined}
+          isDisabled={unavailable !== undefined}
           onChange={(on) => {
             save(def.id, on);
           }}
@@ -61,8 +77,25 @@ function Control({ def }: { def: Setting }): React.JSX.Element {
           {label}
         </Switch>
         <p className={styles.desc}>{desc}</p>
+        {unavailable !== undefined && (
+          <p className={styles.unavailable} role="note" data-ui="setting-unavailable">
+            {t(unavailable)}
+          </p>
+        )}
+        {action && (
+          <div>
+            <Button
+              onPress={() => {
+                runCommand(action[0], {});
+              }}
+            >
+              {t(action[1])}
+            </Button>
+          </div>
+        )}
       </>
     );
+  }
   const choices = choicesOf(schema);
   if (choices)
     return (

@@ -428,6 +428,51 @@ export const settingList = [
     descriptionKey: 'set.scrobbleLastfm.desc',
   }),
   defineSetting({
+    // Integrations (phase-5 §5.6): each off until the user turns it on, its description saying
+    // what it sends and where (src/shared/integrations.ts lists them for the privacy dashboard).
+    // Discord gets the title and artist only, over its local socket (ADR-360, ADR-361).
+    id: 'integrations.discord',
+    schema: z.boolean(),
+    default: false,
+    scope: 'app',
+    category: 'integrations',
+    labelKey: 'set.discord.label',
+    descriptionKey: 'set.discord.desc',
+  }),
+  defineSetting({
+    // A system notification with the cover when the song changes (ADR-363).
+    id: 'integrations.notifications',
+    schema: z.boolean(),
+    default: false,
+    scope: 'app',
+    category: 'integrations',
+    labelKey: 'set.trackNotifications.label',
+    descriptionKey: 'set.trackNotifications.desc',
+  }),
+  defineSetting({
+    // now-playing.json and cover.jpg in the folder below (ADR-364). Turning it on with no folder
+    // chosen asks for one.
+    id: 'integrations.nowPlayingFile',
+    schema: z.boolean(),
+    default: false,
+    scope: 'app',
+    category: 'integrations',
+    labelKey: 'set.nowPlayingFile.label',
+    descriptionKey: 'set.nowPlayingFile.desc',
+  }),
+  defineSetting({
+    // The folder's real path, set only through main's folder dialog. A path, so no renderer
+    // sees it (ADR-364).
+    id: 'integrations.nowPlayingFolder',
+    schema: z.string().min(1).max(4096).nullable(),
+    default: null,
+    scope: 'app',
+    category: 'integrations',
+    labelKey: 'set.nowPlayingFolder.label',
+    descriptionKey: 'set.nowPlayingFolder.desc',
+    hidden: true,
+  }),
+  defineSetting({
     id: 'layout.trackColumns',
     schema: TrackColumnsSchema,
     default: DEFAULT_COLUMNS,

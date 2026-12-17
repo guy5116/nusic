@@ -189,6 +189,9 @@
       "disconnect": "Disconnect a scrobbling service",
       "cancelSignIn": "Cancel Last.fm sign-in"
     },
+    "integrations": {
+      "chooseNowPlayingFolder": "Choose the now-playing file’s folder…"
+    },
     "doctor": {
       "check": "Check the library for problems",
       "measure": "Measure clipping and cutoff in older songs",
@@ -530,6 +533,22 @@
     "syncId3v23": {
       "label": "MP3 tags as ID3v2.3",
       "desc": "For car stereos and older players that can't read newer tags."
+    },
+    "discord": {
+      "label": "Show what I’m listening to on Discord",
+      "desc": "Sends the song’s title and artist, while it plays, to the Discord app on this computer, which shows them on your Discord profile as “Listening to {{app}}”. Nothing else is sent: no album, cover, file name or folder, and a song without a title tag sends only its artist. Discord must be running."
+    },
+    "trackNotifications": {
+      "label": "Notify when the song changes",
+      "desc": "Shows a system notification with the song’s title, artist, album and cover when a new song starts, unless {{app}} is the window in front. It stays on this computer, and your system’s do-not-disturb mode silences it."
+    },
+    "nowPlayingFile": {
+      "label": "Write a now-playing file",
+      "desc": "Keeps now-playing.json (the song’s title, artist, album, length, position and whether it plays) and cover.jpg up to date in a folder you choose, for OBS overlays, status bars and widgets. Files of those names in that folder are replaced. Nothing leaves this computer, and {{app}} never runs a program for it."
+    },
+    "nowPlayingFolder": {
+      "label": "Now-playing folder",
+      "desc": "Where now-playing.json and cover.jpg are written."
     }
   },
   "titlebar": {
@@ -1011,6 +1030,11 @@
       "noHost": "No system tray was found, so closing the window quits {{app}}. Close to tray needs a panel with a StatusNotifierItem tray, such as Waybar’s tray module.",
       "globalKey": "{{app}} couldn’t claim the global shortcut {{key}}. Another app may have it, or your desktop doesn’t offer global shortcuts.",
       "loginFailed": "{{app}} couldn’t set itself to launch at login."
+    },
+    "nowPlaying": {
+      "moved": "The now-playing folder now leads somewhere else, so {{app}} stopped writing to it. Choose the folder again in Settings › Integrations.",
+      "unwritable": "{{app}} couldn’t write the now-playing file. Check that the folder still exists and that you can write to it.",
+      "inLibrary": "Choose a folder outside your library folders: {{app}} would read cover.jpg there as album art."
     },
     "review": {
       "accepted_one": "Accepted {{count, number}} song. It downloads with Download matched songs.",
@@ -1757,7 +1781,8 @@
       "desktop": "Desktop",
       "lyrics": "Lyrics",
       "scrobbling": "Scrobbling",
-      "sync": "Device sync"
+      "sync": "Device sync",
+      "integrations": "Integrations"
     },
     "value": {
       "320": "320 kbps",
@@ -1790,7 +1815,9 @@
     "openShortcuts": "Open Keyboard shortcuts",
     "ownView": "Change it where it is shown.",
     "openSound": "Open Sound",
-    "openSync": "Open Sync and export"
+    "openSync": "Open Sync and export",
+    "discordUnavailable": "Not available in this build: it needs a Discord application ID, which hasn’t been set up yet.",
+    "chooseFolder": "Choose folder…"
   },
   "shortcuts": {
     "title": "Keyboard shortcuts",
@@ -1926,6 +1953,14 @@
       "yes": "Change files",
       "more": "…and {{count, number}} more"
     }
+  },
+  "integrations": {
+    "discord": "Discord Rich Presence",
+    "notifications": "Track-change notifications",
+    "nowPlayingFile": "Now-playing file"
+  },
+  "notification": {
+    "track": "{{artist}} — {{album}}"
   },
   "tray": {
     "nowPlaying": "{{title}} — {{artist}}",
