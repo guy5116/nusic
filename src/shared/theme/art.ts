@@ -127,11 +127,23 @@ export function artLayer(
 ): Tokens {
   if (strength === 'off' || swatches.length === 0) return {};
   const level = checkContrast(base, 'AAA').length === 0 ? 'AAA' : 'AA';
-  const known = new Set(checkContrast(base, level).map(failureKey));
-  const passes = (layer: Tokens): boolean =>
-    checkContrast({ ...base, ...layer }, level).every((f) => known.has(failureKey(f)));
   const color = (name: ThemeToken, tokens: Readonly<Record<string, string>> = base) =>
     parseColor(tokens[name] ?? '', (x) => tokens[x]);
+  const shown = (name: ThemeToken | undefined, tokens: Readonly<Record<string, string>>) => {
+    if (name === undefined) return '';
+    const c = color(name, tokens);
+    return c ? formatOklch(c) : (tokens[name] ?? '');
+  };
+  // A pair the theme already fails is excused only while the layer leaves both its colors alone.
+  const known = new Set(checkContrast(base, level).map(failureKey));
+  const passes = (layer: Tokens): boolean => {
+    const merged = { ...base, ...layer };
+    return checkContrast(merged, level).every(
+      (f) =>
+        known.has(failureKey(f)) &&
+        [f.fg, f.bg, f.over].every((n) => shown(n, merged) === shown(n, base)),
+    );
+  };
 
   let layer: Tokens = {};
   const ambient = [...swatches]

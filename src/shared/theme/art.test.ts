@@ -168,6 +168,24 @@ describe('artLayer', () => {
     );
   });
 
+  it('leaves no pair it changes failing, even over a theme that already fails one', () => {
+    const weak = { ...nightshift, '--accent': 'oklch(0.645 0.05 0)' };
+    expect(checkContrast(weak).length).toBeGreaterThan(0);
+    fc.assert(
+      fc.property(
+        palette,
+        fc.constantFrom('accent' as const, 'surfaces' as const),
+        (swatches, strength) => {
+          const merged = { ...weak, ...artLayer(weak, swatches, strength) };
+          for (const f of checkContrast(merged))
+            for (const n of [f.fg, f.bg, f.over])
+              if (n) expect(color(merged, n), `${f.fg} on ${f.bg}: ${n}`).toEqual(color(weak, n));
+        },
+      ),
+      { numRuns: 200 },
+    );
+  });
+
   it('puts readable ink on the accent', () => {
     fc.assert(
       fc.property(palette, (swatches) => {
