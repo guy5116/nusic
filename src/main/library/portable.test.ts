@@ -365,8 +365,14 @@ describe('releaseLock and heartbeat', () => {
       () => ++clock,
     );
     await waitFor(async () => ((await readLock(dataDir))?.heartbeat ?? 0) > 1);
-    await writeLock(dataDir, { host: 'laptop', pid: 7 }, NOW);
-    await waitFor(() => Promise.resolve(lost === 1));
+    // The other computer keeps its lock fresh, as its own heartbeat would: a beat here that read
+    // the lock just before the takeover can still write over it once.
+    const laptop = { host: 'laptop', pid: 7 };
+    await waitFor(async () => {
+      if (lost === 0 && (await readLock(dataDir))?.host !== 'laptop')
+        await writeLock(dataDir, laptop, NOW);
+      return lost === 1;
+    });
     await new Promise((r) => setTimeout(r, 50));
     expect(lost).toBe(1);
     expect(await readLock(dataDir)).toEqual({ host: 'laptop', pid: 7, heartbeat: NOW });
