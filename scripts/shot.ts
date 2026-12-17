@@ -1,7 +1,7 @@
 // npm run shot -- <view>... [--theme <id>] [--scheme light|dark] [--size 1440x900]
 //   [--library <dir> | --no-library]
 //   [--play <trackId>] [--search <query>] [--playlists <n>] [--find <query>] [--palette <query>]
-//   [--playlist-file [--start]] [--edit <n>] [--mini strip,art,text]
+//   [--playlist-file [--start]] [--edit <n>] [--mini strip,art,text] [--smart]
 // Launches the app with the generated library (testing.md §7), opens each view and writes PNGs to
 // .artifacts/shots/. The library defaults to tests/fixtures/generated/library-2000 when present.
 import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
@@ -55,6 +55,11 @@ const { values, positionals } = parseArgs({
      * the art layout also as `-hover`, with its controls showing.
      */
     mini: { type: 'string' },
+    /**
+     * Opens the rule editor of the smart playlist the view shows (`playlist/<id>`), or a new one
+     * on any other view, and adds a group with a second rule, so nesting shows.
+     */
+    smart: { type: 'boolean', default: false },
   },
 });
 const views = positionals.length > 0 ? positionals : ['shell'];
@@ -229,6 +234,21 @@ try {
         window.nusic.commands.dispatch({ id: 'list.editTags', args: {}, origin: 'menu' }),
       );
       await page.locator('[data-ui="tag-fields"] input').first().waitFor();
+    }
+    if (values.smart) {
+      if (view.startsWith('playlist/')) {
+        await page.getByRole('button', { name: 'Playlist actions' }).click();
+        await page.getByRole('menuitem', { name: 'Edit rules…' }).click();
+      } else {
+        await page.evaluate(() =>
+          window.nusic.commands.dispatch({ id: 'playlist.newSmart', args: {}, origin: 'menu' }),
+        );
+      }
+      const editor = page.locator('[data-ui="smart-editor"]');
+      await editor.getByRole('button', { name: 'Add group' }).first().click();
+      const group = editor.locator('[data-ui="smart-group"] [data-ui="smart-group"]').last();
+      await group.getByRole('button', { name: 'Add rule' }).click();
+      await group.getByRole('textbox', { name: 'Value' }).last().fill('Neon');
     }
     await page.waitForTimeout(800);
     const name = (suffix: string): string =>

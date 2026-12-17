@@ -700,7 +700,9 @@ test('a playlist previews its entries to pick; ones in the library are marked', 
     join('aaron@musopen.org', 'Singles', 'Prelude Op. 28 no. 14.mp3'),
   ]);
   const lists = await ui.evaluate(() => window.nusic.playlists.list({}));
-  expect(lists.ok && lists.value.playlists.map((p) => [p.name, p.count])).toEqual([
+  // The built-in smart playlists (ADR-262) aside.
+  const made = lists.ok ? lists.value.playlists.filter((p) => p.kind === 'manual') : [];
+  expect(made.map((p) => [p.name, p.count])).toEqual([
     ['Musopen - The Complete Chopin Collection', 1],
   ]);
 

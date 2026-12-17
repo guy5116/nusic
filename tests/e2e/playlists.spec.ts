@@ -67,6 +67,8 @@ const dispatch = (id: string, args: unknown = {}) =>
     args,
   ] as const);
 
+/** The sidebar's playlists other than the built-in smart ones (ADR-262). */
+const made = (): Locator => sidebar().locator('[data-kind="manual"]');
 async function playlists(): Promise<{ id: number; name: string; count: number }[]> {
   const r = await ui.evaluate(() => window.nusic.playlists.list({}));
   return r.ok ? r.value.playlists : [];
@@ -121,11 +123,7 @@ test('playlists are created, renamed, reordered and deleted in the sidebar, and 
   await ui.getByRole('button', { name: 'New playlist…' }).click();
   await dialog.getByRole('button', { name: 'Create' }).click();
   await dispatch('playlist.create');
-  await expect(sidebar().getByRole('option')).toHaveText([
-    'Road trip',
-    'New playlist',
-    'New playlist 2',
-  ]);
+  await expect(made()).toHaveText(['Road trip', 'New playlist', 'New playlist 2']);
 
   // F2 renames the focused playlist; the dialog starts with its name.
   await sidebar().getByRole('option', { name: 'New playlist', exact: true }).click();
@@ -138,22 +136,14 @@ test('playlists are created, renamed, reordered and deleted in the sidebar, and 
   // Alt+Up moves it above Road trip, and focus stays on it.
   await sidebar().getByRole('option', { name: 'Night drive' }).focus();
   await ui.keyboard.press('Alt+ArrowUp');
-  await expect(sidebar().getByRole('option')).toHaveText([
-    'Night drive',
-    'Road trip',
-    'New playlist 2',
-  ]);
+  await expect(made()).toHaveText(['Night drive', 'Road trip', 'New playlist 2']);
   await expect(sidebar().getByRole('option', { name: 'Night drive' })).toBeFocused();
   // Dragging one playlist onto the lower half of another puts it after that one.
   await drag(
     sidebar().getByRole('option', { name: 'New playlist 2' }),
     sidebar().getByRole('option', { name: 'Night drive' }),
   );
-  await expect(sidebar().getByRole('option')).toHaveText([
-    'Night drive',
-    'New playlist 2',
-    'Road trip',
-  ]);
+  await expect(made()).toHaveText(['Night drive', 'New playlist 2', 'Road trip']);
 
   // Delete asks first: no keeps it, yes deletes it and offers Undo.
   await answer(1);
@@ -170,11 +160,7 @@ test('playlists are created, renamed, reordered and deleted in the sidebar, and 
   // Ctrl+Z brings it back in its place.
   await blur();
   await ui.keyboard.press('Control+z');
-  await expect(sidebar().getByRole('option')).toHaveText([
-    'Night drive',
-    'New playlist 2',
-    'Road trip',
-  ]);
+  await expect(made()).toHaveText(['Night drive', 'New playlist 2', 'Road trip']);
   await expect(ui.locator('[data-ui="notices"]')).toContainText(
     'Undid the last change to “New playlist 2”',
   );
