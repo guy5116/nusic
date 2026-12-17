@@ -59,7 +59,9 @@ function reply(serial: number, kind: 'true' | 'false' | 'error'): Buffer {
 }
 
 /** Just enough of a bus: auth, then one answer to the second call. */
-function fakeBus(answer: 'true' | 'false' | 'error' | 'reject' | 'silent'): Promise<string> {
+function fakeBus(
+  answer: 'true' | 'false' | 'error' | 'reject' | 'silent' | 'garbage',
+): Promise<string> {
   const path = join(mkdtempSync(join(tmpdir(), 'nusic-dbus-')), 'bus');
   server = createServer((socket) => {
     let buf = Buffer.alloc(0);
@@ -69,7 +71,7 @@ function fakeBus(answer: 'true' | 'false' | 'error' | 'reject' | 'silent'): Prom
       if (!begun) {
         const line = buf.indexOf('\r\n');
         if (line < 0) return;
-        expect(buf.toString('ascii', 0, line)).toMatch(/^\0AUTH EXTERNAL [0-9a-f]+$/);
+        seen.push(buf.toString('ascii', 0, line));
         buf = buf.subarray(line + 2);
         if (answer === 'reject') {
           socket.write('REJECTED EXTERNAL\r\n');
@@ -82,10 +84,12 @@ function fakeBus(answer: 'true' | 'false' | 'error' | 'reject' | 'silent'): Prom
       const first = decodeMessage(buf.subarray(7));
       const second = first && decodeMessage(buf.subarray(7 + first.length));
       if (!second || answer === 'silent') return;
-      expect(second.message.signature).toBe('ss');
-      socket.write(
-        Buffer.concat([reply(1, 'true'), reply(2, answer as 'true' | 'false' | 'error')]),
-      );
+      seen.push(second.message.signature);
+      if (answer === 'garbage') socket.write(Buffer.alloc(32, 0x78));
+      else
+        socket.write(
+          Buffer.concat([reply(1, 'true'), reply(2, answer as 'true' | 'false' | 'error')]),
+        );
     });
   });
   const s = server;
@@ -97,14 +101,18 @@ function fakeBus(answer: 'true' | 'false' | 'error' | 'reject' | 'silent'): Prom
 }
 
 let server: Server | undefined;
+/** What the fake bus received: the auth line, then the property call's signature. */
+let seen: string[] = [];
 afterEach(() => {
   server?.close();
   server = undefined;
+  seen = [];
 });
 
 describe.skipIf(process.platform === 'win32')('statusNotifierHost', () => {
   it('is true only when the watcher says a host is registered', async () => {
     expect(await statusNotifierHost(await fakeBus('true'), 1000)).toBe(true);
+    expect(seen).toEqual([`\0AUTH EXTERNAL ${Buffer.from('1000').toString('hex')}`, 'ss']);
     server?.close();
     expect(await statusNotifierHost(await fakeBus('false'), 1000)).toBe(false);
   });
@@ -115,6 +123,8 @@ describe.skipIf(process.platform === 'win32')('statusNotifierHost', () => {
     expect(await statusNotifierHost(await fakeBus('reject'), 1000)).toBe(false);
     server?.close();
     expect(await statusNotifierHost(await fakeBus('silent'), 1000, 200)).toBe(false);
+    server?.close();
+    expect(await statusNotifierHost(await fakeBus('garbage'), 1000)).toBe(false);
     expect(await statusNotifierHost('/nonexistent/nusic/bus', 1000)).toBe(false);
     expect(await statusNotifierHost(null, 1000)).toBe(false);
   });

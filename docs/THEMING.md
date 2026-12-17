@@ -113,6 +113,12 @@ Structural elements carry `data-ui="<name>"` and, where useful, `data-state="<st
 | `shortcut-recorder` | The box that records new keys | |
 | `shortcut-conflict` | The warning about keys already bound in an overlapping context | |
 | `shortcuts-json` | The JSON editor for the user's key changes | |
+| `mini` | The mini player window's root; `data-layout` is `strip`, `art` or `text` | `idle`, `playing`, `paused` |
+| `mini-art` | The mini player's cover (holds an `art` element; not in the text layout) | |
+| `mini-info` / `mini-title` / `mini-artist` | The mini player's track text | |
+| `mini-transport` / `mini-toggle` | The mini player's previous, play/pause and next buttons / its play/pause button | |
+| `mini-window` | The mini player's layout, expand and close buttons | |
+| `mini-progress` | The mini player's progress line (`role=progressbar`) | |
 
 React Aria state attributes (`data-hovered`, `data-pressed`, `data-selected`, `data-focus-visible`, `data-disabled`) are present on controls and may be used too.
 

@@ -103,7 +103,7 @@ test.describe('the mini player and close to tray, with a tray host', () => {
       allowRunningInsecureContent: false,
       experimentalFeatures: false,
       webviewTag: false,
-    });
+    }); // getLastWebPreferences() doesn't report spellcheck; both windows share hardenedPreferences
 
     // The UI's CSP, and no audio, Node or nusic-media fetches.
     const csp = await mini.evaluate(async () =>
@@ -168,7 +168,19 @@ test.describe('the mini player and close to tray, with a tray host', () => {
       await expect(mini.locator('[data-ui="mini-art"]')).toHaveCount(layout === 'text' ? 0 : 1);
     }
 
-    // The mini closes itself, and a recreated engine finds it again next time.
+    // A recreated engine gets a port to the open mini player too.
+    const replacement = app.waitForEvent('window');
+    await app.evaluate(({ webContents }) => {
+      const wc = webContents.getAllWebContents().find((w) => w.getURL().includes('/engine/'));
+      if (wc) process.kill(wc.getOSProcessId(), 'SIGKILL');
+    });
+    await (await replacement).waitForLoadState('load');
+    await expect
+      .poll(async () => (await dispatch(ui, 'playback.playTrack', { trackId: 1 })).ok)
+      .toBe(true);
+    await expect(root).toHaveAttribute('data-state', 'playing', { timeout: 10_000 });
+
+    // The mini closes itself.
     await mini.getByRole('button', { name: 'Close the mini player' }).click();
     await expect.poll(() => app.windows().some((w) => w.url().includes('/mini/'))).toBe(false);
   });
@@ -235,7 +247,7 @@ test('without a tray host, close to tray is off and explained, and closing quits
   }
 });
 
-test('start minimized with a tray starts hidden; the tray or a second launch shows it', async () => {
+test('start minimized with a tray starts hidden, and showing it brings it back', async () => {
   const userData = mkdtempSync(join(tmpdir(), 'nusic-e2e-startmin-'));
   const first = await launch({ userData, env: { NUSIC_TEST_TRAY_HOST: '1' } });
   await setSetting(await uiWindow(first), 'window.startMinimized', true);
