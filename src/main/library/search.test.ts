@@ -365,12 +365,13 @@ describe('browse and search on a small library', () => {
   it('finds songs by their lyrics, with the words in context (phase-4 §4.7)', () => {
     const hits = (q: string): [string | undefined, string][] =>
       s.search(q).lyrics.map((h) => [titles([h.id])[0], h.line]);
-    expect(hits('celebr')).toEqual([['One More Time', "One more time / We're gonna celebrate"]]);
+    expect(hits('celebr')).toEqual([['One More Time', "We're gonna celebrate"]]);
     expect(s.search('celebr').tracks).toEqual([]); // not a title, artist or album
     expect(titles(s.search('lyrics:celebr').tracks)).toEqual(['One More Time']);
     expect(titles(s.search('lyrics:cafe').tracks)).toEqual(['Café Société']); // no diacritics
     expect(hits('tonight year:2001')).toEqual([]);
-    expect(hits('tonight year:2016')).toEqual([['Café Société', 'Bonjour café / Dancing tonight']]);
+    expect(hits('tonight year:2016')).toEqual([['Café Société', 'Dancing tonight']]);
+    expect(hits('bonjour tonight')).toEqual([['Café Société', 'Bonjour café']]); // the first line
     expect(hits('artist:daft')).toEqual([]); // no words: no group
     expect(hits('"')).toEqual([]);
   });

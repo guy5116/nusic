@@ -106,19 +106,24 @@ export class Search extends Browse {
 
   /**
    * Songs whose lyrics hold the words (free text and `lyrics:`), narrowed by the filters, with the
-   * words in context. Word prefixes only: lyrics have no substring index.
+   * first line a word is on. Word prefixes only: lyrics have no substring index. The marks are
+   * control characters, which stored lyrics never hold (tagText strips them).
    */
   private lyricsGroup(q: ParsedQuery, filters: readonly Clause[]): LyricsHit[] {
     const words = prefixes([...q.terms, ...q.lyrics]);
     if (words === '') return [];
     const w = this.where(filters);
     const rows = this.st(
-      `SELECT t.id, snippet(lyrics_fts, 1, '', '', '…', 10) AS line
+      `SELECT t.id, highlight(lyrics_fts, 1, char(2), '') AS marked
        FROM lyrics_fts f JOIN tracks t ON t.id = f.rowid
        WHERE lyrics_fts MATCH ? AND ${w.sql} ORDER BY f.rank, t.id
        LIMIT ${String(SEARCH_GROUP)}`,
-    ).all(words, ...w.params) as LyricsHit[];
-    return rows.map((r) => ({ id: r.id, line: r.line.replace(/\s*\n\s*/g, ' / ') }));
+    ).all(words, ...w.params) as { id: number; marked: string }[];
+    return rows.map(({ id, marked }) => {
+      const lines = marked.split('\n');
+      const line = lines.find((l) => l.includes('\u0002')) ?? lines[0] ?? '';
+      return { id, line: line.replaceAll('\u0002', '') };
+    });
   }
 
   /**
