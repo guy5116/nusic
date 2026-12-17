@@ -3172,10 +3172,10 @@ Commands that read a setting to change it use the stored value (`SettingsStore.s
 
 **Context.** Phase-7 §7.1: "A full-window now-playing view (F11 or double-click the art)". keybindings.md binds F11 and defines a `stage` context. A route would unmount the view the user came from; a second window would need its own preload and theme engine (the mini player's).
 **Decision.**
-- Stage is a component of the UI window (`src/renderer/app/Stage.tsx`), drawn over the app grid while `useUi().stage` is set (z-index 5: over the app, under notices, dialogs and the palette, so Ctrl+K works in it). The shell's grid areas sit in one `display: contents` wrapper that is `inert` meanwhile, so focus, clicks and screen readers stay in Stage, and the view below keeps its scroll. Focus moves to Stage on opening and back where it was on leaving.
+- Stage is a component of the UI window (`src/renderer/app/Stage.tsx`), drawn over the app grid while `useUi().stage` is set (z-index 5: over the app, under notices, dialogs and the palette, so Ctrl+K works in it). The shell's grid areas sit in one `display: contents` wrapper that is `inert` meanwhile, so focus, clicks and screen readers stay in Stage, and the view below keeps its scroll. Focus moves to Stage on opening and back where it was on leaving (read before the app goes inert). Stage has its own polite live region for track changes (`stage-announcer`), since the bar's is inert under it.
 - Commands: `view.toggleStage` (F11, always) and `view.closeStage` (`when: stage`, so the palette offers it only there; Escape, ADR-441). A double-click on the bar's art opens it, on Stage's art leaves it; a close button sits top right.
 - "Full-window" is taken literally: Stage fills the window and does not make it fullscreen. On tiling compositors fullscreen belongs to the compositor, and the window keeps its size and place.
-- Stage reads the playing song's lyrics through `lyrics.get`, as the lyrics panel does, so with `lyrics.online` on, LRCLIB is asked for the song Stage shows as for the panel's (ADR-283's "the song the panel shows" now includes Stage). Synced lyrics sit beside the art, plain lyrics in a quiet column, and with none the art centers. A click on a line plays from it, as in the panel, but lines are not tab stops: the panel stays the keyboard way to lyrics.
+- Stage reads the playing song's lyrics through `lyrics.get`, as the lyrics panel does, so with `lyrics.online` on, LRCLIB is asked for the song Stage shows as for the panel's (ADR-283's "the song the panel shows" now includes Stage). Synced lyrics sit beside the art, plain lyrics in a quiet column, and with none the art centers. A click on a line plays from it, as in the panel; from the keyboard the playing line is the one tab stop, the arrows move between lines (the list follows the focused line meanwhile) and Enter plays from one.
 - The transport and seek bar are the now-playing bar's (`Controls`, carrying the same `now-playing-*` selectors). The up-next peek shows the first of the manual queue, else of the context.
 **Consequences.** One renderer draws both, so the theme, dynamic color (6.3) and the user's stylesheet apply to Stage unchanged. For the maintainer: confirm F11 should not also make the window fullscreen (a setting could add it).
 
@@ -3188,18 +3188,20 @@ Commands that read a setting to change it use the stored value (`SettingsStore.s
 ## ADR-442 — Enhanced LRC word times are kept as optional `words` on each line (7.1)
 
 **Context.** §7.1: lyrics "word-level when enhanced LRC exists". 4.7 read enhanced LRC (`<mm:ss.xx>` before each word) but dropped the times. Lyrics live in `track_lyrics.lines_json` as `Lyrics['lines']` (ADR-280).
-**Decision.** A synced line may carry `words: [{ ms, text }]`, the words with their spaces, which together make the line's text. `parseLrc` reads them: text before the first word time is sung as the line starts, a line repeated under several time tags keeps its words' timing from its own start, and `[offset:]` applies. `timedLyrics` cleans words as line text is cleaned but keeps inner spaces, drops empty words, and drops all of a line's words when together they are longer than a line may be (500 code points). `toLrc` writes them back, so an `.lrc` written from enhanced lyrics stays enhanced. The schema refuses words in unsynced lyrics and caps them per line. No migration: the JSON column takes the optional field, and its readers validate it with the same schema.
+**Decision.** A synced line may carry `words: [{ ms, text }]`, the words with their spaces, which together make the line's text. `parseLrc` reads them: text before the first word time is sung as the line starts, a line repeated under several time tags keeps its words' timing from its own start, and `[offset:]` applies to the whole file wherever its tag is (as in 4.7). `timedLyrics` cleans words as line text is cleaned but keeps their spaces: a timed word of only spaces (an end-of-word time) joins the word before it, empty words go, times never go back or before the line's start (so words light up in order), and all of a line's words go when together they are longer than a line may be (500 code points). `toLrc` writes them back, so an `.lrc` written from enhanced lyrics stays enhanced. The schema refuses words in unsynced lyrics and caps them per line. No migration: the JSON column takes the optional field, and its readers validate it with the same schema.
 **Consequences.** Lyrics already in a library gain word times only when their `.lrc` or tags are read again; 4.7 stored them without. SYLT (tag) lyrics stay line by line. The tap-to-sync editor still times lines only.
 
 ## ADR-443 — Stage's background is the cover blurred and drifting, on the compositor (7.1)
 
 **Context.** §7.1 offers "blurred art with slow drift, or a WebGL gradient mesh from the art palette". Untrusted image bytes are never decoded in main (security.md); covers reach the UI only as the tasks window's WebP thumbnails over `nusic-media://`.
 **Decision.**
-- The 64 px thumbnail as an `<img>` 140% of the window under `filter: blur(var(--stage-blur)) saturate(1.4)`, with a 40 s alternating transform (scale, translate, a few degrees of rotation) as its only animation, so the compositor runs it. A new cover fades in over the last for `--dur-art`, then the old layer goes. `--stage-scrim` (the base surface at 58%) lies over it so text keeps its contrast whatever the art; it follows the theme, so light themes get a light veil.
+- The 64 px thumbnail as an `<img>` 140% of the window under `filter: blur(var(--stage-blur)) saturate(1.4)`, with a 40 s alternating transform (scale, translate, a few degrees of rotation) as its only animation, so the compositor runs it.
+- A cover change never cuts (security.md §8): the new cover, or the glow for a song without one, fades in over the last for `--dur-art`, and the layer under it goes only once that fade has ended. A change meanwhile waits for it and for at least 600 ms after the last, so however fast songs are skipped the backdrop changes under 2 Hz and only by crossfades; while a song's details load, the last cover stays. Under reduced motion there is no fade, and the 600 ms hold still applies.
+- `--stage-scrim` (the base surface at 80%) lies over the art; it follows the theme, so light themes get a light veil. Measured with `color.ts` over the worst covers (white and black) in every built-in theme, `--text-1` keeps at least 5.6:1 and `--text-0` 9.3:1; `--text-2` drops to 3.6:1, so Stage sets `--text-2` to `--text-1` for its own text and the bar's controls in it. Lyric lines that aren't playing are `--text-0` at 0.55 opacity: at least 3.3:1, above AA's 3:1 for their size (24 px and up, bold). At 58% the art showed more but `--text-0` fell to 4.0:1 over a white cover.
 - No cover: a glow of the accent on the base surface. No WebGL mesh: blurred art gives the same effect with no shader, no canvas and no image beyond the thumbnails the UI already shows.
-- Reduced motion: the drift is `animation: none` in Stage's own media query. global.css shortens every animation to 0.01 ms, which would make an infinite drift jump every frame.
+- Reduced motion: no drift, in Stage's own media query. global.css shortens every animation to 0.01 ms, which would make an infinite drift jump every frame.
 - New themeable tokens: `--stage-blur`, `--stage-scrim`, `--dur-drift`, `--dur-lyrics`, `--font-size-lyrics` (THEMING.md).
-**Consequences.** Nothing flashes (security.md §8): a cover change is a crossfade, and skipping fast only restarts it. The renderer decodes only the 64 px and 1024 px thumbnails. A mesh could come with 7.2's WebGL work if the maintainer wants one.
+**Consequences.** The art shows through faintly; a theme that wants more of it can lower `--stage-scrim`, at its own contrast's cost. The renderer decodes only the 64 px and 1024 px thumbnails. A mesh could come with 7.2's WebGL work if the maintainer wants one.
 
 ## ADR-444 — What Stage leaves to 6.5, 7.2, 7.3 and 7.4 (7.1)
 
@@ -3217,16 +3219,26 @@ Commands that read a setting to change it use the stored value (`SettingsStore.s
 **Decision.**
 - Everything that moves is a transform or opacity: the drift, the lyrics list (moved by a `translateY` transition, never by scrolling), the lines' emphasis (opacity and scale; every line is `--text-0`). Sung words switch opacity at once, with no transition.
 - The lyrics clock sets state only when a line or word changes: on each deck report (200 ms) and by a timer to the next line or word, never per frame. Lines are memoized, so only lines whose state changed render.
-- Measured with `npx tsx scripts/perf-browse.ts stage <userData> <WxH>` on the 2,000-track generated library (this machine: 240 Hz display, AMD GPU, other agents running, load average 2.5–4.7). Two runs per size, 10 s each, Stage closed then open: one 2 s song on repeat with synced lyrics changing line every 0.3 s and word every 20 ms (far faster than real lyrics), and the library in order (a new cover every 2 s).
+- Measured on the final code with `npx tsx scripts/perf-browse.ts stage <userData> <WxH>` on the 2,000-track generated library. The machine: a 240 Hz display, an AMD GPU, other agents running, load average 5–9. Each run is 10 s, Stage closed then open, in two scenarios:
+  - **lyrics:** one 2 s song on repeat, with synced lyrics changing line every 0.3 s and word every 20 ms, far faster than real lyrics;
+  - **covers:** the library in order, a new cover every 2 s.
+  1440×900 lyrics was run twice (A and B).
 
-| Size | Run | Frames (fps) | Dropped (> 1.5 × median) | Main-thread work p50 / p99 / max | CPU renderer / GPU process |
+| Size | Run | Frames (median fps) | Late (> 1.5 × median) | Main-thread work p50 / p99 / max | CPU renderer / GPU process |
 |---|---|---|---|---|---|
-| 1440×900 | lyrics, closed → open | 2,396 → 2,374 (238) | 5 → 11 | 0.3 / 1.3 / 11 → 0.7 / 2.7 / 42 ms | 0.8 / 0.2 → 3.1 / 2.3 % |
-| 1440×900 | covers, closed → open | 2,366 → 2,369 (238) | 18 → 11 | 0.5 / 4.8 / 40 → 0.4 / 3.2 / 34 ms | 1.3 / 0.3 → 1.1 / 0.3 % |
-| 2560×1440 | lyrics, closed → open | 2,395 → 2,384 (238) | 5 → 9 | 0.3 / 1.5 / 9 → 0.5 / 2.9 / 27 ms | 0.6 / 0.1 → 2.6 / 1.8 % |
-| 2560×1440 | covers, closed → open | 2,388 → 2,378 (238) | 9 → 10 | 0.3 / 1.3 / 19 → 0.3 / 1.6 / 32 ms | 0.7 / 0.2 → 0.8 / 0.2 % |
+| 1440×900 | lyrics A, closed → open | 2,388 (238) → 918 (60) | 9 → 1 | 0.4 / 2.4 / 18 → 0.7 / 6.4 / 17 ms | 1.0 / 0.3 → 1.9 / 1.7 % |
+| 1440×900 | lyrics B, closed → open | 2,385 (238) → 1,887 (238) | 7 → 180 | 0.4 / 2.8 / 12 → 1.3 / 6.2 / 24 ms | 1.0 / 0.4 → 2.9 / 3.4 % |
+| 1440×900 | covers, closed → open | 2,383 → 2,380 (238) | 9 → 9 | 0.3 / 1.2 / 36 → 0.3 / 1.9 / 35 ms | 0.8 / 0.2 → 0.9 / 0.2 % |
+| 2560×1440 | lyrics, closed → open | 2,396 → 2,364 (238) | 5 → 21 | 0.3 / 2.1 / 10 → 0.6 / 4.5 / 30 ms | 0.9 / 0.3 → 2.8 / 1.3 % |
+| 2560×1440 | covers, closed → open | 2,362 → 2,374 (238) | 15 → 13 | 0.3 / 3.6 / 33 → 0.4 / 5.2 / 35 ms | 1.2 / 0.3 → 1.2 / 0.4 % |
 
-**Consequences.** Stage holds the display's 240 Hz with under 0.5% of frames late, at 1440p too; the drift alone costs about 0.1% of a core. The few long frames are as many as with Stage closed (track changes). With lyrics changing every 20 ms Stage uses about 5% of a core in all; real lyrics change a few times a second. Not measured on Windows or a 60 Hz display.
+**Consequences.**
+- **Covers (the drift and the crossfades):** Stage holds the display's 240 Hz with as many late frames as with it closed (track changes), at 1440p too, and adds about 0.1% of a core.
+- **Synthetic lyrics:** main-thread work stays under 6.5 ms at p99, but frame delivery was uneven at 1440×900. Run A went to a steady 60 Hz; run B had 9.5% of its intervals at exactly 16.7 ms.
+  - Main-thread work that short, and intervals at exactly a 60 Hz cadence, point at the compositor or at GPU raster of the repainted words rather than at the page.
+  - Real lyrics change a word a few times a second, not 50.
+- The `[local]` measurement on an idle dev machine, with a visualizer, is 7.2's (ADR-444); it should also run real-paced lyrics.
+- Not measured on Windows or on a 60 Hz display.
 
 ## ADR-446 — Stage's idle mode: `stage.idleSeconds`, chrome and pointer only (7.1)
 
