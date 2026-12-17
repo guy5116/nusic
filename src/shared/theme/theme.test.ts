@@ -163,9 +163,11 @@ describe('resolving and picking a variant', () => {
 });
 
 describe('view.setTheme', () => {
-  it('takes only a theme that exists', () => {
+  // Main refuses an ID that names no theme (user themes are only known there).
+  it('takes a theme ID', () => {
     const args = commandById.get('view.setTheme')?.args;
     expect(args?.safeParse({ id: 'paper' }).success).toBe(true);
-    expect(args?.safeParse({ id: 'no-such-theme' }).success).toBe(false);
+    expect(args?.safeParse({ id: 'my-theme-2' }).success).toBe(true);
+    expect(args?.safeParse({ id: '../paper' }).success).toBe(false);
   });
 });

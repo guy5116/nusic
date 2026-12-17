@@ -12,12 +12,13 @@ import { createRoot } from 'react-dom/client';
 import { APP_NAME } from '../shared/constants';
 import { App } from './app/App';
 import { settingsLoaded } from './stores/settings';
+import { themesLoaded } from './stores/themes';
 
 document.title = APP_NAME;
 
-// Render once the settings, and so the theme, are in: the UI's first frame is themed. The empty
+// Render once the settings and themes, and so the theme, are in: the UI's first frame is themed. The empty
 // window can still show Nightshift's background for a frame before that (ADR-385).
-void settingsLoaded.then(() => {
+void Promise.all([settingsLoaded, themesLoaded]).then(() => {
   const root = document.getElementById('root');
   if (root) createRoot(root).render(<App />);
 });

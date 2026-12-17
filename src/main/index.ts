@@ -24,6 +24,7 @@ import {
   SCHEME_DEEPLINK,
   SCHEME_MEDIA,
   SCHEME_VIZ,
+  THEME_PACK_EXT,
 } from '../shared/constants';
 import { DEV_STYLE_NONCE } from '../shared/dev';
 import { t } from '../shared/i18n';
@@ -36,6 +37,7 @@ import {
 } from '../shared/ipc/contract';
 import { err, ok } from '../shared/result';
 import { settingById } from '../shared/settings';
+import { DEFAULT_THEME } from '../shared/theme/theme';
 import { MINI_SIZES, type WindowKind } from '../shared/windows';
 import { analyzeFile } from './analysis/analyze';
 import { resolveMode, trackGainDb } from './analysis/gain';
@@ -93,6 +95,7 @@ import { deviceSettingsBackend, librarySettingsBackend } from './settings/db-bac
 import { createOutput, type Output } from './output/output';
 import { DEFAULT_KEY } from '../shared/output';
 import { jsonFileBackend, SettingsStore } from './settings/store';
+import { createThemes, type Themes } from './themes/store';
 import { createTools } from './tools/app';
 import type { ToolManager } from './tools/manager';
 import { rotatingFileSink } from './util/log-file';
@@ -162,6 +165,8 @@ let downloadsSetting = (_id: string): void => undefined;
 let downloadsThumb = (_id: string): MediaTarget | null => null;
 /** Find music's preview clips for `nusic-media://preview/…` (phase-2 §2.6). */
 let downloadsClip = (_token: string): MediaTarget | null => null;
+/** User themes (phase-6 §6.2); their pack images are `nusic-media://theme/<id>/<slot>`. */
+let themes: Themes | undefined;
 let analysisSetting = (_id: string): void => undefined;
 /** Loudness analysis (phase-4 §4.2); created with the library. */
 let analysis: AnalysisQueue | undefined;
@@ -287,6 +292,14 @@ async function start(): Promise<void> {
     },
   );
   await settings.load();
+  // The user's themes (phase-6 §6.2, ADR-390): saved by the editor, imported and exported as packs.
+  const userThemes = createThemes(join(userData, 'themes'), (list) => {
+    emit('themes.changed', { themes: list });
+  });
+  themes = userThemes;
+  const themesLoaded = userThemes.load().catch((e: unknown) => {
+    log.error('user themes failed to load', e);
+  });
   output = createOutput({
     sqlite,
     settings,
@@ -705,6 +718,10 @@ async function start(): Promise<void> {
         ? err('SETTING_UNKNOWN', 'error.setting.unknown')
         : settings.reset(input.id),
     'tools.status': async () => ok(await tools.status()),
+    'themes.list': async () => {
+      await themesLoaded;
+      return ok({ themes: userThemes.list() });
+    },
     'downloads.list': () => ok(downloads.list()),
     'downloads.log': (of) => ok({ lines: downloads.log(of) }),
     'about.licenses': () => {
@@ -798,7 +815,12 @@ async function start(): Promise<void> {
   onMainCommand('view.toggleRemainingTime', () =>
     settings.set('layout.showRemainingTime', !settings.get('layout.showRemainingTime')),
   );
-  onMainCommand('view.setTheme', ({ id }) => settings.set('appearance.theme', id));
+  onMainCommand('view.setTheme', ({ id }) =>
+    userThemes.get(id)
+      ? settings.set('appearance.theme', id)
+      : err('THEME_UNKNOWN', 'error.theme.unknown'),
+  );
+  registerThemeCommands(userThemes, confirm);
   onMainCommand('window.minimize', () => getWindow('ui')?.minimize());
   onMainCommand('window.toggleMaximize', () => {
     const ui = getWindow('ui');
@@ -998,6 +1020,69 @@ function brokerEnginePort(loaded: WindowKind): void {
 }
 
 /** Shows a notice in the UI now, or as soon as it has loaded. */
+/** The theme editor's and packs' commands (phase-6 §6.2, ADR-392). */
+function registerThemeCommands(
+  themes: Themes,
+  confirm: (q: { message: string; detail: string; yes: string }) => Promise<boolean>,
+): void {
+  const filters = [{ name: t('themeEditor.packFilter'), extensions: [THEME_PACK_EXT.slice(1)] }];
+  const showing = (): string => {
+    const id = settings.get('appearance.theme');
+    return themes.get(id) ? id : DEFAULT_THEME;
+  };
+  onMainCommand('theme.save', async ({ id, file }) => {
+    const r = await themes.save(id, file);
+    if (!r.ok) return r;
+    notify({ level: 'info', messageKey: 'notice.theme.saved', params: { name: file.name } });
+    return settings.set('appearance.theme', r.value);
+  });
+  onMainCommand('theme.import', async () => {
+    const ui = getWindow('ui');
+    const opts = { properties: ['openFile' as const], filters };
+    const picked = ui ? await dialog.showOpenDialog(ui, opts) : await dialog.showOpenDialog(opts);
+    const file = picked.canceled ? undefined : picked.filePaths[0];
+    if (file === undefined) return ok({});
+    const r = await themes.importPack(file);
+    if (!r.ok) {
+      notify({ level: 'warning', messageKey: r.error.messageKey });
+      return r;
+    }
+    const name = themes.get(r.value)?.name ?? r.value;
+    notify({ level: 'info', messageKey: 'notice.theme.imported', params: { name } });
+    return settings.set('appearance.theme', r.value);
+  });
+  onMainCommand('theme.export', async ({ id = showing() }) => {
+    const theme = themes.get(id);
+    if (!theme) return err('THEME_UNKNOWN', 'error.theme.unknown');
+    const ui = getWindow('ui');
+    const opts = {
+      defaultPath: join(app.getPath('documents'), `${id}${THEME_PACK_EXT}`),
+      filters,
+      properties: ['showOverwriteConfirmation' as const, 'createDirectory' as const],
+    };
+    const picked = ui ? await dialog.showSaveDialog(ui, opts) : await dialog.showSaveDialog(opts);
+    if (picked.canceled || !picked.filePath) return ok({});
+    const r = await themes.exportPack(id, picked.filePath);
+    if (r.ok)
+      notify({ level: 'info', messageKey: 'notice.theme.exported', params: { name: theme.name } });
+    return r;
+  });
+  onMainCommand('theme.delete', async ({ id = showing() }) => {
+    if (!themes.isUser(id)) return err('THEME_BUILTIN', 'error.theme.builtin');
+    const name = themes.get(id)?.name ?? id;
+    const yes = await confirm({
+      message: t('dialog.deleteTheme.message', { name }),
+      detail: t('dialog.deleteTheme.detail'),
+      yes: t('dialog.deleteTheme.yes'),
+    });
+    if (!yes) return ok({});
+    const r = await themes.remove(id);
+    if (r.ok && settings.get('appearance.theme') === id)
+      return settings.set('appearance.theme', DEFAULT_THEME);
+    return r;
+  });
+}
+
 function notify(n: EventPayload<'app.notice'>): void {
   if (ready.has('ui')) emit('app.notice', n);
   else notices.push(n);
@@ -1067,6 +1152,10 @@ function mediaResolver(): MediaResolver {
     if (kind === 'art') return library?.resolveArt(id) ?? null;
     if (kind === 'thumb') return downloadsThumb(id);
     if (kind === 'preview') return downloadsClip(id);
+    if (kind === 'theme') {
+      const [theme = '', slot = ''] = id.split('/');
+      return themes?.asset(theme, slot) ?? null;
+    }
     return null;
   };
 }

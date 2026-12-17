@@ -8,7 +8,7 @@ import { CONTEXT_MAX, ContextSourceSchema, QueueKeySchema, RepeatSchema } from '
 import { CsvMappingSchema, LISTS_MAX, PASTE_MAX } from './playlist-import';
 import { SmartRulesSchema } from './smart';
 import { ACCEPT_MIN } from './review';
-import { BUILTIN_THEMES, ThemeIdSchema } from './theme/theme';
+import { ThemeFileSchema, ThemeIdSchema } from './theme/theme';
 import { EDIT_MAX, TagEditSchema } from './tag-edit';
 import { ToolBinarySchema, ToolInstallSchema } from './tools';
 import { MINI_LAYOUTS } from './windows';
@@ -654,6 +654,72 @@ const review = [
   }),
 ] as const;
 
+/** The theme editor and packs (phase-6 §6.2, ADR-392). */
+const theme = [
+  defineCommand({
+    // Opens the editor on the theme showing.
+    id: 'theme.edit',
+    titleKey: 'cmd.theme.edit',
+    args: none,
+    target: 'ui',
+    when: 'always',
+    needsVisibleUi: true,
+  }),
+  defineCommand({
+    id: 'theme.undo',
+    titleKey: 'cmd.theme.undo',
+    args: none,
+    target: 'ui',
+    when: 'always',
+    needsVisibleUi: false,
+  }),
+  defineCommand({
+    id: 'theme.redo',
+    titleKey: 'cmd.theme.redo',
+    args: none,
+    target: 'ui',
+    when: 'always',
+    needsVisibleUi: false,
+  }),
+  defineCommand({
+    // The editor's draft, checked again here: a new user theme (id null) or one of the user's
+    // themes overwritten. The saved theme is then shown.
+    id: 'theme.save',
+    titleKey: 'cmd.theme.save',
+    args: z.object({ id: ThemeIdSchema.nullable(), file: ThemeFileSchema }),
+    target: 'main',
+    when: 'always',
+    needsVisibleUi: false,
+  }),
+  defineCommand({
+    // A `.nusictheme` from main's open dialog, checked (security.md §7), added and shown.
+    id: 'theme.import',
+    titleKey: 'cmd.theme.import',
+    args: none,
+    target: 'main',
+    when: 'always',
+    needsVisibleUi: false,
+  }),
+  defineCommand({
+    // To a `.nusictheme` through main's save dialog; the theme showing when `id` is left out.
+    id: 'theme.export',
+    titleKey: 'cmd.theme.export',
+    args: z.object({ id: ThemeIdSchema.optional() }),
+    target: 'main',
+    when: 'always',
+    needsVisibleUi: false,
+  }),
+  defineCommand({
+    // A user theme, after a native confirmation; the theme showing when `id` is left out.
+    id: 'theme.delete',
+    titleKey: 'cmd.theme.delete',
+    args: z.object({ id: ThemeIdSchema.optional() }),
+    target: 'main',
+    when: 'always',
+    needsVisibleUi: false,
+  }),
+] as const;
+
 export const commandList = [
   ...player,
   ...playlists,
@@ -987,15 +1053,16 @@ export const commandList = [
     needsVisibleUi: false,
   }),
   defineCommand({
-    // Sets `appearance.theme`; the UI restyles without reloading (phase-6 §6.1).
+    // Sets `appearance.theme`; the UI restyles without reloading (phase-6 §6.1). Main refuses an
+    // ID that names no built-in or user theme.
     id: 'view.setTheme',
     titleKey: 'cmd.view.setTheme',
-    // Only themes that exist; 6.2 adds the user's own.
-    args: z.object({ id: ThemeIdSchema.refine((id) => BUILTIN_THEMES.has(id)) }),
+    args: z.object({ id: ThemeIdSchema }),
     target: 'main',
     when: 'always',
     needsVisibleUi: false,
   }),
+  ...theme,
 ] as const;
 
 export type Command = (typeof commandList)[number];

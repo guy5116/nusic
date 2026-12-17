@@ -38,7 +38,7 @@ export function parseRange(header: string | null, size: number): ByteRange {
   return { start, end };
 }
 
-const KIND = /^(track|art|thumb|preview)$/;
+const KIND = /^(track|art|thumb|preview|theme)$/;
 const ID = /^[A-Za-z0-9_-]{1,128}(\/[A-Za-z0-9_-]{1,32})?$/;
 
 export function createMediaProtocolHandler(

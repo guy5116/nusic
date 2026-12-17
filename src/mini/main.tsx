@@ -7,12 +7,13 @@ import '../renderer/stores/player';
 import { createRoot } from 'react-dom/client';
 import { MINI_WINDOW_TITLE } from '../shared/constants';
 import { settingsLoaded } from '../renderer/stores/settings';
+import { themesLoaded } from '../renderer/stores/themes';
 import { Mini } from './Mini';
 
 // Compositor rules match the window title exactly; main also refuses page renames.
 document.title = MINI_WINDOW_TITLE;
 
-void settingsLoaded.then(() => {
+void Promise.all([settingsLoaded, themesLoaded]).then(() => {
   const root = document.getElementById('root');
   if (root) createRoot(root).render(<Mini />);
 });

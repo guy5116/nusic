@@ -58,6 +58,7 @@ export const REACHED_BY: Readonly<Record<string, string>> = {
   'nav.go': 'palette: views, albums, artists, playlists, settings',
   'library.removeFolder': 'palette: a library folder',
   'view.setTheme': 'palette: themes',
+  'theme.save': 'theme.edit',
   'import.lookUp': 'import.openSheet',
   'import.pasteList': 'import.openSheet',
   'import.start': 'import.openSheet',

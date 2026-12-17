@@ -43,6 +43,7 @@ import {
   TagChangesSchema,
   TagValuesSchema,
 } from '../tag-edit';
+import { ThemeFileSchema, ThemeIdSchema } from '../theme/theme';
 import { ToolsStatusSchema } from '../tools';
 import type { WindowKind } from '../windows';
 
@@ -167,6 +168,11 @@ export const NoticesSchema = z.object({
   texts: z.array(z.string()),
 });
 
+/** The user's themes (phase-6 §6.2); the built-in ones are bundled with every window. */
+export const UserThemesSchema = z.object({
+  themes: z.array(z.object({ id: ThemeIdSchema, file: ThemeFileSchema })).max(1000),
+});
+
 export const requests = {
   'app.info': { input: empty, output: AppInfoSchema, windows: ['ui', 'mini'] },
   'commands.dispatch': {
@@ -182,6 +188,8 @@ export const requests = {
   'settings.set': { input: z.object({ id, value: z.unknown() }), output: empty, windows: ['ui'] },
   'settings.reset': { input: z.object({ id }), output: empty, windows: ['ui'] },
   'diagnostics.get': { input: empty, output: DiagnosticsSchema, windows: ['ui'] },
+  /** The user's themes; later changes arrive as `themes.changed`. */
+  'themes.list': { input: empty, output: UserThemesSchema, windows: ['ui', 'mini'] },
   'about.licenses': { input: empty, output: NoticesSchema, windows: ['ui'] },
   /** The queue as the UI mirrors it; later changes arrive as `player.changed`. */
   'player.snapshot': { input: empty, output: QueueSnapshotSchema, windows: ['ui', 'mini'] },
@@ -387,6 +395,8 @@ export const events = {
     windows: ['ui', 'mini', 'engine'],
   },
   'app.notice': { payload: NoticeSchema, windows: ['ui'] },
+  /** A theme was saved, imported or deleted: every user theme. */
+  'themes.changed': { payload: UserThemesSchema, windows: ['ui', 'mini'] },
   'player.changed': { payload: QueueSnapshotSchema, windows: ['ui', 'mini'] },
   /** Main tells the engine which track to load; `seq` comes back in every report. */
   'player.load': {
