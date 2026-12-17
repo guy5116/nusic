@@ -1,7 +1,8 @@
 // Milestone 4.9 (phase-4 §4.9, "Deletion wording everywhere"; ADR-200–203): "Remove from library"
 // from the song menu takes a song out and a rescan leaves its file out, until Undo; "Delete file…"
 // from the Stats page's top songs asks natively, moves the file to the trash and leaves a ghost in
-// its playlist, and Undo puts the row back. The OS trash is stubbed: the file moves to a temp folder.
+// its playlist, and Undo puts the row back; a selection goes through its command after a question,
+// and Library folders brings it back. The OS trash is stubbed: the file moves to a temp folder.
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, renameSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -174,4 +175,40 @@ test('Delete file… from the Stats page: asked natively, trashed, its playlist 
   renameSync(join(trash, basename(file)), file);
   await dispatch('library.rescan');
   await expect.poll(playlist, { timeout: 30_000 }).toEqual([song.id]);
+});
+
+test('the selection, from its command, after a native question; Library folders brings it back', async () => {
+  const picked = songs.slice(2, 4);
+  if (picked.length !== 2) throw new Error('no songs');
+  await ui.evaluate(() => {
+    location.hash = '#/songs';
+  });
+  const grid = ui.getByRole('grid', { name: 'Songs' });
+  const rowOf = (title: string) => grid.getByRole('row').filter({ hasText: title });
+  await rowOf(picked[0]?.title ?? '').click();
+  await rowOf(picked[1]?.title ?? '').click({ modifiers: ['ControlOrMeta'] });
+  const asked = (await app.evaluate(() => (globalThis as { asked?: unknown[] }).asked ?? []))
+    .length;
+  await ui.evaluate(() =>
+    window.nusic.commands.dispatch({
+      id: 'list.removeFromLibrary',
+      args: {},
+      origin: 'keybinding',
+    }),
+  );
+  await expect(notices()).toContainText('Removed 2 songs from the library.');
+  const q = await app.evaluate(
+    () => (globalThis as unknown as { asked: { message: string }[] }).asked,
+  );
+  expect(q.slice(asked).map((a) => a.message)).toEqual(['Remove 2 songs from the library?']);
+  expect(await roots()).toMatchObject({ tracks: TRACKS - 2, roots: [{ removed: 2 }] });
+
+  await ui.evaluate(() => {
+    location.hash = '#/folders';
+  });
+  await ui.locator('[data-ui="library-root-add-back"]', { hasText: 'Bring back 2' }).click();
+  await expect(notices()).toContainText('2 removed songs come back with the next scan.');
+  await expect.poll(async () => (await roots()).tracks, { timeout: 30_000 }).toBe(TRACKS);
+  expect(await roots()).toMatchObject({ roots: [{ removed: 0 }] });
+  await expect(ui.locator('[data-ui="library-root-add-back"]')).toHaveCount(0);
 });

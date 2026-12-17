@@ -222,6 +222,8 @@ test('rows play, queue and open menus through commands', async () => {
     'Rating',
     'Go to album',
     'Go to artist',
+    'Remove from library',
+    'Delete file…',
   ]);
   await ui.keyboard.press('Escape');
   await expect(menu).toHaveCount(0);
