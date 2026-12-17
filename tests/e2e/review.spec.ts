@@ -167,9 +167,8 @@ test('bulk skip undoes, search again asks YouTube once, and P previews the pick'
   await expect(cards()).toHaveCount(4);
   await expect(shown()).toHaveText(titles[0] ?? '');
 
-  // Typing in the field never ran a review key; P previews the picked candidate.
+  // Searching hands focus back to the view, so the queue's keys work again: P previews.
   const engine = await engineWindow(app);
-  await ui.locator('[data-ui="review-view"]').focus();
   await ui.keyboard.press('p');
   const button = cards().first().locator('[data-ui="review-preview"]');
   await expect(button).toHaveAttribute('data-state', 'playing', { timeout: 30_000 });

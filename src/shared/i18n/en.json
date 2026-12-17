@@ -1673,7 +1673,7 @@
     "noCandidates": "Nothing was found. Search again in other words, or skip the song.",
     "notFound": "Not found",
     "score": "{{pct}}%",
-    "candidate": "Candidate {{n}}",
+    "candidate": "Candidate {{n}}: {{title}}",
     "picked": "Candidate {{n}} picked: {{title}}",
     "accept": "Accept",
     "skip": "Skip",
@@ -1708,6 +1708,7 @@
       "missing": "Missing “{{marker}}”",
       "distrust": "A channel you passed over −{{pct}}%"
     },
-    "atLeast": "Scoring at least"
+    "atLeast": "Scoring at least",
+    "bulk": "Every song at once"
   }
 }

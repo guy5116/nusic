@@ -26,6 +26,7 @@ import {
 } from '../../shared/review';
 import { formatTime } from '../app/NowPlayingBar';
 import { shortcutOf, useKeymap } from '../keymap';
+import { useListActions } from '../lists';
 import {
   accept,
   acceptAbove,
@@ -102,7 +103,7 @@ function Bulk({ rows, total }: { rows: ReviewRow[]; total: number }): React.JSX.
   const above = rows.filter((r) => r.score !== null && r.score > 0 && r.score >= min).length;
   const missing = rows.filter((r) => r.status === 'not_found').length;
   return (
-    <section className={styles.bulk} data-ui="review-bulk" aria-label={t('review.songs')}>
+    <section className={styles.bulk} data-ui="review-bulk" aria-label={t('review.bulk')}>
       <span className={styles.count} role="status">
         {t('review.waiting', { count: total })}
         {total > rows.length && ` ${t('review.listed', { count: rows.length })}`}
@@ -158,6 +159,13 @@ function Songs({ rows }: { rows: ReviewRow[] }): React.JSX.Element {
     const r = rows[Math.min(rows.length - 1, Math.max(0, i))];
     if (r) choose(r.id);
   };
+  // A list for the keymap (listFocus): ← and → don't seek while it has focus.
+  useListActions(pane, {
+    move: (to) => {
+      move({ next: at + 1, previous: at - 1, first: 0, last: rows.length - 1 }[to]);
+    },
+    hasSelection: () => false,
+  });
   const onKeyDown = (e: KeyboardEvent): void => {
     const keys: Record<string, () => void> = {
       ArrowDown: () => {
@@ -289,6 +297,11 @@ function Song({ item }: { item: ReviewItem }): React.JSX.Element {
   );
 }
 
+/** Focus back on the view, out of the search field (ADR-170). */
+const focusView = (): void => {
+  document.querySelector<HTMLElement>('[data-ui="review-view"]')?.focus();
+};
+
 function Kbd({ keys }: { keys: string | undefined }): React.JSX.Element | null {
   return keys ? <kbd className={styles.kbd}>{keys}</kbd> : null;
 }
@@ -303,6 +316,7 @@ function Search({ query: start }: { query: string }): React.JSX.Element {
       className={styles.search}
       onSubmit={(e) => {
         e.preventDefault();
+        focusView(); // the queue's keys work again at once (ADR-170)
         void searchAgain(query);
       }}
     >
@@ -340,9 +354,10 @@ function Candidate({
       <AriaButton
         preventFocusOnPress
         aria-pressed={picked}
-        aria-label={`${t('review.candidate', { n })}: ${c.title}`}
+        aria-label={t('review.candidate', { n, title: c.title })}
         className={styles.pick ?? ''}
         onPress={() => {
+          focusView(); // out of the search field, so Enter accepts
           pick(n);
         }}
       >

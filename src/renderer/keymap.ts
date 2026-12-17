@@ -120,7 +120,7 @@ function onKeyDown(e: KeyboardEvent): void {
   if (
     (stroke === 'space' || stroke === 'enter') &&
     pending.length === 0 &&
-    target?.closest(CONTROL)
+    (target?.closest(CONTROL) || (stroke === 'enter' && target?.closest('input[type="range"]')))
   )
     return;
   const c = keyContext(target);

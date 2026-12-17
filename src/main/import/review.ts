@@ -102,7 +102,7 @@ export function createReview(deps: ReviewDeps): Review {
   const quit = new AbortController();
 
   // Waiting items of sessions whose playlist still exists, in each import's order (ADR-171).
-  const WAITING = `i.status IN ('review', 'not_found') AND s.status != 'canceled'
+  const WAITING = `i.status IN ('review', 'not_found') AND s.playlist_id IS NOT NULL
     AND (@session IS NULL OR i.session_id = @session)`;
   const TOP = `(SELECT c.id FROM match_candidates c WHERE c.import_item_id = i.id ORDER BY c.id
     LIMIT 1)`;

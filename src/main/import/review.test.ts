@@ -55,6 +55,7 @@ const PAGES: [string, Found[]][] = [
     ],
   ],
   ['velvet orbit', [art('orbitArt', 'Velvet Orbit', 'Low Tide', 'UCtide')]],
+  ['paper lantern studio', [art('lanternArt', 'Paper Lantern', 'Nobody Known', 'UCnobody')]],
   ['paper lantern', [art('lanternK', 'Paper Lantern (Karaoke Version)', 'Sing Along', 'UCsing')]],
   ['harbor lights', [art('lightsArt', 'Harbor Lights', 'Kite Club', 'UCkite')]],
 ];
@@ -334,6 +335,53 @@ describe('the review queue', () => {
       err('REVIEW_NOTHING', 'error.review.nothing'),
     );
     expect(s.item('Paper Moon').candidates).toHaveLength(1); // a miss keeps what was there
+  });
+
+  it('never accepts on its own: a corroborated hit found again goes to review', async () => {
+    const s = await setup();
+    // A length that agrees corroborates (matching.md §5): the matcher would have taken this one.
+    s.db
+      .prepare(
+        `UPDATE import_items SET raw_json = json_set(raw_json, '$.durationMs', 200000)
+         WHERE json_extract(raw_json, '$.title') = 'Paper Lantern'`,
+      )
+      .run();
+    const lantern = s.item('Paper Lantern');
+    await run('matches.search', { item: lantern.id, query: 'nobody known paper lantern studio' });
+    const again = s.item('Paper Lantern');
+    expect(again.status).toBe('review');
+    expect(again.candidates.map((c) => c.title)).toEqual(['Paper Lantern']);
+    expect(again.candidates[0]?.score).toBeGreaterThanOrEqual(0.86); // above auto (ADR-167)
+    expect(again.candidates[0]?.explain.corroborated).toBe('duration');
+  });
+
+  it('undoes nothing once the song moved on, and an owned accept leaves no undo', async () => {
+    const s = await setup();
+    const harbor = s.item('Golden Harbor');
+    await run('matches.accept', { item: harbor.id, candidate: harbor.candidates[0]?.id });
+    s.db.prepare(`UPDATE import_items SET status = 'done' WHERE id = ?`).run(harbor.id); // downloaded
+    await run('edit.undo', {});
+    expect(s.notices.at(-1)).toMatchObject({ messageKey: 'notice.undo.reviewGone' });
+    expect(s.status('Golden Harbor')).toBe('done');
+    expect(s.trust()).toEqual({ UCtopic: [1, 0] });
+
+    s.db
+      .prepare(`INSERT INTO track_sources (track_id, kind, source_id) VALUES (?, 'youtube', ?)`)
+      .run(s.db.prepare('SELECT min(id) FROM tracks').pluck().get(), 'orbitArt___');
+    const orbit = s.item('Velvet Orbit');
+    await run('matches.accept', { item: orbit.id, candidate: orbit.candidates[0]?.id });
+    await run('edit.undo', {});
+    expect(s.notices.at(-1)).toMatchObject({ messageKey: 'notice.undo.nothing' });
+    expect(s.status('Velvet Orbit')).toBe('owned');
+  });
+
+  it('drops an import whose playlist the user deleted', async () => {
+    const s = await setup();
+    const playlist = s.imports.list()[0]?.playlistId;
+    s.db.prepare('DELETE FROM playlists WHERE id = ?').run(playlist);
+    expect(s.review.list(null)).toEqual({ rows: [], total: 0 });
+    await run('matches.skipNotFound', { session: null });
+    expect(s.status('Paper Moon')).toBe('not_found');
   });
 
   it('previews a candidate by the video main stored, never one the UI names', async () => {
