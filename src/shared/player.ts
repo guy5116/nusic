@@ -29,6 +29,16 @@ export const UP_NEXT_LIMIT = 100;
 export const QueueEntrySchema = z.object({ key: QueueKeySchema, trackId });
 
 /** What the UI mirrors of main's queue. */
+/**
+ * The sleep timer (phase-4 §4.4): playback fades out and pauses at `at` (epoch ms), or stops at
+ * the end of the current track.
+ */
+export const SleepSchema = z.union([
+  z.object({ at: z.number().int().nonnegative() }),
+  z.object({ endOfTrack: z.literal(true) }),
+]);
+export type Sleep = z.output<typeof SleepSchema>;
+
 export const QueueSnapshotSchema = z.object({
   current: trackId.nullable(),
   source: ContextSourceSchema.nullable(),
@@ -38,8 +48,15 @@ export const QueueSnapshotSchema = z.object({
   manualTotal: z.number().int().nonnegative(),
   upcoming: z.array(QueueEntrySchema),
   upcomingTotal: z.number().int().nonnegative(),
+  /** The sleep timer; null when off. */
+  sleep: SleepSchema.nullable(),
 });
 export type QueueSnapshot = z.output<typeof QueueSnapshotSchema>;
+
+/** Playback speeds offered (phase-4 §4.4): 0.5–2×. */
+export const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2] as const;
+export const SPEED_MIN = 0.5;
+export const SPEED_MAX = 2;
 
 /** The engine's deck as it reports it: to the UI over the port, to main over IPC. */
 export const DeckStateSchema = z.object({
@@ -54,6 +71,12 @@ export const DeckStateSchema = z.object({
   muted: z.boolean(),
   /** The position follows a seek in a format that seeks approximately (ADR-046). */
   approximate: z.boolean(),
+  /** Playback speed, pitch preserved (phase-4 §4.4). */
+  speed: z.number().min(SPEED_MIN).max(SPEED_MAX),
+  /** The A–B loop in seconds: A set and B not yet, or both; null when off. */
+  loop: z
+    .object({ a: z.number().nonnegative(), b: z.number().nonnegative().nullable() })
+    .nullable(),
 });
 export type DeckState = z.output<typeof DeckStateSchema>;
 
@@ -151,6 +174,11 @@ export const MediaActionSchema = z.union([
   z.object({ action: z.literal('seekto'), seekTime: z.number().min(0).max(86_400) }),
 ]);
 export type MediaAction = z.output<typeof MediaActionSchema>;
+
+/** Sleep timer lengths offered, in minutes (phase-4 §4.4). */
+export const SLEEP_MINUTES = [15, 30, 45, 60, 90, 120] as const;
+/** The sleep timer fades the mix out over its last this many seconds. */
+export const SLEEP_FADE_SECONDS = 15;
 
 /** Seconds for Seek −/+ (keybindings.md); OS seek forward/backward carry no offset and use it. */
 export const SEEK_STEP_SECONDS = 5;

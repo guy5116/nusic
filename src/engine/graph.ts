@@ -5,8 +5,8 @@ import type { TapReply, TapRequest } from './tap.worklet';
 // so decks, EQ and analysers never need re-plumbing.
 //
 // deck ─► trackGain ─► fade ─┐   (each deck, deck.ts)
-// deck ─► trackGain ─► fade ─┴─► mix ─► normalization ─┬─► eqIn (preamp) ─► EQ filters ─► eqOut ─┐
-// preview ─────────────────────────────────────────────┘                                        │
+// deck ─► trackGain ─► fade ─┴─► mix ─► sleep ─┬─► eqIn (preamp) ─► EQ filters ─► eqOut ─┐
+// preview ─────────────────────────────────────┘                                        │
 //            ┌────────────────────────────────────────────────────────────────────────────────┘
 //            └─► mono ─► stereo ─► split ─► balance L/R ─► merge ─► master ─► limiter ─┐
 //                                                destination ◄─┬─ ceiling ◄──────────────────┘
@@ -14,7 +14,8 @@ import type { TapReply, TapRequest } from './tap.worklet';
 // The tap (worklet) is a side branch on the mix.
 //
 // Per-track loudness belongs on each deck's trackGain, since two tracks sound together during a
-// crossfade (ADR-222); `normalization` stays a whole-mix pass-through.
+// crossfade (ADR-222). The whole-mix stage after the mix is the sleep timer's fade (ADR-252); a
+// preview joins after it, so a clip is never faded.
 
 /**
  * The ceiling's curve (ADR-245): exactly linear up to KNEE, then bending toward CEIL. A
@@ -43,7 +44,8 @@ export interface Graph {
   readonly ctx: BaseAudioContext;
   /** Decks connect here. */
   readonly mix: GainNode;
-  readonly normalization: GainNode;
+  /** The sleep timer fades the whole mix out here (phase-4 §4.4). */
+  readonly sleep: GainNode;
   /** Where the EQ starts; its gain is the preamp. */
   readonly eqIn: GainNode;
   readonly eqOut: GainNode;
@@ -62,7 +64,7 @@ export interface Graph {
 
 export function createGraph(ctx: BaseAudioContext): Graph {
   const mix = ctx.createGain();
-  const normalization = ctx.createGain();
+  const sleep = ctx.createGain();
   const eqIn = ctx.createGain();
   const eqOut = ctx.createGain();
   const mono = ctx.createGain();
@@ -85,7 +87,7 @@ export function createGraph(ctx: BaseAudioContext): Graph {
   limiter.attack.value = 0.001;
   limiter.release.value = 0.1;
 
-  mix.connect(normalization).connect(eqIn);
+  mix.connect(sleep).connect(eqIn);
   eqIn.connect(eqOut); // until `setEq` puts filters between them
   eqOut.connect(mono).connect(stereo).connect(split);
   split.connect(left, 0).connect(merge, 0, 0);
@@ -109,7 +111,7 @@ export function createGraph(ctx: BaseAudioContext): Graph {
   return {
     ctx,
     mix,
-    normalization,
+    sleep,
     eqIn,
     eqOut,
     eq: [],

@@ -4,12 +4,14 @@
 import { z } from 'zod';
 import type { EventPayload } from '../../shared/ipc/contract';
 import {
+  SLEEP_FADE_SECONDS,
   UP_NEXT_LIMIT,
   type ContextSource,
   type DeckReport,
   type Next,
   type QueueSnapshot,
   type Repeat,
+  type Sleep,
 } from '../../shared/player';
 import { onMainCommand } from '../commands/dispatcher';
 import { joinFor, startOf, type JoinSettings, type Playback } from './join';
@@ -24,6 +26,21 @@ export const DeckMemoSchema = z.object({
   muted: z.boolean(),
 });
 export type DeckMemo = z.output<typeof DeckMemoSchema>;
+
+/** Resume positions of long tracks, most recent last: [trackId, seconds] (phase-4 §4.4). */
+export const ResumeSchema = z
+  .array(z.tuple([z.number().int().positive(), z.number().nonnegative()]))
+  .max(1000);
+
+/** Tracks longer than this resume where they were left (phase-4 §4.4). */
+export const RESUME_MIN_MS = 20 * 60_000;
+/** Left in the first seconds or the last ones, a track starts from the top next time. */
+const RESUME_FROM_S = 10;
+const RESUME_END_S = 30;
+/** Resume positions kept; the oldest go first. */
+const RESUME_MAX = 200;
+/** A pause this long is a break: the listening-time reminder starts counting again. */
+export const BREAK_MS = 10 * 60_000;
 
 export interface PlayerDeps {
   load(p: EventPayload<'player.load'>): void;
@@ -47,6 +64,15 @@ export interface PlayerDeps {
   rng: q.Rng;
   /** A listen ended that lasted long enough to be history (ADR-260). */
   listened(l: Listen): void;
+  /** Runs `fn` in `ms`; the returned function cancels it. */
+  schedule(ms: number, fn: () => void): () => void;
+  /** The sleep timer ran out: the engine fades out and pauses, or calls a fade off (null). */
+  sleep(p: EventPayload<'player.sleep'>): void;
+  saveResume(entries: [number, number][]): void;
+  /** Minutes of listening before a break is suggested; 0 is off (security.md §8). */
+  breakMinutes(): number;
+  /** Why a track couldn't play, when main knows (a fallback format without ffmpeg): a notice key. */
+  whyUnplayable(trackId: number): string | null;
 }
 
 /** Consecutive unplayable tracks before auto-advance gives up. */
@@ -73,6 +99,17 @@ export class Player {
    * mid-track doesn't move the volume; a normalization setting re-reads it (ADR-237).
    */
   private gain: { trackId: number; db: number } | null = null;
+  /** Playback speed as the engine last reported it: kept through an engine restart. */
+  private speed = 1;
+  /** The sleep timer (phase-4 §4.4), and how to cancel its countdown. */
+  private sleepFor: Sleep | null = null;
+  private cancelSleep: (() => void) | null = null;
+  /** While the sleep fade runs (epoch ms), a command that moves on calls it off. */
+  private fadeUntil = 0;
+  /** Where long tracks were left, in seconds (phase-4 §4.4). */
+  private readonly resume = new Map<number, number>();
+  /** Listening time since the last break (security.md §8), and since when it is counted. */
+  private readonly ears = { ms: 0, since: 0, playing: false };
 
   /** The current listen: what becomes a play, a skip and history (ADR-260). */
   private readonly listens: ListenClock;
@@ -87,7 +124,12 @@ export class Player {
   }
 
   /** Session restore: everything comes back, always paused (architecture.md §8). */
-  restore(queue: q.QueueState | null, deck: DeckMemo | null): void {
+  restore(
+    queue: q.QueueState | null,
+    deck: DeckMemo | null,
+    resume: readonly [number, number][] | null = null,
+  ): void {
+    for (const [id, at] of resume ?? []) this.resume.set(id, at);
     if (queue && q.isConsistent(queue)) this.queue = queue;
     if (!deck) return;
     this.volume = deck.volume;
@@ -112,7 +154,7 @@ export class Player {
   }
 
   snapshot(): QueueSnapshot {
-    return q.snapshot(this.queue, UP_NEXT_LIMIT);
+    return { ...q.snapshot(this.queue, UP_NEXT_LIMIT), sleep: this.sleepFor };
   }
 
   upNext(
@@ -142,7 +184,8 @@ export class Player {
   position(): number {
     const d = this.deck;
     const running = d.playing && this.engineUp;
-    return running ? d.position + (this.deps.now() - d.at) / 1000 : d.position;
+    // Media time runs at the playback speed.
+    return running ? d.position + ((this.deps.now() - d.at) / 1000) * this.speed : d.position;
   }
 
   /**
@@ -152,12 +195,7 @@ export class Player {
    */
   engineReady(): void {
     this.engineUp = true;
-    this.deps.output({
-      volume: this.volume,
-      muted: this.muted,
-      cap: this.deps.volumeCap(),
-      bufferCapMb: this.deps.bufferCapMb(),
-    });
+    this.sendOutput();
     const play = this.resumeOnReady || this.deck.playing;
     this.resumeOnReady = false;
     this.load(this.queue.current?.trackId ?? null, this.deck.position, play);
@@ -177,6 +215,8 @@ export class Player {
     const outputChanged = state.volume !== this.volume || state.muted !== this.muted;
     this.volume = state.volume;
     this.muted = state.muted;
+    this.speed = state.speed;
+    this.hear(state.playing && r.event !== 'error');
     // Reports for an earlier load (a track that ended just as the user skipped) are stale.
     if (r.seq !== this.seq) {
       if (outputChanged) this.saveDeck();
@@ -194,7 +234,7 @@ export class Player {
       playing: state.playing && r.event !== 'error',
     };
     this.saveDeck();
-    if (r.event === 'ended') this.apply(this.nextStep());
+    if (r.event === 'ended') this.ended();
     else if (r.event === 'advanced') this.advanced(state.trackId);
     else if (r.event === 'error') this.failed(intended);
     else if (r.event === 'started') this.failures = 0;
@@ -216,6 +256,8 @@ export class Player {
       return;
     }
     if (this.told?.item.trackId === trackId) this.gain = { trackId, db: this.told.item.gainDb };
+    // It started where it was left, if it was (`upcoming`).
+    if (this.resume.delete(trackId)) this.saveResume();
     this.listens.end(false);
     this.listens.begin(trackId, this.deps.playback(trackId).durationMs);
     this.setQueue(step.state, false);
@@ -247,16 +289,130 @@ export class Player {
     return this.pending.step;
   }
 
-  /** What follows the current track and how they join, or null at the end of the queue. */
+  /**
+   * What follows the current track and how they join, or null at the end of the queue or when
+   * the sleep timer stops after this track. A long track left midway starts where it was, unless
+   * it joins gaplessly, which plays exactly as recorded.
+   */
   private upcoming(): Next | null {
     const cur = this.queue.current?.trackId;
     const id = upcomingId(this.nextStep());
-    if (cur === undefined || id === null) return null;
+    if (cur === undefined || id === null || this.afterTrack) return null;
     const { album: _a, silence: _s, ...item } = this.deps.playback(id);
+    const join = joinFor(this.deps.playback(cur), this.deps.playback(id), this.deps.joinSettings());
+    const left = this.resume.get(id);
     return {
       item: { trackId: id, ...item },
-      ...joinFor(this.deps.playback(cur), this.deps.playback(id), this.deps.joinSettings()),
+      ...join,
+      ...(left !== undefined && join.join !== 'gapless' ? { inAt: left } : {}),
     };
+  }
+
+  /** The current track ended with nothing joined: the next step, or a stop for the sleep timer. */
+  private ended(): void {
+    const step = this.nextStep();
+    if (!this.afterTrack) {
+      this.apply(step);
+      return;
+    }
+    // The next track waits, paused at its start.
+    this.sleepFor = null;
+    this.apply({ state: step.state, action: step.action === 'none' ? 'none' : 'stop' });
+    this.deps.publish(this.snapshot());
+  }
+
+  /** The sleep timer stops after the current track. */
+  private get afterTrack(): boolean {
+    return this.sleepFor !== null && 'endOfTrack' in this.sleepFor;
+  }
+
+  /**
+   * The sleep timer (phase-4 §4.4): in `minutes` the mix fades out over its last
+   * SLEEP_FADE_SECONDS and pauses; `track` stops at the end of the current track; null is off.
+   */
+  setSleep(s: { minutes: number } | 'track' | null): void {
+    this.cancelSleep?.();
+    this.cancelSleep = null;
+    if (s === null) this.sleepFor = null;
+    else if (s === 'track') this.sleepFor = { endOfTrack: true };
+    else {
+      const ms = s.minutes * 60_000;
+      this.sleepFor = { at: this.deps.now() + ms };
+      this.cancelSleep = this.deps.schedule(Math.max(0, ms - SLEEP_FADE_SECONDS * 1000), () => {
+        this.cancelSleep = null;
+        this.sleepFor = null;
+        if (this.deck.playing) {
+          this.fadeUntil = this.deps.now() + SLEEP_FADE_SECONDS * 1000;
+          this.deps.sleep({ fade: SLEEP_FADE_SECONDS });
+        }
+        this.deps.publish(this.snapshot());
+      });
+    }
+    this.deps.publish(this.snapshot());
+    this.sendNext(); // after this track, nothing follows
+  }
+
+  /** The output device changed (security.md §8): the volume comes back at most `max`. */
+  deviceChanged(max: number): void {
+    if (this.volume <= max) return;
+    this.volume = max;
+    if (this.engineUp) this.sendOutput();
+    this.saveDeck();
+    this.deps.notify({
+      level: 'info',
+      messageKey: 'notice.hearing.deviceVolume',
+      params: { percent: Math.round(max * 100) },
+    });
+  }
+
+  private sendOutput(): void {
+    this.deps.output({
+      volume: this.volume,
+      muted: this.muted,
+      cap: this.deps.volumeCap(),
+      bufferCapMb: this.deps.bufferCapMb(),
+      speed: this.speed,
+    });
+  }
+
+  /**
+   * Counts listening time (security.md §8): a pause of BREAK_MS is a break; after
+   * `breakMinutes` without one, a notice suggests one and the count starts again.
+   */
+  private hear(playing: boolean): void {
+    const now = this.deps.now();
+    const e = this.ears;
+    if (e.playing) e.ms += now - e.since;
+    else if (playing && now - e.since >= BREAK_MS) e.ms = 0;
+    if (e.playing || playing) e.since = now;
+    e.playing = playing;
+    const limit = this.deps.breakMinutes() * 60_000;
+    if (limit > 0 && e.ms >= limit) {
+      this.deps.notify({
+        level: 'info',
+        messageKey: 'notice.hearing.break',
+        params: { minutes: Math.round(e.ms / 60_000) },
+      });
+      e.ms = 0;
+    }
+  }
+
+  /** A long track left midway is remembered; one finished, or barely started, is forgotten. */
+  private remember(trackId: number, at: number): void {
+    const ms = this.deps.playback(trackId).durationMs;
+    const had = this.resume.delete(trackId);
+    const midway =
+      ms !== null && ms > RESUME_MIN_MS && at >= RESUME_FROM_S && at < ms / 1000 - RESUME_END_S;
+    if (midway) this.resume.set(trackId, at);
+    for (const id of this.resume.keys()) {
+      if (this.resume.size <= RESUME_MAX) break;
+      this.resume.delete(id);
+    }
+    if (midway || had) this.saveResume();
+  }
+
+  private saveResume(): void {
+    this.deps.saveResume([...this.resume]);
   }
 
   /** Tells the engine what follows its current track, when that changed (or `force`). */
@@ -279,8 +435,11 @@ export class Player {
    */
   private failed(intended: boolean): void {
     this.failures += 1;
-    if (this.failures === 1)
-      this.deps.notify({ level: 'warning', messageKey: 'notice.player.unplayable' });
+    if (this.failures === 1) {
+      const id = this.deck.trackId;
+      const why = id === null ? null : this.deps.whyUnplayable(id);
+      this.deps.notify({ level: 'warning', messageKey: why ?? 'notice.player.unplayable' });
+    }
     if (!intended || this.failures >= MAX_FAILURES) return;
     this.apply(q.next(this.queue, { auto: false, rng: this.deps.rng }));
   }
@@ -344,6 +503,11 @@ export class Player {
   /** `user`: a command moved on, so leaving the current track early is a skip (ADR-260). */
   private apply({ state, action }: q.Step, user = false): void {
     const id = state.current?.trackId ?? null;
+    // Moving on during the sleep fade calls it off.
+    if (user && this.deps.now() < this.fadeUntil) {
+      this.fadeUntil = 0;
+      this.deps.sleep({ fade: null });
+    }
     if (action !== 'none') this.listens.end(user && id !== this.listens.trackId);
     this.setQueue(state);
     if (action === 'play' || action === 'restart') this.load(id, 0, true);
@@ -352,6 +516,15 @@ export class Player {
 
   private load(trackId: number | null, position: number, play: boolean): void {
     this.seq += 1;
+    // A long track left midway is remembered; one started from the top resumes (phase-4 §4.4).
+    const leaving = this.deck.trackId;
+    if (leaving !== null && leaving !== trackId) this.remember(leaving, this.position());
+    const left = trackId === null || position > 0 ? undefined : this.resume.get(trackId);
+    if (left !== undefined && trackId !== null) {
+      position = left;
+      this.resume.delete(trackId);
+      this.saveResume();
+    }
     const known = trackId === null ? null : this.deps.playback(trackId);
     // A reload of the same track (engine restart) goes on with its listen.
     if (trackId !== this.listens.trackId) {
@@ -441,5 +614,14 @@ export function registerPlayerCommands(player: Player): void {
   });
   onMainCommand('player.repeat', ({ mode }) => {
     player.repeat(mode);
+  });
+  onMainCommand('player.sleep', ({ minutes }) => {
+    player.setSleep({ minutes });
+  });
+  onMainCommand('player.sleepAfterTrack', () => {
+    player.setSleep('track');
+  });
+  onMainCommand('player.sleepOff', () => {
+    player.setSleep(null);
   });
 }

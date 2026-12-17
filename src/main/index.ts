@@ -81,7 +81,8 @@ import {
 } from './security/media-protocol';
 import { allowedOrigins, devServerUrl } from './security/origins';
 import { mediaCommand, mediaOrigin } from './player/media-session';
-import { DeckMemoSchema, Player, registerPlayerCommands } from './player/player';
+import { createFallback, type Fallback } from './player/fallback';
+import { DeckMemoSchema, Player, registerPlayerCommands, ResumeSchema } from './player/player';
 import { QueueStateSchema } from './player/queue';
 import { jsonFile } from './player/session';
 import { installFatalHandlers, watchEngine, watchUi } from './recovery';
@@ -189,6 +190,10 @@ const PLAYBACK_SETTINGS = new Set([
 ]);
 /** EQ and output devices (phase-4 §4.3); created with the settings. */
 let output: Output;
+/** Formats Chromium can't decode play from a transcode (phase-4 §4.4); created with the tools. */
+let fallback: Fallback | undefined;
+/** ffmpeg can't run, so those formats can't play: they are listed as unsupported. */
+let ffmpegMissing = false;
 
 if (!app.requestSingleInstanceLock()) {
   app.quit();
@@ -317,10 +322,14 @@ async function start(): Promise<void> {
     publish: (v) => {
       emit('output.changed', v);
     },
+    deviceChanged: () => {
+      player.deviceChanged(settings.get('hearing.deviceChangeVolume'));
+    },
   });
 
   const queueFile = jsonFile(join(userData, 'session', 'queue.json'), QueueStateSchema);
   const deckFile = jsonFile(join(userData, 'session', 'deck.json'), DeckMemoSchema);
+  const resumeFile = jsonFile(join(userData, 'session', 'resume.json'), ResumeSchema);
   player = new Player({
     load: (p) => {
       emit('player.load', p);
@@ -368,6 +377,20 @@ async function start(): Promise<void> {
     listened: (l) => {
       listening.record(l);
     },
+    schedule: (ms, fn) => {
+      const timer = setTimeout(fn, ms);
+      return () => {
+        clearTimeout(timer);
+      };
+    },
+    sleep: (p) => {
+      emit('player.sleep', p);
+    },
+    saveResume: (entries) => {
+      resumeFile.write(entries);
+    },
+    breakMinutes: () => settings.get('hearing.breakMinutes'),
+    whyUnplayable: (id) => fallback?.reason(id) ?? null,
   });
   // Plays, skips, ratings and Loved (phase-4 §4.5, ADR-260).
   const listening = createListening({
@@ -377,7 +400,7 @@ async function start(): Promise<void> {
       emit('library.changed', { kinds: ['tracks'] });
     },
   });
-  player.restore(await queueFile.read(), await deckFile.read());
+  player.restore(await queueFile.read(), await deckFile.read(), await resumeFile.read());
   registerPlayerCommands(player);
   powerMonitor.on('suspend', () => {
     player.sleep(true);
@@ -391,11 +414,11 @@ async function start(): Promise<void> {
     if (flushing) return;
     player.endListen();
     player.persist();
-    if (!queueFile.busy && !deckFile.busy) return;
+    if (!queueFile.busy && !deckFile.busy && !resumeFile.busy) return;
     flushing = true;
     e.preventDefault();
     void Promise.race([
-      Promise.all([queueFile.flushed(), deckFile.flushed()]),
+      Promise.all([queueFile.flushed(), deckFile.flushed(), resumeFile.flushed()]),
       new Promise((resolve) => setTimeout(resolve, 2_000)),
     ]).finally(() => {
       app.quit();
@@ -422,6 +445,7 @@ async function start(): Promise<void> {
     onScan: (p) => {
       emit('library.scan', p);
     },
+    fallbackBlocked: () => ffmpegMissing,
     onChanged: (p) => {
       emit('library.changed', p);
       if (p.kinds.includes('tracks')) {
@@ -518,12 +542,19 @@ async function start(): Promise<void> {
     isOffline: () => settings.get('network.offline'),
     record: recordNet,
   });
+  /** Whether ffmpeg can run now: tracks in fallback formats are unsupported without it. */
+  const checkFfmpeg = (): void => {
+    void tools.resolve('ffmpeg').then((r) => {
+      ffmpegMissing = !r.ok;
+    });
+  };
   tools = createTools({
     userData,
     http,
     settings,
     notify,
     changed: () => {
+      if (toolsUp) checkFfmpeg();
       if (ready.has('ui')) emit('tools.changed', {});
       if (toolsUp) analysis?.toolsChanged();
       if (toolsUp) void imports.search(); // yt-dlp may have arrived for an import's songs
@@ -534,6 +565,19 @@ async function start(): Promise<void> {
   });
   app.on('will-quit', () => {
     tools.stop();
+  });
+  fallback = createFallback({
+    dir: join(userData, 'cache', 'fallback'),
+    userData,
+    tools,
+    capBytes: () => settings.get('playback.fallbackCacheMb') * 1024 * 1024,
+    codec: (id) =>
+      (sqlite.prepare('SELECT codec FROM tracks WHERE id = ?').pluck().get(id) as
+        string | null | undefined) ?? null,
+  });
+  const transcoder = fallback;
+  app.on('will-quit', () => {
+    transcoder.stop();
   });
   let toolsStarted = (): void => undefined;
   // taglib-wasm in the tagger utility (ADR-009, ADR-127); writes stay inside a library root or
@@ -936,6 +980,7 @@ async function start(): Promise<void> {
     })
     .finally(() => {
       toolsUp = true;
+      checkFfmpeg();
       analysisQueue.toolsChanged();
       toolsStarted();
     });
@@ -1172,8 +1217,12 @@ function mediaResolver(): MediaResolver {
       : (_kind, id) => library?.resolveTrack(id) ?? null;
   // Library tracks by database ID and cover thumbnails by hash; the handler realpaths and
   // checks containment in the library root or userData/covers.
-  return (kind, id) => {
-    if (kind === 'track') return tracks(kind, id);
+  return async (kind, id) => {
+    if (kind === 'track') {
+      // A format Chromium can't decode is served from its transcode (phase-4 §4.4).
+      const target = await tracks(kind, id);
+      return target && fallback && /^\d+$/.test(id) ? fallback.serve(Number(id), target) : target;
+    }
     if (kind === 'art') return library?.resolveArt(id) ?? null;
     if (kind === 'thumb') return downloadsThumb(id);
     if (kind === 'preview') return downloadsClip(id);

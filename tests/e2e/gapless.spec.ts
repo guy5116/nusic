@@ -472,6 +472,161 @@ test('skip silence starts and ends tracks at the analyzer’s offsets (injected)
   }
 });
 
+/** The engine's position and its clock, read together. */
+const clock = (engine: Page) =>
+  engine.evaluate(() => ({
+    at: window.nusicEngineDebug.state().currentTime,
+    wall: performance.now(),
+  }));
+
+test('speed ≠ 1× switches to the element deck and back without losing position', async () => {
+  // phase-4 exit criterion (§4.4). seek.flac and seek.wav are an album: a gapless run.
+  const [a, b] = [id('seek.flac'), id('seek.wav')];
+  await playAll(ui, [a, b]);
+  try {
+    await expect
+      .poll(
+        async () => {
+          const s = await engineState(engine);
+          return s.trackId === a && s.deck === 'buffer' && s.currentTime > 1;
+        },
+        { timeout: 10_000 },
+      )
+      .toBe(true);
+    const before = await engineState(engine);
+    await run(ui, 'player.speed', { rate: 1.5 });
+    await expect
+      .poll(async () => {
+        const s = await engineState(engine);
+        return [s.trackId, s.deck, s.speed, s.elementRate, s.paused];
+      })
+      .toEqual([a, 'element', 1.5, 1.5, false]);
+    const on = await clock(engine);
+    expect(on.at).toBeGreaterThan(before.currentTime - 0.01); // the element rounds to µs
+    expect(on.at).toBeLessThan(before.currentTime + 2);
+    await engine.waitForTimeout(1_000);
+    const later = await clock(engine);
+    const rate = (later.at - on.at) / ((later.wall - on.wall) / 1000);
+    expect(rate).toBeGreaterThan(1.35);
+    expect(rate).toBeLessThan(1.65);
+
+    // Back at 1×, the run hands off to a buffer again, where the element was.
+    const handoffs = (await engineState(engine)).handoffs.length;
+    const left = (await clock(engine)).at;
+    await run(ui, 'player.speed', { rate: 1 });
+    await expect
+      .poll(
+        async () => {
+          const s = await engineState(engine);
+          return [s.trackId, s.deck, s.speed, s.handoffs.length > handoffs];
+        },
+        { timeout: 10_000 },
+      )
+      .toEqual([a, 'buffer', 1, true]);
+    const back = await engineState(engine);
+    expect(back.currentTime).toBeGreaterThan(left - 0.01);
+    expect(back.currentTime).toBeLessThan(left + 8);
+
+    // At another speed the join is no longer gapless: a short crossfade between elements.
+    await run(ui, 'player.speed', { rate: 1.5 });
+    await run(ui, 'player.seek', { to: 177 });
+    await expect.poll(async () => (await engineState(engine)).trackId, { timeout: 8_000 }).toBe(b);
+    const s = await engineState(engine);
+    expect(s.joins.findLast((j) => j.trackId === b)?.kind).toBe('fallback');
+    expect(s).toMatchObject({ deck: 'element', elementRate: 1.5 });
+  } finally {
+    await run(ui, 'player.speed', { rate: 1 });
+    await quiet(ui, engine);
+  }
+});
+
+test('another speed keeps the pitch', async () => {
+  const rec = record(engine, 2);
+  await run(ui, 'player.speed', { rate: 2 });
+  try {
+    await playAll(ui, [id('sine.wav')]);
+    const { samples } = await rec;
+    const s = await engineState(engine);
+    const len = Math.round(0.25 * s.sampleRate);
+    let at = samples.findIndex((v) => Math.abs(v) > 0.01);
+    expect(at).toBeGreaterThanOrEqual(0);
+    at += Math.round(0.1 * s.sampleRate);
+    // 440 Hz stays 440 Hz; without pitch preservation it would be 880.
+    expect(tone(samples, at, len, 440, s.sampleRate)).toBeGreaterThan(
+      4 * tone(samples, at, len, 880, s.sampleRate),
+    );
+  } finally {
+    await run(ui, 'player.speed', { rate: 1 });
+    await quiet(ui, engine);
+  }
+});
+
+test('an A–B loop holds the track between its points, then lets it go on', async () => {
+  const [a, b] = [id('seek.flac'), id('seek.wav')];
+  await playAll(ui, [a, b]);
+  try {
+    await expect
+      .poll(async () => (await engineState(engine)).currentTime, { timeout: 10_000 })
+      .toBeGreaterThan(1);
+    await run(ui, 'player.abLoop', {});
+    await expect.poll(async () => (await engineState(engine)).loop?.b).toBeNull();
+    await engine.waitForTimeout(800);
+    await run(ui, 'player.abLoop', {});
+    await expect.poll(async () => typeof (await engineState(engine)).loop?.b).toBe('number');
+    const loop = (await engineState(engine)).loop ?? { a: 0, b: 0 };
+    const [from, to] = [loop.a, loop.b ?? 0];
+    expect(to - from).toBeGreaterThan(0.6);
+    await expect(ui.locator('[data-ui="now-playing-ab-loop"]')).toHaveAttribute('data-state', 'on');
+    const seen: number[] = [];
+    for (let i = 0; i < 30; i++) {
+      seen.push((await engineState(engine)).currentTime);
+      await engine.waitForTimeout(100);
+    }
+    expect(Math.min(...seen)).toBeGreaterThanOrEqual(from - 0.05);
+    expect(Math.max(...seen)).toBeLessThan(to + 0.15);
+    const wraps = seen.filter((t, i) => i > 0 && t < (seen[i - 1] ?? 0)).length;
+    expect(wraps).toBeGreaterThanOrEqual(2);
+
+    await run(ui, 'player.abLoop', {});
+    await expect.poll(async () => (await engineState(engine)).loop).toBeNull();
+    await expect
+      .poll(async () => (await engineState(engine)).currentTime, { timeout: 5_000 })
+      .toBeGreaterThan(to + 0.5);
+  } finally {
+    await quiet(ui, engine);
+  }
+});
+
+test('the sleep fade takes the mix down, pauses, and a transport command calls it off', async () => {
+  // Main sends `player.sleep` when the timer runs out (player.test.ts); here it is sent directly.
+  const sleep = (fade: number) =>
+    app.evaluate(({ BrowserWindow }, f) => {
+      const w = BrowserWindow.getAllWindows().find((x) =>
+        x.webContents.getURL().includes('/engine/'),
+      );
+      w?.webContents.send('nusic:event', 'player.sleep', { fade: f });
+    }, fade);
+  await playAll(ui, [id('seek.flac')]);
+  try {
+    await expect.poll(async () => (await engineState(engine)).paused).toBe(false);
+    await sleep(1);
+    await expect.poll(async () => (await engineState(engine)).sleepGain).toBeLessThan(0.6);
+    await expect.poll(async () => (await engineState(engine)).paused).toBe(true);
+    await expect.poll(async () => (await engineState(engine)).sleepGain).toBe(1);
+
+    await run(ui, 'playback.play', {});
+    await expect.poll(async () => (await engineState(engine)).paused).toBe(false);
+    await sleep(2);
+    await expect.poll(async () => (await engineState(engine)).sleepGain).toBeLessThan(0.9);
+    await run(ui, 'player.seek', { to: 30 });
+    await expect.poll(async () => (await engineState(engine)).sleepGain).toBeGreaterThan(0.99);
+    await engine.waitForTimeout(2_500);
+    expect((await engineState(engine)).paused).toBe(false);
+  } finally {
+    await quiet(ui, engine);
+  }
+});
+
 test('over the buffer cap a gapless join falls back to a short crossfade', async () => {
   const [a, b] = [id('gapless-1.wav'), id('gapless-2.wav')];
   await setting(ui, 'playback.bufferCapMb', 0);

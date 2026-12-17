@@ -25,6 +25,7 @@ import {
 import {
   CONTEXT_MAX,
   DeckReportSchema,
+  DeckStateSchema,
   MediaActionSchema,
   QueueEntrySchema,
   QueueSnapshotSchema,
@@ -450,7 +451,17 @@ export const events = {
       muted: z.boolean(),
       cap: z.number().min(0).max(1),
       bufferCapMb: z.number().int().nonnegative(),
+      /** Playback speed: kept through an engine restart, not across launches (phase-4 §4.4). */
+      speed: DeckStateSchema.shape.speed,
     }),
+    windows: ['engine'],
+  },
+  /**
+   * The sleep timer ran out (phase-4 §4.4): fade the whole mix out over `fade` seconds, then
+   * pause. Null calls off a fade in progress.
+   */
+  'player.sleep': {
+    payload: z.object({ fade: z.number().min(0).max(60).nullable() }),
     windows: ['engine'],
   },
   /** Main → engine: the output device, EQ, balance and mono (phase-4 §4.3). */

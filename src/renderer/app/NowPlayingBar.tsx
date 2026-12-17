@@ -1,5 +1,8 @@
 import {
+  BracketsSquareIcon,
+  GaugeIcon,
   HeartIcon,
+  MoonIcon,
   PauseIcon,
   PlayIcon,
   QueueIcon,
@@ -16,13 +19,14 @@ import { Fragment, useEffect, useState } from 'react';
 import { ToggleButton as AriaToggleButton } from 'react-aria-components';
 import { Link } from 'wouter';
 import { t } from '../../shared/i18n';
+import { SLEEP_MINUTES, SPEEDS } from '../../shared/player';
 import { runCommand } from '../commands';
 import { ensureRows, rowOf, useLibrary } from '../stores/library';
 import { usePlayer, useTrack } from '../stores/player';
 import { useSetting } from '../stores/settings';
 import { useUi } from '../stores/ui';
 import { Art } from '../ui/Art';
-import { Button, Slider, ToggleButton } from '../ui/controls';
+import { Button, MenuButton, MenuItem, Slider, ToggleButton } from '../ui/controls';
 import styles from './NowPlayingBar.module.css';
 
 /** m:ss, or h:mm:ss from an hour. */
@@ -112,6 +116,9 @@ export function NowPlayingBar(): React.JSX.Element {
         <Progress />
       </div>
       <div className={styles.side}>
+        <Speed />
+        <AbLoop idle={idle} />
+        <Sleep />
         <Love id={current} />
         <ToggleButton
           aria-label={t('player.lyrics')}
@@ -138,6 +145,110 @@ export function NowPlayingBar(): React.JSX.Element {
         {announcement}
       </div>
     </footer>
+  );
+}
+
+/** Playback speed (phase-4 §4.4): the rate shows when it isn't 1×. */
+function Speed(): React.JSX.Element {
+  const speed = usePlayer((s) => s.deck.speed);
+  const rate = (r: number) => t('player.speedValue', { rate: r });
+  return (
+    <span
+      className={styles.extra}
+      data-ui="now-playing-speed"
+      data-state={speed === 1 ? 'off' : 'on'}
+    >
+      <MenuButton
+        label={`${t('player.speed')}: ${rate(speed)}`}
+        icon={speed === 1 ? <GaugeIcon /> : <span className={styles.extraText}>{rate(speed)}</span>}
+        onAction={(key) => {
+          const r = SPEEDS.find((x) => String(x) === key);
+          if (r !== undefined) runCommand('player.speed', { rate: r });
+        }}
+      >
+        {SPEEDS.map((r) => (
+          <MenuItem key={r} id={String(r)} textValue={rate(r)}>
+            {rate(r)}
+          </MenuItem>
+        ))}
+      </MenuButton>
+    </span>
+  );
+}
+
+/** A–B loop (phase-4 §4.4): press at A, at B, then to clear. */
+function AbLoop({ idle }: { idle: boolean }): React.JSX.Element {
+  const loop = usePlayer((s) => s.deck.loop);
+  const state = loop === null ? 'off' : loop.b === null ? 'a' : 'on';
+  const label = { off: 'player.abLoop', a: 'player.abLoopA', on: 'player.abLoopOn' }[state];
+  return (
+    <ToggleButton
+      aria-label={t(label)}
+      isSelected={state !== 'off'}
+      isDisabled={idle && state === 'off'}
+      data-ui="now-playing-ab-loop"
+      data-state={state}
+      onChange={() => {
+        runCommand('player.abLoop', {});
+      }}
+    >
+      <BracketsSquareIcon weight={state === 'on' ? 'bold' : 'regular'} />
+    </ToggleButton>
+  );
+}
+
+/** The sleep timer (phase-4 §4.4), with the time left while it counts down. */
+function Sleep(): React.JSX.Element {
+  const sleep = usePlayer((s) => s.queue.sleep);
+  const at = sleep && 'at' in sleep ? sleep.at : null;
+  // The clock as of the last tick for this timer; the time left shows from the first tick.
+  const [tick, setTick] = useState({ at: 0, now: 0 });
+  useEffect(() => {
+    if (at === null) return;
+    const timer = setInterval(() => {
+      setTick({ at, now: Date.now() });
+    }, 250);
+    return () => {
+      clearInterval(timer);
+    };
+  }, [at]);
+  const left = at !== null && tick.at === at ? formatTime(Math.max(0, at - tick.now) / 1000) : null;
+  const label =
+    left !== null
+      ? t('player.sleepLeft', { time: left })
+      : sleep
+        ? t('player.sleepTrack')
+        : t('player.sleep');
+  return (
+    <span
+      className={styles.extra}
+      data-ui="now-playing-sleep"
+      data-state={sleep === null ? 'off' : at === null ? 'track' : 'timer'}
+    >
+      <MenuButton
+        label={label}
+        icon={
+          <>
+            <MoonIcon weight={sleep ? 'fill' : 'regular'} />
+            {left !== null && <span className={styles.extraText}>{left}</span>}
+          </>
+        }
+        onAction={(key) => {
+          if (key === 'track') runCommand('player.sleepAfterTrack', {});
+          else if (key === 'off') runCommand('player.sleepOff', {});
+          const m = SLEEP_MINUTES.find((x) => String(x) === key);
+          if (m !== undefined) runCommand('player.sleep', { minutes: m });
+        }}
+      >
+        {SLEEP_MINUTES.map((m) => (
+          <MenuItem key={m} id={String(m)}>
+            {t('player.sleepMinutes', { count: m })}
+          </MenuItem>
+        ))}
+        <MenuItem id="track">{t('player.sleepAfterTrack')}</MenuItem>
+        {sleep && <MenuItem id="off">{t('player.sleepOff')}</MenuItem>}
+      </MenuButton>
+    </span>
   );
 }
 

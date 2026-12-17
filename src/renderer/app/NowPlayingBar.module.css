@@ -154,6 +154,28 @@ button.time[data-hovered] {
   justify-content: flex-end;
 }
 
+/* Speed and sleep (4.4): a menu button that is on shows its value and grows to fit it. */
+.extra {
+  display: contents;
+}
+
+.extra:not([data-state='off']) > button {
+  width: auto;
+  flex: none;
+  min-width: 32px;
+  padding-inline: var(--space-unit);
+  color: var(--accent);
+}
+
+.extraText {
+  font-size: var(--font-size-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.extra[data-state='timer'] .extraText {
+  margin-inline-start: var(--space-unit);
+}
+
 .speaker {
   color: var(--text-2);
   font-size: var(--icon-size-md);

@@ -30,6 +30,7 @@ const DEVICES: OutputDevice[] = [
 
 async function setup(sqlite = db(), app = memoryBackend()) {
   const applied: OutputApply[] = [];
+  const moves = { n: 0 };
   const settings = new SettingsStore(
     {
       app,
@@ -47,6 +48,9 @@ async function setup(sqlite = db(), app = memoryBackend()) {
     settings,
     apply: (p) => applied.push(p),
     publish: () => undefined,
+    deviceChanged: () => {
+      moves.n += 1;
+    },
   });
   const run = async (id: string, args: unknown) => {
     const r = await dispatch(id, args, 'palette');
@@ -57,7 +61,7 @@ async function setup(sqlite = db(), app = memoryBackend()) {
   const settled = () => new Promise((r) => setTimeout(r, 0));
   const last = () => applied.at(-1);
   await settled();
-  return { sqlite, settings, output, run, last, settled };
+  return { sqlite, settings, output, run, last, settled, moves };
 }
 
 describe('EQ presets', () => {
@@ -163,6 +167,39 @@ describe('output devices (ADR-243)', () => {
     await settled();
     expect(settings.get('output.device')).toEqual({ id: 'phones', label: 'Headset' });
     expect(output.sinkId()).toBe('phones');
+  });
+
+  it('tells the player when playback moves to another device (ADR-253)', async () => {
+    const { output, run, settled, moves } = await setup();
+    // The first list is no move: the restored volume was meant for the default.
+    await output.reported(DEVICES);
+    expect(moves.n).toBe(0);
+    await run('output.select', { deviceId: 'phones' });
+    expect(moves.n).toBe(1);
+    await output.reported(DEVICES.filter((d) => d.id !== 'phones'));
+    await settled();
+    expect(moves.n).toBe(2);
+    await output.reported(DEVICES);
+    await settled();
+    expect(moves.n).toBe(3);
+
+    // On the system default, a device plugged in behind it may have taken playback.
+    await run('output.select', { deviceId: null });
+    expect(moves.n).toBe(4);
+    await output.reported(DEVICES.filter((d) => d.id !== 'hdmi'));
+    await settled();
+    expect(moves.n).toBe(5);
+    await output.reported(DEVICES.filter((d) => d.id !== 'hdmi'));
+    await settled();
+    expect(moves.n).toBe(5);
+  });
+
+  it('caps the volume at start only when the chosen device is away', async () => {
+    const app = memoryBackend({ 'output.device': { id: 'usb', label: 'USB DAC' } });
+    const { output, settled, moves } = await setup(db(), app);
+    await output.reported(DEVICES);
+    await settled();
+    expect(moves.n).toBe(1);
   });
 
   it('refuses a device that isn’t listed', async () => {

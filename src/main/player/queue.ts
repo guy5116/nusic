@@ -348,5 +348,6 @@ export function snapshot(s: QueueState, limit: number): QueueSnapshot {
     manualTotal: manual.total,
     upcoming: upcoming.entries,
     upcomingTotal: upcoming.total,
+    sleep: null, // the player's, not the queue's
   };
 }

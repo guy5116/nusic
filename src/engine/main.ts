@@ -79,6 +79,8 @@ function state(): DeckState {
     volume,
     muted,
     approximate: d.approximate,
+    speed: transport.rate,
+    loop: transport.loop,
   };
 }
 
@@ -152,6 +154,33 @@ setInterval(() => {
   if (transport.playing) post(false);
 }, POSITION_POST_MS);
 
+/**
+ * The sleep timer ran out (phase-4 §4.4): the whole mix fades out, then the transport pauses and
+ * the mix comes back up for the next play. A transport command, or main (null), calls it off.
+ */
+let sleepTimer: ReturnType<typeof setTimeout> | undefined;
+function sleepFade(seconds: number | null): void {
+  clearTimeout(sleepTimer);
+  sleepTimer = undefined;
+  const g = graph.sleep.gain;
+  const now = ctx.currentTime;
+  g.cancelAndHoldAtTime(now);
+  if (seconds === null) {
+    g.setTargetAtTime(1, now, RAMP_SECONDS);
+    return;
+  }
+  g.linearRampToValueAtTime(0, now + seconds);
+  sleepTimer = setTimeout(() => {
+    sleepTimer = undefined;
+    transport.pause();
+    // Back up once the paused deck's last frames have left the graph.
+    g.setValueAtTime(1, ctx.currentTime + 0.25);
+  }, seconds * 1000);
+}
+window.nusic.on('player.sleep', ({ fade }) => {
+  sleepFade(fade);
+});
+
 window.nusic.on('player.load', (p) => {
   lastLoad = { ctx: ctx.currentTime, wall: performance.timeOrigin + performance.now() };
   seq = p.seq;
@@ -185,6 +214,7 @@ window.nusic.on('player.output', (p) => {
   muted = p.muted;
   cap = p.cap;
   transport.capMb = p.bufferCapMb;
+  transport.setRate(p.speed);
   applyOutput();
 });
 
@@ -246,8 +276,9 @@ window.nusic.on('settings.changed', ({ id, value }) => {
   reportOutputSoon();
 });
 
-// Transport commands; main has already validated the args.
+// Transport commands; main has already validated the args. Each calls off a sleep fade.
 window.nusic.on('commands.run', ({ id, args }) => {
+  if (sleepTimer !== undefined) sleepFade(null);
   switch (id) {
     case 'playback.toggle':
       if (transport.playing) transport.pause();
@@ -279,6 +310,12 @@ window.nusic.on('commands.run', ({ id, args }) => {
       muted = !muted;
       applyOutput();
       reportOutputSoon();
+      break;
+    case 'player.speed':
+      transport.setRate((args as CommandArgs<'player.speed'>).rate);
+      break;
+    case 'player.abLoop':
+      transport.abLoop();
       break;
   }
 });
@@ -325,6 +362,10 @@ if (__NUSIC_FLAVOR__ !== 'release') {
         sampleRate: ctx.sampleRate,
         lastLoad,
         elementsPlaying: transport.elements.filter((e) => e.playing).length,
+        speed: transport.rate,
+        elementRate: el?.playbackRate ?? NaN,
+        loop: transport.loop,
+        sleepGain: graph.sleep.gain.value,
         output: {
           sinkId: actualSink(),
           applied,

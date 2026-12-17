@@ -19,9 +19,11 @@ export function paletteArgs(def: CommandDef): Record<string, unknown>[] | null {
     const choices: unknown[] | null =
       f instanceof z.ZodEnum
         ? f.options
-        : f instanceof z.ZodUnion && f.options.every((o) => o instanceof z.ZodLiteral)
-          ? f.options.map((o) => o.value)
-          : null;
+        : f instanceof z.ZodLiteral && f.values.size > 1
+          ? [...f.values]
+          : f instanceof z.ZodUnion && f.options.every((o) => o instanceof z.ZodLiteral)
+            ? f.options.map((o) => o.value)
+            : null;
     if (!choices) return null;
     out = out.flatMap((a) => choices.map((v) => ({ ...a, [k]: v })));
     if (out.length > MAX_CHOICES) return null;

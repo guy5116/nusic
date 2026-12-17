@@ -26,6 +26,8 @@ export const usePlayer = create<PlayerStore>()(() => ({
     volume: 1,
     muted: false,
     approximate: false,
+    speed: 1,
+    loop: null,
   },
   queue: {
     current: null,
@@ -36,6 +38,7 @@ export const usePlayer = create<PlayerStore>()(() => ({
     manualTotal: 0,
     upcoming: [],
     upcomingTotal: 0,
+    sleep: null,
   },
   tracks: {},
   announcement: '',

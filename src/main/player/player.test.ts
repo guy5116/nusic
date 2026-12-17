@@ -16,6 +16,10 @@ function setup(ready = true) {
   const gains = new Map<number, number>();
   let saved: QueueState | null = null;
   const listens: Listen[] = [];
+  const timers: { ms: number; fn: () => void; off: boolean }[] = [];
+  const fades: (number | null)[] = [];
+  let resume: [number, number][] = [];
+  const ears = { minutes: 0 };
   const deps: PlayerDeps = {
     load: (p) => loads.push(p),
     next: (p) => nexts.push(p),
@@ -30,9 +34,9 @@ function setup(ready = true) {
     volumeCap: () => 1,
     bufferCapMb: () => 300,
     joinSettings: () => join,
-    // Tracks 1–3 are album 10 in order; 4 has silence at both ends (4.2's offsets).
+    // Tracks 1–3 are album 10 in order; 4 has silence at both ends (4.2's offsets); 9 is long.
     playback: (id) => ({
-      durationMs: id === 1 ? 180_024 : null,
+      durationMs: id === 1 ? 180_024 : id === 9 ? 3_600_000 : null,
       approximateSeek: id === 1,
       meta: id === 1 ? { title: 'One', artist: 'Ana', album: 'A', art: null } : null,
       album: id <= 3 ? { id: 10, disc: 1, track: id } : null,
@@ -42,6 +46,19 @@ function setup(ready = true) {
     now: () => now,
     rng: () => 0.5,
     listened: (l) => listens.push(l),
+    schedule: (ms, fn) => {
+      const t = { ms, fn, off: false };
+      timers.push(t);
+      return () => {
+        t.off = true;
+      };
+    },
+    sleep: (p) => fades.push(p.fade),
+    saveResume: (e) => {
+      resume = e;
+    },
+    breakMinutes: () => ears.minutes,
+    whyUnplayable: (id) => (id === 5 ? 'notice.player.needsFfmpeg' : null),
   };
   const player = new Player(deps);
   if (ready) player.engineReady();
@@ -65,6 +82,8 @@ function setup(ready = true) {
     volume: 1,
     muted: false,
     approximate: false,
+    speed: 1,
+    loop: null,
     ...over,
   });
   return {
@@ -79,6 +98,10 @@ function setup(ready = true) {
     state,
     saved: () => saved,
     tick: (ms: number) => (now += ms),
+    timers,
+    fades,
+    resume: () => resume,
+    ears,
   };
 }
 
@@ -438,5 +461,94 @@ describe('listens (ADR-260)', () => {
     expect(isPlay(1_000, 2_500)).toBe(false);
     expect(isPlay(29_999, null)).toBe(false);
     expect(isPlay(30_000, 600_000)).toBe(true);
+  });
+});
+
+describe('extras (phase-4 §4.4)', () => {
+  it('sleep after this track: nothing follows, and the next track waits paused', () => {
+    const t = setup();
+    t.player.activate(album, [1, 2], 0);
+    t.player.setSleep('track');
+    expect(t.nexts.at(-1)).toMatchObject({ next: null });
+    expect(t.player.snapshot().sleep).toEqual({ endOfTrack: true });
+    t.player.report({ event: 'ended', seq: t.last().seq, state: t.state({ playing: false }) });
+    expect(t.last()).toMatchObject({ trackId: 2, position: 0, play: false });
+    expect(t.player.snapshot().sleep).toBeNull();
+  });
+
+  it('a sleep in minutes fades out before its end; moving on during the fade calls it off', () => {
+    const t = setup();
+    t.player.activate(album, [1, 2], 0);
+    t.player.setSleep({ minutes: 15 });
+    expect(t.player.snapshot().sleep).toEqual({ at: 1_000 + 15 * 60_000 });
+    expect(t.timers[0]?.ms).toBe(15 * 60_000 - 15_000);
+    // Another choice replaces it.
+    t.player.setSleep({ minutes: 30 });
+    expect(t.timers[0]?.off).toBe(true);
+    t.timers[1]?.fn();
+    expect(t.fades).toEqual([15]);
+    expect(t.player.snapshot().sleep).toBeNull();
+    t.tick(5_000);
+    t.player.next();
+    expect(t.fades).toEqual([15, null]);
+  });
+
+  it('resumes a long track where it was left, and forgets it once finished', () => {
+    const t = setup();
+    t.player.activate(album, [9, 2], 0);
+    t.player.report({ event: 'state', seq: t.last().seq, state: t.state({ position: 600 }) });
+    t.player.next();
+    expect(t.resume()).toEqual([[9, 600]]);
+    t.player.previous();
+    expect(t.last()).toMatchObject({ trackId: 9, position: 600 });
+    expect(t.resume()).toEqual([]);
+
+    // Restored from the session file; a short track is never remembered.
+    const r = setup();
+    r.player.restore(null, null, [[9, 1_200]]);
+    r.player.activate(album, [2, 9], 0);
+    r.player.report({ event: 'state', seq: r.last().seq, state: r.state({ position: 60 }) });
+    r.player.next();
+    expect(r.last()).toMatchObject({ trackId: 9, position: 1_200 });
+    expect(r.resume()).toEqual([]);
+  });
+
+  it('suggests a break after the set listening time; a pause of 10 minutes is one', () => {
+    const t = setup();
+    t.ears.minutes = 60;
+    t.player.activate(album, [1, 2], 0);
+    const report = (playing: boolean) => {
+      t.player.report({ event: 'state', seq: t.last().seq, state: t.state({ playing }) });
+    };
+    report(true);
+    t.tick(40 * 60_000);
+    report(false);
+    t.tick(5 * 60_000); // not a break
+    report(true);
+    t.tick(20 * 60_000);
+    report(true);
+    expect(t.notices).toEqual(['notice.hearing.break']);
+    t.tick(30 * 60_000);
+    report(false);
+    t.tick(10 * 60_000); // a break
+    report(true);
+    t.tick(50 * 60_000);
+    report(true);
+    expect(t.notices).toEqual(['notice.hearing.break']);
+  });
+
+  it('a device change brings the volume down to the cap, never up', () => {
+    const t = setup();
+    t.player.deviceChanged(0.5);
+    expect(t.notices).toEqual(['notice.hearing.deviceVolume']);
+    t.player.deviceChanged(0.8);
+    expect(t.notices).toHaveLength(1);
+  });
+
+  it('says why a track in a fallback format failed', () => {
+    const t = setup();
+    t.player.activate(album, [5], 0);
+    t.player.report({ event: 'error', seq: t.last().seq, state: t.state({ playing: false }) });
+    expect(t.notices).toEqual(['notice.player.needsFfmpeg']);
   });
 });

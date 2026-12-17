@@ -40,7 +40,12 @@
       "volume": "Set volume",
       "toggleMute": "Mute / unmute",
       "shuffle": "Shuffle on / off",
-      "repeat": "Repeat: off, all, one"
+      "repeat": "Repeat: off, all, one",
+      "speed": "Playback speed",
+      "abLoop": "A–B loop: set A, set B, clear",
+      "sleep": "Sleep timer, minutes",
+      "sleepAfterTrack": "Sleep after this track",
+      "sleepOff": "Sleep timer off"
     },
     "queue": {
       "next": "Next track",
@@ -237,6 +242,18 @@
     "clearQueueOnPlay": {
       "label": "Clear queue when playing a list",
       "desc": "Playing a track from a list also clears the songs you queued yourself."
+    },
+    "fallbackCache": {
+      "label": "Converted files cache",
+      "desc": "Megabytes {{app}} may keep of the playable copies it makes of ALAC, WMA, APE, WavPack and AIFF files. The least recently played go first. Your files are never changed."
+    },
+    "deviceChangeVolume": {
+      "label": "Volume after a device change",
+      "desc": "When sound moves to another output device, the volume comes back no higher than this."
+    },
+    "breakMinutes": {
+      "label": "Break reminder",
+      "desc": "Minutes of listening before {{app}} suggests a break. A pause of 10 minutes counts as one. 0 turns it off."
     },
     "showRemainingTime": {
       "label": "Show remaining time",
@@ -753,7 +770,13 @@
       "crashed": "The audio engine stopped unexpectedly twice. Playback is paused."
     },
     "player": {
-      "unplayable": "{{app}} couldn’t play a track. The file may be missing, damaged or in a format this version doesn’t support."
+      "unplayable": "{{app}} couldn’t play a track. The file may be missing, damaged or in a format this version doesn’t support.",
+      "needsFfmpeg": "This track is in a format {{app}} plays by converting it with ffmpeg, which isn’t available. Install it in Settings › Download tools.",
+      "transcodeFailed": "{{app}} couldn’t convert this track to play it. The file may be damaged."
+    },
+    "hearing": {
+      "deviceVolume": "The output device changed, so the volume was lowered to {{percent}}%.",
+      "break": "You’ve been listening for {{minutes}} minutes. Your ears may like a short break."
     },
     "playlist": {
       "saved_one": "Saved Up Next as “{{name}}” ({{count, number}} song).",
@@ -949,7 +972,19 @@
     "announce": "Now playing: {{title}} by {{artist}}",
     "announceTitle": "Now playing: {{title}}",
     "love": "Love",
-    "lyrics": "Lyrics"
+    "lyrics": "Lyrics",
+    "speed": "Playback speed",
+    "speedValue": "{{rate}}×",
+    "speedHint": "At a speed other than 1×, tracks don’t play gaplessly.",
+    "abLoop": "A–B loop",
+    "abLoopA": "A–B loop: A is set; press again at B",
+    "abLoopOn": "A–B loop on; press to clear",
+    "sleep": "Sleep timer",
+    "sleepMinutes": "In {{count}} minutes",
+    "sleepAfterTrack": "After this track",
+    "sleepOff": "Off",
+    "sleepLeft": "Sleep in {{time}}",
+    "sleepTrack": "Sleep after this track"
   },
   "gallery": {
     "title": "Controls",
@@ -1034,6 +1069,7 @@
     },
     "issue": {
       "unsupported": "Format not supported yet",
+      "needs_ffmpeg": "Needs ffmpeg to play (Settings › Download tools)",
       "not_audio": "Not an audio file",
       "unreadable": "Couldn't be read",
       "folder_unreadable": "Folder couldn't be opened",
@@ -1408,6 +1444,7 @@
       "downloads": "Downloads",
       "keyboard": "Keyboard",
       "output": "Output",
+      "hearing": "Hearing",
       "import": "Import",
       "desktop": "Desktop",
       "lyrics": "Lyrics"

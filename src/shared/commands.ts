@@ -5,7 +5,14 @@ import { QUERY_MAX, VIDEO_ID } from './find';
 import { ChosenOptionsSchema, MAX_ENTRIES, URL_MAX } from './import';
 import { LyricsSchema } from './lyrics';
 import { ItemTargetSchema, PlaylistNameSchema } from './library';
-import { CONTEXT_MAX, ContextSourceSchema, QueueKeySchema, RepeatSchema } from './player';
+import {
+  CONTEXT_MAX,
+  ContextSourceSchema,
+  QueueKeySchema,
+  RepeatSchema,
+  SLEEP_MINUTES,
+  SPEEDS,
+} from './player';
 import { CsvMappingSchema, LISTS_MAX, PASTE_MAX } from './playlist-import';
 import { SmartRulesSchema } from './smart';
 import { ACCEPT_MIN } from './review';
@@ -129,6 +136,48 @@ const player = [
     titleKey: 'cmd.player.toggleMute',
     args: none,
     target: 'engine',
+    when: 'always',
+    needsVisibleUi: false,
+  }),
+  defineCommand({
+    // phase-4 §4.4: pitch preserved; anything but 1× plays on the element deck (architecture.md §7).
+    id: 'player.speed',
+    titleKey: 'cmd.player.speed',
+    args: z.object({ rate: z.literal(SPEEDS) }),
+    target: 'engine',
+    when: 'always',
+    needsVisibleUi: false,
+  }),
+  defineCommand({
+    // Sets A, then B (the loop starts), then clears it.
+    id: 'player.abLoop',
+    titleKey: 'cmd.player.abLoop',
+    args: none,
+    target: 'engine',
+    when: 'always',
+    needsVisibleUi: false,
+  }),
+  defineCommand({
+    id: 'player.sleep',
+    titleKey: 'cmd.player.sleep',
+    args: z.object({ minutes: z.literal(SLEEP_MINUTES) }),
+    target: 'main',
+    when: 'always',
+    needsVisibleUi: false,
+  }),
+  defineCommand({
+    id: 'player.sleepAfterTrack',
+    titleKey: 'cmd.player.sleepAfterTrack',
+    args: none,
+    target: 'main',
+    when: 'always',
+    needsVisibleUi: false,
+  }),
+  defineCommand({
+    id: 'player.sleepOff',
+    titleKey: 'cmd.player.sleepOff',
+    args: none,
+    target: 'main',
     when: 'always',
     needsVisibleUi: false,
   }),

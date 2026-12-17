@@ -8,6 +8,8 @@
 //   buffer → buffer, `next.start(prevEnd)` on the audio clock.
 // - Crossfades and cuts start the next track on the spare element, which was preloaded.
 // - A gapless join that cannot be exact (no handoff, over the cap) is a short crossfade.
+// - A speed other than 1× plays on an element (pitch kept) and turns gapless off until 1× again
+//   (phase-4 §4.4). An A–B loop holds the current track between its two points.
 import type { Next, PlayItem } from '../shared/player';
 import { decodedBytes, equalPower, locate, monoSlice } from './align';
 import { BufferDeck, MediaElementDeck, trackUrl, type Deck } from './deck';
@@ -53,6 +55,9 @@ export interface TransportLog {
 }
 
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
+/** An A–B loop shorter than this is not set. */
+const LOOP_MIN = 0.05;
+const LOOP_MIN_WAIT_MS = 10;
 
 /** Schedules `next` to start the frame `prev` runs out: a gapless join (ADR-008). */
 export function queueAfter(prev: BufferDeck, next: BufferDeck): number {
@@ -76,6 +81,11 @@ export class Transport {
   private fading: Deck | null = null;
   private fadeTimer: ReturnType<typeof setTimeout> | undefined;
   private joinTimer: ReturnType<typeof setTimeout> | undefined;
+  private loopTimer: ReturnType<typeof setTimeout> | undefined;
+  /** Playback speed (phase-4 §4.4): pitch kept, on the element deck only. */
+  rate = 1;
+  /** The A–B loop on the current track, in seconds; B null until set. */
+  loop: { a: number; b: number | null } | null = null;
   /** Bumped by every load: async work from an older one stops. */
   private gen = 0;
   /** The `gen` whose handoff is running, or -1: one handoff per load. */
@@ -131,10 +141,20 @@ export class Transport {
     return [...this.buffers.keys()];
   }
 
-  /** Main's `player.load`: this track at `startAt`, then `next`. */
-  load(item: PlayItem | null, startAt: number, play: boolean, next: Next | null): void {
+  /**
+   * Main's `player.load`: this track at `startAt`, then `next`. `fresh` loads the element even
+   * for the track already current (a BufferDeck going back to an element).
+   */
+  load(
+    item: PlayItem | null,
+    startAt: number,
+    play: boolean,
+    next: Next | null,
+    fresh = false,
+  ): void {
     const el = this.elements[0];
-    if (item && !this.fading && item.trackId === this.cur.trackId) {
+    if (!fresh) this.loop = null;
+    if (item && !fresh && !this.fading && item.trackId === this.cur.trackId) {
       // The same track: seek, or load again after a failure (MediaElementDeck.load).
       if (this.cur instanceof MediaElementDeck) this.cur.load(item.trackId, opts(item, startAt));
       else this.cur.seek(startAt);
@@ -150,6 +170,57 @@ export class Transport {
     this.setNext(next, true);
     if (play) void this.play();
     else this.pause();
+  }
+
+  /**
+   * Playback speed (phase-4 §4.4). A BufferDeck can't change speed and keep the pitch, so a
+   * track on one goes back to an element at the same position; gapless waits for 1× again,
+   * when a run decodes and hands off as usual.
+   */
+  setRate(rate: number): void {
+    if (rate === this.rate) return;
+    this.rate = rate;
+    for (const { element } of this.elements) {
+      // The default survives the next load; preservesPitch is on by default and stays on.
+      element.defaultPlaybackRate = rate;
+      element.playbackRate = rate;
+      element.preservesPitch = true;
+    }
+    const d = this.cur;
+    if (rate !== 1 && d instanceof BufferDeck && this.item)
+      this.load(this.item, d.position, d.playing, this.next, true);
+    else this.prepare();
+    this.hooks.changed();
+  }
+
+  /**
+   * A–B loop (phase-4 §4.4): the first call sets A, the second sets B and goes back to A, the
+   * third clears it. While set, the track plays from A to B over and over, wherever it is sought.
+   */
+  abLoop(): void {
+    const at = this.cur.position;
+    const l = this.loop;
+    if (this.cur.trackId === null) this.loop = null;
+    else if (!l) this.loop = { a: at, b: null };
+    else if (l.b === null && Math.abs(at - l.a) >= LOOP_MIN) {
+      this.loop = { a: Math.min(l.a, at), b: Math.max(l.a, at) };
+      this.seek(this.loop.a);
+    } else if (l.b !== null) this.loop = null;
+    // Nothing follows while it loops (`arm`, `enqueue`), and again once it's off.
+    this.unqueue();
+    this.prepare();
+    this.hooks.changed();
+  }
+
+  /** 1×: only then does a run decode and hand off (a method, so an await can't narrow it). */
+  private atUnity(): boolean {
+    return this.rate === 1;
+  }
+
+  /** B is set: nothing follows, and B goes back to A. */
+  private get looping(): boolean {
+    const b = this.loop?.b;
+    return b !== undefined && b !== null;
   }
 
   /** Main's `player.next`, or the `next` of a load. */
@@ -191,6 +262,7 @@ export class Transport {
     this.cur.pause();
     this.unqueue();
     clearTimeout(this.joinTimer);
+    clearTimeout(this.loopTimer);
     if (this.cur instanceof BufferDeck) this.hooks.changed();
   }
 
@@ -205,6 +277,7 @@ export class Transport {
   /** Stops everything; decoded buffers for the new track survive `prune`. */
   private reset(): void {
     clearTimeout(this.joinTimer);
+    clearTimeout(this.loopTimer);
     this.settle(); // prepares the old next: the gen bump below stops that work
     this.gen += 1;
     this.unqueue();
@@ -251,7 +324,8 @@ export class Transport {
       this.spare = el;
     }
     // Only while playing: a paused (or just restored) queue holds no buffers; play() prepares.
-    if (n.join === 'gapless' && this.cur.playing) void this.decodeRun(this.gen);
+    // Not at another speed: gapless is off until 1× again.
+    if (n.join === 'gapless' && this.cur.playing && this.atUnity()) void this.decodeRun(this.gen);
     this.arm();
   }
 
@@ -337,7 +411,7 @@ export class Transport {
         buffer.getChannelData(c),
       );
       while (gen === this.gen && this.cur === el) {
-        if (el.position > el.duration - HANDOFF_DEADLINE) return;
+        if (el.position > el.duration - HANDOFF_DEADLINE || !this.atUnity()) return;
         const w = searchWindow(el, buffer);
         if (w === null) return; // unbounded after a seek: skip (ADR-018)
         // Paused: play() prepares again, which restarts the handoff.
@@ -355,7 +429,8 @@ export class Transport {
         const base = Math.round(est * sr) - span;
         const hay = monoSlice(channels, base, base + 2 * span + CAPTURE);
         const { lag, peak } = await locate(cap.data, hay, 0, 2 * span);
-        const moved = el.seeks !== seeks || !el.playing || this.fading;
+        // The speed may have changed while capturing: the match would be wrong.
+        const moved = el.seeks !== seeks || !el.playing || this.fading || !this.atUnity();
         if (gen !== this.gen || this.cur !== el || moved) continue;
         if (peak < MIN_PEAK) {
           await sleep(250); // silence, or a glitch: a later window
@@ -395,7 +470,7 @@ export class Transport {
     const cur = this.cur;
     const buffer = n && this.buffers.get(n.item.trackId);
     if (this.queued || !n || !buffer || !(cur instanceof BufferDeck) || !cur.playing) return;
-    if (this.fading) return;
+    if (this.fading || this.looping) return;
     const deck = new BufferDeck(this.ctx, this.into, n.item.trackId, buffer, known(n.item));
     this.level(deck, n.item);
     this.watch(deck);
@@ -414,11 +489,28 @@ export class Transport {
     this.spare = null;
   }
 
-  /** Aims the timer at the join: the fade's start before `outAt` or the end. */
+  /**
+   * Aims the timers: the loop's return to A, else the join, at the fade's start before `outAt`
+   * or the end. Their delays are in media seconds, so they divide by the speed.
+   */
   private arm(): void {
     clearTimeout(this.joinTimer);
+    clearTimeout(this.loopTimer);
     const n = this.next;
     const d = this.cur;
+    const l = this.loop;
+    if (l?.b != null) {
+      const b = l.b;
+      // At least a few ms, so a seek the deck hasn't taken yet can't spin.
+      if (d.playing)
+        this.loopTimer = setTimeout(
+          () => {
+            if (this.loop === l) this.seek(l.a);
+          },
+          Math.max(LOOP_MIN_WAIT_MS, ((b - d.position) * 1000) / this.rate),
+        );
+      return;
+    }
     if (!n || this.queued || this.fading || !d.playing) return;
     const end = n.outAt ?? d.duration;
     const len = this.fadeLength(n, end);
@@ -429,7 +521,7 @@ export class Transport {
       () => {
         this.join(false);
       },
-      Math.max(0, (end - len - d.position) * 1000),
+      Math.max(0, ((end - len - d.position) * 1000) / this.rate),
     );
   }
 
@@ -490,6 +582,7 @@ export class Transport {
   private advance(to: Deck): void {
     const n = this.next;
     if (!n) return;
+    this.loop = null;
     this.cur = to;
     this.item = n.item;
     this.next = null;

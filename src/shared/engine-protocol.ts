@@ -67,6 +67,11 @@ export interface EngineDebug {
     lastLoad: { ctx: number; wall: number } | null;
     /** Element decks not paused: at most one outside a fade (ADR-227). */
     elementsPlaying: number;
+    /** Speed, the element's own rate, the A–B loop and the sleep fade's gain (4.4). */
+    speed: number;
+    elementRate: number;
+    loop: { a: number; b: number | null } | null;
+    sleepGain: number;
     /** The context's output device and the last `output.apply` (4.3). */
     /** `switches`: the `setSinkId` calls since the context was made. */
     output: { sinkId: string; applied: OutputApply | null; switches: number };

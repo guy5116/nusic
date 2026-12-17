@@ -226,6 +226,37 @@ export const settingList = [
     descriptionKey: 'set.bufferCap.desc',
   }),
   defineSetting({
+    // Formats Chromium can't decode play from a transcode in the app cache (phase-4 §4.4); the
+    // least recently played go first when it is over this.
+    id: 'playback.fallbackCacheMb',
+    schema: z.number().int().min(256).max(65_536),
+    default: 2048,
+    scope: 'app',
+    category: 'playback',
+    labelKey: 'set.fallbackCache.label',
+    descriptionKey: 'set.fallbackCache.desc',
+  }),
+  defineSetting({
+    // security.md §8: the volume a new output device starts at, at most; 1 leaves it alone.
+    id: 'hearing.deviceChangeVolume',
+    schema: z.number().min(0).max(1),
+    default: 0.5,
+    scope: 'profile',
+    category: 'hearing',
+    labelKey: 'set.deviceChangeVolume.label',
+    descriptionKey: 'set.deviceChangeVolume.desc',
+  }),
+  defineSetting({
+    // security.md §8: a reminder after this many minutes of listening without a break; 0 is off.
+    id: 'hearing.breakMinutes',
+    schema: z.number().int().min(0).max(480),
+    default: 0,
+    scope: 'profile',
+    category: 'hearing',
+    labelKey: 'set.breakMinutes.label',
+    descriptionKey: 'set.breakMinutes.desc',
+  }),
+  defineSetting({
     id: 'playback.clearQueueOnPlay',
     schema: z.boolean(),
     default: false,

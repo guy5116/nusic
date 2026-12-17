@@ -117,6 +117,8 @@ export interface OutputDeps {
   apply(p: OutputApply): void;
   /** To the UI. */
   publish(v: OutputView): void;
+  /** Playback moved to another device: the volume comes back capped (security.md §8). */
+  deviceChanged(): void;
 }
 
 export interface Output {
@@ -139,6 +141,9 @@ export function createOutput(deps: OutputDeps): Output {
   // Until the engine lists devices, the chosen one is taken to be there: its id is stable.
   const chosen = settings.get('output.device');
   let current: Resolved = resolveOutput(chosen, chosen ? [{ ...chosen, group: '' }] : []);
+  /** The engine has listed its devices once, and the real ones it listed last. */
+  let listed = false;
+  let realIds = '';
 
   const bind = (r: Resolved): Promise<void> =>
     settings.rebind(
@@ -182,17 +187,28 @@ export function createOutput(deps: OutputDeps): Output {
   // Bound now, before the first list, so the startup volume cap is the chosen device's.
   let resolving = bind(current).catch(failed);
   /** One at a time, so a burst of `devicechange`s binds profiles in order. */
-  const resolve = (): Promise<void> =>
+  const resolve = (first = false): Promise<void> =>
     (resolving = resolving
       .then(async () => {
         const sel = settings.get('output.device');
         const r = resolveOutput(sel, devices);
         const rebind = r.key !== current.key || r.label !== current.label;
+        const ids = devices
+          .filter(isRealDevice)
+          .map((d) => d.id)
+          .sort()
+          .join('\n');
+        // Another device, or (coarse) a device plugged or unplugged behind the system default,
+        // which PipeWire may have moved playback to. At start, only when the chosen device is
+        // away: the restored volume was meant for it (ADR-253).
+        const moved = first ? r.missing : r.key !== current.key || (r.coarse && ids !== realIds);
+        realIds = ids;
         current = r;
         // Found by its label under a new id (a reset profile): remember the id (ADR-243).
         if (sel && !r.missing && r.key !== sel.id)
           await settings.set('output.device', { id: r.key, label: r.label });
         if (rebind) await bind(r);
+        if (moved) deps.deviceChanged();
         push();
       })
       .catch(failed));
@@ -249,7 +265,9 @@ export function createOutput(deps: OutputDeps): Output {
     sinkId: () => current.sinkId,
     reported: (list) => {
       devices = list;
-      return resolve();
+      const first = !listed;
+      listed = true;
+      return resolve(first);
     },
     settingChanged: (id) => {
       if (id === 'output.device') void resolve();
