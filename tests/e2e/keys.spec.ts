@@ -101,6 +101,7 @@ test('the palette finds and runs commands, settings and songs (Ctrl+K)', async (
   // A command, picked with the arrow keys and run with Enter.
   await focusPage();
   await ui.keyboard.press('Control+k');
+  await expect(paletteInput()).toBeFocused();
   await ui.keyboard.type('show hide up next');
   await expect(activeOption()).toContainText('Show / hide Up Next');
   await expect(activeOption()).toContainText('Ctrl+Shift+Q'); // its shortcut, from the keymap
@@ -127,6 +128,7 @@ test('the palette finds and runs commands, settings and songs (Ctrl+K)', async (
   expect(song).not.toBeNull();
   if (!song) return;
   await ui.keyboard.press('Control+k');
+  await expect(paletteInput()).toBeFocused();
   await ui.keyboard.type(song.title);
   const option = ui
     .locator('[data-ui="palette-option"][data-kind="song"]')
