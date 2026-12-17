@@ -127,8 +127,8 @@ export async function writePlays(
 ): Promise<void> {
   await app.evaluate(async ({ app: electronApp }, plays) => {
     const { createRequire } = process.getBuiltinModule('node:module');
-    const { join } = process.getBuiltinModule('node:path');
-    const require = createRequire(join(electronApp.getAppPath(), 'package.json'));
+    const path = process.getBuiltinModule('node:path');
+    const require = createRequire(path.join(electronApp.getAppPath(), 'package.json'));
     type Db = {
       prepare(sql: string): { run(...a: unknown[]): unknown };
       transaction(fn: () => void): () => void;
@@ -136,7 +136,7 @@ export async function writePlays(
       close(): void;
     };
     const Database = require('better-sqlite3') as new (file: string) => Db;
-    const db = new Database(join(electronApp.getPath('userData'), 'library.sqlite'));
+    const db = new Database(path.join(electronApp.getPath('userData'), 'library.sqlite'));
     db.pragma('busy_timeout = 5000');
     const insert = db.prepare(
       `INSERT INTO plays (track_id, track_snapshot_json, started_at, ms_listened, completed,

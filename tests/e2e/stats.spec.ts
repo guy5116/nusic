@@ -11,7 +11,6 @@ import { launch, uiWindow } from './launch';
 
 const repo = join(import.meta.dirname, '../..');
 const TRACKS = 6;
-const DAY = 86_400_000;
 
 test.describe.configure({ mode: 'serial' });
 
@@ -72,12 +71,15 @@ test('the stats view counts local plays, labels imported ones and ranks songs', 
   const [a, b] = songs;
   if (!a || !b) throw new Error('no songs');
   const now = Date.now();
+  const today = new Date(now);
+  const [y, m, d] = [today.getFullYear(), today.getMonth(), today.getDate()];
   const play = (s: typeof a | null, daysAgo: number, source = 'local'): PlayRow => ({
     trackId: s?.id ?? null,
     snapshot: JSON.stringify(
       s ? { title: s.title, artists: s.artist, album: s.album } : { title: 'Gone', artists: 'X' },
     ),
-    startedAt: now - daysAgo * DAY,
+    // Noon on the calendar day, so midnight and daylight-saving changes don't move it.
+    startedAt: daysAgo === 0 ? now : new Date(y, m, d - daysAgo, 12).getTime(),
     msListened: 120_000,
     completed: true,
     source,
