@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { imageMime } from '../shared/covers';
-import { imageSize } from './image-size';
+import { imageSize } from '../shared/image-size';
 
 const audio = join(import.meta.dirname, '../../tests/fixtures/generated/audio');
 const hostile = join(import.meta.dirname, '../../tests/fixtures/generated/hostile');

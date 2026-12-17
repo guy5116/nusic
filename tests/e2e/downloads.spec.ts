@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { expect, test, type ElectronApplication, type Locator, type Page } from '@playwright/test';
 import { parseFile, type IAudioMetadata } from 'music-metadata';
 import { APP_NAME } from '../../src/shared/constants';
-import { imageSize } from '../../src/tasks/image-size';
+import { imageSize } from '../../src/shared/image-size';
 import { installFakeYtdlp, provideFfmpeg } from '../fixtures/fake-tools/install';
 import { launch, stderrOf, uiWindow } from './launch';
 

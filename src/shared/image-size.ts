@@ -1,5 +1,6 @@
-// Image dimensions from headers only, so oversized covers are refused before anything decodes
-// them (phase-1 §1.2). Runs in the sandboxed tasks window; never trusts a length field.
+// Image dimensions from headers only, so oversized covers (phase-1 §1.2) and theme-pack images
+// (phase-6 §6.2) are refused before anything decodes them. Covers are checked in the sandboxed
+// tasks window, packs in main (ADR-391): it reads header fields only and never trusts a length.
 
 export interface Size {
   width: number;

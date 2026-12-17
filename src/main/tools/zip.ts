@@ -1,4 +1,5 @@
-// Zip extraction for tool archives (phase-2 §2.1, ADR-091). Node has inflate but no zip reader,
+// Zip extraction for tool archives (phase-2 §2.1, ADR-091) and theme packs (phase-6 §6.2,
+// ADR-391), and the packs' writer. Node has inflate but no zip reader,
 // and a zip package would be a new dependency (rule 8), so this reads the central directory
 // itself. The archive's SHA-256 is checked before this runs; the archive is still treated as
 // hostile. Every entry is checked before anything is written: printable ASCII names that are
@@ -9,7 +10,7 @@ import { createReadStream, createWriteStream } from 'node:fs';
 import { mkdir, open, writeFile, type FileHandle } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { pipeline } from 'node:stream/promises';
-import { crc32, createInflateRaw } from 'node:zlib';
+import { crc32, createInflateRaw, deflateRawSync } from 'node:zlib';
 import { err, ok, type Result } from '../../shared/result';
 import { RelPathSchema } from './layout';
 
@@ -127,6 +128,59 @@ async function readEntries(
     entries.push({ name, dir: dir || type === 0o040000, method, crc, csize, usize, offset, mode });
   }
   return ok({ entries, end: cdOffset });
+}
+
+/** The checked entry names, folders ending in `/`, so a caller can refuse before extracting. */
+export async function listZip(archive: string, limits: ZipLimits): Promise<Result<string[]>> {
+  const fh = await open(archive, 'r');
+  try {
+    const listed = await readEntries(fh, (await fh.stat()).size, limits);
+    return listed.ok ? ok(listed.value.entries.map((e) => (e.dir ? `${e.name}/` : e.name))) : listed;
+  } finally {
+    await fh.close();
+  }
+}
+
+/** A zip of these files, deflated, with no folders, made on Unix with 0644 permissions. */
+export function writeZip(files: readonly { name: string; data: Uint8Array }[]): Buffer {
+  const parts: Buffer[] = [];
+  const central: Buffer[] = [];
+  let offset = 0;
+  for (const f of files) {
+    const name = Buffer.from(f.name, 'latin1');
+    const body = deflateRawSync(f.data);
+    const crc = crc32(f.data);
+    const local = Buffer.alloc(30);
+    local.writeUInt32LE(SIG_LOCAL, 0);
+    local.writeUInt16LE(20, 4); // version needed
+    local.writeUInt16LE(8, 8); // deflate
+    local.writeUInt32LE(crc, 14);
+    local.writeUInt32LE(body.length, 18);
+    local.writeUInt32LE(f.data.byteLength, 22);
+    local.writeUInt16LE(name.length, 26);
+    const cen = Buffer.alloc(46);
+    cen.writeUInt32LE(SIG_CENTRAL, 0);
+    cen.writeUInt16LE((3 << 8) | 20, 4); // made on Unix
+    cen.writeUInt16LE(20, 6);
+    cen.writeUInt16LE(8, 10);
+    cen.writeUInt32LE(crc, 16);
+    cen.writeUInt32LE(body.length, 20);
+    cen.writeUInt32LE(f.data.byteLength, 24);
+    cen.writeUInt16LE(name.length, 28);
+    cen.writeUInt32LE((0o100644 << 16) >>> 0, 38);
+    cen.writeUInt32LE(offset, 42);
+    parts.push(local, name, body);
+    central.push(cen, name);
+    offset += 30 + name.length + body.length;
+  }
+  const cd = Buffer.concat(central);
+  const end = Buffer.alloc(22);
+  end.writeUInt32LE(SIG_END, 0);
+  end.writeUInt16LE(files.length, 8);
+  end.writeUInt16LE(files.length, 10);
+  end.writeUInt32LE(cd.length, 12);
+  end.writeUInt32LE(offset, 16);
+  return Buffer.concat([...parts, cd, end]);
 }
 
 /**

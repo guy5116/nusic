@@ -10,7 +10,7 @@ import {
   type ArtResult,
   type CoverResult,
 } from '../shared/covers';
-import { imageSize } from './image-size';
+import { imageSize } from '../shared/image-size';
 
 const LARGEST_FIRST = ART_SIZES.toSorted((a, b) => b - a);
 
