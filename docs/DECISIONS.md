@@ -2131,7 +2131,7 @@ A `REACHED_BY` entry is either a per-item palette entry (`palette: …`), or the
 - Six built-ins (Flat, Bass boost, Bass cut, Treble boost, Vocal, Loudness) are written at startup by name, no migration: added when missing, their bands rewritten when the code changes them. A built-in's stored name is its i18n key, translated in the UI.
 - An edit of a built-in preset, or a change of mode, makes a new preset of the user's ("Bass boost (custom)", "Custom") and selects it on the current device. An edit of the user's own preset of the same kind changes it in place.
 - `eq.delete` removes only the user's presets. The foreign key's `ON DELETE SET NULL` turns the EQ off on every device that used it.
-- Preamp: `min(stored preamp, −(largest positive gain))`, the spec's auto-preamp, applied before the filters.
+- Preamp: `min(stored preamp, auto-preamp)`, applied before the filters. Auto-preamp is −(largest positive gain) of the whole EQ's response (ADR-245).
 **Consequences.** No rename and no undo for a preset delete (a preset is a setting, not a file). Each 0.5 dB step of a band drag is one `eq.edit` and one row update. Both are cheap to add later.
 
 ## ADR-242 — AutoEQ files are parsed in the UI
@@ -2151,7 +2151,8 @@ A `REACHED_BY` entry is either a per-item palette entry (`palette: …`), or the
 - The engine enumerates `audiooutput` devices at start and on `devicechange` and sends them (at most 64) to main with `output.devices`. Main resolves where to play (`resolveOutput`, src/shared/output.ts): the chosen device by id; else the one real device with its label; else the system default, with `missing` set while the chosen device is away.
 - The device profile key is the device id. For the system default it is the one real device sharing the default's groupId (Windows), else `default` for the system default as a whole (`coarse`); the Sound page says so and asks the user to choose a device. When no profile has the id, the one profile with the same label is re-keyed to it (a reset profile), never `default`'s.
 - Main rebinds the `device` settings scope whenever the key changes, so the EQ preset and volume cap follow the device.
-- The engine window loads with `?sink=<id>` when a device is chosen, and creates its context with `new AudioContext({ sinkId })`. After that `output.apply` carries the sink, and the engine calls `setSinkId` only when it differs from the last one it asked for. It never sets one it already has. Going back to the system default is `setSinkId('')`, a real change.
+- The engine window loads with `?sink=<id>` when a device is chosen, and creates its context with `new AudioContext({ sinkId })`. After that `output.apply` carries the sink. The engine switches one at a time, always to the latest sink, and only when `ctx.sinkId` (where the context really is) differs. It never sets one it already has. A chosen device that is missing at start leaves Chromium's context on `''`, its fallback, so the `''` main then sends causes no call. A failed switch leaves `ctx.sinkId` unchanged, so the next apply retries. Going back to the system default from a device is `setSinkId('')`, a real change.
+- The label fallback never takes over the profile of a device that is still connected. Two connected devices with one label keep their own profiles. When the chosen id is gone and several devices have its label, the Sound page says it can't tell which one was chosen and plays on the system default.
 **Consequences.** On Linux the default device is one profile for whatever PipeWire routes to; choosing a device gives it its own. `[local]`: on real hardware, switching back and forth (including default → device after a `setSinkId('')`) moves sound each time. `[manual]` on Windows: the default entry maps to its device, and switching moves playback.
 
 ## ADR-244 — Balance and mono
@@ -2163,11 +2164,17 @@ A `REACHED_BY` entry is either a per-item palette entry (`palette: …`), or the
 - Balance ramps with `setTargetAtTime` (20 ms), like the rest of the graph. Mono switches at once (it changes the channel count).
 **Consequences.** Measured in `output.spec.ts` against an unprocessed render: a mono file plays at full level on both sides, mono puts half of a left-only signal on each side, and balance 0.5 halves the left.
 
-## ADR-245 — A hard ceiling after the safety limiter
+## ADR-245 — Auto-preamp from the EQ's response, and a ceiling after the limiter
 
-**Context.** The exit criterion: "A +12 dB EQ boost never clips at the output (auto-preamp plus limiter, measured)." Measured on full-scale noise through every band at +12 dB, the existing `DynamicsCompressorNode` limiter let peaks reach 1.14. It isn't a brick wall, and it adds automatic makeup gain (about +0.57 dB at threshold −1 dB, ratio 20). Overlapping graphic bands can add more than 12 dB, so the auto-preamp alone isn't enough either.
-**Decision.** A `WaveShaperNode` after the limiter, before the destination: exactly linear up to 0.97, then a tanh knee that never reaches 0.99. A WaveShaper maps input beyond ±1 to the ends of its curve, so no sample can leave above 0.99. The analysers moved after it. The auto-preamp stays the spec's formula.
-**Consequences.** Below 0.97 the ceiling changes nothing, so the gapless and crossfade measurements are untouched (their suite passes). The limiter's makeup gain predates 4.3 and is left alone; tests compare levels against an unprocessed render. Tested: each band alone at +12 dB on a full-scale sine, every band on noise, and a parametric preset, all under 1.0.
+**Context.** The exit criterion: "A +12 dB EQ boost never clips at the output (auto-preamp plus limiter, measured)." §4.3 defines auto-preamp as −(largest positive band gain). Measured on full-scale noise with every graphic band at +12 dB, that formula plus the existing `DynamicsCompressorNode` limiter reached 1.14: graphic bands overlap, so the response peaks near +18.4 dB, not +12. The limiter isn't a brick wall, and it adds automatic makeup gain (about +0.57 dB at threshold −1 dB, ratio 20). The formula and the criterion disagree (rule 7).
+**Decision.**
+- Auto-preamp is −(largest positive gain of the EQ's response), computed with Web Audio's biquad formulas at 48 kHz (`responseDb` in src/shared/eq.ts), over 20 Hz–20 kHz in 1/48 octaves plus each filter's frequency. For one band it is exactly the spec's formula. Where bands overlap it is the safer reading: Bass boost gets −7.1 dB rather than −6, and every band at +12 gets −18.4 rather than −12.
+- A `WaveShaperNode` after the limiter, before the destination: exactly linear up to 0.97, then a tanh knee that never reaches 0.99. A WaveShaper maps input beyond ±1 to the ends of its curve, so no sample can leave above 0.99. The analysers moved after it.
+**Consequences.**
+- Measured at the limiter's output (the ceiling bypassed), auto-preamp and limiter alone stay under full scale in these cases: each band alone at +12 dB on a full-scale sine; every band at +12 on full-scale noise; and a parametric preset (low shelf, wide peak, high shelf, each +12) on sines across the band. Without auto-preamp, the every-band case exceeds 1. The test can therefore fail on the preamp.
+- One case still needs the ceiling. That parametric preset on full-scale white noise reaches 1.03 (+0.24 dB) at the limiter's output. Its response is never above 0 dB, but the filters' phase raises the noise's peaks, and the limiter isn't a brick wall. The ceiling holds that case under 0.99, as it does an EQ with no preamp at all.
+- Below 0.97 the ceiling changes nothing, so the gapless and crossfade measurements are untouched (their suite passes). With no EQ, full-scale noise already reaches 0.977 because of the makeup gain, which predates 4.3 and is left alone. Level tests compare against an unprocessed render.
+- For the maintainer: confirm the response-based auto-preamp. Also decide whether brief soft limiting of extreme material (full-scale noise through +12 dB shelves) is acceptable under "never clips", or whether the limiter itself should become a brick wall (a lookahead worklet).
 
 ## ADR-246 — Output devices in E2E: Chromium's fake devices
 
