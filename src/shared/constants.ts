@@ -36,3 +36,10 @@ export const READY_SENTINEL = 'NUSIC_READY';
  * registers it; while it is empty, fingerprint lookups are unavailable (ADR-275).
  */
 export const ACOUSTID_KEY: string = '';
+
+/**
+ * Discord's public application ID for Rich Presence (services.md §2: an identifier apps embed).
+ * The maintainer creates the Discord application; while this is empty, the Discord setting is
+ * shown as unavailable and nothing connects (ADR-360).
+ */
+export const DISCORD_APP_ID: string = '';
