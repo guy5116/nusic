@@ -94,13 +94,27 @@ async function answer(response: number): Promise<void> {
   }, response);
 }
 /** A drag by hand, with more than one dragover on the target (see browse.spec.ts). */
-async function drag(from: Locator, to: Locator): Promise<void> {
+/**
+ * Drags to a point on `to`. With `into`, songs dropped onto a playlist: the list marks that row
+ * (`data-drop="into"`) a few moves late on a slow machine, so keep moving over it until it has.
+ */
+async function drag(from: Locator, to: Locator, opts: { into?: boolean } = {}): Promise<void> {
   await from.hover();
   await ui.mouse.down();
   const box = await to.boundingBox();
   if (!box) throw new Error('no drop target');
   await ui.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: 8 });
   await ui.mouse.move(box.x + box.width / 2 + 2, box.y + box.height / 2 + 1, { steps: 2 });
+  if (opts.into) {
+    let nudge = 0;
+    await expect
+      .poll(async () => {
+        nudge = (nudge + 1) % 3;
+        await ui.mouse.move(box.x + box.width / 2 + nudge, box.y + box.height / 2 + 1);
+        return to.getAttribute('data-drop');
+      })
+      .toBe('into');
+  }
   await ui.mouse.up();
 }
 
@@ -201,7 +215,10 @@ test('songs are added from their menu and by dragging a selection onto a sidebar
     .getByRole('row')
     .nth(4)
     .click({ modifiers: ['Shift'] });
-  await drag(grid.getByRole('row').nth(3), sidebar().getByRole('option', { name: 'Road trip' }));
+  await expect(grid.locator('[role="row"][aria-selected="true"]')).toHaveCount(3);
+  await drag(grid.getByRole('row').nth(3), sidebar().getByRole('option', { name: 'Road trip' }), {
+    into: true,
+  });
   await expect.poll(() => tracksOf('Road trip')).toEqual(songs.slice(0, 4));
   await expect(ui.locator('[data-ui="notices"]')).toContainText('Added 3 songs to “Road trip”');
 
