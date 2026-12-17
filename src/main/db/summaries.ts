@@ -3,6 +3,7 @@
 import type Database from 'better-sqlite3';
 import { t } from '../../shared/i18n';
 import type { TrackSummary } from '../../shared/player';
+import { fileStem } from '../library/repo';
 import type { Playback } from '../player/join';
 
 // The track's own cover wins over its album's; either only once its thumbnails exist.
@@ -74,4 +75,14 @@ export function trackSummaries(sqlite: Database.Database, ids: readonly number[]
       artists: list,
     };
   });
+}
+
+/**
+ * Whether the track's title is its file name, which the scanner stores for a track without a
+ * title tag (repo.ts). An unknown track counts as one. Discord never gets such a title (ADR-361).
+ */
+export function titleIsFileName(sqlite: Database.Database, id: number): boolean {
+  const row = sqlite.prepare('SELECT title, rel_path AS rel FROM tracks WHERE id = ?').get(id) as
+    { title: string; rel: string } | undefined;
+  return row === undefined || row.title === fileStem(row.rel);
 }

@@ -69,7 +69,7 @@ import {
   openDatabase,
   type Opened,
 } from './db/database';
-import { playbackInfo, trackSummaries } from './db/summaries';
+import { playbackInfo, titleIsFileName, trackSummaries } from './db/summaries';
 import { createDesktop, launchCommandHere, type Desktop, type NowPlaying } from './desktop/shell';
 import { fixtureResolver } from './dev-fixtures';
 import { APP_VERSION, FLAVOR } from './flavor';
@@ -96,7 +96,7 @@ import { createWatchFolders, HandledSchema, readTagsWith } from './library/watch
 import { createDeviceSync } from './export/device';
 import { createManifests } from './export/manifest';
 import { createLibrary, displayPath, type Library } from './library/service';
-import { fileStem, LibraryRepo } from './library/repo';
+import { LibraryRepo } from './library/repo';
 import { createProber } from './doctor/prober';
 import { createDoctor } from './doctor/service';
 import { checksOffThread } from './doctor/worker';
@@ -1512,8 +1512,8 @@ async function start(): Promise<void> {
     statusFile.write(st);
   });
   // Integrations (phase-5 §5.6), each off until turned on in Settings › Integrations. Covers
-  // reach them through the tasks window: a JPEG for the now-playing file, raw pixels for a
-  // notification's icon. Main decodes neither.
+  // reach them as JPEGs the tasks window encodes: cover.jpg, and a file the notification service
+  // reads (ADR-363). Main decodes none.
   const coversDir = join(userData, 'covers');
   const presence = presenceFor(
     DISCORD_APP_ID,
@@ -1573,10 +1573,6 @@ async function start(): Promise<void> {
       const id = player.currentTrack;
       if (id !== null && summary?.id !== id) {
         const s = trackSummaries(sqlite, [id])[0];
-        const rel = (
-          sqlite.prepare('SELECT rel FROM tracks WHERE id = ?').get(id) as
-            { rel: string } | undefined
-        )?.rel;
         summary = s
           ? {
               id,
@@ -1584,8 +1580,7 @@ async function start(): Promise<void> {
               artist: s.artist,
               album: s.album || null,
               art: s.art,
-              // An untagged song's title is its file name (repo.ts): never sent to Discord.
-              titleIsFileName: rel === undefined || s.title === fileStem(rel),
+              titleIsFileName: titleIsFileName(sqlite, id),
               duration: (s.durationMs ?? 0) / 1000,
             }
           : null;

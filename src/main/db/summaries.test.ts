@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import { openDatabase } from './database';
-import { playbackInfo, trackSummaries } from './summaries';
+import { playbackInfo, titleIsFileName, trackSummaries } from './summaries';
 
 const A = 'a'.repeat(64); // the album's cover
 const T = 'b'.repeat(64); // a track's own cover
@@ -96,5 +96,12 @@ it('returns title, ordered artists, album and ready cover for known IDs and skip
     album: null,
     silence: null,
   });
+
+  // An untagged track's title is its file name (the scanner's fallback): never sent to Discord.
+  sqlite.exec(`INSERT INTO tracks (id, root_id, rel_path, size, mtime_ms, title, sort_key)
+    VALUES (9, 1, 'Mixes/01 secret.name.mp3', 1, 1, '01 secret.name', '01 secret.name');`);
+  expect(titleIsFileName(sqlite, 9)).toBe(true);
+  expect(titleIsFileName(sqlite, 5)).toBe(false);
+  expect(titleIsFileName(sqlite, 99)).toBe(true);
   sqlite.close();
 });
