@@ -5,6 +5,7 @@
 import { z } from 'zod';
 import { QUERY_MAX, VIDEO_ID } from '../../shared/find';
 import { tagText } from '../../shared/sanitize';
+import { HARD_MARKERS, hasWords, parseTitle } from '../import/match';
 import { normalize } from '../library/text';
 import type { CommonOptions } from './ytdlp';
 
@@ -55,6 +56,7 @@ const EntrySchema = z.object({
   description: meta(text),
   duration: meta(z.number().nonnegative()),
   channel: meta(text),
+  channel_id: meta(text),
   channel_is_verified: meta(z.boolean()),
   live_status: meta(z.string()),
   thumbnails: meta(z.array(z.object({ url: text, width: z.number().nullish() })).max(50)),
@@ -62,23 +64,28 @@ const EntrySchema = z.object({
 /** One target's page; its `id` is the target's query. */
 const SearchSchema = z.object({ id: meta(text), entries: z.array(z.unknown()).max(100) });
 
-/** One search result, as the matcher and Find music read it. */
-export interface Found {
-  id: string;
-  title: string;
-  channel: string | null;
-  durationS: number | null;
+/** One search result, as the matcher and Find music read it, and as `match_cache` keeps it. */
+export const FoundSchema = z.object({
+  id: z.string().regex(VIDEO_ID),
+  title: text,
+  channel: text.nullable(),
+  /** For channel trust (matching.md §4). */
+  channelId: text.nullable().catch(null).default(null),
+  durationS: z.number().nonnegative().nullable(),
   /** An art track: a YouTube Music song (ADR-012). */
-  artTrack: boolean;
+  artTrack: z.boolean(),
   /** An art track's artists from its description; else empty. */
-  artists: string[];
-  verified: boolean;
+  artists: z.array(text).max(50),
+  /** An art track's last ` · ` segment, cut short or run into the album: compared by prefix. */
+  tail: text.nullable().catch(null).default(null),
+  verified: z.boolean(),
   /** The remote thumbnail (16:9, i.ytimg.com); the UI gets it only through the cache. */
-  thumbnail: string | null;
-}
+  thumbnail: text.nullable(),
+});
+export type Found = z.infer<typeof FoundSchema>;
 
 /** A channel as an artist name: without " - Topic", "VEVO" or "Official" (matching.md §2.4). */
-const channelName = (c: string): string =>
+export const channelName = (c: string): string =>
   c
     .replace(/ - Topic$/u, '')
     .replace(/VEVO$|\bOfficial\b/gu, '')
@@ -106,44 +113,15 @@ export function artTrackArtists(description: string, channel: string | null): st
   return head ? [head] : [];
 }
 
-/** matching.md §2: versions that are not the song itself, found only in brackets or a suffix. */
-const HARD = ['cover', 'karaoke', 'nightcore', '8d', 'sped up', 'slowed'];
-const SOFT = [
-  'live',
-  'acoustic',
-  'remix',
-  'mix',
-  'edit',
-  'version',
-  'instrumental',
-  'reverb',
-  'demo',
-  'unplugged',
-  'extended',
-];
-const SEP = /\s+[-–—]\s+/u;
-/** A bracketed segment; a title cut short may leave the last one open. */
-const BRACKET = /\(([^()]*)(?:\)|$)|\[([^[\]]*)(?:\]|$)/gu;
-/** Lowercase words, no diacritics, punctuation as spaces, padded: a whole-word `includes`. */
-const words = (s: string): string =>
-  ` ${normalize(s)
-    .replace(/[^\p{L}\p{N}]+/gu, ' ')
-    .trim()} `;
-const has = (text: string, phrase: string): boolean =>
-  phrase.trim() !== '' && words(text).includes(words(phrase));
+const has = hasWords;
 
 /**
- * The variant markers a title carries (matching.md §2 steps 2–3): only bracketed segments and
+ * The variant markers a title carries (matching.md §2 steps 2–4): only bracketed segments and
  * a dash suffix are read, so "Live and Let Die" or an artist named "Little Mix" is never one. A
- * video's "Artist - " prefix is skipped first (§2 step 4).
+ * video's "Artist - " prefix is skipped first.
  */
-export function variantsOf(title: string, artTrack: boolean): string[] {
-  const segments = [...title.matchAll(BRACKET)].map((m) => m[1] ?? m[2] ?? '');
-  const parts = title.replace(BRACKET, ' ').split(SEP);
-  if (parts.length > (artTrack ? 1 : 2)) segments.push(parts.at(-1) ?? '');
-  const inside = segments.join(' | ');
-  return [...HARD, ...SOFT].filter((m) => has(inside, m));
-}
+export const variantsOf = (title: string, artTrack: boolean): string[] =>
+  parseTitle(title, artTrack ? 'none' : 'any').variants;
 
 /** The thumbnail to cache: the smallest at least 300 px wide, else the largest listed. */
 function thumbnailOf(
@@ -170,6 +148,7 @@ export function parseSearch(json: unknown): Found[] {
     const description = d.description ?? '';
     const artTrack = description.startsWith(ART_TRACK);
     const channel = d.channel ? tagText(d.channel, 500) || null : null;
+    const dots = artTrack ? tagText(description).split(' · ') : [];
     return [
       {
         id: d.id,
@@ -180,6 +159,8 @@ export function parseSearch(json: unknown): Found[] {
         artists: artTrack
           ? artTrackArtists(tagText(description), channel).map((a) => tagText(a, 500))
           : [],
+        tail: dots.length > 1 ? tagText(dots.at(-1) ?? '', 500) || null : null,
+        channelId: d.channel_id ? tagText(d.channel_id, 100) || null : null,
         verified: d.channel_is_verified === true,
         thumbnail: thumbnailOf(d.thumbnails),
       },
@@ -188,17 +169,16 @@ export function parseSearch(json: unknown): Found[] {
 }
 
 /**
- * Find music's pages, told apart by their query: when one target failed, only the other's line
- * is printed, so the position alone can't say which it is.
+ * A search's pages by their normalized query: each page's `id` is its target's query, and when a
+ * target failed only the others' lines are printed, so the position alone can't say which is which.
  */
-export function splitPages(pages: readonly unknown[]): { hinted: Found[]; plain: Found[] } {
-  const hinted: Found[] = [];
-  const plain: Found[] = [];
+export function pagesByQuery(pages: readonly unknown[]): Map<string, Found[]> {
+  const out = new Map<string, Found[]>();
   for (const p of pages) {
-    const id = SearchSchema.safeParse(p).data?.id ?? '';
-    (id.endsWith(HINT) ? hinted : plain).push(...parseSearch(p));
+    const id = SearchSchema.safeParse(p).data?.id;
+    if (id) out.set(normalize(id), parseSearch(p));
   }
-  return { hinted, plain };
+  return out;
 }
 
 export interface Ranked extends Found {
@@ -228,7 +208,7 @@ export function rank(query: string, hinted: Found[], plain: Found[]): Ranked[] {
     const unasked = variantsOf(f.title, f.artTrack).filter((m) => !has(query, m));
     const names = [...f.artists, ...(f.channel ? [channelName(f.channel)] : [])];
     const key =
-      (unasked.some((m) => HARD.includes(m)) ? 8 : 0) +
+      (unasked.some((m) => HARD_MARKERS.includes(m)) ? 8 : 0) +
       (f.artTrack ? 0 : 4) +
       (names.some((n) => has(query, n)) ? 0 : 2) +
       (unasked.length > 0 ? 1 : 0);

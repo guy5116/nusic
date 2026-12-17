@@ -89,7 +89,7 @@ export function albumIdentity(
 }
 
 /** Jaro–Winkler similarity of two strings, 0–1. */
-function jaroWinkler(a: string, b: string): number {
+export function jaroWinkler(a: string, b: string): number {
   if (a === b) return 1;
   if (!a || !b) return 0;
   const range = Math.max(0, Math.floor(Math.max(a.length, b.length) / 2) - 1);

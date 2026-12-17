@@ -1,9 +1,10 @@
-// Matching imported entries against the library only (phase-3 §3.1, matching.md §1 step 1). This
-// is the seam 3.2's matcher replaces: it adds ISRC-led search, candidates and scoring for what is
-// not owned (ADR-152). An entry is owned when a present library track has its path, its ISRC or
-// its MusicBrainz recording ID, or the same normalized title (matching.md §2) and at least one
-// shared artist, with lengths within 3 s when both are known. Nothing here opens a path or a URL
-// (security.md threat 19): they are only compared with the paths of tracks the library knows.
+// Matching imported entries against the library (phase-3 §3.1, matching.md §1 step 1) and the
+// title rules every matcher shares (matching.md §2). 3.2's matcher (matcher.ts) searches for what
+// is not owned; Find music (candidates.ts) reads the same variant markers. An entry is owned when
+// a present library track has its path, its ISRC or its MusicBrainz recording ID, or the same
+// normalized title and at least one shared artist, with lengths within 3 s when both are known.
+// Nothing here opens a path or a URL (security.md threat 19): they are only compared with the
+// paths of tracks the library knows.
 import { isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type Database from 'better-sqlite3';
@@ -13,41 +14,168 @@ import { normalize, splitArtists } from '../library/text';
 /** matching.md §1: lengths may differ this much and still be the same recording. */
 export const DURATION_TOLERANCE_MS = 3000;
 
+/** NFKC with one kind of dash and quote (matching.md §2 step 1). */
+const unify = (s: string): string =>
+  s
+    .normalize('NFKC')
+    .replace(/[‐-―−]/gu, '-')
+    .replace(/[‘’‚‛′`´]/gu, "'")
+    .replace(/[“”„‟″]/gu, '"');
+
 /** Lowercase words without diacritics or punctuation; quotes vanish ("don’t" = "dont"). */
 export const words = (s: string): string =>
-  normalize(s.normalize('NFKC'))
-    .replace(/['‘’‚‛′`´"“”„‟″]/gu, '')
+  normalize(unify(s))
+    .replace(/['"]/gu, '')
     .replace(/[^\p{L}\p{N}]+/gu, ' ')
     .trim();
 
-/** Bracket and dash-suffix contents that say nothing about the recording (matching.md §2 step 3). */
-const NOISE =
-  /^(?:official(?: music)?(?: video| audio)?|(?:official )?(?:lyric|lyrics)(?: video)?|audio|video|music video|visuali[sz]er|hd|hq|4k|mv|explicit|clean|(?:\d{4} )?(?:digital(?:ly)? )?remaster(?:ed)?(?: \d{4})?(?: version| edition)?)$/u;
-const FEAT = /^\s*(?:feat\.?|ft\.?|featuring|with)\s+(.+)$/iu;
-const BRACKETS = /\(([^()]*)\)|\[([^[\]]*)\]/gu;
-const SUFFIX = /^(.*\S)\s+[-–—]\s+(.+)$/u;
+/** Whether `phrase` appears in `text` as whole words. */
+export const hasWords = (text: string, phrase: string): boolean => {
+  const p = words(phrase);
+  return p !== '' && ` ${words(text)} `.includes(` ${p} `);
+};
+
+/** Words that say nothing about the recording (matching.md §2 step 3). */
+const NOISE = new Set([
+  'official',
+  'music',
+  'video',
+  'audio',
+  'lyric',
+  'lyrics',
+  'visualizer',
+  'visualiser',
+  'hd',
+  'hq',
+  '4k',
+  'mv',
+  'explicit',
+  'clean',
+  'remaster',
+  'remastered',
+  'digital',
+  'digitally',
+  'version',
+  'edition',
+]);
+/** A segment made only of noise words: "Official Video HD", "2011 Remaster", "Explicit". */
+function isNoise(segment: string): boolean {
+  const ws = words(segment).split(' ').filter(Boolean);
+  const remaster = ws.some((w) => w.startsWith('remaster'));
+  return ws.length > 0 && ws.every((w) => NOISE.has(w) || (remaster && /^\d{4}$/u.test(w)));
+}
+
+/** Versions that are another recording (cover…slowed) or another cut (matching.md §2 step 3). */
+export const HARD_MARKERS = ['cover', 'karaoke', 'nightcore', '8d', 'sped up', 'slowed'];
+/** "radio edit" is found as "edit". */
+export const SOFT_MARKERS = [
+  'live',
+  'acoustic',
+  'remix',
+  'mix',
+  'edit',
+  'version',
+  'instrumental',
+  'reverb',
+  'demo',
+  'unplugged',
+  'extended',
+];
+const MARKERS = [...HARD_MARKERS, ...SOFT_MARKERS];
+
+const FEAT = /^(?:feat\.?|ft\.?|featuring|with)\s+(.+)$/iu;
+/** An unbracketed "ft." at the end of a title; "with" there is part of the title. */
+const TRAILING_FEAT = /\s(?:feat\.?|ft\.|featuring)\s+(.+)$/iu;
+const SEP = /\s+-\s+/u;
+/** A bracketed segment, innermost first; a title cut short may leave the last one open. */
+const BRACKET = /\(([^()]*)(?:\)|$)|\[([^[\]]*)(?:\]|$)|【([^【】]*)(?:】|$)/gu;
+
+/** Featured names as words: "A & B", "A, B", "A and B". */
+const featuredNames = (text: string): string[] =>
+  splitArtists(text)
+    .flatMap((c) => c.name.split(/\s+and\s+/iu))
+    .map(words)
+    .filter(Boolean);
+
+/** Whether `text` is, or credits, one of `artists` ("A & B - Song" names B). */
+const names = (text = '', artists: readonly string[]): boolean => {
+  const of = (x: string): string[] => [words(x), ...featuredNames(x)];
+  const known = new Set(artists.flatMap(of));
+  return of(text).some((n) => n !== '' && known.has(n));
+};
+
+/** A title taken apart (matching.md §2). */
+export interface TitleParts {
+  /** The base title as words: brackets and dash suffixes taken out, never read for markers. */
+  base: string;
+  /** Segments that are neither noise nor featured artists, as words, in order. */
+  kept: string[];
+  /** Variant markers the segments carry, in the order of MARKERS. */
+  variants: string[];
+  /** Featured artists, as words. */
+  featured: string[];
+}
 
 /**
- * The title as compared: noise brackets and suffixes dropped, featured artists pulled out, every
- * other segment kept, so "Song (Live)" and "Song - Part 2" stay different songs from "Song".
+ * Takes a title apart (matching.md §2 steps 1–4): only bracketed segments and dash suffixes are
+ * read for noise, featured artists and variant markers, so "Dancing with Myself", "Live and Let
+ * Die" and an artist named "Little Mix" are never misread. A video's "Artist - Title" prefix
+ * (§2 step 4) is dropped first: with `prefix` 'any' always, with a list of names when it names
+ * one of them; 'none' keeps it (a source title, an art track).
+ */
+export function parseTitle(
+  title: string,
+  prefix: 'none' | 'any' | readonly string[] = 'none',
+): TitleParts {
+  const segments: string[] = [];
+  let rest = unify(title);
+  for (let prev = ''; prev !== rest;) {
+    prev = rest;
+    rest = rest.replace(BRACKET, (_m, a?: string, b?: string, c?: string) => {
+      segments.push(a ?? b ?? c ?? '');
+      return ' ';
+    });
+  }
+  let parts = rest.split(SEP);
+  if (parts.length > 1 && (prefix === 'any' || (prefix !== 'none' && names(parts[0], prefix))))
+    parts = parts.slice(1);
+  let base = parts[0] ?? '';
+  segments.push(...parts.slice(1));
+  const featured: string[] = [];
+  const trailing = TRAILING_FEAT.exec(base);
+  if (trailing?.[1]) {
+    featured.push(...featuredNames(trailing[1]));
+    base = base.slice(0, trailing.index);
+  }
+  const kept: string[] = [];
+  const found = new Set<string>();
+  for (const s of segments.flatMap((x) => x.split(SEP))) {
+    const feat = FEAT.exec(s.trim());
+    if (feat?.[1]) featured.push(...featuredNames(feat[1]));
+    else if (!isNoise(s) && words(s) !== '') {
+      kept.push(words(s));
+      for (const m of MARKERS) if (hasWords(s, m)) found.add(m);
+    }
+  }
+  return {
+    // A title all in brackets ("(Intro)") is its own segments; all noise, its own words.
+    base: words(base) || kept.join(' ') || words(title),
+    kept,
+    variants: MARKERS.filter((m) => found.has(m)),
+    featured,
+  };
+}
+
+/**
+ * The title as the library check compares it: noise and featured artists dropped, every other
+ * segment kept, so "Song (Live)" and "Song - Part 2" stay different songs from "Song".
  */
 export function titleKey(title: string): { key: string; featured: string[] } {
-  const featured: string[] = [];
-  /** A segment's text, or '' when it is noise or names featured artists. */
-  const keep = (segment: string): string => {
-    const feat = FEAT.exec(segment);
-    if (feat?.[1]) {
-      featured.push(...artistKeys([feat[1]]));
-      return '';
-    }
-    return NOISE.test(words(segment)) ? '' : ` ${segment} `;
+  const p = parseTitle(title);
+  return {
+    key: [p.base, ...p.kept].filter(Boolean).join(' ') || words(title),
+    featured: p.featured,
   };
-  let base = title.replace(BRACKETS, (_, round?: string, square?: string) =>
-    keep(round ?? square ?? ''),
-  );
-  const suffix = SUFFIX.exec(base);
-  if (suffix?.[1] && suffix[2]) base = `${suffix[1]}${keep(suffix[2])}`;
-  return { key: words(base) || words(title), featured: featured.filter(Boolean) };
 }
 
 /** Every artist an entry names, split ("A & B", "A feat. B") and normalized. */

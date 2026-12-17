@@ -11,10 +11,17 @@ import {
   parseSearch,
   rank,
   searchArgs,
-  splitPages,
+  pagesByQuery,
   variantsOf,
   type Found,
 } from './candidates';
+import { normalize } from '../library/text';
+
+const splitPages = (p: readonly unknown[]) => {
+  const by = pagesByQuery(p);
+  const [h = '', q = ''] = findQueries('daft punk get lucky');
+  return { hinted: by.get(normalize(h)) ?? [], plain: by.get(normalize(q)) ?? [] };
+};
 
 const pages: unknown[] = readFileSync(
   join(import.meta.dirname, '../../../tests/fixtures/fake-tools/scenarios/ok.search'),
@@ -26,6 +33,8 @@ const pages: unknown[] = readFileSync(
 
 const found = (o: Partial<Found> & Pick<Found, 'id' | 'title'>): Found => ({
   channel: null,
+  channelId: null,
+  tail: null,
   durationS: 200,
   artTrack: false,
   artists: [],
