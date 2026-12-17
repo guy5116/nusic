@@ -53,6 +53,18 @@ describe('parseInput', () => {
   });
 });
 
+describe('portability.state (5.4)', () => {
+  it('answers the UI only, and takes nothing from it', () => {
+    const ui = { isMainFrame: true, origin: 'nusic-app://nusic', kind: 'ui' as const };
+    expect(checkSender(ui, 'portability.state', allowed).ok).toBe(true);
+    for (const kind of ['engine', 'mini', 'tasks'] as const)
+      expect(checkSender({ ...ui, kind }, 'portability.state', allowed).ok).toBe(false);
+    expect(parseInput('portability.state', {}).ok).toBe(true);
+    expect(parseInput('portability.state', 'x').ok).toBe(false);
+    expect(parseInput('portability.state', { path: '/etc' })).toEqual({ ok: true, value: {} });
+  });
+});
+
 describe('the tasks window', () => {
   const tasks = { isMainFrame: true, origin: 'nusic-app://nusic', kind: 'tasks' as const };
   it('may only report cover results, and nothing else may', () => {

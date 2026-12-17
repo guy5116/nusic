@@ -1,4 +1,5 @@
 // Lifecycle, single-instance lock, argv → commands (architecture.md §1, §5).
+import { createHash } from 'node:crypto';
 import { readFileSync, rmSync, statSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { availableParallelism } from 'node:os';
@@ -36,7 +37,7 @@ import {
   PORT_CHANNEL,
   type EventPayload,
 } from '../shared/ipc/contract';
-import { LOCK_BEAT_MS, MANIFEST_EXT } from '../shared/portability';
+import { LOCK_BEAT_MS, LOCK_STALE_MS, MANIFEST_EXT } from '../shared/portability';
 import { err, ok, type Result } from '../shared/result';
 import { settingById } from '../shared/settings';
 import { guessMap, PALETTE_ROLES } from '../shared/theme/desktop';
@@ -349,10 +350,18 @@ async function libraryPlace(
           dialog.showMessageBoxSync({
             type: 'warning',
             message: t('dialog.portableStale.title'),
-            detail: t('dialog.portableStale.detail', {
-              host: lock.host || t('dialog.portableStale.unknownHost'),
-              minutes: Math.max(2, Math.round((Date.now() - lock.heartbeat) / 60_000)),
-            }),
+            // A damaged lock has no heartbeat; one this computer left behind may be recent.
+            detail: t(
+              lock.heartbeat === 0
+                ? 'dialog.portableStale.damaged'
+                : Date.now() - lock.heartbeat < LOCK_STALE_MS
+                  ? 'dialog.portableStale.leftHere'
+                  : 'dialog.portableStale.detail',
+              {
+                host: lock.host || t('dialog.portableStale.unknownHost'),
+                minutes: Math.round((Date.now() - lock.heartbeat) / 60_000),
+              },
+            ),
             buttons: [t('dialog.portableStale.yes'), t('dialog.cancel')],
             defaultId: 1,
             cancelId: 1,
@@ -451,11 +460,12 @@ async function start(): Promise<void> {
   database = opened.value;
   log.info('database open');
   const { sqlite, recovery } = database;
+  let stopBeat: (() => void) | null = null;
   if (portable) {
     bindPortableRoot(sqlite, portable.folder, Date.now());
     if (portable.readOnly) notify({ level: 'warning', messageKey: 'notice.portable.readOnly' });
     else {
-      const stopBeat = heartbeat(portable.dataDir, me, LOCK_BEAT_MS, () => {
+      stopBeat = heartbeat(portable.dataDir, me, LOCK_BEAT_MS, () => {
         // Another computer took the library over while this one slept: stop writing to it.
         dialog.showMessageBoxSync({
           type: 'error',
@@ -465,10 +475,6 @@ async function start(): Promise<void> {
           noLink: true,
         });
         app.exit(1);
-      });
-      app.on('will-quit', () => {
-        stopBeat();
-        releaseLock(portable.dataDir, me);
       });
       if (portable.network) notify({ level: 'warning', messageKey: 'notice.portable.network' });
     }
@@ -485,7 +491,10 @@ async function start(): Promise<void> {
     );
   }
   app.on('will-quit', () => {
+    stopBeat?.();
     sqlite.close();
+    // Only once the database is closed may another computer open it (ADR-345).
+    if (portable && !portable.readOnly) releaseLock(portable.dataDir, me);
   });
   const backup = (): void => {
     backupDaily(sqlite, backupsDir).catch((e: unknown) => {
@@ -577,9 +586,25 @@ async function start(): Promise<void> {
     },
   });
 
-  const queueFile = jsonFile(join(userData, 'session', 'queue.json'), QueueStateSchema);
-  const deckFile = jsonFile(join(userData, 'session', 'deck.json'), DeckMemoSchema);
-  const resumeFile = jsonFile(join(userData, 'session', 'resume.json'), ResumeSchema);
+  // Up Next, the deck and resume points name tracks by ID: a portable library keeps its own,
+  // under a name made from its UUID (never the UUID itself: the library's file could say anything).
+  const sessionDir = portable
+    ? join(
+        userData,
+        'session',
+        `portable-${createHash('sha256')
+          .update(
+            String(
+              sqlite.prepare("SELECT value FROM meta WHERE key = 'library_uuid'").pluck().get(),
+            ),
+          )
+          .digest('hex')
+          .slice(0, 16)}`,
+      )
+    : join(userData, 'session');
+  const queueFile = jsonFile(join(sessionDir, 'queue.json'), QueueStateSchema);
+  const deckFile = jsonFile(join(sessionDir, 'deck.json'), DeckMemoSchema);
+  const resumeFile = jsonFile(join(sessionDir, 'resume.json'), ResumeSchema);
   player = new Player({
     load: (p) => {
       emit('player.load', p);
@@ -1162,6 +1187,7 @@ async function start(): Promise<void> {
     ),
     index: (rootId, rel) => lib.index(rootId, rel),
     templates,
+    floorBytes: () => settings.get('downloads.diskFloorMb') * 1024 * 1024,
     notify,
     changed: portabilityChanged,
   });

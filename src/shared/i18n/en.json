@@ -876,7 +876,7 @@
       "unreadable": "“{{name}}” couldn't be read.",
       "changed": "“{{name}}” changed while it was being imported. It will be offered again.",
       "failed": "“{{name}}” couldn't be imported.",
-      "tooMany": "{{app}} watches at most 20 folders.",
+      "tooMany": "That is as many folders as {{app}} watches. Stop watching one first.",
       "exists": "That folder is watched already.",
       "inLibrary": "That folder is part of your library, or holds part of it. Choose a folder outside it, such as Downloads."
     },
@@ -1094,7 +1094,9 @@
       "title": "Take over the portable library?",
       "detail": "{{host}} opened this library and hasn't been heard from for {{minutes, number}} minutes. Take it over only if {{app}} isn't running there any more; two computers writing to it at once can damage it.",
       "yes": "Take over",
-      "unknownHost": "Another computer"
+      "unknownHost": "Another computer",
+      "damaged": "The lock that says which computer has this library open is damaged. Take it over only if {{app}} isn't running with it on another computer; two computers writing to it at once can damage it.",
+      "leftHere": "{{app}} on this computer didn't close this library properly last time. Take it over to open it."
     },
     "portableLost": {
       "title": "Another computer took over this library",
@@ -1102,7 +1104,7 @@
     },
     "portableCreate": {
       "message": "Make “{{name}}” a portable library?",
-      "detail": "{{app}} keeps the library's database and covers in a .nusic folder there and reads the music in the folder. Play counts and playlists of the library on this computer stay here. {{app}} restarts to open it.",
+      "detail": "{{app}} keeps the library's database and covers in a hidden folder there and reads the music in the folder. Play counts and playlists of the library on this computer stay here. {{app}} restarts to open it.",
       "yes": "Create and restart"
     },
     "portableOpen": {
@@ -2477,11 +2479,12 @@
     "import": "Import {{name}}",
     "dismiss": "Dismiss {{name}}",
     "importing": "Importing…",
+    "offerMeta": "{{folder}} · {{size}}",
     "importOne": "Import"
   },
   "portable": {
     "title": "Portable library",
-    "body": "Keep a library on a drive you carry between computers, Linux and Windows alike. Its database and covers travel with the music in a .nusic folder.",
+    "body": "Keep a library on a drive you carry between computers, Linux and Windows alike. Its database and covers travel with the music in a hidden folder.",
     "current": "This library is portable: it lives in {{name}} ({{path}}) and opens from any computer.",
     "readOnly": "Read-only: the folder can't be written, so changes aren't saved.",
     "network": "On a network share: saving is slower, and one computer at a time can open it.",

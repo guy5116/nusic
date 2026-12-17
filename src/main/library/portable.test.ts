@@ -165,7 +165,8 @@ describe('preparePortable', () => {
     expect(asked).toEqual([{ host: '', pid: 0, heartbeat: 0 }]);
   });
 
-  it.skipIf(process.getuid?.() === 0)(
+  // Windows ignores the read-only attribute on folders, and root writes anywhere.
+  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
     'opens a read-only folder from a copy in the profile, writing nothing to it',
     async () => {
       const folder = libraryFolder();
@@ -196,7 +197,8 @@ describe('preparePortable', () => {
     },
   );
 
-  it.skipIf(process.getuid?.() === 0)(
+  // Windows ignores the read-only attribute on folders, and root writes anywhere.
+  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
     'refuses a read-only folder with no library in it yet',
     async () => {
       const folder = libraryFolder();
@@ -210,6 +212,22 @@ describe('preparePortable', () => {
       }
     },
   );
+
+  it('turns a library made locally (WAL) into a rollback journal when it moves to a share', async () => {
+    const folder = libraryFolder();
+    const dbFile = join(folder, PORTABLE_LIBRARY_DIR, DB_NAME);
+    const local = open(dbFile);
+    expect(local.pragma('journal_mode', { simple: true })).toBe('wal');
+    local.prepare("INSERT INTO playlists (name, kind) VALUES ('Kept', 'manual')").run();
+    local.close();
+    const r = await preparePortable(folder, options({ isNetwork: () => Promise.resolve(true) }));
+    if (!r.ok) throw new Error(r.error.code);
+    const shared = open(r.value.dbFile, true);
+    expect(shared.pragma('journal_mode', { simple: true })).toBe('delete');
+    expect(shared.prepare('SELECT name FROM playlists').pluck().all()).toEqual(['Kept']);
+    shared.close();
+    expect(existsSync(`${dbFile}-wal`)).toBe(false);
+  });
 
   it('on a network share, opens with a rollback journal and exclusive locking', async () => {
     const folder = libraryFolder();
