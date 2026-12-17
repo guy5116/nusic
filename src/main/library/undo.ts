@@ -1,10 +1,12 @@
 // The undo log (data-model.md §Undo): newest entry first, kept 30 days or 500 entries, whichever
 // comes first, across restarts. Payloads are zod-validated JSON. Milestone 1.6 writes the
-// playlist kinds, 4.6 tag edits and file moves; library removals join with their milestone.
+// playlist kinds, 4.6 tag edits and file moves, 3.3 review decisions; library removals join with
+// their milestone.
 // `edit.undo` takes the newest entry and hands it to its kind's handler (registerUndo).
 import type Database from 'better-sqlite3';
 import { z } from 'zod';
 import type { EventPayload } from '../../shared/ipc/contract';
+import { FILE_ITEMS_MAX } from '../../shared/playlist-import';
 import { EDIT_MAX } from '../../shared/tag-edit';
 import { onMainCommand } from '../commands/dispatcher';
 
@@ -43,6 +45,27 @@ export const FilesUndoSchema = z.object({
 });
 export type FilesUndo = z.output<typeof FilesUndoSchema>;
 
+/**
+ * Review-queue decisions (ADR-174): each item as `[id, status before, candidate chosen, channel
+ * credited, channel debited]`, and the status they were given. Undo puts back the ones still as
+ * the decision left them.
+ */
+export const ReviewUndoSchema = z.object({
+  to: z.enum(['auto', 'skipped']),
+  items: z
+    .array(
+      z.tuple([
+        z.number().int().positive(),
+        z.enum(['review', 'not_found']),
+        z.number().int().positive().nullable(),
+        z.string().max(100).nullable(),
+        z.string().max(100).nullable(),
+      ]),
+    )
+    .max(FILE_ITEMS_MAX),
+});
+export type ReviewUndo = z.output<typeof ReviewUndoSchema>;
+
 export const UndoEntrySchema = z.discriminatedUnion('kind', [
   /** Items of a playlist before an edit: restoring the snapshot reverts it. */
   z.object({
@@ -54,6 +77,8 @@ export const UndoEntrySchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('tag_edit'), payload: FilesUndoSchema }),
   /** Files renamed only (filename from tags). */
   z.object({ kind: z.literal('file_move'), payload: FilesUndoSchema }),
+  /** Songs accepted or skipped in the review queue. */
+  z.object({ kind: z.literal('review'), payload: ReviewUndoSchema }),
 ]);
 export type UndoEntry = z.output<typeof UndoEntrySchema>;
 

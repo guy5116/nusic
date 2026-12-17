@@ -138,3 +138,47 @@ export function plan(
   });
   return { planned, searches };
 }
+
+/**
+ * Pages for the review queue (3.3): every song's Q1 answers with several candidates and none
+ * corroborated, so each lands in review with up to four to choose from, or, every fourth, finds
+ * only a karaoke and a nightcore version (not found, its rejects still shown). The first song's
+ * official video gets the ID `matched`, when given, which a fake-yt-dlp scenario downloads.
+ */
+export function reviewPages(list: readonly Song[], matched?: string): Record<string, unknown[]> {
+  const searches: Record<string, unknown[]> = {};
+  list.forEach((song, i) => {
+    const sec = Math.round(song.durationMs / 1000);
+    const item = { ...song, artists: [song.artist], mbid: null, location: null };
+    const q1 = queriesFor(item).find((q) => q.kind === 'hinted')?.text ?? '';
+    const official = upload(
+      i === 0 && matched ? matched : vid(i, 'v'),
+      `${song.artist} - ${song.title} (Official Video)`,
+      song.artist,
+      sec + 7,
+      true,
+    );
+    const live = artTrack(vid(i, 'l'), song, { title: `${song.title} (Live)`, seconds: sec + 3 });
+    const cover = upload(vid(i, 'c'), `${song.title} (Cover)`, 'Cover Corner', sec);
+    switch (i % 4) {
+      case 0: // the studio track, 8 s longer: high, uncorroborated
+        searches[q1] = [artTrack(vid(i, 'a'), song, { seconds: sec + 8 }), official, live, cover];
+        break;
+      case 1: // 12 s longer, lower
+        searches[q1] = [live, artTrack(vid(i, 'a'), song, { seconds: sec + 12 }), cover];
+        break;
+      case 2: // only the video and a fan's upload
+        searches[q1] = [
+          official,
+          upload(vid(i, 'f'), `${song.artist} - ${song.title}`, 'Lofi Uploads 24/7', sec + 9),
+        ];
+        break;
+      default:
+        searches[q1] = [
+          artTrack(vid(i, 'k'), song, { title: `${song.title} (Karaoke Version)` }),
+          upload(vid(i, 'n'), `${song.title} (Nightcore)`, 'Nightcore Nation', sec - 30),
+        ];
+    }
+  });
+  return searches;
+}

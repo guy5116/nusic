@@ -7,6 +7,7 @@ import { FindResultsSchema } from '../find';
 import { PreviewSchema, URL_MAX } from '../import';
 import { DEVICES_MAX, OutputApplySchema, OutputDeviceSchema, OutputViewSchema } from '../output';
 import { DraftSchema, SESSIONS_LISTED, SessionRowSchema } from '../playlist-import';
+import { ReviewItemSchema, ReviewListSchema, ReviewThumbsSchema } from '../review';
 import {
   AlbumDetailSchema,
   AlbumRowSchema,
@@ -353,6 +354,24 @@ export const requests = {
       sessions: z.array(SessionRowSchema).max(SESSIONS_LISTED),
       draft: DraftSchema.nullable(),
     }),
+    windows: ['ui'],
+  },
+  /** The review queue (phase-3 §3.3): the songs waiting, a session's or every session's. */
+  'review.list': {
+    input: z.object({ session: id.nullable() }),
+    output: ReviewListSchema,
+    windows: ['ui'],
+  },
+  /** One waiting song beside its candidates; null once it is decided. */
+  'review.item': {
+    input: z.object({ id: dbId }),
+    output: z.object({ item: ReviewItemSchema.nullable() }),
+    windows: ['ui'],
+  },
+  /** Its candidates' thumbnails, through the image cache (ADR-172): slow, so asked separately. */
+  'review.thumbs': {
+    input: z.object({ id: dbId }),
+    output: ReviewThumbsSchema,
     windows: ['ui'],
   },
 } as const satisfies Record<string, RequestDef>;

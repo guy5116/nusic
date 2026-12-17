@@ -7,6 +7,7 @@ import { ItemTargetSchema, PlaylistNameSchema } from './library';
 import { CONTEXT_MAX, ContextSourceSchema, QueueKeySchema, RepeatSchema } from './player';
 import { CsvMappingSchema, LISTS_MAX, PASTE_MAX } from './playlist-import';
 import { SmartRulesSchema } from './smart';
+import { ACCEPT_MIN } from './review';
 import { BUILTIN_THEMES, ThemeIdSchema } from './theme/theme';
 import { EDIT_MAX, TagEditSchema } from './tag-edit';
 import { ToolBinarySchema, ToolInstallSchema } from './tools';
@@ -556,11 +557,109 @@ const output = [
   }),
 ] as const;
 
+const rowId = z.number().int().positive();
+/** A session's songs, or with null every session's. */
+const sessionArg = z.string().min(1).max(100).nullable();
+
+/**
+ * The review queue (phase-3 §3.3, ADR-170). Its keys act on the song on screen and the candidate
+ * picked (1–5, S, N, Enter, P), so they are UI commands, offered while the queue is open; each
+ * sends the `matches.*` command below with the IDs.
+ */
+const review = [
+  ...(
+    [
+      'review.next',
+      'review.accept',
+      'review.skip',
+      'review.preview',
+      'review.searchAgain',
+      'review.acceptAbove',
+      'review.skipNotFound',
+    ] as const
+  ).map((id) =>
+    defineCommand({
+      id,
+      titleKey: `cmd.${id}`,
+      args: none,
+      target: 'ui',
+      when: 'review',
+      needsVisibleUi: false,
+    }),
+  ),
+  defineCommand({
+    id: 'review.pick',
+    titleKey: 'cmd.review.pick',
+    args: z.object({
+      n: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4), z.literal(5)]),
+    }),
+    target: 'ui',
+    when: 'review',
+    needsVisibleUi: false,
+  }),
+  defineCommand({
+    // This candidate for this song: it downloads with the session's matched songs (ADR-164),
+    // or is owned at once when its video is in the library. Updates channel trust (ADR-173).
+    id: 'matches.accept',
+    titleKey: 'cmd.matches.accept',
+    args: z.object({ item: rowId, candidate: rowId }),
+    target: 'main',
+    when: 'always',
+    needsVisibleUi: false,
+  }),
+  defineCommand({
+    // The song stays a ghost row and leaves the queue.
+    id: 'matches.skip',
+    titleKey: 'cmd.matches.skip',
+    args: z.object({ item: rowId }),
+    target: 'main',
+    when: 'always',
+    needsVisibleUi: false,
+  }),
+  defineCommand({
+    // Every waiting song whose best candidate scores at least `min` takes it (ADR-175).
+    id: 'matches.acceptAbove',
+    titleKey: 'cmd.matches.acceptAbove',
+    args: z.object({ min: z.number().min(ACCEPT_MIN).max(1), session: sessionArg }),
+    target: 'main',
+    when: 'always',
+    needsVisibleUi: false,
+  }),
+  defineCommand({
+    id: 'matches.skipNotFound',
+    titleKey: 'cmd.matches.skipNotFound',
+    args: z.object({ session: sessionArg }),
+    target: 'main',
+    when: 'always',
+    needsVisibleUi: false,
+  }),
+  defineCommand({
+    // "Search again": the user's own words, one search under the budget, scored against the
+    // song; its candidates replace the old ones (ADR-176).
+    id: 'matches.search',
+    titleKey: 'cmd.matches.search',
+    args: z.object({ item: rowId, query: z.string().trim().min(1).max(QUERY_MAX) }),
+    target: 'main',
+    when: 'always',
+    needsVisibleUi: false,
+  }),
+  defineCommand({
+    // A candidate's 15-second clip on the preview deck (ADR-143); `find.stopPreview` stops it.
+    id: 'matches.preview',
+    titleKey: 'cmd.matches.preview',
+    args: z.object({ candidate: rowId }),
+    target: 'main',
+    when: 'always',
+    needsVisibleUi: false,
+  }),
+] as const;
+
 export const commandList = [
   ...player,
   ...playlists,
   ...tools,
   ...list,
+  ...review,
   ...output,
   defineCommand({
     id: 'palette.open',

@@ -136,6 +136,24 @@
       "import": "Import an AutoEQ preset…",
       "chooseFile": "Import an AutoEQ preset…",
       "delete": "Delete equalizer preset"
+    },
+    "review": {
+      "next": "Review: next song",
+      "pick": "Review: pick a candidate",
+      "accept": "Review: accept the picked candidate",
+      "skip": "Review: skip this song",
+      "preview": "Review: preview the picked candidate",
+      "searchAgain": "Review: search again",
+      "acceptAbove": "Review: accept every song at or above the chosen score",
+      "skipNotFound": "Review: skip every song not found"
+    },
+    "matches": {
+      "accept": "Accept a match",
+      "skip": "Skip a song to review",
+      "acceptAbove": "Accept the matches above a score",
+      "skipNotFound": "Skip the songs not found",
+      "search": "Search again for a song to review",
+      "preview": "Preview a candidate"
     }
   },
   "set": {
@@ -506,7 +524,9 @@
         "missing_other": "{{count, number}} not found"
       },
       "download_one": "Download {{count, number}} matched song",
-      "download_other": "Download {{count, number}} matched songs"
+      "download_other": "Download {{count, number}} matched songs",
+      "review_one": "Review {{count, number}} song",
+      "review_other": "Review {{count, number}} songs"
     }
   },
   "error": {
@@ -677,6 +697,10 @@
     },
     "output": {
       "unknown": "That output device isn’t connected."
+    },
+    "review": {
+      "gone": "That song isn’t waiting for review any more.",
+      "nothing": "Nothing found for that search."
     }
   },
   "notice": {
@@ -713,7 +737,10 @@
       "tags_one": "Put back the tags and name of {{count, number}} file.",
       "tags_other": "Put back the tags and names of {{count, number}} files.",
       "tagsSome_one": "{{count, number}} file couldn’t be put back: it is gone or busy, or its old name is taken. Undo tries again.",
-      "tagsSome_other": "{{count, number}} files couldn’t be put back: they are gone or busy, or their old names are taken. Undo tries again."
+      "tagsSome_other": "{{count, number}} files couldn’t be put back: they are gone or busy, or their old names are taken. Undo tries again.",
+      "review_one": "Put {{count, number}} song back in the review queue.",
+      "review_other": "Put {{count, number}} songs back in the review queue.",
+      "reviewGone": "Those songs were decided again or downloaded since, so nothing was put back."
     },
     "tools": {
       "installed": "Installed {{name}} {{version}}.",
@@ -742,6 +769,14 @@
       "noHost": "No system tray was found, so closing the window quits {{app}}. Close to tray needs a panel with a StatusNotifierItem tray, such as Waybar’s tray module.",
       "globalKey": "{{app}} couldn’t claim the global shortcut {{key}}. Another app may have it, or your desktop doesn’t offer global shortcuts.",
       "loginFailed": "{{app}} couldn’t set itself to launch at login."
+    },
+    "review": {
+      "accepted_one": "Accepted {{count, number}} song. It downloads with Download matched songs.",
+      "accepted_other": "Accepted {{count, number}} songs. They download with Download matched songs.",
+      "noneAbove": "No song waiting scores that high.",
+      "skipped_one": "Skipped {{count, number}} song not found.",
+      "skipped_other": "Skipped {{count, number}} songs not found.",
+      "noneNotFound": "No song is waiting as not found."
     }
   },
   "dialog": {
@@ -1621,5 +1656,58 @@
       "lowshelf": "Low shelf",
       "highshelf": "High shelf"
     }
+  },
+  "review": {
+    "title": "Review matches",
+    "body": "Songs an import couldn’t match with confidence. Pick the right upload, search again in your own words, or skip the song: it stays greyed out in its playlist. Songs you accept download with Download matched songs.",
+    "from": "From “{{name}}”",
+    "everyImport": "Show every import",
+    "waiting_one": "{{count, number}} song waiting",
+    "waiting_other": "{{count, number}} songs waiting",
+    "listed": "The first {{count, number}} are listed.",
+    "none": "Nothing to review.",
+    "noneBody": "Songs an import couldn’t match with confidence wait here.",
+    "songs": "Songs to review",
+    "source": "In the playlist",
+    "candidates": "Candidates",
+    "noCandidates": "Nothing was found. Search again in other words, or skip the song.",
+    "notFound": "Not found",
+    "score": "{{pct}}%",
+    "candidate": "Candidate {{n}}",
+    "picked": "Candidate {{n}} picked: {{title}}",
+    "accept": "Accept",
+    "skip": "Skip",
+    "next": "Next",
+    "searchField": "Search YouTube for",
+    "search": "Search again",
+    "searching": "Searching YouTube…",
+    "searchHint": "Each search counts toward YouTube’s hourly limit.",
+    "acceptAbove": "Accept every song scoring at least",
+    "acceptAbove_one": "Accept {{count, number}} song",
+    "acceptAbove_other": "Accept {{count, number}} songs",
+    "skipNotFound_one": "Skip {{count, number}} not found",
+    "skipNotFound_other": "Skip {{count, number}} not found",
+    "mark": {
+      "good": "fits",
+      "fair": "partly fits",
+      "bad": "counts against"
+    },
+    "why": {
+      "title": "Title {{pct}}%",
+      "artist": "Artist “{{name}}”",
+      "artistScore": "Artist {{pct}}%",
+      "duration": "Length {{delta}} s",
+      "artTrack": "Art track",
+      "verified": "Artist’s verified channel",
+      "upload": "Other upload",
+      "album": "Album {{pct}}%",
+      "isrc": "Found by its ISRC",
+      "scripts": "Titles in different scripts",
+      "tooFar": "Length off by over 20 s",
+      "variant": "Bracket says {{marker}}",
+      "missing": "Missing “{{marker}}”",
+      "distrust": "A channel you passed over −{{pct}}%"
+    },
+    "atLeast": "Scoring at least"
   }
 }

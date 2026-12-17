@@ -71,4 +71,10 @@ export const REACHED_BY: Readonly<Record<string, string>> = {
   'eq.edit': 'palette: the EQ mode (graphic or parametric)',
   'eq.delete': 'palette: EQ presets of the user',
   'eq.import': 'eq.chooseFile',
+  'matches.accept': 'review.accept',
+  'matches.skip': 'review.skip',
+  'matches.acceptAbove': 'review.acceptAbove',
+  'matches.skipNotFound': 'review.skipNotFound',
+  'matches.search': 'review.searchAgain',
+  'matches.preview': 'review.preview',
 };

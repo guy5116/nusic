@@ -182,6 +182,13 @@ export interface Downloads {
   search: (query: string, signal: AbortSignal) => Promise<Result<Found[]>>;
   /** Queues YouTube links an import matched, each its own song (3.2). */
   queueMatched: (urls: string[]) => Promise<Result<void>>;
+  /** A remote thumbnail through the image cache (ADR-138): its `nusic-media://thumb/…` URL. */
+  thumbnail: (url: string) => Promise<string | null>;
+  /**
+   * A review candidate's clip (3.3): main read the video from its own match_candidates, so it is
+   * offered as a search's result is (ADR-143).
+   */
+  previewVideo: (id: string, durationS: number | null) => Promise<Result<void>>;
 }
 
 interface Tools {
@@ -1619,6 +1626,11 @@ export function createDownloads(deps: DownloadsDeps): Downloads {
     search: async (query, signal) => {
       const r = await searchFor([query], { guide: false, signal });
       return r.ok ? ok(r.value[0] ?? []) : r;
+    },
+    thumbnail: (url) => thumbs.cache(url),
+    previewVideo: (id, durationS) => {
+      offered.set(id, durationS);
+      return preview(id);
     },
     queueMatched: (urls) => {
       const [first] = urls;

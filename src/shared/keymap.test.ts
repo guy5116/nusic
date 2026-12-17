@@ -27,6 +27,7 @@ const ctx = (on: Partial<KeyContext> = {}): KeyContext => ({
   stage: false,
   vim: false,
   modalOpen: false,
+  review: false,
   ...on,
 });
 const press = (
@@ -126,7 +127,7 @@ describe('when expressions', () => {
     expect(whenRequires('vim && listFocus && !textInput', 'listFocus')).toBe(true);
     expect(whenRequires('listFocus && hasSelection', 'listFocus')).toBe(true);
     expect(whenRequires('!textInput && !modalOpen', 'listFocus')).toBe(false);
-    expect(CONTEXT_KEYS).toHaveLength(6);
+    expect(CONTEXT_KEYS).toHaveLength(7);
   });
 });
 
@@ -146,6 +147,24 @@ describe('the default keymap', () => {
     expect(key('palette.open')).toBe('ctrl+k');
     expect(key('playback.toggle')).toBe('space');
     expect(key('list.first')).toBe('g g');
+  });
+
+  it('gives the review queue its own S, N, P, Enter and 1–5 (ADR-170)', () => {
+    const keymap = resolveKeymap([]);
+    const run = (k: string, c: KeyContext) => {
+      const m = matchKeys(keymap, [k], c);
+      return typeof m === 'string' ? m : `${m.command}${m.args ? JSON.stringify(m.args) : ''}`;
+    };
+    expect(run('s', ctx())).toBe('player.shuffle');
+    expect(run('s', ctx({ review: true }))).toBe('review.skip');
+    expect(run('n', ctx({ review: true }))).toBe('review.next');
+    expect(run('p', ctx({ review: true }))).toBe('review.preview');
+    expect(run('enter', ctx({ review: true }))).toBe('review.accept');
+    expect(run('3', ctx({ review: true }))).toBe('review.pick{"n":3}');
+    // Never while typing a search or with a dialog open.
+    expect(run('enter', ctx({ review: true, textInput: true }))).toBe('none');
+    expect(run('s', ctx({ review: true, modalOpen: true }))).toBe('none');
+    expect(run('n', ctx())).toBe('none');
   });
 });
 

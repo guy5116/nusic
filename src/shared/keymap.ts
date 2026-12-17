@@ -11,6 +11,7 @@ export const CONTEXT_KEYS = [
   'stage',
   'vim',
   'modalOpen',
+  'review',
 ] as const;
 export type ContextKey = (typeof CONTEXT_KEYS)[number];
 export type KeyContext = Readonly<Record<ContextKey, boolean>>;
@@ -257,6 +258,7 @@ const notTyping = '!textInput';
 const inList = 'listFocus';
 const onSelection = 'listFocus && hasSelection';
 const vim = 'vim && listFocus && !textInput';
+const inReview = `review && ${typing}`;
 
 /** keybindings.md §2 and §3, for the commands that exist (ADR-323). */
 export const DEFAULT_KEYMAP: readonly Binding[] = [
@@ -290,7 +292,8 @@ export const DEFAULT_KEYMAP: readonly Binding[] = [
   { key: 'ctrl+l', command: 'track.love', when: 'always' },
   { key: 'ctrl+shift+q', command: 'view.toggleQueue', when: 'always' },
   { key: 'ctrl+shift+l', command: 'view.toggleLyrics', when: 'always' },
-  { key: 's', command: 'player.shuffle', when: typing },
+  // In the review queue S skips (ADR-170).
+  { key: 's', command: 'player.shuffle', when: `${typing} && !review` },
   { key: 'r', command: 'player.repeat', when: typing },
   { key: 'ctrl+,', command: 'nav.go', args: { view: 'settings' }, when: 'always' },
   { key: 'ctrl+z', command: 'edit.undo', when: notTyping },
@@ -303,6 +306,17 @@ export const DEFAULT_KEYMAP: readonly Binding[] = [
   { key: 'g g', command: 'list.first', when: vim },
   { key: 'shift+g', command: 'list.last', when: vim },
   { key: 'd d', command: 'list.remove', when: `${vim} && hasSelection` },
+  // The review queue (phase-3 §3.3): 1–5 pick, S skip, N next, Enter accept, P preview.
+  ...([1, 2, 3, 4, 5] as const).map((n) => ({
+    key: String(n),
+    command: 'review.pick',
+    args: { n },
+    when: inReview,
+  })),
+  { key: 's', command: 'review.skip', when: inReview },
+  { key: 'n', command: 'review.next', when: inReview },
+  { key: 'enter', command: 'review.accept', when: inReview },
+  { key: 'p', command: 'review.preview', when: inReview },
 ];
 
 /** Sorted keys, so `{a, b}` and `{b, a}` are the same args. */

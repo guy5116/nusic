@@ -56,6 +56,7 @@ import { fixtureResolver } from './dev-fixtures';
 import { APP_VERSION, FLAVOR } from './flavor';
 import { emit, registerIpc } from './ipc/router';
 import { createParser } from './import/parser';
+import { createReview } from './import/review';
 import { createImports } from './import/sessions';
 import { createListening } from './library/listening';
 import { createPlaylists, seedBuiltins } from './library/playlist-service';
@@ -593,7 +594,38 @@ async function start(): Promise<void> {
     acoustid: createAcoustid({ tools, http, userData }),
   });
   void tagEditor.sweep();
+  /** matching.md §5's thresholds, read for each song searched or searched again. */
+  const matchThresholds = () => ({
+    auto: settings.get('matching.autoThreshold'),
+    // Never above the auto threshold: what would be accepted is at least worth a review.
+    review: Math.min(
+      settings.get('matching.reviewThreshold'),
+      settings.get('matching.autoThreshold'),
+    ),
+  });
+  // The review queue (phase-3 §3.3): the songs an import couldn't match with confidence.
+  const review = createReview({
+    sqlite,
+    search: (query, signal) => downloads.search(query, signal),
+    thumbnail: (url) => downloads.thumbnail(url),
+    preview: (id, durationS) => downloads.previewVideo(id, durationS),
+    thresholds: matchThresholds,
+    undoLog,
+    notify,
+    changed: () => {
+      emit('imports.changed', {});
+    },
+    playlistsChanged: () => {
+      emit('library.changed', { kinds: ['playlists'] });
+    },
+  });
+  app.on('will-quit', () => {
+    review.stop();
+  });
   registerUndo(undoLog, notify, {
+    review: (e) => {
+      review.undo(e.payload);
+    },
     playlist_edit: (e) => {
       playlists.undo(e);
     },
@@ -635,14 +667,7 @@ async function start(): Promise<void> {
     // Songs the library lacks, looked for on YouTube under the downloads' budget and cache (3.2).
     search: (query, signal) => downloads.search(query, signal),
     queue: (urls) => downloads.queueMatched(urls),
-    thresholds: () => ({
-      auto: settings.get('matching.autoThreshold'),
-      // Never above the auto threshold: what would be accepted is at least worth a review.
-      review: Math.min(
-        settings.get('matching.reviewThreshold'),
-        settings.get('matching.autoThreshold'),
-      ),
-    }),
+    thresholds: matchThresholds,
     notify,
     publishDraft: (draft) => {
       emit('imports.draft', { draft });
@@ -747,6 +772,9 @@ async function start(): Promise<void> {
     'playlists.get': ({ id }) => ok({ playlist: playlists.get(id) }),
     'playlists.preview': ({ rules }) => ok({ count: playlists.preview(rules) }),
     'imports.list': () => ok({ sessions: imports.list(), draft: imports.draft() }),
+    'review.list': ({ session }) => ok(review.list(session)),
+    'review.item': ({ id }) => ok({ item: review.item(id) }),
+    'review.thumbs': async ({ id }) => ok({ thumbs: await review.thumbs(id) }),
     'tags.load': async ({ ids, albums }) =>
       ok({ tracks: tagEditor.load(ids, albums), acoustid: await tagEditor.autoTagState() }),
     'tags.lookup': async ({ items }) => {

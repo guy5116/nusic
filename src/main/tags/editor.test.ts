@@ -129,6 +129,7 @@ async function setup(o: { answer?: boolean; autoTag?: boolean } = {}) {
     playlist_delete: () => undefined,
     tag_edit: (e) => editor.undo(e.payload),
     file_move: (e) => editor.undo(e.payload),
+    review: () => undefined,
   });
   const id = (rel: string): number =>
     sqlite.prepare('SELECT id FROM tracks WHERE rel_path = ?').pluck().get(rel) as number;

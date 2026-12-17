@@ -10,6 +10,7 @@ export const VIEWS: readonly [path: string, titleKey: string][] = [
   ['recent', 'nav.recent'],
   ['downloads', 'nav.downloads'],
   ['imports', 'import.files.title'],
+  ['review', 'review.title'],
   ['folders', 'nav.folders'],
   ['tools', 'nav.tools'],
   ['diagnostics', 'nav.diagnostics'],

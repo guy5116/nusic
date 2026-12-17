@@ -43,6 +43,7 @@ import {
   sourceOf,
   THRESHOLDS,
   type Outcome,
+  type Scored,
   type Thresholds,
 } from './matcher';
 
@@ -66,7 +67,7 @@ const STOP = new Set([
 /** Any other failure is tried again after the wait; an item failing this often is not found. */
 const ITEM_TRIES = 3;
 /** Stored JSON the app wrote itself; unreadable reads as nothing. */
-const json = (s: string): unknown => {
+export const json = (s: string): unknown => {
   try {
     return JSON.parse(s);
   } catch {
@@ -137,6 +138,40 @@ const COUNTED = {
   not_found: 'missing',
   done: 'downloaded',
 } as const;
+
+/**
+ * An item's scored candidates, best first, as `match_candidates` keeps them; their IDs. The explain
+ * JSON also carries the channel's ID, for channel trust (ADR-163), and the remote thumbnail, which
+ * the review queue shows through the image cache (ADR-172).
+ */
+export function insertCandidates(
+  sqlite: Database.Database,
+  itemId: number,
+  list: readonly Scored[],
+): number[] {
+  const add = sqlite.prepare(
+    `INSERT INTO match_candidates (import_item_id, url, title, channel, album, duration_ms,
+       result_type, score, explain_json) VALUES (?, ?, ?, ?, NULL, ?, ?, ?, ?)`,
+  );
+  return list.map((c) =>
+    Number(
+      add.run(
+        itemId,
+        watchUrl(c.found.id),
+        c.found.title,
+        c.found.channel,
+        c.found.durationS === null ? null : Math.round(c.found.durationS * 1000),
+        c.found.artTrack ? 'song' : 'video',
+        c.score,
+        JSON.stringify({
+          ...c.explain,
+          channelId: c.found.channelId,
+          thumbnail: c.found.thumbnail,
+        }),
+      ).lastInsertRowid,
+    ),
+  );
+}
 
 export function createImports(deps: ImportsDeps): Imports {
   const { sqlite } = deps;
@@ -357,10 +392,6 @@ export function createImports(deps: ImportsDeps): Imports {
     status: sqlite.prepare('SELECT status FROM import_items WHERE id = ?').pluck(),
     trust: sqlite.prepare('SELECT channel_id AS id, accepted, rejected FROM channel_trust'),
     dropCandidates: sqlite.prepare('DELETE FROM match_candidates WHERE import_item_id = ?'),
-    addCandidate: sqlite.prepare(
-      `INSERT INTO match_candidates (import_item_id, url, title, channel, album, duration_ms,
-         result_type, score, explain_json) VALUES (?, ?, ?, ?, NULL, ?, ?, ?, ?)`,
-    ),
     verdict: sqlite.prepare(
       'UPDATE import_items SET status = ?, chosen_candidate_id = ?, track_id = ? WHERE id = ?',
     ),
@@ -419,20 +450,7 @@ export function createImports(deps: ImportsDeps): Imports {
   const save = sqlite.transaction((itemId: number, o: Outcome): void => {
     if (sq.status.get(itemId) !== 'search') return; // its session was deleted meanwhile
     sq.dropCandidates.run(itemId);
-    const ids = o.candidates.map((c) =>
-      Number(
-        sq.addCandidate.run(
-          itemId,
-          watchUrl(c.found.id),
-          c.found.title,
-          c.found.channel,
-          c.found.durationS === null ? null : Math.round(c.found.durationS * 1000),
-          c.found.artTrack ? 'song' : 'video',
-          c.score,
-          JSON.stringify({ ...c.explain, channelId: c.found.channelId }),
-        ).lastInsertRowid,
-      ),
-    );
+    const ids = insertCandidates(sqlite, itemId, o.candidates);
     const auto = o.verdict === 'auto' ? o.candidates[0] : undefined;
     // Its source is in the library already: owned, with nothing to download (§1 step 1).
     const own = auto ? (sq.known.get(auto.found.id) as number | undefined) : undefined;

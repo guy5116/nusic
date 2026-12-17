@@ -317,6 +317,7 @@ describe('playlist commands', () => {
       playlist_delete: undo,
       tag_edit: () => undefined,
       file_move: () => undefined,
+      review: () => undefined,
     });
   });
   const run = (id: string, args: unknown) => dispatch(id, args, 'menu');

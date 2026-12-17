@@ -2,8 +2,8 @@
 // the user picks which playlists to keep, or a CSV's columns, and confirms. Each becomes a
 // playlist that fills in as its entries are matched against the library (ADR-151); when asked,
 // the songs the library lacks are then looked for on YouTube, and the ones found with confidence
-// can be downloaded from here (ADR-160). Songs to review wait for 3.3's review queue. Nothing in
-// a file is opened or fetched (security.md threat 19).
+// can be downloaded from here (ADR-160). The rest wait in the review queue (3.3). Nothing in a
+// file is opened or fetched (security.md threat 19).
 import { FileArrowUpIcon } from '@phosphor-icons/react';
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'wouter';
@@ -153,6 +153,11 @@ function SessionItem({ session: s }: { session: SessionRow }): React.JSX.Element
         >
           {t('import.files.download', { count: s.auto })}
         </Button>
+      )}
+      {s.review + s.missing > 0 && (
+        <Link href={`/review/${s.id}`} className={styles.open ?? ''} data-ui="import-review">
+          {t('import.files.review', { count: s.review + s.missing })}
+        </Link>
       )}
       {s.playlistId !== null && (
         <Link href={`/playlist/${String(s.playlistId)}`} className={styles.open ?? ''}>
