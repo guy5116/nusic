@@ -10,6 +10,7 @@ import { Link } from 'wouter';
 import { i18n, t } from '../../shared/i18n';
 import { PLAYLIST_NAME_MAX } from '../../shared/library';
 import {
+  API_FORMATS,
   CSV_FIELDS,
   PASTE_MAX,
   type CsvField,
@@ -21,6 +22,7 @@ import { runCommand } from '../commands';
 import { useSetting } from '../stores/settings';
 import { Button, Checkbox, Select, TextAreaField, TextField } from '../ui/controls';
 import styles from './Imports.module.css';
+import { SourceCards } from './Sources';
 import { SpotifyCard } from './Spotify';
 
 const dateFormat = new Intl.DateTimeFormat(i18n.language, {
@@ -94,6 +96,7 @@ export function Imports(): React.JSX.Element {
             </Button>
           </form>
           <SpotifyCard />
+          <SourceCards className={styles.more ?? ''} />
         </section>
       )}
 
@@ -138,8 +141,10 @@ function SessionItem({ session: s }: { session: SessionRow }): React.JSX.Element
         <span className={styles.sessionMeta}>
           {[
             t(`import.files.format.${s.format}`),
-            // A Spotify session's source is the playlist's URI, kept for linking (ADR-183).
-            ...(s.format === 'spotify-api' ? [] : [s.source || t('import.files.pastedSource')]),
+            // A service's session keeps the playlist's URI as its source, for linking (ADR-183).
+            ...((API_FORMATS as readonly string[]).includes(s.format)
+              ? []
+              : [s.source || t('import.files.pastedSource')]),
             dateFormat.format(s.createdAt),
           ].join(' · ')}
         </span>

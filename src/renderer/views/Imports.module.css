@@ -68,6 +68,18 @@
   align-items: flex-start;
 }
 
+.more {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  gap: calc(var(--space-unit) * 6);
+  width: 100%;
+}
+
+/* The ListenBrainz picker needs the room. */
+.more > [data-ui='source-listenbrainz'][data-state='connected'] {
+  grid-column: 1 / -1;
+}
+
 .paste {
   display: flex;
   flex-direction: column;

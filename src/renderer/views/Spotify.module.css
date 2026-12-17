@@ -1,4 +1,4 @@
-/* Spotify import (Spotify.tsx): a card on the Import playlists page. */
+/* The import source cards on the Import playlists page: Spotify.tsx and Sources.tsx. */
 .card {
   display: flex;
   flex-direction: column;

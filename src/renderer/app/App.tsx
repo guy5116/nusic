@@ -29,6 +29,7 @@ import { Imports } from '../views/Imports';
 import { Review } from '../views/Review';
 import { firstField, Scrobbling } from '../views/Scrobbling';
 import { Doctor } from '../views/Doctor';
+import { sourceCard } from '../views/Sources';
 import { SPOTIFY_FIELD } from '../views/Spotify';
 import { Gallery } from '../views/Gallery';
 import { LibraryFolders } from '../views/LibraryFolders';
@@ -154,6 +155,24 @@ export function App(): React.JSX.Element {
           card?.scrollIntoView({ block: 'nearest' });
           if (field) field.focus();
           else if (!card && tries > 0)
+            requestAnimationFrame(() => {
+              focus(tries - 1);
+            });
+        };
+        focus(30);
+      }),
+    [],
+  );
+  // Import playlists, at another source's card: its first field or button (phase-3 §3.5).
+  useEffect(
+    () =>
+      onUiCommand('import.fromSource', ({ source }) => {
+        window.location.hash = '#/imports';
+        const focus = (tries: number): void => {
+          const card = document.querySelector<HTMLElement>(sourceCard(source));
+          card?.scrollIntoView({ block: 'nearest' });
+          if (card) card.querySelector<HTMLElement>('input, button')?.focus();
+          else if (tries > 0)
             requestAnimationFrame(() => {
               focus(tries - 1);
             });

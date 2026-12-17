@@ -272,7 +272,23 @@ function Connected({ status }: { status: SpotifyStatus }): React.JSX.Element {
       ) : lists.length === 0 ? (
         <p className={styles.hint}>{t('spotify.none')}</p>
       ) : (
-        <Playlists lists={lists} picked={picked} setPicked={setPicked} />
+        <Picker
+          rows={lists.map((p) => ({
+            id: p.id,
+            name: p.name,
+            meta: p.spotifyOwned
+              ? t('spotify.ownedHint')
+              : [
+                  t('import.files.songs', { count: p.total }),
+                  ...(p.owner ? [t('spotify.by', { owner: p.owner })] : []),
+                ].join(' · '),
+            disabled: p.spotifyOwned,
+          }))}
+          picked={picked}
+          setPicked={setPicked}
+          ui="spotify-playlist"
+          label={t('spotify.playlists')}
+        />
       )}
       <div className={styles.actions}>
         <Button variant="primary" isDisabled={busy || count === 0} onPress={read}>
@@ -283,46 +299,56 @@ function Connected({ status }: { status: SpotifyStatus }): React.JSX.Element {
   );
 }
 
-/** The user's playlists, up to 1,000, so only the rows in view render. */
-function Playlists({
-  lists,
+/** A row in a playlist picker. */
+export interface PickerRow {
+  id: string;
+  name: string;
+  meta: string;
+  /** Can't be read: shown, not pickable. */
+  disabled: boolean;
+}
+
+/**
+ * A playlist picker: up to 1,000 rows, so only those in view render. `ui` names a row's
+ * `data-ui`; the list's is the same with an `s`.
+ */
+export function Picker({
+  rows,
   picked,
   setPicked,
+  ui,
+  label,
 }: {
-  lists: SpotifyPlaylist[];
+  rows: PickerRow[];
   picked: ReadonlySet<string>;
   setPicked: (s: ReadonlySet<string>) => void;
+  ui: string;
+  label: string;
 }): React.JSX.Element {
   const pane = useRef<HTMLDivElement>(null);
   const v = useVirtualizer({
-    count: lists.length,
+    count: rows.length,
     getScrollElement: () => pane.current,
     estimateSize: () => ROW_H,
     overscan: 8,
   });
   return (
-    <div
-      ref={pane}
-      className={styles.pane}
-      data-ui="spotify-playlists"
-      role="group"
-      aria-label={t('spotify.playlists')}
-    >
+    <div ref={pane} className={styles.pane} data-ui={`${ui}s`} role="group" aria-label={label}>
       <div className={styles.sizer} style={{ height: v.getTotalSize() }}>
         {v.getVirtualItems().map((row) => {
-          const p = lists[row.index];
+          const p = rows[row.index];
           if (!p) return null;
           return (
             <div
               key={p.id}
               className={styles.row}
-              data-ui="spotify-playlist"
-              data-state={p.spotifyOwned ? 'unreadable' : picked.has(p.id) ? 'picked' : 'idle'}
+              data-ui={ui}
+              data-state={p.disabled ? 'unreadable' : picked.has(p.id) ? 'picked' : 'idle'}
               style={{ transform: `translateY(${String(row.start)}px)` }}
             >
               <Checkbox
                 isSelected={picked.has(p.id)}
-                isDisabled={p.spotifyOwned}
+                isDisabled={p.disabled}
                 onChange={(on) => {
                   const next = new Set(picked);
                   if (on) next.add(p.id);
@@ -332,14 +358,7 @@ function Playlists({
               >
                 <span className={styles.name}>
                   <span className={styles.ellipsis}>{p.name}</span>
-                  <span className={`${styles.meta ?? ''} ${styles.ellipsis ?? ''}`}>
-                    {p.spotifyOwned
-                      ? t('spotify.ownedHint')
-                      : [
-                          t('import.files.songs', { count: p.total }),
-                          ...(p.owner ? [t('spotify.by', { owner: p.owner })] : []),
-                        ].join(' · ')}
-                  </span>
+                  <span className={`${styles.meta ?? ''} ${styles.ellipsis ?? ''}`}>{p.meta}</span>
                 </span>
               </Checkbox>
             </div>
