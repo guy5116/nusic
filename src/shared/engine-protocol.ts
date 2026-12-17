@@ -4,6 +4,17 @@ import { DeckStateSchema } from './player';
 
 export const PORT_MESSAGE_TYPE = 'nusic:engine-port';
 
+/**
+ * The preload hands a brokered port to its page as `{ type, peer }` (architecture.md §4): the
+ * engine keeps one port per peer (the UI and the mini player), the others have one peer, the
+ * engine. Returns the peer, or null for any other message.
+ */
+export function portPeer(data: unknown): string | null {
+  if (typeof data !== 'object' || data === null) return null;
+  const { type, peer } = data as { type?: unknown; peer?: unknown };
+  return type === PORT_MESSAGE_TYPE && typeof peer === 'string' ? peer : null;
+}
+
 export type ToEngine = { type: 'viz.subscribe' } | { type: 'viz.unsubscribe' };
 
 /** Deck state: on every discrete change, and position at most every 200 ms while playing. */

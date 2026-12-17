@@ -31,8 +31,13 @@ export function exposeApi(kind: WindowKind, opts: { enginePort: boolean }): void
 
   // contextBridge cannot carry MessagePorts, so hand the engine port to the page by postMessage.
   if (opts.enginePort) {
-    ipcRenderer.on(PORT_CHANNEL, (e) => {
-      window.postMessage(PORT_MESSAGE, window.location.origin, e.ports);
+    ipcRenderer.on(PORT_CHANNEL, (e, msg: unknown) => {
+      const peer = (msg as { peer?: unknown } | null)?.peer;
+      window.postMessage(
+        { type: PORT_MESSAGE, peer: typeof peer === 'string' ? peer : '' },
+        window.location.origin,
+        e.ports,
+      );
     });
   }
 }

@@ -136,7 +136,7 @@ export default tseslint.config(
     },
   },
   {
-    files: ['src/renderer/**/*.{ts,tsx}'],
+    files: ['src/renderer/**/*.{ts,tsx}', 'src/mini/**/*.{ts,tsx}'],
     plugins: { 'react-hooks': reactHooks },
     rules: reactHooks.configs.recommended.rules,
   },
@@ -183,7 +183,7 @@ export default tseslint.config(
   },
   {
     // Tool configs require default exports.
-    files: ['*.config.{ts,js,mjs,cjs}', 'electron.vite.config.ts'],
+    files: ['*.config.{ts,js,mjs,cjs,d.mts}', 'electron.vite.config.ts'],
     rules: {
       'no-restricted-syntax': [
         'error',

@@ -420,7 +420,8 @@ export const events = {
   },
   'library.changed': {
     payload: z.object({ kinds: z.array(z.enum(['tracks', 'albums', 'artists', 'playlists'])) }),
-    windows: ['ui'],
+    // The mini player refetches the summary of the track it shows (a cover that arrived late).
+    windows: ['ui', 'mini'],
   },
   /** Tool status or install progress changed; fetch `tools.status` again. */
   'tools.changed': { payload: empty, windows: ['ui'] },

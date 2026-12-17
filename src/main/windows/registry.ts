@@ -44,7 +44,7 @@ export function hardenedPreferences(
     experimentalFeatures: false,
     webviewTag: false,
     spellcheck: false,
-    preload: join(import.meta.dirname, `../preload/${kind === 'mini' ? 'ui' : kind}.cjs`),
+    preload: join(import.meta.dirname, `../preload/${kind}.cjs`),
     ...extra,
   };
 }

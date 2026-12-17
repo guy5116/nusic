@@ -36,7 +36,7 @@ import {
 } from '../shared/ipc/contract';
 import { err, ok } from '../shared/result';
 import { settingById } from '../shared/settings';
-import type { WindowKind } from '../shared/windows';
+import { MINI_SIZES, type WindowKind } from '../shared/windows';
 import { analyzeFile } from './analysis/analyze';
 import { resolveMode, trackGainDb } from './analysis/gain';
 import { createAnalysis, type AnalysisQueue } from './analysis/service';
@@ -51,6 +51,7 @@ import {
   type Opened,
 } from './db/database';
 import { playbackInfo, trackSummaries } from './db/summaries';
+import { createDesktop, type Desktop, type NowPlaying } from './desktop/shell';
 import { fixtureResolver } from './dev-fixtures';
 import { APP_VERSION, FLAVOR } from './flavor';
 import { emit, registerIpc } from './ipc/router';
@@ -62,6 +63,7 @@ import { Roots } from './library/roots';
 import { createLibrary, displayPath, type Library } from './library/service';
 import { createNetClient } from './net/client';
 import { electronTransport } from './net/electron-transport';
+import { sessionBusPath, statusNotifierHost } from './net/dbus';
 import { netLogWriter } from './net/net-log';
 import { screenUrl } from './net/screen';
 import { createAppProtocolHandler } from './security/app-protocol';
@@ -91,7 +93,12 @@ import { createTools } from './tools/app';
 import type { ToolManager } from './tools/manager';
 import { rotatingFileSink } from './util/log-file';
 import { addLogSink, logger } from './util/logger';
-import { createEngineWindow, createUiWindow, tasksWindow } from './windows/create';
+import {
+  createEngineWindow,
+  createMiniWindow,
+  createUiWindow,
+  tasksWindow,
+} from './windows/create';
 import { getWindow } from './windows/registry';
 import { artSquared, coverDecoded, decodeCover, squareArt } from './windows/tasks';
 
@@ -135,6 +142,7 @@ let database: Opened;
 let player: Player;
 let library: Library | undefined;
 let tools: ToolManager;
+let desktop: Desktop | undefined;
 let quitting = false;
 const notices: EventPayload<'app.notice'>[] = [];
 /** Links that arrived by deep link or command line; a download of one asks natively first. */
@@ -166,7 +174,8 @@ if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
   app.on('second-instance', (_e, argv) => {
-    void runActions(parseArgv(argv));
+    // A second launch with nothing to do raises the window, even from the tray (phase-5 §5.1).
+    void runActions(parseArgv(argv), true);
   });
   app.on('before-quit', () => {
     quitting = true;
@@ -260,6 +269,8 @@ async function start(): Promise<void> {
       downloadsSetting(id);
       analysisSetting(id);
       if (PLAYBACK_SETTINGS.has(id)) player.playbackSettingsChanged();
+      void desktop?.settingChanged(id);
+      miniSetting(id);
     },
   );
   await settings.load();
@@ -279,12 +290,15 @@ async function start(): Promise<void> {
     publish: (s) => {
       emit('player.changed', s);
       analysis?.kick(); // the playing track and Up Next go first
+      desktop?.refresh();
     },
     saveQueue: (s) => {
       queueFile.write(s);
     },
+    // On every engine report: the tray's Play / Pause and the taskbar follow.
     saveDeck: (d) => {
       deckFile.write(d);
+      desktop?.refresh();
     },
     notify,
     clearManualOnActivate: () => settings.get('playback.clearQueueOnPlay'),
@@ -600,7 +614,9 @@ async function start(): Promise<void> {
 
   registerIpc({
     'app.info': () => ok(appInfo()),
-    'commands.dispatch': (input) => dispatch(input.id, input.args, input.origin),
+    // The mini player dispatches as `mini`, whatever it claims (ADR-314).
+    'commands.dispatch': (input, { kind }) =>
+      dispatch(input.id, input.args, kind === 'mini' ? 'mini' : input.origin),
     // Hidden settings hold paths and never cross to a renderer (ADR-032, ADR-095).
     'settings.getAll': () =>
       ok(
@@ -714,6 +730,48 @@ async function start(): Promise<void> {
   onMainCommand('app.quit', () => {
     app.quit();
   });
+  onMainCommand('mini.toggle', () => {
+    const mini = getWindow('mini');
+    if (mini) mini.close();
+    else openMini();
+    desktop?.refresh();
+  });
+  onMainCommand('mini.setLayout', ({ layout }) => settings.set('mini.layout', layout));
+
+  // The tray, launch at login, the taskbar and global keys (phase-5 §5.1).
+  let summary: { id: number; title: string; artist: string; duration: number } | null = null;
+  desktop = createDesktop({
+    settings,
+    run: (id, origin) => void dispatch(id, {}, origin),
+    nowPlaying: (): NowPlaying => {
+      const id = player.currentTrack;
+      if (id !== null && summary?.id !== id) {
+        const s = trackSummaries(sqlite, [id])[0];
+        summary = s
+          ? { id, title: s.title, artist: s.artist, duration: (s.durationMs ?? 0) / 1000 }
+          : null;
+      }
+      const known = id !== null && summary?.id === id ? summary : null;
+      return {
+        trackId: id,
+        playing: player.playing,
+        title: known?.title ?? null,
+        artist: known?.artist || null,
+        position: player.position(),
+        duration: known?.duration ?? 0,
+      };
+    },
+    ui: () => getWindow('ui'),
+    miniOpen: () => getWindow('mini') !== undefined,
+    notify,
+    probeHost: trayHostProbe(),
+  });
+  const shell = desktop;
+  app.on('will-quit', () => {
+    shell.stop();
+  });
+  // Start minimized needs to know whether a tray is there to come back from.
+  await shell.probe();
 
   if (smokeTest) {
     setTimeout(() => {
@@ -733,8 +791,9 @@ async function start(): Promise<void> {
       if (repeated) notify({ level: 'error', messageKey: 'notice.engine.crashed' });
     },
   );
-  openUi();
+  openUi(shell.startMode());
   log.info('windows created');
+  await shell.start();
   // Test hook: E2E opens the on-demand tasks window to assert its preferences and CSP.
   if (FLAVOR !== 'release' && process.env.NUSIC_E2E_TASKS) {
     tasksWindow().catch(() => undefined);
@@ -752,21 +811,61 @@ async function start(): Promise<void> {
       analysisQueue.toolsChanged();
       toolsStarted();
     });
-  await runActions(parseArgv(process.argv));
+  // This launch's own arguments; it shows the window itself, unless it starts minimized.
+  await runActions(parseArgv(process.argv), false);
 }
 
-function openUi(): BrowserWindow {
-  const ui = createUiWindow(settings.get('window.titlebar'));
+function openUi(mode: Parameters<typeof createUiWindow>[1] = 'normal'): BrowserWindow {
+  const ui = createUiWindow(settings.get('window.titlebar'), mode);
   track('ui', ui);
   watchUi(ui);
+  // Close to tray (phase-5 §5.1): only with a tray to come back from (ADR-311).
+  ui.on('close', (e) => {
+    if (quitting || !desktop?.canHide()) return;
+    e.preventDefault();
+    ui.hide();
+  });
   ui.on('closed', () => {
-    // Close-to-tray arrives in Phase 5; until then closing the main window quits.
     if (!quitting) app.quit();
   });
   return ui;
 }
 
-function track(kind: 'ui' | 'engine', win: BrowserWindow): void {
+/** The mini player: a sandboxed renderer like the UI, with its own preload and port. */
+function openMini(): BrowserWindow {
+  const mini = createMiniWindow(settings.get('mini.layout'), settings.get('mini.alwaysOnTop'));
+  track('mini', mini);
+  watchUi(mini);
+  mini.on('closed', () => {
+    ready.delete('mini');
+    desktop?.refresh();
+  });
+  return mini;
+}
+
+/** A layout or on-top change applies to an open mini player at once. */
+function miniSetting(id: string): void {
+  const mini = getWindow('mini');
+  if (!mini) return;
+  if (id === 'mini.layout') {
+    const { width, height } = MINI_SIZES[settings.get('mini.layout')];
+    mini.setContentSize(width, height);
+  }
+  if (id === 'mini.alwaysOnTop') mini.setAlwaysOnTop(settings.get('mini.alwaysOnTop'));
+}
+
+/**
+ * Where a tray needs a StatusNotifierItem host (Linux), how to look for one. Test builds may
+ * simulate one being there or not with NUSIC_TEST_TRAY_HOST (phase-5 exit criteria).
+ */
+function trayHostProbe(): (() => Promise<boolean>) | null {
+  const simulated = FLAVOR !== 'release' ? process.env.NUSIC_TEST_TRAY_HOST : undefined;
+  if (simulated === '0' || simulated === '1') return () => Promise.resolve(simulated === '1');
+  if (process.platform !== 'linux') return null;
+  return () => statusNotifierHost(sessionBusPath(process.env), process.getuid?.() ?? 0);
+}
+
+function track(kind: 'ui' | 'engine' | 'mini', win: BrowserWindow): void {
   const wc = win.webContents;
   // A new document (load, reload, crash recovery) is not ready until it finishes loading.
   // Hash routing is same-document and must not clear readiness.
@@ -777,9 +876,10 @@ function track(kind: 'ui' | 'engine', win: BrowserWindow): void {
     ready.add(kind);
     // The engine gets its track before any queued transport command (crash recovery, §10).
     if (kind === 'engine') player.engineReady();
-    for (const c of pending[kind].splice(0)) wc.send(EVENT_CHANNEL, 'commands.run', c);
+    if (kind !== 'mini')
+      for (const c of pending[kind].splice(0)) wc.send(EVENT_CHANNEL, 'commands.run', c);
     if (kind === 'ui') for (const n of notices.splice(0)) wc.send(EVENT_CHANNEL, 'app.notice', n);
-    brokerEnginePort();
+    brokerEnginePort(kind);
     if (smokeTest && ready.has('ui') && ready.has('engine')) {
       process.stdout.write(`${READY_SENTINEL}\n`);
       app.exit(0);
@@ -792,14 +892,22 @@ function track(kind: 'ui' | 'engine', win: BrowserWindow): void {
   });
 }
 
-/** Engine ↔ UI talk over a MessagePort pair brokered by main (architecture.md §4). */
-function brokerEnginePort(): void {
-  const ui = getWindow('ui');
+/**
+ * The engine talks to the UI and to the mini player over a MessagePort pair each, brokered by
+ * main (architecture.md §4): a (re)loaded engine gets both, a (re)loaded peer its own.
+ */
+function brokerEnginePort(loaded: WindowKind): void {
   const engine = getWindow('engine');
-  if (!ui || !engine || !ready.has('ui') || !ready.has('engine')) return;
-  const { port1, port2 } = new MessageChannelMain();
-  engine.webContents.postMessage(PORT_CHANNEL, { peer: 'ui' }, [port1]);
-  ui.webContents.postMessage(PORT_CHANNEL, { peer: 'engine' }, [port2]);
+  if (!engine || !ready.has('engine')) return;
+  const peers =
+    loaded === 'engine' ? (['ui', 'mini'] as const) : loaded === 'tasks' ? [] : [loaded];
+  for (const peer of peers) {
+    const win = getWindow(peer);
+    if (!win || !ready.has(peer)) continue;
+    const { port1, port2 } = new MessageChannelMain();
+    engine.webContents.postMessage(PORT_CHANNEL, { peer }, [port1]);
+    win.webContents.postMessage(PORT_CHANNEL, { peer: 'engine' }, [port2]);
+  }
 }
 
 /** Shows a notice in the UI now, or as soon as it has loaded. */
@@ -836,7 +944,7 @@ async function showUi(): Promise<boolean> {
   return true;
 }
 
-async function runActions(actions: CliAction[]): Promise<void> {
+async function runActions(actions: CliAction[], raise: boolean): Promise<void> {
   for (const a of actions) {
     const url = a.id === 'import.openSheet' ? (a.args as { url?: unknown }).url : undefined;
     // Kept as screened, so the same link spelled differently is still from outside (ADR-131).
@@ -845,7 +953,7 @@ async function runActions(actions: CliAction[]): Promise<void> {
     const r = await dispatch(a.id, a.args, a.origin);
     if (!r.ok) log.warn('argv command refused', a.id, r.error.code);
   }
-  if (actions.length === 0 && ready.has('ui')) await showUi();
+  if (raise && actions.length === 0 && ready.has('ui')) await showUi();
 }
 
 /**

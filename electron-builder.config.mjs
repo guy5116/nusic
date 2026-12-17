@@ -1,5 +1,6 @@
 // electron-builder config for both build flavors (ADR-014). NUSIC_FLAVOR=release|e2e.
 // Names come from src/shared/constants.ts (imported through Node's type stripping).
+import { readFileSync } from 'node:fs';
 import { flipFuses, FuseVersion } from '@electron/fuses';
 import {
   APP_ID,
@@ -13,6 +14,24 @@ import { electronBinary, fuseMatrix } from './scripts/fuses.mjs';
 
 const flavor = process.env.NUSIC_FLAVOR === 'e2e' ? 'e2e' : 'release';
 const suffix = flavor === 'e2e' ? '-e2e' : '';
+
+const en = JSON.parse(readFileSync(new URL('./src/shared/i18n/en.json', import.meta.url), 'utf8'));
+/** Where pacman and deb install the binary (electron-builder's /opt/<productName>/). */
+const installed = `/opt/${APP_NAME}/${APP_SLUG}`;
+/**
+ * Play/Pause and Next in the launcher's menu (phase-5 §5.1), through the CLI flags that a running
+ * Nusic receives by single-instance forwarding. Installed packages only: an AppImage's path isn't
+ * known until it runs.
+ */
+export const desktopActions = {
+  PlayPause: { Name: en.cmd.playback.toggle, Exec: `${installed} --toggle` },
+  Next: { Name: en.cmd.queue.next, Exec: `${installed} --next` },
+};
+const desktop = { entry: { StartupWMClass: APP_SLUG } };
+const packagedDesktop = {
+  entry: { ...desktop.entry, Actions: `${Object.keys(desktopActions).join(';')};` },
+  desktopActions,
+};
 
 /** @type {import('electron-builder').Configuration} */
 const config = {
@@ -37,9 +56,10 @@ const config = {
     // Deep links: argv after `--` is data, never flags (security.md threat 10).
     executableArgs: ['--'],
     syncDesktopName: true,
-    desktop: { entry: { StartupWMClass: APP_SLUG } },
+    desktop,
   },
-  deb: { packageName: APP_SLUG },
+  deb: { packageName: APP_SLUG, desktop: packagedDesktop },
+  pacman: { desktop: packagedDesktop },
   win: { target: ['nsis', 'portable'] },
   // NSIS and portable are both .exe; distinct names keep one from overwriting the other.
   nsis: {

@@ -105,6 +105,16 @@ export class Player {
     return q.upNextTracks(this.queue);
   }
 
+  /** The current track, for the tray and taskbar (phase-5 §5.1). */
+  get currentTrack(): number | null {
+    return this.queue.current?.trackId ?? null;
+  }
+
+  /** Whether the deck plays, as the engine last reported it. */
+  get playing(): boolean {
+    return this.deck.playing;
+  }
+
   /** Seconds into the current track, extrapolated from the last report while playing. */
   position(): number {
     const d = this.deck;

@@ -1,0 +1,201 @@
+/* The mini player. The whole window drags (it has no frame); its controls don't. */
+.mini {
+  position: relative;
+  display: grid;
+  gap: 0 calc(var(--space-unit) * 3);
+  align-items: center;
+  height: 100%;
+  padding: calc(var(--space-unit) * 2);
+  overflow: hidden;
+  background: var(--surface-1);
+  app-region: drag;
+}
+
+.mini button {
+  app-region: no-drag;
+}
+
+.art {
+  grid-area: art;
+  min-width: 0;
+  aspect-ratio: 1;
+}
+
+.info {
+  display: flex;
+  flex-direction: column;
+  grid-area: info;
+  gap: 2px;
+  min-width: 0;
+}
+
+.title,
+.artist {
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.title {
+  color: var(--text-0);
+  font-weight: var(--font-weight-medium);
+}
+
+.artist {
+  color: var(--text-2);
+  font-size: var(--font-size-sm);
+}
+
+.mini[data-state='idle'] .title {
+  color: var(--text-2);
+  font-weight: var(--font-weight-regular);
+}
+
+.transport,
+.window {
+  display: flex;
+  align-items: center;
+}
+
+.transport {
+  grid-area: transport;
+}
+
+.window {
+  grid-area: window;
+}
+
+.window button {
+  width: 24px;
+  height: 24px;
+  color: var(--text-2);
+  font-size: var(--icon-size-sm);
+}
+
+.progress {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: 3px;
+  background: var(--surface-3);
+}
+
+.fill {
+  height: 100%;
+  background: var(--accent);
+  transform-origin: left;
+}
+
+/* Strip: art, title and artist, the transport, then the window buttons. */
+.mini[data-layout='strip'] {
+  grid-template: 'art info transport window' 1fr / auto minmax(0, 1fr) auto auto;
+}
+
+.mini[data-layout='strip'] .art {
+  height: 100%;
+}
+
+.mini[data-layout='strip'] .window {
+  flex-direction: column;
+  align-self: stretch;
+  justify-content: space-between;
+}
+
+/* Text: one line, title and artist side by side. */
+.mini[data-layout='text'] {
+  grid-template: 'info transport window' 1fr / minmax(0, 1fr) auto auto;
+  padding: 0 calc(var(--space-unit) * 2) 0 calc(var(--space-unit) * 3);
+}
+
+.mini[data-layout='text'] .info {
+  flex-direction: row;
+  gap: calc(var(--space-unit) * 2);
+  align-items: baseline;
+}
+
+.mini[data-layout='text'] .artist {
+  flex: 0 1 auto;
+}
+
+.mini[data-layout='text'] .title {
+  flex: 0 1 auto;
+}
+
+/* Art: the cover fills the window; title and controls rise over it on hover or focus. */
+.mini[data-layout='art'] {
+  display: block;
+  padding: 0;
+}
+
+.mini[data-layout='art'] .art {
+  position: absolute;
+  inset: 0;
+}
+
+.mini[data-layout='art'] .art > * {
+  height: 100%;
+  border-radius: 0;
+}
+
+.mini[data-layout='art'] .info,
+.mini[data-layout='art'] .transport,
+.mini[data-layout='art'] .window {
+  position: absolute;
+  opacity: 0;
+  transition: opacity var(--dur-med) var(--ease-out);
+}
+
+.mini[data-layout='art']:hover :is(.info, .transport, .window),
+.mini[data-layout='art']:focus-within :is(.info, .transport, .window),
+.mini[data-layout='art'][data-state='idle'] :is(.info, .transport, .window) {
+  opacity: 1;
+}
+
+/* A band of the theme's floating surface under the title and transport, so text keeps its
+   contrast over any cover in any theme. */
+.mini[data-layout='art']::after {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: 96px;
+  background: var(--surface-float);
+  backdrop-filter: var(--blur-1);
+  opacity: 0;
+  transition: opacity var(--dur-med) var(--ease-out);
+  pointer-events: none;
+  content: '';
+}
+
+.mini[data-layout='art']:is(:hover, :focus-within, [data-state='idle'])::after {
+  opacity: 1;
+}
+
+.mini[data-layout='art'] .info {
+  right: calc(var(--space-unit) * 3);
+  bottom: 44px;
+  left: calc(var(--space-unit) * 3);
+  z-index: 1;
+}
+
+.mini[data-layout='art'] .transport {
+  right: 0;
+  bottom: calc(var(--space-unit) * 2);
+  left: 0;
+  z-index: 1;
+  justify-content: center;
+}
+
+.mini[data-layout='art'] .window {
+  top: var(--space-unit);
+  right: var(--space-unit);
+  z-index: 1;
+  border-radius: var(--radius-1);
+  background: var(--surface-float);
+}
+
+.mini[data-layout='art'] .progress {
+  z-index: 1;
+}

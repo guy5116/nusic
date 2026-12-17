@@ -1,5 +1,6 @@
 import { BrowserWindow } from 'electron';
-import { APP_NAME, APP_ORIGIN } from '../../shared/constants';
+import { APP_NAME, APP_ORIGIN, MINI_WINDOW_TITLE } from '../../shared/constants';
+import { MINI_SIZES, type MiniLayout } from '../../shared/windows';
 import { devServerUrl } from '../security/origins';
 import { logger } from '../util/logger';
 import { getWindow, hardenedPreferences, registerWindow } from './registry';
@@ -39,7 +40,11 @@ export function createEngineWindow(): BrowserWindow {
   return win;
 }
 
-export function createUiWindow(titlebar: 'custom' | 'native' | 'none'): BrowserWindow {
+export function createUiWindow(
+  titlebar: 'custom' | 'native' | 'none',
+  /** Start minimized (phase-5 §5.1): hidden in the tray, or minimized without one (ADR-312). */
+  mode: 'normal' | 'hidden' | 'minimized' = 'normal',
+): BrowserWindow {
   const win = new BrowserWindow({
     title: APP_NAME,
     width: 1280,
@@ -53,9 +58,44 @@ export function createUiWindow(titlebar: 'custom' | 'native' | 'none'): BrowserW
   });
   registerWindow('ui', win);
   win.once('ready-to-show', () => {
-    win.show();
+    if (mode === 'normal') win.show();
+    // Wayland has no minimized state: there the window simply shows, unfocused.
+    else if (mode === 'minimized') {
+      win.showInactive();
+      win.minimize();
+    }
   });
   load(win, 'renderer').catch(() => undefined);
+  return win;
+}
+
+/**
+ * The mini player (phase-5 §5.1): frameless, sized for its layout, and titled exactly
+ * `Nusic Mini` so compositor rules can float or pin it. Wayland ignores always-on-top and
+ * position requests from apps (platform-notes.md).
+ */
+export function createMiniWindow(layout: MiniLayout, alwaysOnTop: boolean): BrowserWindow {
+  const win = new BrowserWindow({
+    title: MINI_WINDOW_TITLE,
+    ...MINI_SIZES[layout],
+    useContentSize: true,
+    frame: false,
+    alwaysOnTop,
+    maximizable: false,
+    fullscreenable: false,
+    show: false,
+    backgroundColor: BACKGROUND,
+    webPreferences: hardenedPreferences('mini'),
+  });
+  // The page never renames the window: rules match this title.
+  win.on('page-title-updated', (e) => {
+    e.preventDefault();
+  });
+  registerWindow('mini', win);
+  win.once('ready-to-show', () => {
+    win.show();
+  });
+  load(win, 'mini').catch(() => undefined);
   return win;
 }
 

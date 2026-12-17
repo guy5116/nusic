@@ -7,6 +7,7 @@ import { CROSSFADE_MAX_SECONDS } from './player';
 import { DEFAULT_ALBUM_TEMPLATE, DEFAULT_SINGLES_TEMPLATE, parseTemplate } from './naming';
 import { DEFAULT_THEME, ThemeIdSchema } from './theme/theme';
 import { ToolBinarySchema } from './tools';
+import { MINI_LAYOUTS } from './windows';
 
 /** Album grid tile sizes in px (the size slider's range). */
 export const ALBUM_ART_MIN = 120;
@@ -42,6 +43,16 @@ const template = z
 /** Local time of day, "HH:MM". */
 const clockTime = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
 
+/**
+ * A system-wide shortcut in Electron's accelerator notation, or '' for none (phase-5 §5.1). It
+ * needs a modifier other than Shift, so it can't swallow typing. Media and volume keys aren't
+ * offered: those reach Nusic through MPRIS and SMTC, and grabbing them would answer twice
+ * (ADR-316).
+ */
+export const GLOBAL_ACCELERATOR =
+  /^$|^(?=(?:\w+\+)*(?:CommandOrControl|CmdOrCtrl|Command|Cmd|Control|Ctrl|Alt|Option|AltGr|Super|Meta)\+)(?:(?:CommandOrControl|CmdOrCtrl|Command|Cmd|Control|Ctrl|Alt|Option|AltGr|Shift|Super|Meta)\+)+(?:[A-Z0-9]|F(?:[1-9]|1\d|2[0-4])|Space|Up|Down|Left|Right|Home|End|PageUp|PageDown|Insert|Delete|Plus|[-=,./;'`[\]\\])$/;
+const accelerator = z.string().max(64).regex(GLOBAL_ACCELERATOR);
+
 export const settingList = [
   defineSetting({
     id: 'window.titlebar',
@@ -51,6 +62,66 @@ export const settingList = [
     category: 'appearance',
     labelKey: 'set.titlebar.label',
     descriptionKey: 'set.titlebar.desc',
+  }),
+  defineSetting({
+    // phase-5 §5.1. Only with a tray to come back from: no StatusNotifierItem host on Linux turns
+    // it off, with a notice (ADR-311).
+    id: 'window.closeToTray',
+    schema: z.boolean(),
+    default: false,
+    scope: 'app',
+    category: 'desktop',
+    labelKey: 'set.closeToTray.label',
+    descriptionKey: 'set.closeToTray.desc',
+  }),
+  defineSetting({
+    // Every launch starts in the tray, or minimized without one (ADR-312).
+    id: 'window.startMinimized',
+    schema: z.boolean(),
+    default: false,
+    scope: 'app',
+    category: 'desktop',
+    labelKey: 'set.startMinimized.label',
+    descriptionKey: 'set.startMinimized.desc',
+  }),
+  defineSetting({
+    // Linux: ~/.config/autostart/nusic.desktop; Windows and macOS: the login item (ADR-313).
+    id: 'window.launchAtLogin',
+    schema: z.boolean(),
+    default: false,
+    scope: 'app',
+    category: 'desktop',
+    labelKey: 'set.launchAtLogin.label',
+    descriptionKey: 'set.launchAtLogin.desc',
+  }),
+  defineSetting({
+    // The tray icon is dark on a light panel and light on a dark one; auto follows the system.
+    id: 'tray.panel',
+    schema: z.enum(['auto', 'light', 'dark']),
+    default: 'auto',
+    scope: 'app',
+    category: 'desktop',
+    labelKey: 'set.trayPanel.label',
+    descriptionKey: 'set.trayPanel.desc',
+  }),
+  defineSetting({
+    id: 'mini.layout',
+    schema: z.enum(MINI_LAYOUTS),
+    default: 'strip',
+    scope: 'app',
+    category: 'desktop',
+    labelKey: 'set.miniLayout.label',
+    descriptionKey: 'set.miniLayout.desc',
+  }),
+  defineSetting({
+    // Windows, macOS and X11. Wayland compositors decide this themselves (platform-notes.md).
+    id: 'mini.alwaysOnTop',
+    schema: z.boolean(),
+    default: true,
+    scope: 'app',
+    category: 'desktop',
+    labelKey: 'set.miniOnTop.label',
+    descriptionKey: 'set.miniOnTop.desc',
   }),
   defineSetting({
     // phase-6 §6.1: switches live. User themes join the built-in ones in 6.2; an ID that names
@@ -491,6 +562,34 @@ export const settingList = [
     category: 'keyboard',
     labelKey: 'set.vim.label',
     descriptionKey: 'set.vim.desc',
+  }),
+  defineSetting({
+    // System-wide shortcuts, off until given a key (phase-5 §5.1, ADR-316).
+    id: 'keys.globalToggle',
+    schema: accelerator,
+    default: '',
+    scope: 'app',
+    category: 'keyboard',
+    labelKey: 'set.globalToggle.label',
+    descriptionKey: 'set.globalKey.desc',
+  }),
+  defineSetting({
+    id: 'keys.globalNext',
+    schema: accelerator,
+    default: '',
+    scope: 'app',
+    category: 'keyboard',
+    labelKey: 'set.globalNext.label',
+    descriptionKey: 'set.globalKey.desc',
+  }),
+  defineSetting({
+    id: 'keys.globalPrevious',
+    schema: accelerator,
+    default: '',
+    scope: 'app',
+    category: 'keyboard',
+    labelKey: 'set.globalPrevious.label',
+    descriptionKey: 'set.globalKey.desc',
   }),
   defineSetting({
     id: 'device.volumeCap',

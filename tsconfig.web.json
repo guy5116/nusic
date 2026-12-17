@@ -7,6 +7,7 @@
   },
   "include": [
     "src/renderer/**/*",
+    "src/mini/**/*",
     "src/engine/**/*",
     "src/tasks/**/*",
     "src/viz/**/*",

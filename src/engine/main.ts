@@ -4,7 +4,7 @@
 // changes and every 5 s (ADR-040, ADR-220).
 import type { CommandArgs } from '../shared/commands';
 import { APP_NAME } from '../shared/constants';
-import { PORT_MESSAGE_TYPE, type FromEngine } from '../shared/engine-protocol';
+import { portPeer, type FromEngine } from '../shared/engine-protocol';
 import { volumeGain, type DeckReport, type DeckState } from '../shared/player';
 import { BufferDeck, MediaElementDeck, trackUrl } from './deck';
 import { createGraph, peakLevel, Tap } from './graph';
@@ -75,11 +75,14 @@ function state(): DeckState {
   };
 }
 
-// UI: over the port, throttled for position.
-let ui: MessagePort | undefined;
+// The UI and the mini player: over a port each, throttled for position.
+const peers = new Map<string, MessagePort>();
+function send(m: FromEngine): void {
+  for (const p of peers.values()) p.postMessage(m);
+}
 // Find music's clips (ADR-143): the UI hears when one plays and stops.
 const preview = createPreviewDeck(ctx, graph, (playing, failed) => {
-  ui?.postMessage({ type: 'preview', playing, failed } satisfies FromEngine);
+  send({ type: 'preview', playing, failed });
 });
 window.nusic.on('preview.load', ({ url }) => {
   preview.load(url);
@@ -89,7 +92,7 @@ function post(force = true): void {
   const now = performance.now();
   if (!force && now - lastPost < POSITION_POST_MS) return;
   lastPost = now;
-  ui?.postMessage({ type: 'state', state: state() } satisfies FromEngine);
+  send({ type: 'state', state: state() });
 }
 
 // Main: over IPC, on changes.
@@ -225,11 +228,12 @@ window.nusic.on('commands.run', ({ id, args }) => {
 });
 
 window.addEventListener('message', (e: MessageEvent<unknown>) => {
-  if (e.source !== window || e.data !== PORT_MESSAGE_TYPE) return;
+  const peer = e.source === window ? portPeer(e.data) : null;
   const port = e.ports[0];
-  if (!port) return;
-  ui?.close();
-  ui = port;
+  if (peer === null || !port) return;
+  // A reloaded or reopened window brings a new port; the old one goes.
+  peers.get(peer)?.close();
+  peers.set(peer, port);
   post();
   // Visualizer subscriptions (ToEngine messages) are handled from Phase 7.
 });

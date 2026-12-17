@@ -2,9 +2,8 @@
 // display metadata for track IDs, fetched in batches.
 import { useEffect } from 'react';
 import { create } from 'zustand';
-import { DeckMessageSchema, PreviewMessageSchema } from '../../shared/engine-protocol';
+import { DeckMessageSchema, portPeer, PreviewMessageSchema } from '../../shared/engine-protocol';
 import { t } from '../../shared/i18n';
-import { PORT_MESSAGE } from '../../shared/ipc/contract';
 import type { DeckState, QueueSnapshot, TrackSummary } from '../../shared/player';
 
 interface PlayerStore {
@@ -46,7 +45,7 @@ export const usePlayer = create<PlayerStore>()(() => ({
 // Deck state over the engine port; a recreated engine brings a new port.
 let port: MessagePort | undefined;
 window.addEventListener('message', (e: MessageEvent<unknown>) => {
-  if (e.source !== window || e.data !== PORT_MESSAGE) return;
+  if (e.source !== window || portPeer(e.data) !== 'engine') return;
   const next = e.ports[0];
   if (!next) return;
   port?.close();

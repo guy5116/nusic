@@ -45,6 +45,7 @@ export default defineConfig(({ command }) => ({
       rolldownOptions: {
         input: {
           ui: r('src/preload/ui.ts'),
+          mini: r('src/preload/mini.ts'),
           engine: r('src/preload/engine.ts'),
           tasks: r('src/preload/tasks.ts'),
         },
@@ -64,6 +65,7 @@ export default defineConfig(({ command }) => ({
       rolldownOptions: {
         input: {
           ui: r('src/renderer/index.html'),
+          mini: r('src/mini/index.html'),
           engine: r('src/engine/index.html'),
           tasks: r('src/tasks/index.html'),
         },

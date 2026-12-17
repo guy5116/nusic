@@ -8,6 +8,7 @@ import { CsvMappingSchema, LISTS_MAX, PASTE_MAX } from './playlist-import';
 import { BUILTIN_THEMES, ThemeIdSchema } from './theme/theme';
 import { EDIT_MAX, TagEditSchema } from './tag-edit';
 import { ToolBinarySchema, ToolInstallSchema } from './tools';
+import { MINI_LAYOUTS } from './windows';
 
 export type CommandTarget = 'main' | 'engine' | 'ui';
 export type CommandOrigin =
@@ -15,6 +16,7 @@ export type CommandOrigin =
   | 'keybinding'
   | 'menu'
   | 'tray'
+  | 'mini'
   | 'mpris'
   | 'smtc'
   | 'cli'
@@ -665,6 +667,23 @@ export const commandList = [
     needsVisibleUi: false,
   }),
   defineCommand({
+    // Opens the mini player, or closes it (phase-5 §5.1).
+    id: 'mini.toggle',
+    titleKey: 'cmd.mini.toggle',
+    args: none,
+    target: 'main',
+    when: 'always',
+    needsVisibleUi: false,
+  }),
+  defineCommand({
+    id: 'mini.setLayout',
+    titleKey: 'cmd.mini.setLayout',
+    args: z.object({ layout: z.enum(MINI_LAYOUTS) }),
+    target: 'main',
+    when: 'always',
+    needsVisibleUi: false,
+  }),
+  defineCommand({
     id: 'app.quit',
     titleKey: 'cmd.app.quit',
     args: none,
@@ -785,6 +804,8 @@ const originPatterns: Record<CommandOrigin, readonly string[]> = {
   keybinding: ['*'],
   menu: ['*'],
   tray: ['*'],
+  // The mini player's own buttons (ADR-314); main assigns this origin to anything it sends.
+  mini: ['playback.*', 'queue.next', 'queue.previous', 'player.*', 'window.show', 'mini.*'],
   mpris: transport,
   smtc: transport,
   cli: ['playback.*', 'queue.*', 'library.play', 'import.openSheet', 'window.show'],

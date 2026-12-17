@@ -116,6 +116,10 @@
     },
     "tags": {
       "apply": "Write tag changes"
+    },
+    "mini": {
+      "toggle": "Mini player",
+      "setLayout": "Mini player layout"
     }
   },
   "set": {
@@ -298,6 +302,42 @@
     "reviewThreshold": {
       "label": "Offer matches from",
       "desc": "Matches scoring below this, from 0.3 to 1, count as not found; the rest wait for your review."
+    },
+    "closeToTray": {
+      "label": "Close to tray",
+      "desc": "Closing the window keeps {{app}} playing in the system tray. Needs a tray: on Linux, a panel with a StatusNotifierItem tray."
+    },
+    "startMinimized": {
+      "label": "Start minimized",
+      "desc": "{{app}} starts in the tray, or minimized when there is no tray. Starting it again shows the window."
+    },
+    "launchAtLogin": {
+      "label": "Launch at login",
+      "desc": "Start {{app}} when you log in."
+    },
+    "trayPanel": {
+      "label": "Tray icon",
+      "desc": "A dark icon for a light panel, or a light icon for a dark one. Automatic follows the system’s dark mode."
+    },
+    "miniLayout": {
+      "label": "Mini player layout",
+      "desc": "A strip with art and controls, the cover alone, or one line of text."
+    },
+    "miniOnTop": {
+      "label": "Keep the mini player on top",
+      "desc": "Windows, macOS and X11. On Wayland your compositor decides; see the window rules in the docs."
+    },
+    "globalToggle": {
+      "label": "Global play / pause key"
+    },
+    "globalNext": {
+      "label": "Global next track key"
+    },
+    "globalPrevious": {
+      "label": "Global previous track key"
+    },
+    "globalKey": {
+      "desc": "Works while {{app}} is in the background, for example Ctrl+Alt+P. Leave empty for none. On Wayland it needs the GlobalShortcuts portal; media keys and playerctl work without it."
     }
   },
   "titlebar": {
@@ -654,6 +694,11 @@
       "needsYtdlp": "Install yt-dlp in Download tools to look for the imported songs you don’t have.",
       "offline": "Imported songs will be looked for on YouTube when offline mode is off.",
       "searchStopped": "Looking for imported songs on YouTube stopped. It starts again with your next import or the next launch."
+    },
+    "tray": {
+      "noHost": "No system tray was found, so closing the window quits {{app}}. Close to tray needs a panel with a StatusNotifierItem tray, such as Waybar’s tray module.",
+      "globalKey": "{{app}} couldn’t claim the global shortcut {{key}}. Another app may have it, or your desktop doesn’t offer global shortcuts.",
+      "loginFailed": "{{app}} couldn’t set itself to launch at login."
     }
   },
   "dialog": {
@@ -1196,7 +1241,10 @@
     },
     "arg": {
       "watched": "a folder to watch",
-      "managed": "the {{app}} folder"
+      "managed": "the {{app}} folder",
+      "strip": "strip",
+      "art": "art",
+      "text": "text"
     }
   },
   "settings": {
@@ -1211,7 +1259,8 @@
       "downloads": "Downloads",
       "keyboard": "Keyboard",
       "output": "Output",
-      "import": "Import"
+      "import": "Import",
+      "desktop": "Desktop"
     },
     "value": {
       "custom": "Custom",
@@ -1227,7 +1276,13 @@
       "v0": "V0",
       "v2": "V2",
       "320": "320 kbps",
-      "gyan": "gyan.dev"
+      "gyan": "gyan.dev",
+      "auto": "Automatic",
+      "light": "Light panel",
+      "dark": "Dark panel",
+      "strip": "Strip",
+      "art": "Art",
+      "text": "Text"
     },
     "openShortcuts": "Open Keyboard shortcuts",
     "ownView": "Change it where it is shown."
@@ -1366,5 +1421,15 @@
       "yes": "Change files",
       "more": "…and {{count, number}} more"
     }
+  },
+  "tray": {
+    "nowPlaying": "{{title}} — {{artist}}",
+    "show": "Show {{app}}"
+  },
+  "mini": {
+    "title": "Mini player",
+    "expand": "Show {{app}}",
+    "close": "Close the mini player",
+    "layout": "Next layout"
   }
 }
