@@ -23,7 +23,7 @@ _Last updated: 2026-12-16_
 - **Phase 4:** 4.1 (gapless and crossfade, ADR-220–228) and 4.2 (analysis and normalization, ADR-230–238) are built, ahead of order.
 - **Phase 5:** 5.2 (palette and keybindings) is built (ADR-320–329), ahead of order.
 - **Phase 6:** 6.1 (theme engine) is done, and on main (ADR-380–388), ahead of order (ADR-388).
-- **Parallel tracks:** the maintainer allowed anything that speeds things up. 3.3 is being built; each merges only on green CI.
+- **Parallel tracks:** the maintainer allowed anything that speeds things up. 4.4, 4.7 and 6.2 are being built; each merges only on green CI.
 
 ## Decisions for the maintainer
 
@@ -267,6 +267,12 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
   - **Fixed on the way:** type-to-find swallowed a Space pressed within 800 ms of a letter; it now ends at any other key or a click.
   - **Verified:** check passes (792 tests after the rebase), and the full E2E passes (82, 3 skipped), including the `[local]` keyboard walkthrough in `tests/e2e/keys.spec.ts`.
   - **Not verified:** Windows key handling (Meta counted as Ctrl, AltGr).
+- **3.3, review queue** (ADR-170–176).
+  - **The queue:** a review view (`#/review`, or one import's songs from the "N to review" link on its card). A virtualized song list sits beside the playlist entry and up to five candidates, each with its score and plain reasons ("Length +8 s", "Art track ✓", "Bracket says live ✗").
+  - **Keys:** 1–5 pick, Enter accepts, S skips, N goes to the next song, and P previews 15 s through the existing preview path. On this screen S skips instead of shuffling (ADR-170).
+  - **Bulk actions:** search again in your own words, accept every song scoring at least a chosen threshold, and skip every song not found. Accepting updates channel trust, and every decision can be undone (the `review` undo kind, ADR-174). Thumbnails come only through the image cache. No migration.
+  - **Verified:** 1,075 unit tests after the rebase; E2E for review, imports, keys, find and playlists (23). I read the review screenshot.
+  - **Known limits:** bulk counts come from the listed rows, so they run low past 10,000 songs; a bulk undo over 100,000 items is dropped. Undoing an accept doesn't cancel a download already running.
 - **4.3, EQ and output** (ADR-240–247).
   - **Equalizer:** a 10-band graphic EQ with six built-in presets, and a parametric mode with up to 32 filters. Editing a built-in saves a copy as a user preset. AutoEQ `ParametricEQ.txt` files are parsed in the sandboxed UI and checked with zod in main.
   - **Graph:** auto-preamp, the filters, mono, balance, the safety limiter, then a `WaveShaper` ceiling that keeps every sample under 0.99 where the limiter overshoots. The preamp comes from the EQ's whole response, not its largest band, because the spec's formula can't meet the clip criterion when bands overlap (ADR-245).
@@ -383,11 +389,11 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
 
 ## In progress (exact next step)
 
-- 4.2, 5.2, 4.1, 3.1, 2.7 and 4.6 are on main (9d5163b, green on Ubuntu and Windows). Merge `m3.2-matcher` → `m5.1-tray-mini` → `m4.5-smart-playlists` → `m4.3-eq-output` once CI is green.
+- 4.2, 5.2, 4.1, 3.1, 2.7 and 4.6 are on main (9d5163b, green on Ubuntu and Windows). Merge `m3.2-matcher` → `m5.1-tray-mini` → `m4.5-smart-playlists` → `m4.3-eq-output` → `m3.3-review-queue` once CI is green.
 
 ## Next up
 
-- 3.3, the review queue (3.2's `review` items wait for it).
+- 3.4, Spotify (needs your own Spotify client ID; services.md), then 3.5 other sources.
 - Phase 1's open items are your decisions, not gates (rule 3).
 
 ## Awaiting maintainer (`[manual]` checks)
@@ -438,6 +444,8 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
   - **Vim `d d`** can delete a sidebar playlist (after a confirm).
   - **ADR-327:** a generated Settings page until 6.6.
   - **ADR-329:** the lyrics key says lyrics are coming, until 4.7.
+- 3.3 choices to confirm: ADR-170 (S skips on the review screen instead of shuffling), ADR-171 (not-found songs from imports that didn't search YouTube are in the queue too), ADR-173 (rejecting means passing over the matcher's pick; skipping doesn't change channel trust).
+- `[manual]` 3.3: the keyboard flow and preview audio on Windows and on Wayland, and real YouTube thumbnails in the review screen.
 - 4.3 choices to confirm: ADR-240 (EQ per device; balance and mono per profile), ADR-245 (preamp from the whole response, plus the ceiling), ADR-247 (capped restore volume on a device change left to 4.4; presets can't be renamed, and a delete can't be undone).
 - `[manual]` 4.3: listen while switching devices to check the right EQ applies. On Windows, check that the picker names the devices and switching moves playback. `[local]` 4.3: on real devices, switch back and forth (including default → device) and unplug and replug while playing.
 - 4.5 choices to confirm: ADR-262 (the five built-in smart playlists are created automatically; in a short window the sidebar's playlist list then scrolls), ADR-260 (stop then another song counts as a skip), ADR-263 (ratings stay out of file tags), and no absolute-date rules or History view yet.
