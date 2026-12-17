@@ -20,7 +20,12 @@ const ffmpegDir = testFfmpegDir();
 const exe = join(ffmpegDir ?? '', process.platform === 'win32' ? 'ffmpeg.exe' : 'ffmpeg');
 const fixtures = join(import.meta.dirname, '../../../tests/fixtures/generated');
 
-function setup(codecs: Record<number, string> = {}, capBytes = 1 << 30, found = true) {
+function setup(
+  codecs: Record<number, string> = {},
+  capBytes = 1 << 30,
+  found = true,
+  floorBytes = 0,
+) {
   const cap = { bytes: capBytes };
   const root = mkdtempSync(join(tmpdir(), 'nusic-fallback-'));
   const dir = join(root, 'cache');
@@ -32,7 +37,7 @@ function setup(codecs: Record<number, string> = {}, capBytes = 1 << 30, found = 
     userData: root,
     tools: { resolve },
     capBytes: () => cap.bytes,
-    floorBytes: () => 0,
+    floorBytes: () => floorBytes,
     codec: (id) => codecs[id] ?? null,
   });
   const add = (file: string, from = join(fixtures, 'fallback', file)) => {
@@ -138,5 +143,53 @@ describe.runIf(ffmpegDir)('fallback playback', () => {
     t.cap.bytes = 150_000;
     t.fallback.trim();
     await expect.poll(size).toBeLessThanOrEqual(150_000);
+  });
+
+  it('won’t transcode into the disk’s last free space', async () => {
+    const t = setup({}, 1 << 30, true, Number.MAX_SAFE_INTEGER);
+    expect(await t.fallback.serve(1, t.add('aiff.aiff'))).toBeNull();
+    expect(t.fallback.reason(1)).toBe('notice.player.transcodeNoSpace');
+    expect(readdirSync(t.dir)).toEqual([]);
+  });
+
+  it('runs two transcodes at once, and the newest waiting one next', async () => {
+    const t = setup({ 4: 'ALAC' });
+    // Each run holds at the ffmpeg lookup until the test lets it go (here, as not installed).
+    type Found = Awaited<ReturnType<typeof t.resolve>>;
+    const gates: ((r: Found) => void)[] = [];
+    t.resolve.mockImplementation(() => new Promise<Found>((go) => gates.push(go)));
+    const gone = err('TOOL_NOT_INSTALLED', 'error.tool.notInstalled');
+    const done = new Set<number>();
+    const play = (id: number, file: string): void => {
+      void t.fallback.serve(id, t.add(file)).then(() => done.add(id));
+    };
+    const settle = () => new Promise((r) => setTimeout(r, 200)); // vetted, then queued
+    play(1, 'aiff.aiff');
+    play(2, 'wavpack.wv');
+    await vi.waitFor(() => {
+      expect(gates).toHaveLength(2);
+    });
+    play(3, 'wma.wma');
+    await settle();
+    play(4, 'alac.m4a');
+    await settle();
+    expect(gates).toHaveLength(2);
+    gates[0]?.(gone);
+    await vi.waitFor(() => {
+      expect(gates).toHaveLength(3);
+    });
+    gates[2]?.(gone);
+    await vi.waitFor(() => {
+      expect(done).toContain(4);
+    });
+    expect(done).not.toContain(3);
+    gates[1]?.(gone);
+    await vi.waitFor(() => {
+      expect(gates).toHaveLength(4);
+    });
+    gates[3]?.(gone);
+    await vi.waitFor(() => {
+      expect(done).toContain(3);
+    });
   });
 });

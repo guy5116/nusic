@@ -109,9 +109,9 @@ export function createFallback(deps: FallbackDeps): Fallback {
     .then(() => evict(null, 0))
     .catch(() => undefined);
 
-  // ponytail: a request Chromium gave up on still runs to the end (cached for the next play);
-  // abort it when no request waits if skipping through many such tracks costs too much CPU.
-  // Newest first, so the track just chosen never waits behind ones skipped past.
+  // Waiting transcodes start newest first, so the track just chosen goes ahead of ones skipped
+  // past. ponytail: one already running still finishes (cached for the next play), so a new
+  // track can wait for two of those; abort a run no request waits for if that bites.
   let running = 0;
   const queue: (() => void)[] = [];
   const pump = (): void => {
@@ -147,6 +147,7 @@ export function createFallback(deps: FallbackDeps): Fallback {
     to: 'flac' | 'opus',
     file: string,
   ) => {
+    if (quit.signal.aborted) return { ok: false as const, error: ENDINGS.canceled };
     const ffmpeg = await deps.tools.resolve('ffmpeg');
     if (!ffmpeg.ok) return ffmpeg;
     // Room for a transcode about the original's size, in the cache and above the disk's floor.
