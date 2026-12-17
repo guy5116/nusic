@@ -101,6 +101,11 @@ test('the now-playing file follows the song in the folder chosen, never in the l
   // A folder inside the library is refused, and the switch goes back off.
   await dialogAnswers(root);
   await fileSwitch.click();
+  // The refusal, not the setting: it is off from the start, so a poll for off passes before
+  // main has even asked for the folder, and the next click would race that dialog.
+  await expect(ui.locator('[data-ui="notices"]')).toContainText(
+    'Choose a folder outside your library folders',
+  );
   await expect.poll(() => setting('integrations.nowPlayingFile')).toBe(false);
   expect(readdirSync(root)).not.toContain(NOW_PLAYING_JSON);
 
@@ -126,8 +131,8 @@ test('the now-playing file follows the song in the folder chosen, never in the l
       origin: 'menu',
     }),
   );
-  await expect.poll(() => read()?.state, { timeout: 20_000 }).toBe('playing');
-  expect(read()).toMatchObject({
+  await expect.poll(read, { timeout: 20_000 }).toMatchObject({
+    state: 'playing',
     title: 'First Light',
     artist: 'Ann',
     album: 'Night Drive',

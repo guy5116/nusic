@@ -1,6 +1,7 @@
 // Milestone 6.4 (phase-6-theming.md, security.md §7): the user's stylesheet loads live and checked,
 // no theme or stylesheet can hide or disguise a security prompt, and safe mode recovers from a
 // stylesheet that breaks the window.
+import { execFileSync } from 'node:child_process';
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -331,7 +332,11 @@ test('three launches in a row that crash offer safe mode; a clean quit starts th
   await expect(ui.locator('[data-ui="safe-mode"]')).toHaveCount(0);
   const main = app.process();
   const exited = new Promise((r) => main.once('exit', r));
-  main.kill('SIGKILL');
+  // The whole tree on Windows: a child left behind can hold the single-instance lock for many
+  // seconds, and the relaunch then quits at once (exit 0) as a second instance.
+  if (process.platform === 'win32' && main.pid !== undefined)
+    execFileSync('taskkill', ['/pid', String(main.pid), '/T', '/F']);
+  else main.kill('SIGKILL');
   await exited;
   expect(count()).toEqual({ unfinished: 3 });
 
