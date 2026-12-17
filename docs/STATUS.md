@@ -23,7 +23,7 @@ _Last updated: 2026-12-16_
 - **Phase 4:** 4.1 (gapless and crossfade, ADR-220–228) and 4.2 (analysis and normalization, ADR-230–238) are built, ahead of order.
 - **Phase 5:** 5.2 (palette and keybindings) is built (ADR-320–329), ahead of order.
 - **Phase 6:** 6.1 (theme engine) is done, and on main (ADR-380–388), ahead of order (ADR-388).
-- **Parallel tracks:** the maintainer allowed anything that speeds things up. 4.3, 4.5 and 5.1 are being built; each merges only on green CI.
+- **Parallel tracks:** the maintainer allowed anything that speeds things up. 3.3, 4.3 and 4.5 are being built; each merges only on green CI.
 
 ## Decisions for the maintainer
 
@@ -267,6 +267,14 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
   - **Fixed on the way:** type-to-find swallowed a Space pressed within 800 ms of a letter; it now ends at any other key or a click.
   - **Verified:** check passes (792 tests after the rebase), and the full E2E passes (82, 3 skipped), including the `[local]` keyboard walkthrough in `tests/e2e/keys.spec.ts`.
   - **Not verified:** Windows key handling (Meta counted as Ctrl, AltGr).
+- **5.1, tray and mini player** (ADR-310–319).
+  - **Tray:** the playing track and transport controls. Close to tray, start minimized and launch at login are settings. On Linux the tray host (StatusNotifierItem) is found over the local session bus (Unix socket only, no child process). Without one, close to tray is off and a notice says why.
+  - **Mini player:** a sandboxed window titled exactly `Nusic Mini` (for compositor rules), with its own preload, the UI's CSP and three layouts. Its commands carry a `mini` origin that allows only transport and window commands (ADR-314).
+  - **Launch at login (ADR-313):** on Linux, an autostart entry marked `X-Nusic-Managed=true`. It's written only while the setting is on, removed only when you turn it off, and a hand-made file under that name is never touched. On Windows, the login item.
+  - **Windows:** thumbnail buttons, taskbar progress and a jump list. **Linux packages:** Play/Pause and Next launcher actions.
+  - **Global shortcuts:** opt-in, never media keys. On Hyprland, `register` reports success either way (ADR-316).
+  - **Docs:** docs/DESKTOP.md has the Hyprland rule (checked on 0.57.2) and the niri rule (from niri 26.04's documentation; not installed here).
+  - **Verified:** 1,020 unit tests after the rebase. The agent's E2E passed (104); close to tray is turned off with no tray host (`[auto]`, desktop.spec.ts). I checked that your real `~/.config/autostart` is untouched.
 - **3.2, the matcher** (ADR-160–168).
   - **One normalization** for the library check, Find music and the matcher. The matcher builds queries, scores candidates and classifies them as auto, review or not found. It's tested against every trap in matching.md §7, plus fast-check properties.
   - **Import search:** after the library pass, each missing song is looked for on YouTube, one at a time under the rate budget, through the 30-day `match_cache` (shared with Find music, ADR-161). It resumes after a quit, stops with a notice when yt-dlp is missing or the app is offline, and gives up on an item after three failures.
@@ -360,7 +368,7 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
 
 ## In progress (exact next step)
 
-- 4.2, 5.2, 4.1, 3.1, 2.7 and 4.6 are on main (9d5163b, green on Ubuntu and Windows). Merge `m3.2-matcher` once its CI is green.
+- 4.2, 5.2, 4.1, 3.1, 2.7 and 4.6 are on main (9d5163b, green on Ubuntu and Windows). Merge `m3.2-matcher` → `m5.1-tray-mini` once CI is green.
 
 ## Next up
 
@@ -415,6 +423,8 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
   - **Vim `d d`** can delete a sidebar playlist (after a confirm).
   - **ADR-327:** a generated Settings page until 6.6.
   - **ADR-329:** the lyrics key says lyrics are coming, until 4.7.
+- 5.1 choices to confirm: ADR-313 (the autostart file is a write outside userData, which security.md's checklist forbids unless you chose the path; turning the setting on is read as that choice), ADR-312 (start minimized applies to every launch), ADR-316 (no GlobalShortcuts portal check).
+- `[manual]` 5.1: on your compositor and on Windows, check the tray, the mini player, launch at login and media keys. On Windows also check the thumbnail buttons, progress, jump list and login item. Check global keys on Wayland and Windows, and the launcher actions in installed packages. `[local]` 5.1: the niri rule.
 - 3.2 choices to confirm: ADR-160 (YouTube search for imports off by default), ADR-162 (scoring where matching.md leaves room), ADR-165 (synthetic candidates for the 200-track test), ADR-166 (the golden set's format), ADR-168 (aliases deferred).
 - `[local]` 3.2: record the golden set with the real yt-dlp (`npm run golden:record`). `[manual]` **3.2 gate:** label 150+ items.
 - 4.6 choices to confirm: ADR-271 (a track number alone keeps its total), ADR-272 (editor values from the library; the confirmation lists 10 files), ADR-273 (stale rows become ghosts), ADR-274 (lookups capped at 100 songs), ADR-275 (fpcalc, and the AcoustID key).
