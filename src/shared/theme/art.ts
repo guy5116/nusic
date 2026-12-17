@@ -1,7 +1,7 @@
 // Dynamic color (phase-6 §6.3): a palette from album art, and the accent and surface tint it gives
 // the theme showing. The tasks window runs `extractPalette` on a cover's thumbnail; the renderers
 // run `artLayer` over the theme's tokens. Whatever the art, the layer adds no contrast failure.
-import { z } from 'zod';
+import { SWATCHES_MAX, type Swatch } from '../covers';
 import {
   contrast,
   ensureContrast,
@@ -20,18 +20,9 @@ import { checkContrast, type ContrastFailure, type ThemeToken, type Tokens } fro
 export const ART_STRENGTHS = ['off', 'accent', 'surfaces'] as const;
 export type ArtStrength = (typeof ART_STRENGTHS)[number];
 
-/** Clusters the k-means looks for; also the most a palette holds. */
-export const SWATCHES_MAX = 8;
-
-/** One cluster of a cover's pixels: its mean color and its share of the pixels. */
-export const SwatchSchema = z.strictObject({
-  l: z.number().min(0).max(1),
-  c: z.number().min(0).max(0.5),
-  h: z.number().min(0).max(360),
-  weight: z.number().min(0).max(1),
-});
-export type Swatch = z.output<typeof SwatchSchema>;
-export const SwatchesSchema = z.array(SwatchSchema).max(SWATCHES_MAX);
+// A cover's palette is part of the covers protocol; it lives there so the scanner and utility
+// processes don't load the theme engine (and its bundled theme JSON) to validate one.
+export { SWATCHES_MAX, SwatchSchema, SwatchesSchema, type Swatch } from '../covers';
 
 /**
  * k-means in OKLab over the opaque pixels of an RGBA image (a cover's 64 px thumbnail), largest

@@ -2,7 +2,19 @@
 // window and the UI. Nothing here decodes an image; `imageMime` only reads magic bytes.
 import { z } from 'zod';
 import { SCHEME_MEDIA } from './constants';
-import { SwatchesSchema } from './theme/art';
+
+/** Clusters the k-means looks for; also the most a palette holds. */
+export const SWATCHES_MAX = 8;
+
+/** One cluster of a cover's pixels: its mean color and its share of the pixels. */
+export const SwatchSchema = z.strictObject({
+  l: z.number().min(0).max(1),
+  c: z.number().min(0).max(0.5),
+  h: z.number().min(0).max(360),
+  weight: z.number().min(0).max(1),
+});
+export type Swatch = z.output<typeof SwatchSchema>;
+export const SwatchesSchema = z.array(SwatchSchema).max(SWATCHES_MAX);
 
 /** Thumbnail edge lengths the tasks window makes, served as nusic-media://art/<hash>/<size>. */
 export const ART_SIZES = [64, 256, 1024] as const;
