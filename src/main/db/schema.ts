@@ -337,6 +337,24 @@ export const plays = sqliteTable(
   (t) => [index('plays_track_idx').on(t.trackId), index('plays_started_idx').on(t.startedAt)],
 );
 
+/**
+ * Scrobbles waiting to be sent (phase-4 §4.9, ADR-302): written with the listen, deleted once the
+ * service took them. `attempts` counts refusals; `next_attempt_at` holds a row back (Last.fm's
+ * daily limit).
+ */
+export const scrobbleQueue = sqliteTable(
+  'scrobble_queue',
+  {
+    id: integer('id').primaryKey(),
+    service: text('service', { enum: ['listenbrainz', 'lastfm'] }).notNull(),
+    payloadJson: text('payload_json').notNull(),
+    attempts: integer('attempts').notNull().default(0),
+    nextAttemptAt: integer('next_attempt_at').notNull().default(0),
+    createdAt: integer('created_at').notNull(),
+  },
+  (t) => [index('scrobble_queue_by_service').on(t.service, t.id)],
+);
+
 export const eqPresets = sqliteTable('eq_presets', {
   id: integer('id').primaryKey(),
   name: text('name').notNull(),
