@@ -23,7 +23,7 @@ _Last updated: 2026-12-16_
 - **Phase 4:** 4.1 (gapless and crossfade, ADR-220–228) and 4.2 (analysis and normalization, ADR-230–238) are built, ahead of order.
 - **Phase 5:** 5.2 (palette and keybindings) is built (ADR-320–329), ahead of order.
 - **Phase 6:** 6.1 (theme engine) is done, and on main (ADR-380–388), ahead of order (ADR-388).
-- **Parallel tracks:** the maintainer allowed anything that speeds things up. 3.2 and 4.6 are being built; each merges only on green CI.
+- **Parallel tracks:** the maintainer allowed anything that speeds things up. 4.3, 4.5 and 5.1 are being built; each merges only on green CI.
 
 ## Decisions for the maintainer
 
@@ -267,6 +267,15 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
   - **Fixed on the way:** type-to-find swallowed a Space pressed within 800 ms of a letter; it now ends at any other key or a click.
   - **Verified:** check passes (792 tests after the rebase), and the full E2E passes (82, 3 skipped), including the `[local]` keyboard walkthrough in `tests/e2e/keys.spec.ts`.
   - **Not verified:** Windows key handling (Meta counted as Ctrl, AltGr).
+- **3.2, the matcher** (ADR-160–168).
+  - **One normalization** for the library check, Find music and the matcher. The matcher builds queries, scores candidates and classifies them as auto, review or not found. It's tested against every trap in matching.md §7, plus fast-check properties.
+  - **Import search:** after the library pass, each missing song is looked for on YouTube, one at a time under the rate budget, through the 30-day `match_cache` (shared with Find music, ADR-161). It resumes after a quit, stops with a notice when yt-dlp is missing or the app is offline, and gives up on an item after three failures.
+  - **Off by default (ADR-160):** `import.search` stays off until onboarding discloses it (the security checklist). The import draft has a per-import "Look on YouTube" checkbox.
+  - **Downloads:** "Download matched songs" (also in the palette) downloads the matches and fills the playlist's ghost rows. Nothing downloads until you press it.
+  - **Settings:** the auto and review thresholds.
+  - **Golden set:** `golden:record` and `golden:eval` work. Recordings hold search metadata only (video IDs, titles, channels, lengths), no audio and no paths. The golden `[auto]` test is skipped until 150 items are labeled.
+  - **Verified:** 1,003 unit tests after the rebase, including the 200-track CSV end to end through the fake yt-dlp (ADR-165: synthetic candidates). E2E: 98 pass; the seek test failed once under load (load average 9) and passed alone.
+  - **Not verified:** Windows, where the 200-track test runs about 400 fake yt-dlp processes; MusicBrainz aliases for titles in other scripts are deferred (ADR-168).
 - **4.6, tag editor and auto-tag** (ADR-270–275).
   - Edit one song or many, with a preview before anything is written; a case fixer, tags from file names, and renaming files to their tags. Files in watched folders need a native confirmation that names them.
   - Undo restores tags and old paths exactly; snapshots are saved file by file, so a crash mid-batch keeps undo.
@@ -287,7 +296,7 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
   - **Parser utility (ADR-150):** a new utility process reads each file, then exits. It has the same sandbox as the tagger and never gets Electron APIs. It caps size and rows; reads UTF-8, UTF-16 and Latin-1; refuses XML with a DTD or entities; and keeps formula cells as text. Files arrive only through the native open dialog.
   - **Threat 19:** entries are matched against the library only. Tests show that no process starts and a local server gets no hits.
   - **Sessions (ADR-151):** migration 0009 adds the import tables and a `playlist_id` link. Matching runs in batches of 200 per transaction, and a crash resumes exactly where it stopped. A file's playlists are saved all together or not at all. Drafts live in memory and are lost on restart.
-  - **Matching (ADR-152):** a local seam that 3.2 replaces. matching.md's normalization, with the ±3 s length check only when both lengths are known.
+  - **Matching (ADR-152):** 3.2 replaced the seam with the shared matcher. matching.md's normalization, with the ±3 s length check only when both lengths are known.
   - **Ghost rows:** unmatched entries stay in the playlist, greyed and italic, and the header says how many aren't in the library. I read the screenshots of the column screen and of a playlist with ghost rows.
   - **Palette:** Imports is a "Go to" view; pasting a list and starting an import are reached through it.
   - **Measured:** saving an import blocks main for about 95 ms per 10,000 entries, so about 0.8 s at the 100,000-entry cap. It's one transaction, for atomicity.
@@ -320,7 +329,7 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
   - **The view:** Find music in the sidebar, Ctrl+Shift+F or `find.open`. It searches only when you press Search or Enter.
   - **Search:** one yt-dlp process runs a query hinted toward YouTube's art tracks plus the plain query. That costs two YouTube tokens and two Network Activity rows (ADR-140).
   - **Ranking (ADR-141):** art tracks come first and each video appears once. Versions the query didn't ask for (live, remix and so on, from matching.md §2's markers) rank lower and show "Other version". Cards also show Song or Video, and "In library".
-  - **Cache:** results are kept in memory for the session, until 3.2's `match_cache` exists (ADR-142).
+  - **Cache:** searches are cached in `match_cache` for 30 days, shared with the importer (ADR-161, replacing ADR-142's session cache).
   - **Preview (ADR-143):** 15 seconds, from 0:30, played on the preview deck, which ducks the mix. It needs the download notice and a YouTube token. Main fetches only a video ID that a search in this session offered and that matches YouTube's ID pattern. It is downloaded by yt-dlp into `cache/previews`, which is emptied at launch, and served as `nusic-media://preview/<random token>`. The CSP is unchanged.
   - **Download** sends the link through 2.5's import sheet and the 2.3 queue.
   - **Verified:** 739 unit tests; E2E 69 passed before the rebase. I read screenshots of results in Nightshift and Paper.
@@ -351,11 +360,11 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
 
 ## In progress (exact next step)
 
-- Merge the stack `m4.2-analysis` → `m5.2-palette` → `m4.1-gapless` → `m3.1-import-sessions` → `m2.7-errors` into main once it's green on Ubuntu and Windows.
+- 4.2, 5.2, 4.1, 3.1, 2.7 and 4.6 are on main (9d5163b, green on Ubuntu and Windows). Merge `m3.2-matcher` once its CI is green.
 
 ## Next up
 
-- 3.2, the matcher (being built), then 3.3, the review queue.
+- 3.3, the review queue (3.2's `review` items wait for it).
 - Phase 1's open items are your decisions, not gates (rule 3).
 
 ## Awaiting maintainer (`[manual]` checks)
@@ -406,6 +415,8 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
   - **Vim `d d`** can delete a sidebar playlist (after a confirm).
   - **ADR-327:** a generated Settings page until 6.6.
   - **ADR-329:** the lyrics key says lyrics are coming, until 4.7.
+- 3.2 choices to confirm: ADR-160 (YouTube search for imports off by default), ADR-162 (scoring where matching.md leaves room), ADR-165 (synthetic candidates for the 200-track test), ADR-166 (the golden set's format), ADR-168 (aliases deferred).
+- `[local]` 3.2: record the golden set with the real yt-dlp (`npm run golden:record`). `[manual]` **3.2 gate:** label 150+ items.
 - 4.6 choices to confirm: ADR-271 (a track number alone keeps its total), ADR-272 (editor values from the library; the confirmation lists 10 files), ADR-273 (stale rows become ghosts), ADR-274 (lookups capped at 100 songs), ADR-275 (fpcalc, and the AcoustID key).
 - `[manual]` 4.6: register an AcoustID key. `[local]` 4.6: auto-tag against real MusicBrainz.
 - 2.7 choices to confirm:
@@ -426,7 +437,6 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
   - **ADR-236:** a hand-queued track gets its own album's gain under auto.
 - 2.6 choices to confirm:
   - **ADR-140:** a search costs two requests. Downloading a result costs a search, a look-up and a resolve.
-  - **ADR-142:** results are cached in memory until 3.2's `match_cache`.
   - **ADR-143:** the preview joins after the mix, so the duck doesn't lower it.
 - 6.1 choices to confirm:
   - **ADR-382:** theme files hold tokens only and live in `src/shared/theme/builtin/`.
