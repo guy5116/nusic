@@ -141,12 +141,14 @@ export function createDesktop(deps: DesktopDeps) {
   const { settings } = deps;
   let host = deps.probeHost === null;
   let tray: Tray | null = null;
+  let started = false;
   let menuKey = '';
   let thumbKey = '';
 
   const panel = (): 'light' | 'dark' => {
     const p = settings.get('tray.panel');
-    return p === 'auto' ? (nativeTheme.shouldUseDarkColors ? 'dark' : 'light') : p;
+    if (p === 'auto') return nativeTheme.shouldUseDarkColors ? 'dark' : 'light';
+    return p === 'darkPanel' ? 'dark' : 'light';
   };
 
   function makeTray(): void {
@@ -165,7 +167,7 @@ export function createDesktop(deps: DesktopDeps) {
     const was = host;
     host = await deps.probeHost();
     if (host !== was) log.info(host ? 'tray host found' : 'no tray host');
-    if (host && !was && app.isReady()) makeTray();
+    if (host && !was && started) makeTray();
   }
 
   function refresh(): void {
@@ -184,7 +186,12 @@ export function createDesktop(deps: DesktopDeps) {
 
   function toMenuItem(item: TrayItem): MenuItemConstructorOptions {
     if (item.kind === 'separator') return { type: 'separator' };
-    if (item.kind === 'label') return { label: item.label, enabled: false };
+    // A track's title is text, not a mnemonic: `&&` shows one `&` (Windows and Linux menus).
+    if (item.kind === 'label')
+      return {
+        label: process.platform === 'darwin' ? item.label : item.label.replaceAll('&', '&&'),
+        enabled: false,
+      };
     return {
       label: item.label,
       enabled: item.enabled,
@@ -293,6 +300,7 @@ export function createDesktop(deps: DesktopDeps) {
     startMode: (): StartMode => startMode(settings.get('window.startMinimized'), host),
     /** After `ready`. */
     async start(): Promise<void> {
+      started = true;
       if (host) makeTray();
       if (deps.probeHost) setInterval(() => void probe(), PROBE_EVERY_MS).unref();
       explainNoHost();
@@ -312,7 +320,10 @@ export function createDesktop(deps: DesktopDeps) {
         });
       }
       globalKeys();
-      await launchAtLogin();
+      // Rewrite the entry at launch only while the setting is on (a moved AppImage). Turning it
+      // off removes it; a launch with it off touches nothing, so a dev or test run with fresh
+      // settings never removes an installed Nusic's entry or login item.
+      if (settings.get('window.launchAtLogin')) await launchAtLogin();
     },
     /** Closing the main window hides it to the tray, if there is one and the user wants it. */
     canHide: (): boolean => host && tray !== null && settings.get('window.closeToTray'),

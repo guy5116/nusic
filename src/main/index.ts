@@ -340,6 +340,8 @@ async function start(): Promise<void> {
     });
   });
 
+  // The tray's and taskbar's playing track, read once per track and again after a library change.
+  let summary: { id: number; title: string; artist: string; duration: number } | null = null;
   library = createLibrary({
     sqlite,
     pickFolder: async () => {
@@ -360,7 +362,11 @@ async function start(): Promise<void> {
     },
     onChanged: (p) => {
       emit('library.changed', p);
-      if (p.kinds.includes('tracks')) analysis?.kick(); // scans and downloads alike
+      if (p.kinds.includes('tracks')) {
+        analysis?.kick(); // scans and downloads alike
+        summary = null; // a tag edit of the playing track
+        desktop?.refresh();
+      }
     },
   });
   const lib = library;
@@ -739,7 +745,6 @@ async function start(): Promise<void> {
   onMainCommand('mini.setLayout', ({ layout }) => settings.set('mini.layout', layout));
 
   // The tray, launch at login, the taskbar and global keys (phase-5 §5.1).
-  let summary: { id: number; title: string; artist: string; duration: number } | null = null;
   desktop = createDesktop({
     settings,
     run: (id, origin) => void dispatch(id, {}, origin),
@@ -770,8 +775,10 @@ async function start(): Promise<void> {
   app.on('will-quit', () => {
     shell.stop();
   });
-  // Start minimized needs to know whether a tray is there to come back from.
-  await shell.probe();
+  // Start minimized needs to know whether a tray is there to come back from. Otherwise the
+  // window doesn't wait for the bus; the tray comes once the answer does.
+  const probed = shell.probe();
+  if (settings.get('window.startMinimized')) await probed;
 
   if (smokeTest) {
     setTimeout(() => {
@@ -793,6 +800,7 @@ async function start(): Promise<void> {
   );
   openUi(shell.startMode());
   log.info('windows created');
+  await probed;
   await shell.start();
   // Test hook: E2E opens the on-demand tasks window to assert its preferences and CSP.
   if (FLAVOR !== 'release' && process.env.NUSIC_E2E_TASKS) {
