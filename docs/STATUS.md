@@ -23,7 +23,7 @@ _Last updated: 2026-12-16_
 - **Phase 4:** 4.1 (gapless and crossfade, ADR-220–228) and 4.2 (analysis and normalization, ADR-230–238) are built, ahead of order.
 - **Phase 5:** 5.2 (palette and keybindings) is built (ADR-320–329), ahead of order.
 - **Phase 6:** 6.1 (theme engine) is done, and on main (ADR-380–388), ahead of order (ADR-388).
-- **Parallel tracks:** the maintainer allowed anything that speeds things up. 4.4, 4.7 and 6.2 are being built; each merges only on green CI.
+- **Parallel tracks:** the maintainer allowed anything that speeds things up. 4.4 and 5.3 are being built; each merges only on green CI.
 
 ## Decisions for the maintainer
 
@@ -267,6 +267,14 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
   - **Fixed on the way:** type-to-find swallowed a Space pressed within 800 ms of a letter; it now ends at any other key or a click.
   - **Verified:** check passes (792 tests after the rebase), and the full E2E passes (82, 3 skipped), including the `[local]` keyboard walkthrough in `tests/e2e/keys.spec.ts`.
   - **Not verified:** Windows key handling (Meta counted as Ctrl, AltGr).
+- **4.7, lyrics** (ADR-280–285).
+  - **Sources:** the scanner (a utility process) reads lyrics from tags (USLT and SYLT, and the other formats' equivalents) and from a `.lrc` beside the song, with size and line limits. Migration 0016 adds `track_lyrics` (one row per source), `tracks.lrc_sig` and `lyrics_fts`. The watcher wakes for `.lrc` changes too. Which lyrics show: your own first, then synced before unsynced, then tag, `.lrc`, LRCLIB.
+  - **LRCLIB (ADR-283):** off by default (`lyrics.online`). The lyrics panel's switch says what is sent until onboarding exists (7.6). Only `/api/get`, only for the song the panel shows, through `src/main/net`, one request at a time 500 ms apart, honoring Retry-After. A miss is asked again after 30 days.
+  - **Panel:** the bar's lyrics button opens a lyrics panel in Up Next's place (the old notice is gone). Synced lines follow playback, can be clicked to seek and are reachable with ↑/↓. Lyrics render as text only. The theme editor, Up Next and the lyrics share the right panel: opening one closes the others.
+  - **Editor:** tap-to-sync (`lyrics.edit`, `lyrics.save`); main cleans what it saves. Search has a `lyrics:` filter and a Lyrics group.
+  - **`.lrc` writing (ADR-284):** `lyrics.writeLrc` is never, managed (default: only in the Nusic folder, never your watched folders) or all. An existing `.lrc` is never overwritten, except by the editor's Save, which moves the old one to the trash first.
+  - **Verified:** 1,157 unit tests after the rebase; E2E for lyrics, the theme editor, now-playing, keys, library and review (29). The LRCLIB contract test passed once against the real site (`test:net`, not in CI). The agent read screenshots of the panel (synced and unsynced), the editor and search.
+  - **Not verified:** Windows (`shell.trashItem`, `.lrc` checks on a case-insensitive filesystem); embedded lyrics in FLAC, Vorbis and MP4 (only ID3 is tested); migration 0016's backfill has no test. The `.lrc` name is matched to the song case-sensitively (only the extension's case is ignored).
 - **6.2, theme editor** (ADR-390–396).
   - **User themes:** each in its own folder under `userData/themes/<id>`, loaded by the UI and the mini player. Theme commands: edit, save, import, export, delete (asks first and moves the folder to the OS trash), undo and redo.
   - **Editor:** a panel with a live preview across the whole app. Every value passes through `ThemeFileSchema`. It has OKLCH sliders, contrast warnings as you edit, a token inspector (click or Enter), undo and redo, and Generate, Harmonize and Randomize. A `themeEditor` key context gives Ctrl+Z to the editor.
@@ -396,7 +404,7 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
 
 ## In progress (exact next step)
 
-- 4.2, 5.2, 4.1, 3.1, 2.7 and 4.6 are on main (9d5163b, green on Ubuntu and Windows). Merge `m3.2-matcher` → `m5.1-tray-mini` → `m3.3-review-queue` → `m6.2-theme-editor` once CI is green. 3.2, 5.1, 4.5 and 4.3 are on main (3247d55).
+- 4.2, 5.2, 4.1, 3.1, 2.7 and 4.6 are on main (9d5163b, green on Ubuntu and Windows). Merge `m3.2-matcher` → `m5.1-tray-mini` → `m3.3-review-queue` → `m6.2-theme-editor` → `m4.7-lyrics` once CI is green. 3.2, 5.1, 4.5 and 4.3 are on main (3247d55).
 
 ## Next up
 
@@ -451,6 +459,8 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
   - **Vim `d d`** can delete a sidebar playlist (after a confirm).
   - **ADR-327:** a generated Settings page until 6.6.
   - **ADR-329:** the lyrics key says lyrics are coming, until 4.7.
+- 4.7 choices to confirm: ADR-280 (lyrics live in the library database, not the app cache that phase-4 §4.7 and security.md §8 name), ADR-284 (`.lrc` written by default in the Nusic folder only), ADR-283 (the panel's LRCLIB switch stands in for onboarding until 7.6).
+- `[local]` 4.7: tap-to-sync accuracy by feel (positions arrive every 200 ms and are smoothed).
 - 6.2 choices to confirm: ADR-391 (packs unpacked and image size fields read in main, not a utility process; images are still decoded only in sandboxed renderers), ADR-392 (the `themeEditor` key context), ADR-396 (built ahead of order).
 - `[manual]` 6.2: sign off on the theme editor's look.
 - 3.3 choices to confirm: ADR-170 (S skips on the review screen instead of shuffling), ADR-171 (not-found songs from imports that didn't search YouTube are in the queue too), ADR-173 (rejecting means passing over the matcher's pick; skipping doesn't change channel trust).
