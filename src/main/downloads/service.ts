@@ -647,7 +647,7 @@ export function createDownloads(deps: DownloadsDeps): Downloads {
    * budget and one Network Activity row per target. A target whose page didn't come back is
    * null and not cached. `guide` opens Download tools when yt-dlp is missing (Find music).
    */
-  async function searchFor(
+  async function searchNow(
     queries: readonly string[],
     o: { guide: boolean; signal?: AbortSignal },
   ): Promise<Result<(Found[] | null)[]>> {
@@ -687,7 +687,8 @@ export function createDownloads(deps: DownloadsDeps): Downloads {
       return ok(
         queries.map((query, i) => {
           const page = answers[i] ?? pages.get(normalize(query)) ?? null;
-          if (page && answers[i] === null && !stopped)
+          // An empty answer may be a passing hiccup: it is asked again next time.
+          if (page && page.length > 0 && answers[i] === null && !stopped)
             q.cache.run(normalize(query), JSON.stringify(page), at);
           return page;
         }),
@@ -697,6 +698,17 @@ export function createDownloads(deps: DownloadsDeps): Downloads {
       looking.delete(abort);
       await rm(dir, { recursive: true, force: true }).catch(() => undefined);
     }
+  }
+
+  /** Searches run one at a time, Find music's and an import's alike (matching.md §1). */
+  let lane: Promise<unknown> = Promise.resolve();
+  function searchFor(
+    queries: readonly string[],
+    o: { guide: boolean; signal?: AbortSignal },
+  ): Promise<Result<(Found[] | null)[]>> {
+    const run = lane.then(() => searchNow(queries, o));
+    lane = run.catch(() => undefined);
+    return run;
   }
 
   /**

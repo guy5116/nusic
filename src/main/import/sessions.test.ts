@@ -475,6 +475,33 @@ describe('looking on YouTube', () => {
   });
 });
 
+describe('a search that keeps failing', () => {
+  it('gives up on that item after three tries and goes on with the rest', async () => {
+    const s = setup(2);
+    const asked: string[] = [];
+    const imports = s.relaunch({
+      search: (q) => {
+        asked.push(q);
+        return Promise.resolve(
+          q.includes('song of rain') ? err('TIMEOUT', 'error.download.timeout') : ok([]),
+        );
+      },
+      retryMs: 5,
+    });
+    const draft = await choose(
+      s,
+      'z.csv',
+      'Lied,Wer\r\nSong of Rain,Nobody Known\r\nSong of Snow,Nobody Known\r\n',
+    );
+    const mapping = { title: 0, artist: 1, album: null, duration: null, isrc: null };
+    await command('import.start', { token: draft.token, mapping, search: true });
+    await imports.resume();
+    expect(asked.filter((q) => q.includes('song of rain'))).toHaveLength(3);
+    expect(asked.filter((q) => q.includes('song of snow'))).toHaveLength(2);
+    expect(sessionRows(s)[0]).toMatchObject({ status: 'done', missing: 2, pending: 0 });
+  });
+});
+
 describe('the parser process', () => {
   const scripted =
     (answer: (events: EventEmitter) => void) => (): ParserChild & { killed: number } => {

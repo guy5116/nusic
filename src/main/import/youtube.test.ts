@@ -102,7 +102,17 @@ function setup(list: Song[], o: { deno?: boolean } = {}) {
          WHERE i.session_id = ? ORDER BY i.position`,
       )
       .all(sessionId) as { status: string; url: string | null }[];
-  return { d, planned, notices, launch, start, asked, items, repo: new PlaylistRepo(d.sqlite) };
+  return {
+    d,
+    planned,
+    searches,
+    notices,
+    launch,
+    start,
+    asked,
+    items,
+    repo: new PlaylistRepo(d.sqlite),
+  };
 }
 
 const count = (planned: { verdict: string }[], v: string) =>
@@ -172,10 +182,13 @@ describe('an import looked for on YouTube', () => {
     expect(s.d.rows.length - ran.length).toBeGreaterThanOrEqual(0);
     expect(s.d.rows.length - ran.length).toBeLessThanOrEqual(1);
 
-    // The same file again: every answer comes from match_cache, and nothing runs.
+    // The same file again: every answer comes from match_cache; only the empty ones, never
+    // cached, are asked again.
     await s.start();
     await imports.resume();
-    expect(s.asked()).toHaveLength(ran.length);
+    const empty = [...new Set(ran)].filter((q) => !(q in s.searches)).length;
+    expect(empty).toBeGreaterThan(0);
+    expect(s.asked()).toHaveLength(ran.length + empty);
     expect(imports.list()[0]).toMatchObject({ status: 'done', auto: 77, review: 52 });
 
     // "Download matched songs" queues them in the playlist's order, each its own song.

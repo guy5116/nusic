@@ -12,6 +12,7 @@
 import { randomBytes } from 'node:crypto';
 import { realpath, stat } from 'node:fs/promises';
 import { basename, dirname } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
 import type Database from 'better-sqlite3';
 import { t } from '../../shared/i18n';
 import { tagText } from '../../shared/sanitize';
@@ -53,6 +54,25 @@ const BATCH = 200;
 const RETRY_MS = 60_000;
 /** The site asked to slow down: wait, then go on with the same item. */
 const SLOW_DOWN = new Set(['RATE_LIMITED', 'YT_BOT_CHECK']);
+/** Nothing can be searched until something changes: stop, say why, wait to be asked again. */
+const STOP = new Set([
+  'TOOL_MISSING',
+  'TOOLS_APART',
+  'TOOL_BROKEN',
+  'NET_OFFLINE',
+  'OFFLINE',
+  'CANCELED',
+]);
+/** Any other failure is tried again after the wait; an item failing this often is not found. */
+const ITEM_TRIES = 3;
+/** Stored JSON the app wrote itself; unreadable reads as nothing. */
+const json = (s: string): unknown => {
+  try {
+    return JSON.parse(s);
+  } catch {
+    return null;
+  }
+};
 
 export interface ImportsDeps {
   sqlite: Database.Database;
@@ -268,7 +288,7 @@ export function createImports(deps: ImportsDeps): Imports {
       return false;
     }
     for (const row of items) {
-      const parsed = ImportItemSchema.safeParse(JSON.parse(row.raw));
+      const parsed = ImportItemSchema.safeParse(json(row.raw));
       if (!parsed.success) {
         st.setItem.run('skipped', null, row.id);
         continue;
@@ -389,7 +409,7 @@ export function createImports(deps: ImportsDeps): Imports {
         if (s.playlistId !== null) st.touch.run(now(), s.playlistId);
         continue;
       }
-      const parsed = ImportItemSchema.safeParse(JSON.parse(row.raw));
+      const parsed = ImportItemSchema.safeParse(json(row.raw));
       if (parsed.success) return { id: row.id, item: parsed.data };
       st.setItem.run('skipped', null, row.id);
     }
@@ -449,6 +469,8 @@ export function createImports(deps: ImportsDeps): Imports {
     const find = deps.search;
     if (!find) return;
     let trust: Map<string, { accepted: number; rejected: number }> | null = null;
+    let failing = -1;
+    let tries = 0;
     try {
       while (!quit.signal.aborted) {
         const next = nextToSearch();
@@ -466,11 +488,22 @@ export function createImports(deps: ImportsDeps): Imports {
         });
         if (quitting()) break;
         if (!r.ok) {
-          if (!SLOW_DOWN.has(r.error.code)) {
+          if (STOP.has(r.error.code)) {
             stopped(r.error);
             break;
           }
-          await new Promise((wake) => setTimeout(wake, deps.retryMs ?? RETRY_MS));
+          // One item's search failing again and again doesn't hold up the rest.
+          tries = next.id === failing ? tries + 1 : 1;
+          failing = next.id;
+          if (!SLOW_DOWN.has(r.error.code) && tries >= ITEM_TRIES) {
+            log.warn('import search gave up on an item', r.error.code);
+            save(next.id, { verdict: 'not_found', candidates: [], searches: 0 });
+            publish(false);
+            continue;
+          }
+          await sleep(deps.retryMs ?? RETRY_MS, undefined, { signal: quit.signal }).catch(
+            () => undefined,
+          );
           continue;
         }
         told = null;
