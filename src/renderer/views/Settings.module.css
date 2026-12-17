@@ -59,6 +59,47 @@
   color: var(--accent);
 }
 
+/* The profile in use and what can be done with it (phase-6 §6.6). */
+.profiles {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--space-unit) * 2);
+  padding: calc(var(--space-unit) * 4);
+  border-radius: var(--radius-2);
+  background: var(--surface-1);
+}
+
+.profileRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: calc(var(--space-unit) * 3);
+  align-items: flex-end;
+}
+
+.search {
+  position: sticky;
+  z-index: 1;
+  top: 0;
+  padding: calc(var(--space-unit) * 2) 0;
+  background: var(--surface-0);
+}
+
+/* A setting changed from its default, and its reset. */
+.changed {
+  display: flex;
+  gap: calc(var(--space-unit) * 3);
+  align-items: center;
+  color: var(--text-2);
+  font-size: var(--font-size-xs);
+}
+
+.scheduleRow {
+  display: grid;
+  grid-template-columns: 10ch minmax(12ch, 1fr) auto;
+  gap: calc(var(--space-unit) * 2);
+  align-items: center;
+}
+
 /* Why a setting can't be turned on in this build (the Discord ID, ADR-360). */
 .unavailable {
   margin: 0;

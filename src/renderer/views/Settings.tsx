@@ -1,6 +1,7 @@
-// Settings, generated from the registry (architecture.md §6). The smallest version the palette
-// needs to jump to a setting (ADR-327); 6.6 adds search, reset, import and export. `focus` is the
-// setting the palette chose: it is scrolled to and its control takes focus.
+// Settings, generated from the registry (architecture.md §6, ADR-327, ADR-434): the profile in
+// use with its import and export, a search, and each setting with "changed from default" and a
+// reset. `focus` is the setting the palette chose: it is scrolled to and its control takes focus.
+import { XIcon } from '@phosphor-icons/react';
 import { useEffect, useId, useRef, useState } from 'react';
 import {
   Button as AriaButton,
@@ -13,12 +14,21 @@ import {
 import { Link } from 'wouter';
 import { z } from 'zod';
 import type { CommandId } from '../../shared/commands';
+import { contains } from '../../shared/fuzzy';
 import { hasKey, t } from '../../shared/i18n';
 import { discordAvailable } from '../../shared/integrations';
+import {
+  ClockTimeSchema,
+  DEFAULT_PROFILE,
+  profileLabel,
+  ScheduleSchema,
+  type ScheduleEntry,
+} from '../../shared/profile';
 import { settingList, type Setting } from '../../shared/settings';
 import { runCommand } from '../commands';
-import { useSettings } from '../stores/settings';
-import { Button, Choice, Switch, TextField } from '../ui/controls';
+import { useProfiles } from '../stores/profiles';
+import { setSetting, useSetting, useSettings } from '../stores/settings';
+import { Button, Choice, Select, Switch, TextField } from '../ui/controls';
 import { RestartNotice, SidebarItemsSetting, useInstalledFamilies } from './LayoutSettings';
 import styles from './Settings.module.css';
 
@@ -64,6 +74,7 @@ function Control({ def }: { def: Setting }): React.JSX.Element {
   const desc = t(def.descriptionKey);
   const schema: z.ZodType = def.schema;
   if (def.id === 'layout.sidebarItems') return <SidebarItemsSetting />;
+  if (def.id === 'profiles.schedule') return <ScheduleSetting />;
   if (def.id === 'appearance.fontUi' || def.id === 'appearance.fontDisplay')
     return <FontSetting key={String(value)} def={def} value={String(value)} />;
   if (schema instanceof z.ZodBoolean) {
@@ -226,8 +237,171 @@ function TextSetting({
   );
 }
 
+/** The profile in use, switched, saved as new, deleted, imported or exported (phase-6 §6.6). */
+function ProfileBar(): React.JSX.Element {
+  const { active, names } = useProfiles();
+  return (
+    <section
+      className={styles.profiles}
+      data-ui="profiles"
+      data-state={active === DEFAULT_PROFILE ? 'default' : 'named'}
+    >
+      <div className={styles.profileRow}>
+        <Select
+          label={t('profiles.label')}
+          value={active}
+          options={names.map((n) => ({ value: n, label: profileLabel(n) }))}
+          onChange={(name) => {
+            runCommand('profile.switch', { name });
+          }}
+        />
+        <div className={styles.buttons}>
+          <Button
+            onPress={() => {
+              runCommand('profile.new', {});
+            }}
+          >
+            {t('profiles.new')}
+          </Button>
+          <Button
+            isDisabled={active === DEFAULT_PROFILE}
+            onPress={() => {
+              runCommand('profile.delete', {});
+            }}
+          >
+            {t('profiles.delete')}
+          </Button>
+          <Button
+            onPress={() => {
+              runCommand('profile.import', {});
+            }}
+          >
+            {t('profiles.import')}
+          </Button>
+          <Button
+            onPress={() => {
+              runCommand('profile.export', {});
+            }}
+          >
+            {t('profiles.export')}
+          </Button>
+        </div>
+      </div>
+      <p className={styles.desc}>{t('profiles.desc')}</p>
+    </section>
+  );
+}
+
+/** The schedule: each day at a time, a profile (ADR-432). */
+function ScheduleSetting(): React.JSX.Element {
+  const schedule = useSetting('profiles.schedule');
+  const { active, names } = useProfiles();
+  const label = useId();
+  const save = (next: ScheduleEntry[]): void => {
+    if (ScheduleSchema.safeParse(next).success) setSetting('profiles.schedule', next);
+  };
+  return (
+    <>
+      <p id={label} className={styles.label}>
+        {t('set.profileSchedule.label')}
+      </p>
+      <ul
+        className={styles.links}
+        aria-labelledby={label}
+        data-ui="profile-schedule"
+        data-state={schedule.length > 0 ? 'set' : 'empty'}
+      >
+        {schedule.map((entry, i) => (
+          // Entries have no ID; one is edited in place, so its index is its key.
+          <li key={i} className={styles.scheduleRow}>
+            <TextField
+              type="time"
+              label={t('profiles.schedule.time')}
+              labelHidden
+              value={entry.at}
+              onChange={(at) => {
+                if (ClockTimeSchema.safeParse(at).success) save(schedule.with(i, { ...entry, at }));
+              }}
+            />
+            <Select
+              label={t('profiles.schedule.profile')}
+              labelHidden
+              value={entry.profile}
+              options={[...new Set([...names, entry.profile])].map((n) => ({
+                value: n,
+                label: profileLabel(n),
+              }))}
+              onChange={(profile) => {
+                save(schedule.with(i, { ...entry, profile }));
+              }}
+            />
+            <Button
+              variant="icon"
+              aria-label={t('profiles.schedule.remove', { time: entry.at })}
+              onPress={() => {
+                save(schedule.toSpliced(i, 1));
+              }}
+            >
+              <XIcon />
+            </Button>
+          </li>
+        ))}
+      </ul>
+      <div>
+        <Button
+          isDisabled={schedule.length >= 24}
+          onPress={() => {
+            save([...schedule, { at: '09:00', profile: active }]);
+          }}
+        >
+          {t('profiles.schedule.add')}
+        </Button>
+      </div>
+      <p className={styles.desc}>{t('set.profileSchedule.desc')}</p>
+    </>
+  );
+}
+
+/** Values compared as saved: settings are JSON. */
+const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
+
+/** "Changed from default", and a reset, on a setting whose value isn't its default. */
+function Changed({ def }: { def: Setting }): React.JSX.Element | null {
+  const value = useSettings((s) => (s as Record<string, unknown>)[def.id]);
+  if (same(value, def.default)) return null;
+  return (
+    <div className={styles.changed} data-ui="setting-changed">
+      <span>{t('settings.changed')}</span>
+      <Button
+        aria-label={t('settings.resetNamed', { name: t(def.labelKey) })}
+        onPress={() => {
+          void window.nusic.settings.reset({ id: def.id });
+        }}
+      >
+        {t('settings.reset')}
+      </Button>
+    </div>
+  );
+}
+
+const categoryLabel = (c: string): string =>
+  hasKey(`settings.category.${c}`) ? t(`settings.category.${c}`) : c;
+
 export function Settings({ focus }: { focus?: string }): React.JSX.Element {
-  const shown = settingList.filter((s) => !('hidden' in s && s.hidden));
+  const [query, setQuery] = useState('');
+  // A jump from the palette shows its setting, whatever the search said.
+  const [jumped, setJumped] = useState(focus);
+  if (focus !== jumped) {
+    setJumped(focus);
+    setQuery('');
+  }
+  const shown = settingList
+    .filter((s) => !('hidden' in s && s.hidden))
+    .filter(
+      (s) =>
+        query.trim() === '' ||
+        contains(query, `${t(s.labelKey)} ${t(s.descriptionKey)} ${categoryLabel(s.category)}`),
+    );
   const categories = [...new Set(shown.map((s) => s.category))];
   const view = useRef<HTMLDivElement>(null);
   // The setting the palette chose: scrolled into view, its control focused.
@@ -244,10 +418,30 @@ export function Settings({ focus }: { focus?: string }): React.JSX.Element {
   return (
     <div ref={view} className={styles.view} data-ui="settings-view">
       <h1 className={styles.heading}>{t('settings.title')}</h1>
+      <ProfileBar />
+      <div
+        className={styles.search}
+        data-ui="settings-search"
+        data-state={query.trim() === '' ? 'idle' : 'searching'}
+      >
+        <TextField
+          type="search"
+          label={t('settings.search')}
+          labelHidden
+          placeholder={t('settings.search')}
+          value={query}
+          onChange={setQuery}
+        />
+      </div>
+      {categories.length === 0 && (
+        <p className={styles.desc} role="status" data-ui="settings-empty">
+          {t('settings.noMatch', { query: query.trim() })}
+        </p>
+      )}
       {categories.map((c) => (
         <section key={c} className={styles.section} aria-labelledby={`settings-${c}`}>
           <h2 id={`settings-${c}`} className={styles.sectionTitle}>
-            {hasKey(`settings.category.${c}`) ? t(`settings.category.${c}`) : c}
+            {categoryLabel(c)}
           </h2>
           {shown
             .filter((s) => s.category === c)
@@ -260,6 +454,7 @@ export function Settings({ focus }: { focus?: string }): React.JSX.Element {
                 data-state={s.id === focus ? 'target' : 'idle'}
               >
                 <Control def={s} />
+                <Changed def={s} />
               </div>
             ))}
         </section>

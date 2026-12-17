@@ -2,11 +2,12 @@ import { create } from 'zustand';
 import { DEFAULT_PANEL, type PanelPlace } from '../../shared/layout';
 import { EDIT_MAX } from '../../shared/tag-edit';
 
-/** What the playlist name dialog is for. */
+/** What the name dialog is for: a playlist, or a new profile (phase-6 §6.6). */
 export type NameRequest =
   | { kind: 'create'; trackIds?: number[] }
   | { kind: 'rename'; id: number; name: string }
-  | { kind: 'saveQueue' };
+  | { kind: 'saveQueue' }
+  | { kind: 'profile' };
 
 interface UiState {
   nameDialog: NameRequest | null;

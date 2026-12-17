@@ -1,14 +1,25 @@
-// Asks for a playlist's name: to create one, rename one, or save Up Next as one (ADR-079). The
-// dialog is UI state; what it does is a command.
+// Asks for a playlist's name: to create one, rename one, or save Up Next as one (ADR-079); or a
+// new profile's (phase-6 §6.6). The dialog is UI state; what it does is a command.
 import { useState, type SyntheticEvent } from 'react';
 import { i18n, t } from '../../shared/i18n';
 import { PLAYLIST_NAME_MAX, PlaylistNameSchema } from '../../shared/library';
-import { runCommand } from '../commands';
+import { freeName, PROFILE_NAME_MAX, profileLabel, ProfileNameSchema } from '../../shared/profile';
+import { onUiCommand, runCommand } from '../commands';
+import { useProfiles } from '../stores/profiles';
 import { useUi, type NameRequest } from '../stores/ui';
 import { Button, Dialog, TextField } from '../ui/controls';
 import styles from './PlaylistNameDialog.module.css';
 
-const action = { create: 'createAction', rename: 'renameAction', saveQueue: 'saveAction' } as const;
+const action = {
+  create: 'createAction',
+  rename: 'renameAction',
+  saveQueue: 'saveAction',
+  profile: 'saveAction',
+} as const;
+
+onUiCommand('profile.new', () => {
+  useUi.getState().askName({ kind: 'profile' });
+});
 
 export function PlaylistNameDialog(): React.JSX.Element {
   const req = useUi((s) => s.nameDialog);
@@ -17,7 +28,9 @@ export function PlaylistNameDialog(): React.JSX.Element {
     <Dialog
       isOpen={req !== null}
       onClose={close}
-      title={req ? t(`playlist.dialog.${req.kind}`) : ''}
+      title={
+        req ? t(req.kind === 'profile' ? 'profiles.nameTitle' : `playlist.dialog.${req.kind}`) : ''
+      }
       ui="playlist-name-dialog"
     >
       {req && <NameForm req={req} close={close} />}
@@ -35,14 +48,21 @@ function NameForm({ req, close }: { req: NameRequest; close: () => void }): Reac
           })
         : '',
   );
+  const profiles = useProfiles();
   // A new playlist may stay unnamed: main names it "New playlist", "New playlist 2"…
   const blank = req.kind === 'create' && name.trim() === '';
-  const valid = blank || PlaylistNameSchema.safeParse(name).success;
+  const profileName = name.normalize('NFC').trim();
+  const valid =
+    req.kind === 'profile'
+      ? ProfileNameSchema.safeParse(profileName).success &&
+        freeName(profileName, profiles.names) === profileName
+      : blank || PlaylistNameSchema.safeParse(name).success;
   const submit = (e: SyntheticEvent): void => {
     e.preventDefault();
     if (!valid) return;
     const named = blank ? {} : { name: name.trim() };
-    if (req.kind === 'create')
+    if (req.kind === 'profile') runCommand('profile.create', { name: profileName });
+    else if (req.kind === 'create')
       runCommand('playlist.create', {
         ...named,
         ...(req.trackIds ? { trackIds: req.trackIds } : {}),
@@ -58,13 +78,18 @@ function NameForm({ req, close }: { req: NameRequest; close: () => void }): Reac
         label={t('playlist.dialog.name')}
         value={name}
         onChange={setName}
-        maxLength={PLAYLIST_NAME_MAX}
+        maxLength={req.kind === 'profile' ? PROFILE_NAME_MAX : PLAYLIST_NAME_MAX}
         autoFocus
         onFocus={(e) => {
           e.target.select();
         }}
         {...(req.kind === 'create' ? { placeholder: t('playlist.newName') } : {})}
       />
+      {req.kind === 'profile' && (
+        <p className={styles.hint}>
+          {t('profiles.nameHint', { name: profileLabel(profiles.active) })}
+        </p>
+      )}
       <div className={styles.buttons}>
         <Button onPress={close}>{t('playlist.dialog.cancel')}</Button>
         <Button type="submit" variant="primary" isDisabled={!valid}>

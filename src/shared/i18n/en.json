@@ -248,6 +248,14 @@
       "disconnect": "Disconnect Spotify",
       "read": "Read Spotify playlists",
       "copySignInLink": "Copy Spotify sign-in link"
+    },
+    "profile": {
+      "switch": "Switch profile",
+      "new": "New profile…",
+      "create": "Save as a new profile",
+      "delete": "Delete profile…",
+      "import": "Import a profile…",
+      "export": "Export this profile…"
     }
   },
   "set": {
@@ -662,6 +670,14 @@
     "motion": {
       "label": "Motion",
       "desc": "Automatic follows the system's reduced-motion setting. Reduced stops movement; None stops all animation."
+    },
+    "profileActive": {
+      "label": "Profile in use",
+      "desc": "The profile whose settings show now."
+    },
+    "profileSchedule": {
+      "label": "Schedule",
+      "desc": "Each day at these times, the profile in use changes. Switching by hand holds until the next time."
     }
   },
   "titlebar": {
@@ -1084,6 +1100,15 @@
     },
     "layout": {
       "pinsFull": "The sidebar holds no more pinned playlists. Unpin one first."
+    },
+    "profile": {
+      "unknown": "There’s no profile by that name.",
+      "exists": "A profile by that name already exists.",
+      "default": "The Default profile can’t be deleted.",
+      "limit": "There are as many profiles as {{app}} keeps. Delete one first.",
+      "write": "The profile couldn’t be read or written. Check that the folder exists and isn’t full or read-only.",
+      "invalid": "That isn’t a {{app}} profile file, or it’s damaged.",
+      "size": "That profile file is too large."
     }
   },
   "notice": {
@@ -1269,6 +1294,11 @@
     "sources": {
       "gone_one": "{{count, number}} playlist is gone from ListenBrainz or private, so it wasn’t read.",
       "gone_other": "{{count, number}} playlists are gone from ListenBrainz or private, so they weren’t read."
+    },
+    "profile": {
+      "imported": "Imported the profile “{{name}}”.",
+      "exported": "Exported the profile “{{name}}”.",
+      "scheduled": "Switched to the profile “{{name}}”, as scheduled."
     }
   },
   "dialog": {
@@ -1325,6 +1355,11 @@
       "message": "Use the library on this computer?",
       "detail": "{{app}} restarts with the library in its profile. The portable library stays on its drive, ready to open again.",
       "yes": "Restart"
+    },
+    "deleteProfile": {
+      "message": "Delete the profile “{{name}}”?",
+      "detail": "It is moved to the trash. Settings outside profiles stay as they are.",
+      "yes": "Delete profile"
     }
   },
   "nav": {
@@ -1984,7 +2019,8 @@
       "scrobbling": "Scrobbling",
       "sync": "Device sync",
       "integrations": "Integrations",
-      "window": "Window"
+      "window": "Window",
+      "profiles": "Profiles"
     },
     "value": {
       "320": "320 kbps",
@@ -2056,7 +2092,12 @@
     "chooseFolder": "Choose folder…",
     "restartNeeded": "This shows after {{app}} restarts.",
     "restartNow": "Restart now",
-    "backdropMissing": "This system can’t draw that material, so the blurred album art shows instead."
+    "backdropMissing": "This system can’t draw that material, so the blurred album art shows instead.",
+    "search": "Search settings",
+    "noMatch": "No settings match “{{query}}”.",
+    "changed": "Changed from default",
+    "reset": "Reset",
+    "resetNamed": "Reset {{name}} to its default"
   },
   "shortcuts": {
     "title": "Keyboard shortcuts",
@@ -2203,7 +2244,8 @@
   },
   "tray": {
     "nowPlaying": "{{title}} — {{artist}}",
-    "show": "Show {{app}}"
+    "show": "Show {{app}}",
+    "profile": "Profile"
   },
   "mini": {
     "title": "Mini player",
@@ -2892,5 +2934,23 @@
     "label": "Stage view",
     "close": "Leave Stage view",
     "upNext": "Up next"
+  },
+  "profiles": {
+    "defaultName": "Default",
+    "label": "Profile",
+    "desc": "A profile holds the theme, layout, playback and keyboard settings. Switch it here, from the palette or from the tray; other settings stay the same in every profile.",
+    "new": "Save as new…",
+    "delete": "Delete",
+    "import": "Import…",
+    "export": "Export…",
+    "filter": "{{app}} profile",
+    "nameTitle": "New profile",
+    "nameHint": "Saves the settings of “{{name}}” under a new name and switches to it.",
+    "schedule": {
+      "add": "Add a time",
+      "time": "Time",
+      "profile": "Profile",
+      "remove": "Remove the change at {{time}}"
+    }
   }
 }

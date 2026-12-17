@@ -28,8 +28,10 @@ import {
 } from '../../shared/keymap';
 import type { SearchResult } from '../../shared/library';
 import { paletteArgs, REACHED_BY } from '../../shared/palette';
+import { profileLabel } from '../../shared/profile';
 import { settingList } from '../../shared/settings';
 import { themeName, useThemes } from '../stores/themes';
+import { useProfiles } from '../stores/profiles';
 import { graphic, GRAPHIC_FREQS } from '../../shared/eq';
 import { onUiCommand } from '../commands';
 import { bindingTitle, keyContext, shortcutOf, useKeymap } from '../keymap';
@@ -334,6 +336,16 @@ export function staticEntries(
       title: `${t('cmd.view.setTheme')}: ${themeName(id, file)}`,
       run: () => {
         dispatch('view.setTheme', { id });
+      },
+    });
+  // Each profile (6.6), as the tray's Profile submenu offers them.
+  for (const name of useProfiles.getState().names)
+    out.push({
+      key: `profile:${name}`,
+      kind: 'command',
+      title: `${t('cmd.profile.switch')}: ${profileLabel(name)}`,
+      run: () => {
+        dispatch('profile.switch', { name });
       },
     });
   // Output devices and EQ presets (4.3), as the Sound view offers them.
