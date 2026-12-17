@@ -81,7 +81,7 @@
   z-index: 1;
   top: 0;
   padding: calc(var(--space-unit) * 2) 0;
-  background: var(--surface-0);
+  background: var(--surface-1);
 }
 
 /* A setting changed from its default, and its reset. */
@@ -93,10 +93,20 @@
   font-size: var(--font-size-xs);
 }
 
+/* The schedule's rows share their columns, so the times line up. */
+.schedule {
+  display: grid;
+  grid-template-columns: auto minmax(12ch, 1fr) auto;
+  gap: calc(var(--space-unit) * 2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
 .scheduleRow {
   display: grid;
-  grid-template-columns: 10ch minmax(12ch, 1fr) auto;
-  gap: calc(var(--space-unit) * 2);
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
   align-items: center;
 }
 

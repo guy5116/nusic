@@ -306,7 +306,7 @@ function ScheduleSetting(): React.JSX.Element {
         {t('set.profileSchedule.label')}
       </p>
       <ul
-        className={styles.links}
+        className={styles.schedule}
         aria-labelledby={label}
         data-ui="profile-schedule"
         data-state={schedule.length > 0 ? 'set' : 'empty'}
