@@ -1,6 +1,6 @@
 # Theming
 
-_Started in milestone 0.4; tokens, theme files and the built-in themes are milestone 6.1, the theme editor and packs 6.2, dynamic color 6.3. Custom CSS (6.4) adds to it._
+_Started in milestone 0.4; tokens, theme files and the built-in themes are milestone 6.1, the theme editor and packs 6.2, dynamic color 6.3, custom CSS and safe mode 6.4._
 
 This document is the public reference for theme authors. Treat everything listed here as a public API: renames need a changelog entry.
 
@@ -116,8 +116,48 @@ Structural elements carry `data-ui="<name>"` and, where useful, `data-state="<st
 | `import-url-field` | The link field in the import dialog | |
 | `import-refused` | Why a link was refused before anything ran | |
 | `import-format` | The "Save as" choice in the import dialog: MP3 V0, V2, 320 kbps or Original | |
+| `import-cards` / `import-card` | The links in the import dialog / one of them; `data-state` is the link's | `waiting` (not looked up yet), `looking`, `ready`, `failed` |
+| `import-badge` | A label on a link or on one of its playlist's entries | `in-library`, `experimental` (a site that isn't a known source) |
+| `import-fixes` | The buttons under a link that failed: retry, wait, skip | |
+| `import-entries` / `import-entry-list` / `import-entry` | A playlist link's entries: the section, its scrolling list, one entry | entry: `in-library`, `new` |
+| `import-options` | The import's options: format, destination, naming, playlist | |
+| `import-destination` | The managed folder the import files into | |
+| `import-template` / `import-naming-preview` | The naming template field / the path it makes for an example song | |
+| `import-playlist` | Whether a playlist link's songs also go into a playlist | |
 | `download-job` | The download in the import dialog | `resolving`, `downloading`, `postprocessing`, `tagging`, `filing`, `indexing`, `done`, `failed`, `canceled` |
 | `download-error` | Why a download failed | |
+| `downloads` | The Downloads page (`#/downloads`) | |
+| `download-row` | A download on it; `data-drop` is `before` or `after` while a queued one is dragged over it | the download's status, as `download-job`, or `queued` |
+| `download-pacing` | The line saying when the next download may start | |
+| `download-log` | The Details dialog: a download's or look-up's tool log | |
+| `fix-hint` | What to do about a failure | `wait` (a site asked to slow down), `skip` |
+| `imports-view` | The Import playlists page (`#/imports`) | `idle`, `draft` (a file or a paste is read, not imported yet) |
+| `import-paste` | Its field for a pasted list | |
+| `import-draft` | What was read, before it is imported | |
+| `import-columns` / `import-column-*` | A CSV's column pickers / one of them; `*` is the field: `title`, `artist`, `album`, `duration`, `isrc` | |
+| `import-search` | The "Look on YouTube" choice for songs the library lacks | |
+| `import-session` | An import, listed on that page | `matching`, `searching`, `done`, `canceled` |
+| `import-review` | Its link to the review queue | |
+| `import-download` | Its button that downloads the matched songs | |
+| `review-view` | The review queue (`#/review`) | |
+| `review-bulk` | Its bar for many songs at once | |
+| `review-accept-above` / `review-skip-missing` | Accept every match above a score / skip every song not found | |
+| `review-empty`, `review-error` | Nothing to review / why a review action failed | |
+| `review-songs` / `review-song` | The songs waiting / one of them | `current`, `review`, `not_found` |
+| `review-item` | The song being reviewed | `review`, `not_found` |
+| `review-source-title` | The song as the import listed it | |
+| `review-candidates` / `review-candidate` | The matches found for it / one of them | candidate: `picked`, `idle` |
+| `review-score` / `review-why` | A match's score / why it scored that | |
+| `review-preview` | A match's preview button | `idle`, `loading`, `playing` |
+| `review-search` | The field to search again in your own words | |
+| `review-accept`, `review-skip`, `review-next` | Accept the picked match, skip the song, go to the next | |
+| `tag-editor` | The tag editor (a dialog) | |
+| `tag-summary` | Which songs it edits | |
+| `tag-fields` | Its fields | |
+| `tag-status` | What the last action did | |
+| `tag-tools` | Case fixes, find and replace, auto-tag | |
+| `tag-autotag` | Whether auto-tag can identify songs by their sound | `off`, `ready`, `no-key`, `no-ffmpeg`, `no-chromaprint` |
+| `tag-preview` / `tag-preview-summary` / `tag-preview-row` | The preview before files change / its summary / one line of it | row: `file`, `change` |
 | `find-view` | The Find music page (`#/find`) | `idle`, `searching`, `done`, `failed` |
 | `find-field` | Its search field | |
 | `find-error` | Why a search or preview failed | |
@@ -133,6 +173,10 @@ Structural elements carry `data-ui="<name>"` and, where useful, `data-state="<st
 | `tools` | The Download tools page (`#/tools`) | |
 | `tool` | One tool on Download tools and in Diagnostics | `ready`, `missing`, `busy`, `problem` |
 | `gallery` | The controls gallery (`#/gallery`) | |
+| `gallery-dialog` | The gallery's sample dialog | |
+| `about` | The About page (`#/about`) | |
+| `license-text` | The dialog showing one package's license | |
+| `safe-mode` | The bar saying safe mode is on, with Restart normally (never styled: safe mode loads no stylesheet) | |
 | `palette` | The command palette (Ctrl+K) | |
 | `palette-input` | Its search field | |
 | `palette-option` | A result; `data-kind` is `command`, `view`, `setting`, `playlist`, `download`, `album`, `artist` or `song`; matched letters are `<mark>` | `active`, `idle` |
@@ -192,7 +236,7 @@ A theme is JSON, validated against `ThemeFileSchema` in `src/shared/theme/theme.
 - **Variants.** `dark` and `light`, at least one in the theme or its parent. A theme with both follows the system's light or dark setting, or the time-of-day switch (setting `appearance.timeOfDay`). One with only one always shows it.
 - **`extends`** names a theme to start from, at the top level or per variant (a variant's wins). Its tokens come first, then this file's. A theme that names no variants takes its parent's.
 - **Values.** Colors are `oklch(L C H)` or `oklch(L C H / A)`, `transparent`, `var(--token)` or `color-mix(in oklch, …)`; hex, `rgb()` and color names are refused. Other values may use `var()`, `calc()`, `clamp()`, `min()`, `max()`, `oklch()`, `color-mix()`, `cubic-bezier()`, `steps()` and `blur()`, and quoted font names. Nothing else: no `url()`, escapes, `;`, braces, `!important` or `@`. A value is at most 400 characters; a theme sets at most 200 tokens.
-- **`assets`** (a background image, a grain texture) and **`css`** belong to theme packs (below). The background covers the base layer, behind the raised panels; the grain replaces the built-in noise. `custom.css` is kept with the theme and loads from 6.4.
+- **`assets`** (a background image, a grain texture) and **`css`** belong to theme packs (below). The background covers the base layer, behind the raised panels; the grain replaces the built-in noise. `custom.css` loads while the theme shows, under the same check as a custom stylesheet (below).
 
 ### Theme packs
 
@@ -202,7 +246,7 @@ A `.nusictheme` file is a zip of `theme.json`, an optional `custom.css` and the 
 - has a path that is absolute or uses `..`, a link or a special file;
 - holds a folder or any file but `theme.json`, `custom.css` and `png`, `jpg`, `webp` or `svg` images named like `bg.png` (lower case);
 - has a `theme.json` that `ThemeFileSchema` refuses, or that names a file the pack lacks;
-- has script: script elements, event handlers, `javascript:`, `<foreignObject>`, XHTML, character references (`&#…;`) or entities in an SVG; `@import`, `javascript:` or backslash escapes in the CSS (write characters as themselves);
+- has script: script elements, event handlers, `javascript:`, `<foreignObject>`, XHTML, character references (`&#…;`) or entities in an SVG; CSS the stylesheet check (below) refuses;
 - has an image that is unreadable, isn't the type its name says, or is over 8192 pixels a side.
 
 User themes are saved in `themes/<id>/` in the app's data folder, one folder each. Deleting one moves its folder to the trash.
@@ -224,6 +268,32 @@ Two layers can go over the theme's tokens, in a stylesheet after the theme's. Ne
 
 `checkContrast` (in `theme.ts`) checks the pairs the UI draws: primary and secondary text on every surface; muted and accent-colored text on the base, panels and hover; text on the accent; every text color on a selected row, and primary and muted text in a menu, each over the base and over a panel (translucent colors are blended onto what is under them); the focus ring and state colors as UI marks. AA asks 4.5:1 of text and 3:1 of marks; AAA asks 7:1 of both. Every built-in theme passes AA except Nightshift's muted text on hover, menus and selected rows (recorded gaps, ADR-384), and Oxide passes AAA. The palette generator (`palette.ts`) builds a passing set from one to three seed colors.
 
+## Custom CSS
+
+**Custom stylesheet…** in the app menu (or `theme.chooseCustomCss`) picks a `.css` file; **Stop using …** (`theme.stopCustomCss`) forgets it. The file is watched: a save applies within a second, in the main window and the mini player. Style the selectors above and the tokens; a rule here wins over the theme's at the same specificity.
+
+Order, last wins: the theme's tokens, dynamic color, the theme's `custom.css`, your stylesheet. Each is a constructable stylesheet adopted on the document.
+
+A stylesheet is refused, with a notice saying why, and the last good one stays, when it:
+
+- is over 256 KB;
+- has a backslash escape (write characters as themselves);
+- has `@import` (put the rules in the file);
+- has script from old engines: `javascript:`, `expression()`, `-moz-binding`, `behavior:`;
+- names an image any way but `url()`, or has a `url()` that isn't a `nusic-media:` URL the app made or inline `data:`. Fonts load only from the app (`font-src 'self'`): use installed fonts by name.
+
+The check reads comments too. A file that can't be read keeps the last good version.
+
+## Safe mode
+
+Safe mode starts with the default theme (Nightshift), no theme or custom stylesheet, no album-art color or desktop palette, and integrations off (auto-tag, online lyrics, MusicBrainz, SponsorBlock, clipboard watching, search, global shortcuts). Settings you change are kept and take effect after a normal start. A bar at the top of the window says safe mode is on; **Restart normally** (`app.leaveSafeMode`) leaves it. Choosing a stylesheet waits for a normal start; stopping one works, so a stylesheet that breaks the window can be turned off.
+
+Start in safe mode with:
+
+- `--safe-mode` on the command line;
+- Shift as the window appears: a question asks whether to restart in safe mode. Windows repeats a held Shift, so holding it from launch works there. On Linux a key held before the window has focus isn't reported, so press Shift once the window shows;
+- the offer after three launches in a row that didn't finish starting.
+
 ## What themes cannot do
 
-Run code, load remote resources, or restyle security prompts. A theme sets token values only, through the CSSOM, in a stylesheet of its own; it has no selectors, so it cannot reach an element, and every security prompt is a native dialog (security.md §7). A pack's images are drawn only as CSS images, through URLs the app builds (`--theme-background` and `--theme-grain`, which themes cannot set).
+Run code, load remote resources, or restyle security prompts. A theme's tokens go through the CSSOM, one value at a time, in a stylesheet of its own. Its `custom.css` and your stylesheet can style any element in the window, so nothing that asks for consent lives there: every security prompt (tool downloads, the download notice, links from outside the app, unknown sites, dropped files, file changes, deletes, safe mode) is a native dialog that no stylesheet reaches (security.md §7). A pack's images are drawn only as CSS images, through URLs the app builds (`--theme-background` and `--theme-grain`, which themes cannot set).
