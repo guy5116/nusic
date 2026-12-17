@@ -38,6 +38,9 @@ export function setDispatchTransport(t: DispatchTransport): void {
   transport = t;
 }
 
+/** The origins a renderer may claim: commands from the main window itself. */
+const IN_WINDOW: ReadonlySet<CommandOrigin> = new Set(['palette', 'keybinding', 'menu']);
+
 // Deep links are rate limited (security.md threat 10): at most 3 in any 10 s window.
 const deeplinkTimes: number[] = [];
 function deeplinkAllowed(now: number): boolean {
@@ -67,6 +70,9 @@ export async function dispatch(
     return err('CMD_RATE_LIMITED', 'error.cmd.rateLimited');
   const parsed = def.args.safeParse(args ?? {});
   if (!parsed.success) return err('CMD_INVALID_ARGS', 'error.cmd.invalidArgs');
+  // From outside the window it is shown first, even from the tray or minimized: a sheet or draft
+  // in a hidden window is lost (§5.3). The window's own commands find it in front.
+  if (def.needsVisibleUi && !IN_WINDOW.has(origin)) await transport?.showUi();
 
   switch (def.target) {
     case 'main': {
@@ -80,9 +86,13 @@ export async function dispatch(
         ? ok({})
         : err('ENGINE_UNAVAILABLE', 'error.engine.unavailable');
     case 'ui': {
-      // Shown first, even from the tray or minimized: a sheet in a hidden window is lost (§5.3).
-      if (def.needsVisibleUi) await transport?.showUi();
       if (transport?.forward('ui', id, parsed.data)) return ok({});
+      if (
+        def.needsVisibleUi &&
+        (await transport?.showUi()) &&
+        transport?.forward('ui', id, parsed.data)
+      )
+        return ok({});
       log.info('dropped ui command without a window', id);
       return err('UI_UNAVAILABLE', 'error.ui.unavailable');
     }

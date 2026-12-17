@@ -840,7 +840,8 @@ export const commandList = [
     args: z.object({ path: z.string().min(1).max(LOCATION_MAX).optional() }),
     target: 'main',
     when: 'always',
-    needsVisibleUi: false,
+    // Its picker and the draft it opens are in the window.
+    needsVisibleUi: true,
   }),
   defineCommand({
     // A pasted list: "Artist - Title" lines, or a CSV, M3U or JSON playlist's text.

@@ -49,12 +49,14 @@ describe('dispatch', () => {
     expect(uiOpen).toBe(true);
   });
 
-  it('shows a hidden window before a command that needs it', async () => {
+  it('shows a hidden window before a command from outside that needs it', async () => {
     uiOpen = true;
     shown = 0;
-    expect((await dispatch('import.openSheet', {}, 'palette')).ok).toBe(true);
+    expect((await dispatch('import.openSheet', {}, 'cli')).ok).toBe(true);
     expect(shown).toBe(1);
-    expect((await dispatch('review.pick', { n: 1 }, 'palette')).ok).toBe(true);
+    // The window's own commands find it in front; others don't need it.
+    expect((await dispatch('import.openSheet', {}, 'palette')).ok).toBe(true);
+    expect((await dispatch('review.pick', { n: 1 }, 'tray')).ok).toBe(true);
     expect(shown).toBe(1);
   });
 
