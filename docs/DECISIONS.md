@@ -1678,6 +1678,60 @@ Variant markers (Live, Acoustic, Part 2…) stay in the title, so a live version
 **Decision.** Connecting stores the credentials and nothing more; `scrobble.listenbrainz` and `scrobble.lastfm` change only through their switch (shown on the card once connected, under its disclosure) or the settings. Disconnecting still turns the switch off. The Scrobbling page's intro and the import cards say so.
 **Consequences.** One more click for someone connecting to scrobble. Imports from those services never start scrobbling. The scrobbler's unit tests check that a connection leaves the switch off.
 
+## ADR-200 — A song removed from the library stays out of scans until the user brings it back (4.9)
+
+**Context.** phase-4 §4.9: "Remove from library" changes the database only, so the file stays on disk, and the next scan or the watcher would add it straight back. The spec doesn't say what keeps it out, how the user lets it back in, or how that meets watch folders and portable libraries (5.4). Rule 7: the safer reading, here. The user said "not in my library", so nothing brings the song back unless the user acts.
+**Decision.**
+- **What is kept out.** `removed_files(root_id, rel_path, size, mtime_ms, at)` (migration 0023, data-model.md §Library). `LibraryRepo.removeTracks(…, { keepOut })` writes a row for each removed song whose file is still there. A song already missing, or a file sent to the trash, gets no row: there is no file to keep out.
+- **Scans.** The scanner receives these paths as known files, so it doesn't read an unchanged one. `applyBatch` drops any record at such a path, even after the file changed (it records the new size and mtime). The watcher only queues scans, so it is covered too. The rows are keyed by path: a file the user renames or moves inside the folder is a new file and comes in.
+- **What lets a song back in (on purpose):**
+  - Undo: the `library_remove` entry deletes the rows of the songs it restores.
+  - **Bring back N removed songs** on the folder's row in Library folders.
+  - `library.addBackRemoved` in the palette (with no folder given: all folders). Both forget that folder's rows and rescan it; the songs return as new songs, with their history in Stats through the play snapshots.
+  - A file Nusic files itself at that exact path: a download, a watch-folder import or a manifest rebuild. `library.index` clears the path first.
+- **What doesn't let it back in:** the file changing, removing the folder and adding it again (a re-added folder keeps its ID and its rows), or a rescan.
+- **Watch folders (5.4).** No effect on them. Their imports copy into the managed folder, and `fileInto` never overwrites, so a song imported again arrives under a free name and is on purpose. A watch folder is never a library folder (ADR-340), so its files are never "removed songs".
+- **Portable library (5.4).** The rows live in the library's own database (`.nusic/library.sqlite`), with paths relative to its folder. They travel with it to any mount point, drive letter or OS.
+**Consequences.**
+- Bringing back works per folder, not per song. A per-song list (a view of `removed_files`) can come when asked for.
+- A row for a file the user later deletes by hand stays. It matters only if a different file is later put at exactly that path by hand; that file stays out, and the folder's Bring back button counts it.
+
+## ADR-201 — One removal path in the library; the deletion wording in menus, the palette and Stats (4.9)
+
+**Context.** §4.9: "Remove from library" (database only) and "Delete file" (OS trash, a confirmation, an undo notice, optional "don't download again") everywhere songs are. 4.8 built removal and trash for the Doctor (ADR-295); ADR-307 deferred these actions until it landed.
+**Decision.**
+- **One path.** `src/main/library/removal.ts` holds removal, trash and their undo handlers, moved out of `src/main/doctor/service.ts`. The Doctor now calls it: missing songs only for its remove, and a kept copy for its trash. The notices and confirmations are shared; the Doctor's ones moved to the library's i18n keys.
+- **Commands.** `track.removeFromLibrary` and `track.deleteFile` (main, track IDs). The UI commands `list.removeFromLibrary` and `list.deleteFile` run them on the focused list's selection, and the palette lists them when it opens over a list with a selection (ADR-324). There are no default keys: Delete already removes from Up Next and playlists, and a key that trashes files should be the user's own binding.
+- **Menus.** Every song table's menu ends with **Remove from library** and **Delete file…**, after the "go to" entries, for the selection as a whole. On the Stats page, each top song still in the library gets a menu button (and right-click) with the same song menu. A song only in history has no menu.
+- **Asking first.**
+  - **Delete file…** always asks in a native dialog naming up to 12 files (ADR-415, security.md §7). Songs whose files are already missing aren't sent to the trash; when only such songs are chosen, a notice says to remove them from the library instead.
+  - **Remove from library** asks natively, with the same list, when more than one song is chosen, because batch operations show what they will do. One song goes at once, with Undo on its notice. The Doctor's own preview stands in for its confirmation.
+- **Limits.** One action takes at most 2,000 songs (`EDIT_MAX`, the cap on the undo payload); a larger selection is refused with a notice.
+- **The queue.** Removed songs leave Up Next through `Player.dropTracks`, which had no caller since 1.1; a playing song finishes.
+**Consequences.** The Doctor's behavior is unchanged except one notice when a trash finds nothing (a race). Undo of either kind is ADR-295's.
+
+## ADR-202 — "Don't download again" is a checkbox in the native confirmation (4.9)
+
+**Context.** §4.9 and data-model.md §Downloads: deleting a downloaded song offers "don't download again", pre-ticked when it came from a linked playlist. Its sources then go to `excluded_sources` and its playlist items become ghosts with reason `excluded`. The confirmation must be native.
+**Decision.**
+- The box is Electron's `showMessageBox` checkbox, so it stays in the native dialog. It is offered only when a chosen song has a row in `track_sources`. It is ticked when one of those songs is in a `linked` playlist. 3.6 makes linked playlists; until then none exist, and the unit test makes one by hand.
+- When the box is ticked, the same transaction that removes the rows does two things:
+  - each source of the deleted songs goes into `excluded_sources` (reason `deleted`);
+  - their playlist items become `excluded` ghosts. Items of songs without a source are `removed` ghosts.
+
+  The download duplicate guard already skips excluded sources (2.3), and 3.6's sync is to check them too.
+- Undo (`trash`) puts the rows back, relinks `excluded` ghosts as well as `removed` ones, and deletes the exclusions of the songs it restored.
+- "Remove from library" doesn't offer the box (the spec gives it only to Delete file), and neither does the Doctor's trash, which keeps another copy of the song.
+**Consequences.** No page lists excluded sources yet, so after the undo window the only way to download one again is through the database. 3.6 (linked playlists), which uses them most, should add one.
+
+## ADR-203 — The removal part of 4.9 was built after 4.8 and 3.4 (closes ADR-307)
+
+**Context.** ADR-307 left "Remove from library" and "Delete file" for after 4.8's removal core. Rule 2 works milestones in order; the maintainer allowed parallel work.
+**Decision.** Built on the m3.4-spotify tip, which holds 4.8 and 4.9. Migration 0023 chains from 0022 with a later `when`, and adds only `removed_files`. The phase file lists no exit criteria for this part. The spec's wording stands in for them, each with a test:
+- removal and trash with their confirmations, the box and undo (`removal.test.ts`, and the Doctor's tests through the shared path);
+- remove, rescan, undo, and trash then undo with the playlist ghost (`tests/e2e/removal.spec.ts`).
+**Consequences.** ADR-307 is closed. STATUS.md can mark 4.9 done.
+
 ## ADR-220 — Main decides each join; the engine makes it and reports `advanced`
 
 **Context.** §4.1 needs boundaries on the audio clock, so the engine must start the next track without a round trip through main. But the queue, shuffle, repeat and settings live in main (architecture.md §8).
