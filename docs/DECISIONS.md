@@ -1976,7 +1976,7 @@ The tests need fixtures and the engine's tap.
 - `track_lyrics(track_id, source, synced, lines_json, at)` holds one row per source: `user` (the editor), `tag`, `lrc` and `lrclib`. Lines are `{ms|null, text}`. An LRCLIB miss is a row with `[]`, so it is not asked again at once. Rows go with their track (`ON DELETE CASCADE`).
 - What shows: the user's own first, then synced before unsynced, each in the spec's order (tag, `.lrc`, LRCLIB). `has_lyrics` and `has_synced_lyrics` say whether any stored source has lyrics and whether any is synced.
 - Untrusted text is parsed with limits (`shared/lyrics.ts`): 1000 lines of at most 500 code points each, 256 K characters of `.lrc`, timestamps up to 999:59.99. Control characters are stripped and the text is shown only as React text.
-**Consequences.** This departs from the spec's "app cache" wording: the library database is the cache, and it is small (a few KB per song). Clearing the cache does not drop lyrics. Confirm with the maintainer.
+**Consequences.** This departs from the spec's "app cache" wording (phase-4 §4.7, security.md §8, whose sentence now names the library database): the library database is the cache, and it is small (a few KB per song). Clearing the cache does not drop lyrics. Confirm with the maintainer.
 
 ## ADR-281 — The scanner reads tag lyrics and the `.lrc` beside a song (4.7)
 
@@ -1999,7 +1999,7 @@ The tests need fixtures and the engine's tap.
 **Decision.**
 - The setting `lyrics.online` (app scope) is off by default. Until onboarding asks, the lyrics panel shows a switch for it with what is sent: title, artist, album and length. Offline mode refuses as for every service.
 - Only `GET /api/get` is used, with `track_name`, `artist_name` (the primary artist), `album_name` when known and `duration` in seconds when it is between 1 and 3600. Songs without an artist are not looked up. A record's synced lyrics win over its plain ones; an instrumental counts as none.
-- A lookup happens only when the panel shows a song that has no synced lyrics and no lyrics of the user's. Requests go through the net client (purpose `lyrics`, visible in Network Activity), one at a time and at least 500 ms apart, with one retry. A 404 is stored as a miss and asked again after 30 days. Any other failure stores nothing, and the panel says LRCLIB couldn't be reached; that song is not asked again for 10 minutes, and a `Retry-After` longer than the client waits pauses every lookup until it has passed.
+- A lookup happens only when the panel shows a song that has no synced lyrics and no lyrics of the user's. Requests go through the net client (purpose `lyrics`, visible in Network Activity), strictly one at a time and at least 500 ms after the last one ended, with one retry. A 404 is stored as a miss and asked again after 30 days. Any other failure stores nothing, and the panel says LRCLIB couldn't be reached; that song is not asked again for 10 minutes, and a `Retry-After` longer than the client waits pauses every lookup until it has passed.
 - `tests/net/lrclib.net.test.ts` checks the contract with a public-domain hymn.
 **Consequences.** Nothing is sent to LRCLIB unless the user turns it on and opens the panel. Bulk lookups for a whole library are left out: they would spend LRCLIB's rate for songs nobody looked at.
 
@@ -2010,6 +2010,7 @@ The tests need fixtures and the engine's tap.
 - `lyrics.writeLrc` (library scope): `never`, `managed` (the default: only in the Nusic folder) or `all`.
 - Lyrics found on LRCLIB go into `<song name>.lrc` beside the song where allowed, but only when no `.lrc` (any case) is there.
 - The editor's Save is an explicit user action: where allowed, an existing sidecar goes to the OS trash and the new one takes its place. Elsewhere the lyrics are stored only in the library (`user` source).
+- Names are compared without case, since on NTFS and APFS `song.lrc` is the file `Song.lrc` would replace. A sidecar whose stem differs from the song's only in case is never trashed or written over; it stops the write.
 - The file is written through a `.nusic-tmp-` file in the same folder (the scanner skips and later removes such files), then renamed. Its signature goes to `lrc_sig`, and its lyrics to the `lrc` row, so a rescan does not read it back.
 **Consequences.** By default, the watched folders get nothing, as the spec asks. Choosing `all` is the user's enabling that security.md §8 requires. Undo for a replaced `.lrc` is the OS trash, not Nusic's undo log.
 
@@ -2018,9 +2019,9 @@ The tests need fixtures and the engine's tap.
 **Context.** ADR-070 and ADR-329 left the bar's lyrics toggle disabled and `view.toggleLyrics` answering with a notice until 4.7. phase-4 §4.7 asks for a basic synced view now (styling in Phase 7) and a tap-to-sync editor.
 **Decision.**
 - The right panel shows Up Next or the lyrics, one at a time (`data-state` `queue` or `lyrics`). `view.toggleLyrics` and the bar's toggle open and close the lyrics; the notice and `player.lyricsLater` are gone.
-- The panel shows the playing song's lyrics. Synced lines follow the deck's position (reported every 200 ms), the current one stays in view, and a click seeks to a line. Unsynced lyrics show as text. The source is named under the title.
+- The panel shows the playing song's lyrics. Synced lines follow the deck's position (reported every 200 ms), the current one stays in view, and a click or Enter seeks to a line; the list is one tab stop, with ↑ and ↓ between lines. The panel fetches again after `lyrics.changed` and after a rescan changes tracks. Unsynced lyrics show as text. The source is named under the title.
 - `lyrics.edit` (target `ui`) opens the editor for the playing song: the words first (pre-filled), then one tap per non-empty line while the song plays. Tap, or Space or Enter on the focused Tap button, records on press-down; the time is the deck's last position plus the time since it was reported. Undo tap, Start over and play/pause are there. "Save without times" stores plain lyrics.
-- `lyrics.save` (target `main`, args `trackId` and the lyrics, validated by `LyricsSchema`) stores the `user` source and writes the sidecar per ADR-284. The palette reaches it through `lyrics.edit`.
+- `lyrics.save` (target `main`, args `trackId` and the lyrics, validated by `LyricsSchema`, then cleaned in main as file lyrics are, since the renderer is not trusted) stores the `user` source and writes the sidecar per ADR-284. The palette reaches it through `lyrics.edit`.
 **Consequences.** ADR-070's and ADR-329's follow-ups are done. Tap accuracy is limited by the engine's 200 ms reports smoothed with the clock; good enough to tap along, not for word timing. Word-level sync and the full-screen view belong to Phase 7.
 
 ## ADR-310 — The mini player is a third sandboxed renderer with its own preload and engine port
