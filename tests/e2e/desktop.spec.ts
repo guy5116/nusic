@@ -123,6 +123,7 @@ test.describe('the mini player and close to tray, with a tray host', () => {
       'app',
       'commands',
       'covers',
+      'customCss',
       'desktopPalette',
       'library',
       'on',
@@ -135,6 +136,8 @@ test.describe('the mini player and close to tray, with a tray host', () => {
     // Dynamic color (6.3): a cover's palette and the synced desktop palette, read-only.
     expect(await mini.evaluate(() => Object.keys(window.nusic.covers))).toEqual(['palette']);
     expect(await mini.evaluate(() => Object.keys(window.nusic.desktopPalette))).toEqual(['get']);
+    // The user's stylesheet (6.4), read-only: the mini player is styled like the main window.
+    expect(await mini.evaluate(() => Object.keys(window.nusic.customCss))).toEqual(['get']);
     const forbidden = await mini.evaluate(() =>
       window.nusic.commands.dispatch({
         id: 'library.addFolder',
