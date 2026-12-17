@@ -125,17 +125,18 @@ describe('stats', () => {
     expect(s.artists[0]).toMatchObject({ id: ta.artistId, name: ta.artist, sub: null });
   });
 
-  it('keeps a song gone from the library by its snapshot, merged with its artist by name', () => {
+  it('keeps a song gone from the library by its snapshot, counted for its first artist', () => {
     const [a = 0] = ids;
     const ta = track(a);
     play(a, NOW - DAY);
-    const gone = { title: 'Gone Song', artists: ta.artist.toUpperCase(), album: 'Gone Album' };
+    const artists = `${ta.artist.toUpperCase()}, Someone Else`;
+    const gone = { title: 'Gone Song', artists, album: 'Gone Album' };
     play(null, NOW - DAY, { snap: gone });
     play(null, NOW - 2 * DAY, { snap: { ...gone, title: 'gone song' } });
     const s = stats().get('all', NOW);
     expect(s.tracks[0]).toMatchObject({ id: null, name: 'Gone Song', plays: 2 });
     expect(s.tracks[0]?.sub).toBe(gone.artists);
-    // The artist's library row and the snapshot's name are one artist.
+    // The artist's library row and the snapshot's first name are one artist.
     expect(s.artists).toEqual([
       { id: ta.artistId, name: ta.artist, sub: null, plays: 3, imported: 0 },
     ]);

@@ -17,7 +17,20 @@ const SNAP = (field: string): string => `json_extract(p.track_snapshot_json, '$.
 const IN_PERIOD = 'p.completed = 1 AND p.started_at >= @from';
 /** Plays from imported history (data-model.md, `plays.source`). */
 const IMPORTED = "sum(p.source != 'local')";
-const LOCAL_DAY = "date(p.started_at / 1000, 'unixepoch', 'localtime')";
+/** Groups gone songs (no track ID) by a snapshot field and their artists; songs in the library by ID. */
+/** A snapshot field, read only for a gone song: the library has the rest. */
+const OF_GONE = (field: string): string => `CASE WHEN p.track_id IS NULL THEN ${SNAP(field)} END`;
+const GONE = (field: string): string =>
+  `CASE WHEN p.track_id IS NULL THEN lower(${SNAP(field)}) || char(31) || lower(${SNAP('artists')}) END`;
+/**
+ * The period's plays per song, the start of the artist and album lists: one row per song, not per
+ * play, before the per-song lookups. A gone song is grouped by album and artists, and its fields
+ * come from its latest snapshot (max() is the only min/max aggregate).
+ */
+const PER_SONG = `SELECT p.track_id AS id, ${OF_GONE('album')} AS album, ${OF_GONE('artists')} AS artists,
+    count(*) AS plays, ${IMPORTED} AS imported, max(p.started_at) AS last
+  FROM plays p WHERE ${IN_PERIOD} GROUP BY +p.track_id, ${GONE('album')}`;
+const QUARTER_MS = 900_000;
 
 /** `YYYY-MM-DD` as a day number, for counting days between dates. */
 const dayNumber = (d: string): number =>
@@ -45,6 +58,9 @@ export function streaks(days: readonly string[], today: string): Stats['streak']
   return { current: gap === 0 || gap === 1 ? run : 0, longest };
 }
 
+// ponytail: synchronous on main; measured with 100k plays over 20k songs: all time ≈ 450 ms,
+// 30 days ≈ 85 ms (ADR-306). If imported histories grow past that, aggregate per song once (a temp
+// table) or read from a second connection off main.
 export function createStats(db: Database.Database): {
   get(period: StatsPeriod, now: number): Stats;
 } {
@@ -54,51 +70,53 @@ export function createStats(db: Database.Database): {
        coalesce(sum(p.ms_listened), 0) AS listenedMs
      FROM plays p WHERE p.started_at >= @from`,
   );
-  const days = db
-    .prepare(`SELECT DISTINCT ${LOCAL_DAY} AS d FROM plays p WHERE p.completed = 1 ORDER BY d`)
-    .pluck();
-  const hours = db.prepare(
-    `SELECT CAST(strftime('%w', p.started_at / 1000, 'unixepoch', 'localtime') AS INTEGER) AS d,
-       CAST(strftime('%H', p.started_at / 1000, 'unixepoch', 'localtime') AS INTEGER) AS h,
-       count(*) AS n
-     FROM plays p WHERE ${IN_PERIOD} GROUP BY d, h`,
+  // Plays per quarter hour, made local in JS: every UTC offset is a whole number of quarter
+  // hours, and SQLite's 'localtime' on each row costs several times more (ADR-306).
+  const quarters = db.prepare(
+    `SELECT p.started_at / ${String(QUARTER_MS)} AS q, sum(p.started_at >= @from) AS n
+     FROM plays p WHERE p.completed = 1 GROUP BY q ORDER BY q`,
   );
   // With max() the only min/max aggregate, SQLite takes bare columns from the latest play, so a
   // gone song shows its latest snapshot.
   const tracks = db.prepare(
     `SELECT g.id, coalesce(t.title, g.title, '') AS name,
        CASE WHEN t.id IS NULL THEN g.artists ELSE ${CREDITS} END AS sub, g.plays, g.imported
-     FROM (SELECT p.track_id AS id, ${SNAP('title')} AS title, ${SNAP('artists')} AS artists,
+     FROM (SELECT p.track_id AS id, ${OF_GONE('title')} AS title, ${OF_GONE('artists')} AS artists,
          count(*) AS plays, ${IMPORTED} AS imported, max(p.started_at) AS last
        FROM plays p WHERE ${IN_PERIOD}
-       GROUP BY coalesce(p.track_id,
-         'x' || lower(${SNAP('title')}) || char(31) || lower(${SNAP('artists')}))
+       GROUP BY +p.track_id, ${GONE('title')}
        ORDER BY plays DESC, last DESC LIMIT ${String(TOP_MAX)}) g
      LEFT JOIN tracks t ON t.id = g.id
      ORDER BY g.plays DESC, g.last DESC`,
   );
-  // A song counts for its first credited artist; artist names are unique once normalized, so a
-  // gone song's snapshot joins the library artist of the same name.
+  // A song counts for its first credited artist; a gone song for the first name in its snapshot
+  // (credits joined with ", ", as CREDITS writes them). Artist names are unique once normalized,
+  // so a gone song's artist joins the library artist of the same name.
+  // ponytail: a gone song by an artist whose name holds ", " counts under the part before it.
   const artists = db.prepare(
-    `SELECT max(a.id) AS id, coalesce(a.name, ${SNAP('artists')}) AS name, NULL AS sub,
-       count(*) AS plays, ${IMPORTED} AS imported
-     FROM plays p LEFT JOIN artists a ON a.id = (SELECT ta.artist_id FROM track_artists ta
-       WHERE ta.track_id = p.track_id AND ta.role != 'remixer' ORDER BY ta.position LIMIT 1)
-     WHERE ${IN_PERIOD} AND coalesce(a.name, ${SNAP('artists')}, '') != ''
-     GROUP BY lower(coalesce(a.name, ${SNAP('artists')}))
-     ORDER BY plays DESC, max(p.started_at) DESC LIMIT ${String(TOP_MAX)}`,
+    `SELECT max(id) AS id, coalesce(max(lib), max(name)) AS name, NULL AS sub,
+       sum(plays) AS plays, sum(imported) AS imported
+     FROM (SELECT a.id, a.name AS lib, coalesce(a.name, CASE WHEN instr(g.artists, ', ') > 0
+           THEN substr(g.artists, 1, instr(g.artists, ', ') - 1) ELSE g.artists END) AS name,
+         g.plays, g.imported, g.last
+       FROM (${PER_SONG}) g LEFT JOIN artists a ON a.id = (SELECT ta.artist_id
+         FROM track_artists ta WHERE ta.track_id = g.id AND ta.role != 'remixer'
+         ORDER BY ta.position LIMIT 1))
+     WHERE coalesce(name, '') != ''
+     GROUP BY lower(name)
+     ORDER BY plays DESC, max(last) DESC LIMIT ${String(TOP_MAX)}`,
   );
   const albums = db.prepare(
-    `SELECT max(al.id) AS id, coalesce(al.title, ${SNAP('album')}) AS name,
-       CASE WHEN max(al.id) IS NULL THEN ${SNAP('artists')} ELSE max(r.name) END AS sub,
-       count(*) AS plays, ${IMPORTED} AS imported
-     FROM plays p LEFT JOIN tracks t ON t.id = p.track_id
+    `SELECT max(al.id) AS id, coalesce(al.title, g.album) AS name,
+       CASE WHEN max(al.id) IS NULL THEN g.artists ELSE max(r.name) END AS sub,
+       sum(g.plays) AS plays, sum(g.imported) AS imported
+     FROM (${PER_SONG}) g LEFT JOIN tracks t ON t.id = g.id
        LEFT JOIN albums al ON al.id = t.album_id
        LEFT JOIN artists r ON r.id = al.album_artist_id
-     WHERE ${IN_PERIOD} AND coalesce(al.title, ${SNAP('album')}, '') != ''
+     WHERE coalesce(al.title, g.album, '') != ''
      GROUP BY coalesce(CAST(al.id AS TEXT),
-       'x' || lower(${SNAP('album')}) || char(31) || lower(${SNAP('artists')}))
-     ORDER BY plays DESC, max(p.started_at) DESC LIMIT ${String(TOP_MAX)}`,
+       'x' || lower(g.album) || char(31) || lower(g.artists))
+     ORDER BY plays DESC, max(g.last) DESC LIMIT ${String(TOP_MAX)}`,
   );
 
   return {
@@ -107,14 +125,18 @@ export function createStats(db: Database.Database): {
       const from = { from: span === null ? 0 : now - span * DAY_MS };
       const sum = summary.get(from) as { plays: number; imported: number; listenedMs: number };
       const grid = Array.from({ length: 7 }, () => Array<number>(24).fill(0));
-      for (const { d, h, n } of hours.all(from) as { d: number; h: number; n: number }[]) {
-        const row = grid[d];
-        if (row) row[h] = n;
+      const days: string[] = [];
+      for (const { q, n } of quarters.all(from) as { q: number; n: number }[]) {
+        const at = new Date(q * QUARTER_MS);
+        const day = localDay(at.getTime());
+        if (days.at(-1) !== day) days.push(day);
+        const row = grid[at.getDay()];
+        if (row && n) row[at.getHours()] = (row[at.getHours()] ?? 0) + n;
       }
       return {
         period,
         ...sum,
-        streak: streaks(days.all() as string[], localDay(now)),
+        streak: streaks(days, localDay(now)),
         hours: grid,
         tracks: tracks.all(from) as TopRow[],
         artists: artists.all(from) as TopRow[],

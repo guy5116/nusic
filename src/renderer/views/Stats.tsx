@@ -137,6 +137,9 @@ function Top({
   );
 }
 
+/** How long the library stays quiet before the page asks for its numbers again. */
+const RELOAD_MS = 1000;
+
 export function Stats(): React.JSX.Element {
   const [period, setPeriod] = useState<StatsPeriod>('month');
   const [data, setData] = useState<Data | null>(null);
@@ -148,12 +151,17 @@ export function Stats(): React.JSX.Element {
       });
     };
     load();
-    // A play is written when it ends, and counts change with it.
+    // A play is written when it ends, and counts change with it. A scan sends a change per batch:
+    // ask once they settle.
+    let timer: ReturnType<typeof setTimeout> | undefined;
     const off = window.nusic.on('library.changed', ({ kinds }) => {
-      if (kinds.includes('tracks')) load();
+      if (!kinds.includes('tracks')) return;
+      clearTimeout(timer);
+      timer = setTimeout(load, RELOAD_MS);
     });
     return () => {
       live = false;
+      clearTimeout(timer);
       off();
     };
   }, [period]);
