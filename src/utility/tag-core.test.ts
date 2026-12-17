@@ -547,9 +547,12 @@ describe.skipIf(!testFfmpegDir())('the editor’s writes and their undo (phase-4
         copyFileSync(join(fixtures, 'audio', 'sine.flac'), warm);
         child.send(job(warm));
         await once(child, 'message'); // taglib-wasm is loaded: the next job starts at once
+        const done = once(child, 'message');
         child.send(job(file));
-        // From before the write starts to well after it should have ended.
-        await new Promise((r) => setTimeout(r, (ms * 2 * i) / (TRIALS - 1)));
+        // From before the write starts to well after it should have ended. The last kill waits for
+        // the child's reply: a forked write is slower than the in-process one timed above (Windows).
+        if (i === TRIALS - 1) await done;
+        else await new Promise((r) => setTimeout(r, (ms * 2 * i) / (TRIALS - 1)));
         const exited = once(child, 'exit');
         child.kill('SIGKILL');
         await exited;
