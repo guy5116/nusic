@@ -13,6 +13,7 @@ export const CONTEXT_KEYS = [
   'modalOpen',
   'review',
   'themeEditor',
+  'doctor',
 ] as const;
 export type ContextKey = (typeof CONTEXT_KEYS)[number];
 export type KeyContext = Readonly<Record<ContextKey, boolean>>;

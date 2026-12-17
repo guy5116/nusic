@@ -49,6 +49,7 @@ export function keyContext(el: Element | null = document.activeElement): KeyCont
     modalOpen: document.querySelector('[role="dialog"], [role="alertdialog"]') !== null,
     // The review queue is open: its keys win over S for shuffle (ADR-170).
     review: document.querySelector('[data-ui="review-view"]') !== null,
+    doctor: document.querySelector('[data-ui="doctor-view"]') !== null,
     themeEditor: el?.closest('[data-ui="theme-editor"]') != null,
   };
 }

@@ -79,6 +79,7 @@ import { createLibrary, displayPath, type Library } from './library/service';
 import { LibraryRepo } from './library/repo';
 import { createProber } from './doctor/prober';
 import { createDoctor } from './doctor/service';
+import { checksOffThread } from './doctor/worker';
 import { createNetClient } from './net/client';
 import { electronTransport } from './net/electron-transport';
 import { sessionBusPath, statusNotifierHost } from './net/dbus';
@@ -827,9 +828,11 @@ async function start(): Promise<void> {
     scrobbles.cancelSignIn();
   });
   // The Library Doctor (phase-4 §4.8): checks over the library; fixes only from its preview. The
-  // prober utility reads the files (ADR-291).
+  // prober utility reads the files (ADR-291); the checks run on a worker thread.
+  const doctorChecks = checksOffThread(dbFile, join(import.meta.dirname, 'doctor-checks.js'));
   const doctor = createDoctor({
     sqlite,
+    checks: doctorChecks,
     repo: new LibraryRepo(sqlite),
     prober: createProber(() =>
       utilityProcess.fork(join(import.meta.dirname, 'prober.js'), [], {
@@ -871,6 +874,7 @@ async function start(): Promise<void> {
   onMainCommand('doctor.remux', ({ trackIds }) => doctor.remux(trackIds));
   app.on('will-quit', () => {
     doctor.stop();
+    doctorChecks.stop();
   });
   registerUndo(undoLog, notify, {
     ...doctor.undo,
@@ -1039,8 +1043,8 @@ async function start(): Promise<void> {
     'review.list': ({ session }) => ok(review.list(session)),
     'review.item': ({ id }) => ok({ item: review.item(id) }),
     'review.thumbs': async ({ id }) => ok({ thumbs: await review.thumbs(id) }),
-    'doctor.summary': () => ok(doctor.summary()),
-    'doctor.findings': ({ check }) => ok(doctor.findings(check)),
+    'doctor.summary': () => doctor.summary(),
+    'doctor.findings': ({ check }) => doctor.findings(check),
     'doctor.spectrum': async ({ trackId }) => ok(await doctor.spectrum(trackId)),
     'lyrics.get': ({ trackId }) => ok(lyrics.get(trackId)),
     'stats.get': ({ period }) => ok(stats.get(period, Date.now())),

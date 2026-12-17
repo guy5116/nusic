@@ -14,10 +14,12 @@ import {
   LOW_ART_PX,
   type CheckId,
   type DoctorSong,
+  type DoctorSummary,
   type Finding,
 } from '../../shared/doctor';
 import type { TagEdit } from '../../shared/tag-edit';
 import { artistKeys, titleKey } from '../import/match';
+import { taggable } from '../tags/tag-writer';
 
 const PRESENT = `t.missing_since IS NULL AND t.scan_error IS NULL AND EXISTS
   (SELECT 1 FROM library_roots r WHERE r.id = t.root_id AND r.removed_at IS NULL)`;
@@ -26,6 +28,8 @@ const LOSSLESS = `(lower(coalesce(t.codec, '')) GLOB '*flac*' OR lower(coalesce(
 /** Two copies of a song this close in length may be the same recording (matching.md's ±3 s). */
 const SIMILAR_MS = 3000;
 const VARIOUS = 'Various Artists';
+/** The hash of no bytes: files with no audio in them aren't copies of each other. */
+const EMPTY_SHA256 = 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855';
 
 /** One finding before its songs are read: its key, its songs' IDs (first: the one to keep). */
 interface Raw {
@@ -54,6 +58,11 @@ export function fromFileName(rel: string): { artist: string; title: string } | n
 
 export function createChecks(db: Database.Database) {
   const all = <T>(sql: string, ...params: unknown[]): T[] => db.prepare(sql).all(...params) as T[];
+  const bestCover = db.prepare(`SELECT c.hash, min(c.width, c.height) AS side FROM tracks t
+    JOIN covers c ON c.hash = t.cover_hash
+    WHERE t.album_id = ? AND c.state = 'ready' ORDER BY side DESC LIMIT 1`);
+  const coverless = db.prepare(`SELECT id, rel_path AS rel FROM tracks
+    WHERE id IN (SELECT value FROM json_each(?)) AND cover_hash IS NOT ?`);
 
   const finders: Record<CheckId, () => Raw[]> = {
     missing: () =>
@@ -71,6 +80,7 @@ export function createChecks(db: Database.Database) {
       all<{ hash: string; ids: string }>(`SELECT t.audio_hash AS hash,
           json_group_array(t.id ORDER BY t.play_count DESC, t.id) AS ids
         FROM tracks t WHERE ${PRESENT} AND t.audio_hash IS NOT NULL AND t.probed_mtime = t.mtime_ms
+          AND t.audio_hash <> '${EMPTY_SHA256}'
         GROUP BY t.audio_hash HAVING count(*) > 1 ORDER BY count(*) DESC, min(t.id)`).map((r) => ({
         key: r.hash,
         ids: ids(r.ids),
@@ -151,22 +161,14 @@ export function createChecks(db: Database.Database) {
           AND (al.cover_hash IS NULL OR c.state = 'failed'
             OR (c.state = 'ready' AND min(c.width, c.height) < ${String(LOW_ART_PX)}))
         ORDER BY al.sort_key, al.id`).map((r) => {
-        const best = db
-          .prepare(
-            `SELECT c.hash, min(c.width, c.height) AS side FROM tracks t
-            JOIN covers c ON c.hash = t.cover_hash
-            WHERE t.album_id = ? AND c.state = 'ready' ORDER BY side DESC LIMIT 1`,
-          )
-          .get(r.album) as { hash: string; side: number } | undefined;
+        const best = bestCover.get(r.album) as { hash: string; side: number } | undefined;
         const songs = ids(r.ids);
+        // Only formats the tag editor writes (ADR-294).
         const edits: TagEdit[] =
           best && best.side > (r.side ?? 0)
-            ? all<{ id: number }>(
-                `SELECT id FROM tracks WHERE id IN (SELECT value FROM json_each(?))
-                  AND cover_hash IS NOT ?`,
-                r.ids,
-                best.hash,
-              ).map((t) => ({ trackId: t.id, set: {}, rename: null, cover: best.hash }))
+            ? (coverless.all(r.ids, best.hash) as { id: number; rel: string }[])
+                .filter((t) => taggable(t.rel) !== null)
+                .map((t) => ({ trackId: t.id, set: {}, rename: null, cover: best.hash }))
             : [];
         return { key: groupKey('album', r.identity), ids: songs, value: r.side, edits };
       }),
@@ -216,7 +218,7 @@ export function createChecks(db: Database.Database) {
       all<{ id: number; rel: string }>(`SELECT t.id, t.rel_path AS rel FROM tracks t
         WHERE ${PRESENT} AND NOT EXISTS (SELECT 1 FROM track_artists WHERE track_id = t.id)
         ORDER BY t.rel_path, t.id`).map((r) => {
-        const named = fromFileName(r.rel);
+        const named = taggable(r.rel) === null ? null : fromFileName(r.rel);
         const edits: TagEdit[] = named
           ? [{ trackId: r.id, set: { title: named.title, artists: [named.artist] }, rename: null }]
           : [];
@@ -248,13 +250,21 @@ export function createChecks(db: Database.Database) {
     FROM tracks t JOIN library_roots r ON r.id = t.root_id
       LEFT JOIN albums al ON al.id = t.album_id LEFT JOIN artists aa ON aa.id = al.album_artist_id
     WHERE t.id IN (SELECT value FROM json_each(?))`);
-  type SongRow = Omit<DoctorSong, 'where'> & { rel: string; root: string };
+  type SongRow = Omit<DoctorSong, 'where' | 'taggable'> & { rel: string; root: string };
+  const one = (sql: string): number => db.prepare(sql).pluck().get() as number;
   const folderName = (p: string): string => p.split(/[\\/]/).filter(Boolean).at(-1) ?? p;
 
   return {
-    /** How many findings each check has now. */
-    counts(): { id: CheckId; count: number }[] {
-      return DOCTOR_CHECKS.map((id) => ({ id, count: raw(id).length }));
+    /** How many findings each check has now, and what the analyzer has yet to measure. */
+    summary(): Omit<DoctorSummary, 'probe'> {
+      return {
+        counts: DOCTOR_CHECKS.map((id) => ({ id, count: raw(id).length })),
+        unmeasured: one(`SELECT count(*) FROM tracks WHERE missing_since IS NULL
+          AND analyzed_mtime = mtime_ms AND analysis_error IS NULL AND clip_count IS NULL`),
+        analyzing: one(`SELECT count(*) FROM tracks WHERE missing_since IS NULL
+          AND analyzed_mtime IS NOT mtime_ms`),
+        ignored: one('SELECT count(*) FROM doctor_ignored'),
+      };
     },
 
     /** A check's findings, the first FINDINGS_LISTED of them, with their songs. */
@@ -269,7 +279,11 @@ export function createChecks(db: Database.Database) {
       for (let i = 0; i < wanted.length; i += 5000) {
         const rows = songStmt.all(JSON.stringify(wanted.slice(i, i + 5000))) as SongRow[];
         for (const { rel, root, ...s } of rows)
-          songs.set(s.id, { ...s, where: `${folderName(root)}/${rel}` });
+          songs.set(s.id, {
+            ...s,
+            where: `${folderName(root)}/${rel}`,
+            taggable: taggable(rel) !== null,
+          });
       }
       const findings = shown.flatMap((f): Finding[] => {
         const found = f.ids.flatMap((id) => songs.get(id) ?? []);

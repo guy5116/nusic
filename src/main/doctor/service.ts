@@ -16,19 +16,23 @@ import type { LibraryRepo } from '../library/repo';
 import type { Removed, RemuxUndo, Row, UndoEntry, UndoLog } from '../library/undo';
 import type { MediaTarget } from '../security/media-protocol';
 import { logger } from '../util/logger';
-import { createChecks } from './checks';
 import { remux, spectrogram } from './ffmpeg';
 import type { Prober } from './prober';
+import type { ChecksApi } from './worker';
 
 const log = logger('doctor');
 
 /** Files the prober reads per process. */
 const BATCH = 100;
+/** While the prober runs, the view hears of its progress at most this often. */
+const PROGRESS_MS = 1000;
 /** Files a confirmation names before "and N more". */
 const LISTED = 12;
 
 export interface DoctorDeps {
   sqlite: Database.Database;
+  /** The checks, off main's thread (worker.ts). */
+  checks: ChecksApi;
   repo: Pick<LibraryRepo, 'removeTracks' | 'restoreTracks'>;
   prober: Prober;
   undoLog: UndoLog;
@@ -64,7 +68,6 @@ interface FileRow {
 export function createDoctor(deps: DoctorDeps) {
   const db = deps.sqlite;
   const now = deps.now ?? Date.now;
-  const checks = createChecks(db);
   const work = join(deps.userData, 'doctor');
   const spectra = join(work, 'spectrum');
   let probing: Promise<void> | null = null;
@@ -107,6 +110,7 @@ export function createDoctor(deps: DoctorDeps) {
       'id' | 'root' | 'rel' | 'mtime'
     >[];
     if (!only) Object.assign(progress, { done: 0, total: todo.length });
+    let told = Date.now();
     for (let i = 0; i < todo.length && !stopped; i += BATCH) {
       const batch = todo.slice(i, i + BATCH);
       const replies = await deps.prober.probe(
@@ -126,7 +130,10 @@ export function createDoctor(deps: DoctorDeps) {
         }
       })();
       if (!only) progress.done += batch.length;
-      deps.changed();
+      if (Date.now() - told >= PROGRESS_MS) {
+        told = Date.now();
+        deps.changed();
+      }
     }
   }
 
@@ -190,7 +197,7 @@ export function createDoctor(deps: DoctorDeps) {
           moved.map((f) => f.id),
           keep,
         );
-        return pushUndo({ kind: 'trash', payload: { ...r, paths: moved.map(pathOf) } });
+        return pushUndo({ kind: 'trash', payload: r });
       })();
       deps.notify({
         level: 'info',
@@ -234,19 +241,21 @@ export function createDoctor(deps: DoctorDeps) {
   // -- Ignore (ADR-296).
   function ignore(check: CheckId, keys: readonly string[]): void {
     const at = now();
-    const entry = db.transaction(() => {
-      const put = db.prepare(
-        'INSERT OR IGNORE INTO doctor_ignored ("check", key, at) VALUES (?, ?, ?)',
-      );
+    const put = db.prepare(
+      'INSERT OR IGNORE INTO doctor_ignored ("check", key, at) VALUES (?, ?, ?)',
+    );
+    const { added, entry } = db.transaction(() => {
       const added = keys.filter((k) => put.run(check, k, at).changes > 0);
-      return added.length > 0
-        ? pushUndo({ kind: 'doctor_ignore', payload: { keys: added.map((k) => [check, k]) } })
-        : null;
+      const entry =
+        added.length > 0
+          ? pushUndo({ kind: 'doctor_ignore', payload: { keys: added.map((k) => [check, k]) } })
+          : null;
+      return { added, entry };
     })();
     deps.notify({
       level: 'info',
       messageKey: 'notice.doctor.ignored',
-      params: { count: keys.length },
+      params: { count: added.length },
       ...(entry === null ? {} : { undo: entry }),
     });
     deps.changed();
@@ -283,6 +292,7 @@ export function createDoctor(deps: DoctorDeps) {
     }
     await mkdir(work, { recursive: true });
     const done: RemuxUndo['files'] = [];
+    let entry: number | null = null;
     let failed = 0;
     for (const f of targets) {
       const out = join(work, `${randomUUID()}.mp3`);
@@ -306,13 +316,18 @@ export function createDoctor(deps: DoctorDeps) {
               ])
             ).get(f.id)
           : undefined;
-        if (spliced?.ok) done.push({ trackId: f.id, sha: spliced.sha });
-        else failed++;
+        if (spliced?.ok) {
+          // The entry goes in with the first file and grows with each, so a quit mid-batch
+          // keeps the undo of every file changed before it (ADR-293, as ADR-270).
+          done.push({ trackId: f.id, sha: spliced.sha });
+          const e: UndoEntry = { kind: 'remux', payload: { files: done } };
+          if (entry === null) entry = pushUndo(e);
+          else deps.undoLog.amend(entry, e);
+        } else failed++;
       } finally {
         await rm(out, { force: true });
       }
     }
-    const entry = done.length > 0 ? pushUndo({ kind: 'remux', payload: { files: done } }) : null;
     if (done.length > 0)
       deps.notify({
         level: 'info',
@@ -386,21 +401,22 @@ export function createDoctor(deps: DoctorDeps) {
   }
 
   return {
-    summary(): DoctorSummary {
-      const one = (sql: string): number => db.prepare(sql).pluck().get() as number;
-      return {
-        counts: checks.counts(),
-        probe: { running: probing !== null, ...progress },
-        unmeasured: one(`SELECT count(*) FROM tracks WHERE missing_since IS NULL
-          AND analyzed_mtime = mtime_ms AND analysis_error IS NULL AND clip_count IS NULL`),
-        analyzing: one(`SELECT count(*) FROM tracks WHERE missing_since IS NULL
-          AND analyzed_mtime IS NOT mtime_ms`),
-        ignored: one('SELECT count(*) FROM doctor_ignored'),
-      };
+    async summary(): Promise<Result<DoctorSummary>> {
+      try {
+        const s = await deps.checks.summary();
+        return ok({ ...s, probe: { running: probing !== null, ...progress } });
+      } catch {
+        return err('DOCTOR_CHECKS', 'error.doctor.checks');
+      }
     },
-    findings(check: CheckId): { findings: Finding[]; total: number } {
-      return checks.findings(check);
+    async findings(check: CheckId): Promise<Result<{ findings: Finding[]; total: number }>> {
+      try {
+        return ok(await deps.checks.findings(check));
+      } catch {
+        return err('DOCTOR_CHECKS', 'error.doctor.checks');
+      }
     },
+    probing: (): boolean => probing !== null,
     check,
     /** Analyzes again the songs measured before clipping and the high band were (ADR-292). */
     measure(): void {

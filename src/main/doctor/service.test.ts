@@ -33,7 +33,7 @@ import { LibraryRepo } from '../library/repo';
 import { Roots } from '../library/roots';
 import { Scanner } from '../library/scan';
 import { registerUndo, UndoLog } from '../library/undo';
-import { fromFileName } from './checks';
+import { createChecks, fromFileName } from './checks';
 import { createProber } from './prober';
 import { createDoctor } from './service';
 
@@ -132,8 +132,13 @@ async function setup(o: { answer?: boolean } = {}) {
   const asked: string[] = [];
   const undoLog = new UndoLog(sqlite, Date.now);
   const analyze = vi.fn();
+  const checks = createChecks(sqlite);
   const doctor = createDoctor({
     sqlite,
+    checks: {
+      summary: () => Promise.resolve(checks.summary()),
+      findings: (check) => Promise.resolve(checks.findings(check)),
+    },
     repo: new LibraryRepo(sqlite),
     prober: createProber(() => child<ProbeJob>(runProbeJob, { done: true })),
     undoLog,
@@ -163,50 +168,48 @@ async function setup(o: { answer?: boolean } = {}) {
   });
   doctor.check();
   await waitFor(() => {
-    expect(doctor.summary().probe.running).toBe(false);
+    expect(doctor.probing()).toBe(false);
   });
   const id = (rel: string): number =>
     sqlite.prepare('SELECT id FROM tracks WHERE rel_path = ?').pluck().get(rel) as number;
   const count = (check: CheckId): number =>
-    doctor.summary().counts.find((c) => c.id === check)?.count ?? -1;
+    checks.summary().counts.find((c) => c.id === check)?.count ?? -1;
   const undo = async (): Promise<void> => {
     const entry = notices.findLast((n) => n.undo !== undefined)?.undo;
     await dispatch('edit.undo', { entry }, 'menu');
   };
-  return { dir, lib, trash, sqlite, doctor, notices, asked, analyze, id, count, undo };
+  return { dir, lib, trash, sqlite, doctor, checks, notices, asked, analyze, id, count, undo };
 }
 
 describe('the checks', () => {
   it('finds each kind of problem in a library that has one of each', async () => {
     const env = await setup();
-    const { doctor, id } = env;
+    const { id } = env;
     expect(env.count('missing')).toBe(1);
-    expect(doctor.findings('missing').findings[0]?.songs[0]?.where).toBe('Library/F/gone.opus');
+    expect(env.checks.findings('missing').findings[0]?.songs[0]?.where).toBe('Library/F/gone.opus');
 
     // Same audio, other tags or none: one group, the copy to keep first.
-    const [dup] = doctor.findings('duplicates').findings;
+    const [dup] = env.checks.findings('duplicates').findings;
     expect(dup?.songs.map((s) => s.id).sort()).toEqual(
       [id('A/one.flac'), id('B/one copy.flac')].sort(),
     );
     // Same title, artist and length but other audio: likely duplicates, and a split album.
-    const [like] = doctor.findings('similar').findings;
+    const [like] = env.checks.findings('similar').findings;
     expect(like?.songs.map((s) => s.id).sort()).toEqual(
       [id('D/same 1.mp3'), id('D/same 2.mp3')].sort(),
     );
-    const [split] = doctor.findings('albumArtist').findings;
+    const [split] = env.checks.findings('albumArtist').findings;
     expect(split?.choices.sort()).toEqual(['Other Name', 'Same Artist']);
     expect(split?.songs).toHaveLength(2);
 
-    const seek = doctor.findings('seekHeader').findings;
+    const seek = env.checks.findings('seekHeader').findings;
     expect(seek.map((f) => f.songs[0]?.id)).toEqual([id('C/noxing.mp3')]);
-    const [untagged] = doctor.findings('untagged').findings;
-    expect(untagged?.edits).toEqual([
-      {
-        trackId: id('E/02 - Tagless Artist - Tagless Song.wav'),
-        set: { title: 'Tagless Song', artists: ['Tagless Artist'] },
-        rename: null,
-      },
+    const [untagged] = env.checks.findings('untagged').findings;
+    // A WAV takes no tags: listed, with no fix to offer.
+    expect(untagged?.songs.map((s) => [s.id, s.taggable])).toEqual([
+      [id('E/02 - Tagless Artist - Tagless Song.wav'), false],
     ]);
+    expect(untagged?.edits).toEqual([]);
     // Nothing measured yet; nothing changed on disk by looking.
     expect(env.count('clipping')).toBe(0);
     expect(env.count('transcode')).toBe(0);
@@ -214,17 +217,18 @@ describe('the checks', () => {
   });
 
   it('finds clipping and transcodes from the analyzer, and a better cover for a small one', async () => {
-    const { sqlite, doctor, id } = await setup();
+    const env = await setup();
+    const { sqlite, id } = env;
     const set = sqlite.prepare(
       'UPDATE tracks SET clip_count = ?, hf_db = ?, bitrate = ?, duration_ms = 60000 WHERE id = ?',
     );
     set.run(5000, -85, 320_000, id('D/same 1.mp3')); // loud and cut off
     set.run(30, -30, 320_000, id('D/same 2.mp3')); // a hot master, full band
     set.run(0, -90, 128_000, id('C/noxing.mp3')); // low bitrate: a cutoff is expected
-    expect(doctor.findings('clipping').findings.map((f) => [f.songs[0]?.id, f.value])).toEqual([
+    expect(env.checks.findings('clipping').findings.map((f) => [f.songs[0]?.id, f.value])).toEqual([
       [id('D/same 1.mp3'), 5000],
     ]);
-    expect(doctor.findings('transcode').findings.map((f) => f.songs[0]?.id)).toEqual([
+    expect(env.checks.findings('transcode').findings.map((f) => f.songs[0]?.id)).toEqual([
       id('D/same 1.mp3'),
     ]);
 
@@ -242,7 +246,9 @@ describe('the checks', () => {
       )
       .run(big);
     sqlite.prepare('UPDATE tracks SET cover_hash = ? WHERE id = ?').run(big, id('C/noxing.mp3'));
-    const fixtures = doctor.findings('art').findings.find((f) => f.songs[0]?.album === 'Fixtures');
+    const fixtures = env.checks
+      .findings('art')
+      .findings.find((f) => f.songs[0]?.album === 'Fixtures');
     expect(fixtures?.value).toBe(300);
     expect(small).toMatch(/^[0-9a-f]{64}$/);
     expect(fixtures?.edits.map((e) => [e.trackId, e.cover])).toEqual([
@@ -352,10 +358,10 @@ describe('the fixes', () => {
 
   it('sets findings aside and brings them back with undo', async () => {
     const env = await setup();
-    const keys = env.doctor.findings('missing').findings.map((f) => f.key);
+    const keys = env.checks.findings('missing').findings.map((f) => f.key);
     env.doctor.ignore('missing', keys);
     expect(env.count('missing')).toBe(0);
-    expect(env.doctor.summary().ignored).toBe(1);
+    expect(env.checks.summary().ignored).toBe(1);
     await env.undo();
     expect(env.count('missing')).toBe(1);
     env.doctor.ignore('missing', keys);
@@ -366,9 +372,9 @@ describe('the fixes', () => {
   it('measures older songs again when asked', async () => {
     const env = await setup();
     env.sqlite.prepare('UPDATE tracks SET analyzed_mtime = mtime_ms').run();
-    expect(env.doctor.summary().unmeasured).toBeGreaterThan(0);
+    expect(env.checks.summary().unmeasured).toBeGreaterThan(0);
     env.doctor.measure();
-    expect(env.doctor.summary().unmeasured).toBe(0);
+    expect(env.checks.summary().unmeasured).toBe(0);
     expect(env.analyze).toHaveBeenCalled();
   });
 });

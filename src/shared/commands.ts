@@ -459,7 +459,7 @@ const playlists = [
     titleKey: 'cmd.doctor.fix',
     args: none,
     target: 'ui',
-    when: 'always',
+    when: 'doctor',
     needsVisibleUi: true,
   }),
   defineCommand({
@@ -468,7 +468,7 @@ const playlists = [
     titleKey: 'cmd.doctor.ignore',
     args: none,
     target: 'ui',
-    when: 'always',
+    when: 'doctor',
     needsVisibleUi: true,
   }),
   defineCommand({

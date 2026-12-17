@@ -131,11 +131,11 @@ export const UndoEntrySchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('review'), payload: ReviewUndoSchema }),
   /** Songs whose files were gone, removed from the library (the Doctor, 4.8). */
   z.object({ kind: z.literal('library_remove'), payload: RemovedSchema }),
-  /** Files moved to the OS trash, with their songs: these come back; the files stay there. */
-  z.object({
-    kind: z.literal('trash'),
-    payload: RemovedSchema.extend({ paths: z.array(z.string().max(4096)).max(EDIT_MAX) }),
-  }),
+  /**
+   * Files moved to the OS trash, with their songs: these come back; the files stay there. Where
+   * each file was is in its track row (root and relative path).
+   */
+  z.object({ kind: z.literal('trash'), payload: RemovedSchema }),
   /** Doctor findings set aside (ADR-296): `[check, key]`. */
   z.object({
     kind: z.literal('doctor_ignore'),
@@ -164,6 +164,7 @@ export class UndoLog {
       newest: p(`SELECT id, kind, payload_json AS json FROM undo_log WHERE expires_at > ?
         ORDER BY id DESC LIMIT 1`),
       drop: p('DELETE FROM undo_log WHERE id = ?'),
+      amend: p('UPDATE undo_log SET payload_json = ? WHERE id = ? AND kind = ?'),
       snapshots: p(`SELECT payload_json ->> '$.snapshot' FROM undo_log
         WHERE kind IN ('tag_edit', 'file_move')`),
     };
@@ -175,6 +176,11 @@ export class UndoLog {
     this.s.insert.run(e.kind, JSON.stringify(e.payload), at, at + UNDO_TTL_MS);
     this.s.prune.run(at);
     this.s.orphans.run();
+  }
+
+  /** Replaces a live entry's payload: a batch's entry growing as each file is done (ADR-293). */
+  amend(id: number, e: UndoEntry): void {
+    this.s.amend.run(JSON.stringify(e.payload), id, e.kind);
   }
 
   /** Snapshot files that live entries point at (ADR-270). */

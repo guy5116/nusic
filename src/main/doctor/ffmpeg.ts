@@ -75,10 +75,12 @@ export function spectrumArgs(
   ];
 }
 
+/** Runs ffmpeg in the folder of its output, the Doctor's own work folder (security.md §3). */
 async function run(
   deps: AnalyzeDeps,
   args: (real: string, demuxer: string) => string[] | null,
   target: { path: string; root: string },
+  out: string,
   signal: AbortSignal,
 ): Promise<Result<object>> {
   const vetted = await vet(target);
@@ -90,7 +92,7 @@ async function run(
   if (!ffmpeg.ok) return ffmpeg;
   const kept: string[] = [];
   const r = runTool(ffmpeg.value, argv, {
-    cwd: dirname(real),
+    cwd: dirname(out),
     env: toolEnv({ userData: deps.userData, tmpDir: tmpdir(), toolDirs: [] }),
     signal,
     totalMs: 10 * 60_000,
@@ -120,6 +122,7 @@ export function remux(
     deps,
     (real, demuxer) => (demuxer === 'mp3' ? remuxArgs(real, out) : null),
     target,
+    out,
     signal,
   );
 }
@@ -132,5 +135,11 @@ export function spectrogram(
   durationMs: number | null,
   signal: AbortSignal,
 ): Promise<Result<object>> {
-  return run(deps, (real, demuxer) => spectrumArgs(demuxer, real, out, durationMs), target, signal);
+  return run(
+    deps,
+    (real, demuxer) => spectrumArgs(demuxer, real, out, durationMs),
+    target,
+    out,
+    signal,
+  );
 }

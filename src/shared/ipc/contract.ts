@@ -576,9 +576,9 @@ export const events = {
     // The mini player refetches the summary of the track it shows (a cover that arrived late).
     windows: ['ui', 'mini'],
   },
-  /** A song's lyrics changed (found, saved or looked for); `lyrics.get` it again. */
   /** The Doctor's findings or progress changed; fetch `doctor.summary` and the open check again. */
   'doctor.changed': { payload: empty, windows: ['ui'] },
+  /** A song's lyrics changed (found, saved or looked for); `lyrics.get` it again. */
   'lyrics.changed': {
     payload: z.object({ trackId: z.number().int().positive() }),
     windows: ['ui'],

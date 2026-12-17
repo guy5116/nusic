@@ -58,7 +58,7 @@ test.beforeAll(async () => {
       },
       { timeout: 30_000 },
     )
-    .toBe(10);
+    .toBe(11);
   rmSync(join(music, GONE));
   await ui.evaluate(() => {
     location.hash = '#/doctor';
@@ -134,4 +134,30 @@ test('sets a finding aside, and shows it again', async () => {
   await expect(badge('missing').locator('span').last()).toHaveText('0');
   await ui.locator('[data-ui="doctor-unignore"]').click();
   await expect(badge('missing').locator('span').last()).toHaveText('1');
+});
+
+test('writes names from a file name and one album artist through the tag editor', async () => {
+  // Untagged: the FLAC gets its artist and title from its name; the WAV and the MP3 whose name
+  // gives no artist have no fix.
+  await expect.poll(() => count('untagged')).toBe(3);
+  await badge('untagged').click();
+  await expect(ui.locator('[data-ui="doctor-finding"]', { hasText: 'Field Notes' })).toContainText(
+    'can’t write tags into this kind of file',
+  );
+  await ui.locator('[data-ui="doctor-fix"]').click();
+  const preview = ui.locator('[data-ui="doctor-preview"]');
+  await expect(preview).toContainText('Untagged/Low Tide - Paper Boats.flac');
+  await expect(preview).not.toContainText('Field Notes');
+  await preview.locator('[data-ui="doctor-preview-fix"]').click();
+  await expect(notices()).toContainText('Saved the tags of 1 file', { timeout: 20_000 });
+  await expect.poll(() => count('untagged'), { timeout: 20_000 }).toBe(2);
+  await expect(badge('untagged').locator('span').last()).toHaveText('2');
+
+  // The split album: the song with the other album artist gets the one chosen.
+  await badge('albumArtist').click();
+  await ui.locator('[data-ui="doctor-fix"]').click();
+  await expect(preview).toContainText('Velvet Orbit');
+  await preview.locator('[data-ui="doctor-preview-fix"]').click();
+  await expect.poll(() => count('albumArtist'), { timeout: 20_000 }).toBe(0);
+  await expect(badge('albumArtist').locator('span').last()).toHaveText('0');
 });

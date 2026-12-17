@@ -36,8 +36,11 @@ export interface Analysis {
   silenceStartMs: number;
   silenceEndMs: number | null;
   peaks: Uint8Array;
-  /** Occasions the audio, as 16-bit, reached full scale; 0 when it never did (ADR-292). */
-  clipCount: number;
+  /**
+   * Occasions the audio, as 16-bit, reached full scale; 0 when it never did, null when ffmpeg
+   * gave no count (ADR-292).
+   */
+  clipCount: number | null;
   /**
    * Energy above HF_HZ against the whole band, in dB; null for a low rate, or when 10–15 kHz is
    * empty too (a pure tone, silence): then there is no cutoff to see.
@@ -244,8 +247,14 @@ export function logParser(): {
       let prev = 0;
       const waveform = Uint8Array.from(peaks, (v) => (prev = v ?? prev));
       // Full scale as 16-bit is −0.0003 dBFS: nothing below it reached full scale.
-      const clipped = (branch.get('clip Peak level dB') ?? -Infinity) > -0.01;
-      const clipCount = clipped ? Math.round(branch.get('clip Peak count') ?? 0) : 0;
+      // No summary (another ffmpeg's log): unmeasured, not unclipped.
+      const peak = branch.get('clip Peak level dB');
+      const clipCount =
+        peak === undefined
+          ? null
+          : peak > -0.01
+            ? Math.round(branch.get('clip Peak count') ?? 0)
+            : 0;
       const full = branch.get('full RMS level dB') ?? -Infinity;
       const hf = branch.get('hf RMS level dB');
       const mid = branch.get('mid RMS level dB') ?? -Infinity;

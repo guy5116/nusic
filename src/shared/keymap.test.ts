@@ -29,6 +29,7 @@ const ctx = (on: Partial<KeyContext> = {}): KeyContext => ({
   modalOpen: false,
   review: false,
   themeEditor: false,
+  doctor: false,
   ...on,
 });
 const press = (
@@ -128,7 +129,7 @@ describe('when expressions', () => {
     expect(whenRequires('vim && listFocus && !textInput', 'listFocus')).toBe(true);
     expect(whenRequires('listFocus && hasSelection', 'listFocus')).toBe(true);
     expect(whenRequires('!textInput && !modalOpen', 'listFocus')).toBe(false);
-    expect(CONTEXT_KEYS).toHaveLength(8); // the six of keybindings.md, review (3.3) and themeEditor (6.2)
+    expect(CONTEXT_KEYS).toHaveLength(9); // the six of keybindings.md, review (3.3), themeEditor (6.2), doctor (4.8)
   });
 });
 

@@ -37,6 +37,8 @@ import { useUi } from '../stores/ui';
 import { Button, Checkbox, Dialog, ProgressBar, Select } from '../ui/controls';
 import styles from './Doctor.module.css';
 
+/** The preview names this many changes, the rest counted: a plain list stays under 200 rows. */
+const PREVIEW_LINES = 150;
 const length = (ms: number | null): string => (ms === null ? '' : formatTime(ms / 1000));
 const kbps = (b: number | null): string =>
   b === null ? '' : t('doctor.kbps', { kbps: Math.round(b / 1000) });
@@ -319,8 +321,8 @@ function FindingBody({ check, f }: { check: CheckId; f: Finding }): React.JSX.El
           <span className={styles.note} data-state={set ? 'fix' : 'none'}>
             {set
               ? t('doctor.fromName', { artist: set.artists?.[0] ?? '', title: set.title ?? '' })
-              : t('doctor.noName')}
-            {!set && <EditTags ids={[s.id]} />}
+              : t(s.taggable ? 'doctor.noName' : 'doctor.untaggable')}
+            {!set && s.taggable && <EditTags ids={[s.id]} />}
           </span>
         </span>
       );
@@ -435,13 +437,15 @@ function Preview(): React.JSX.Element {
       <p className={styles.body}>{t(`doctor.preview.${p.kind}`, { count: size(p) })}</p>
       <ul className={styles.previewList} data-ui="doctor-preview-list">
         {lines(p, songs)
-          .slice(0, 300)
+          .slice(0, PREVIEW_LINES)
           .map(([key, text]) => (
             <li key={key}>{text}</li>
           ))}
       </ul>
-      {size(p) > 300 && (
-        <p className={styles.hint}>{t('doctor.preview.more', { count: size(p) - 300 })}</p>
+      {size(p) > PREVIEW_LINES && (
+        <p className={styles.hint}>
+          {t('doctor.preview.more', { count: size(p) - PREVIEW_LINES })}
+        </p>
       )}
       {list.flatMap((f) => f.songs).length > FIX_MAX && (
         <p className={styles.hint}>{t('doctor.preview.cap', { count: FIX_MAX })}</p>

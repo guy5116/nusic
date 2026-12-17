@@ -52,13 +52,23 @@ export async function load(): Promise<void> {
   if (f.ok && get().check === check) set({ findings: f.value.findings, total: f.value.total });
 }
 
-/** The view opened: read new and changed files, and follow what changes. */
+/** The view opened: read new and changed files, and follow what changes, a burst at a time. */
 export function open(): () => void {
   void load();
   void dispatch({ id: 'doctor.check', args: {}, origin: 'menu' });
-  return window.nusic.on('doctor.changed', () => {
-    void load();
-  });
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const soon = (): void => {
+    timer ??= setTimeout(() => {
+      timer = undefined;
+      void load();
+    }, 500);
+  };
+  // A fix through the tag editor shows as the rescan's library change.
+  const offs = [window.nusic.on('doctor.changed', soon), window.nusic.on('library.changed', soon)];
+  return () => {
+    clearTimeout(timer);
+    for (const off of offs) off();
+  };
 }
 
 export function show(check: CheckId): void {
@@ -118,7 +128,7 @@ export function plan(check: CheckId, findings: readonly Finding[]): Plan {
       const edits = findings.flatMap((f) => {
         const name = albumArtist(f);
         return f.songs
-          .filter((s) => s.albumArtist !== name)
+          .filter((s) => s.albumArtist !== name && s.taggable)
           .map((s) => ({ trackId: s.id, set: { albumArtists: [name] }, rename: null }));
       });
       return { kind: 'tags', edits: edits.slice(0, FIX_MAX) };

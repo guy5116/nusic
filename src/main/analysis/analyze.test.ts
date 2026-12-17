@@ -276,7 +276,7 @@ describe('the log parser', () => {
       silenceStartMs: 500,
       silenceEndMs: 2250,
       peaks,
-      clipCount: 0,
+      clipCount: null, // no clip summary: unmeasured
       hfDb: null,
     });
   });
@@ -319,7 +319,7 @@ describe('the log parser', () => {
         '    comment         : [astats@clip @ 0x1] Peak level dB: 0.0',
         '[astats@clip @ 0x1] Peak count: 9',
       ]),
-    ).toMatchObject({ clipCount: 0 });
+    ).toMatchObject({ clipCount: null });
   });
 
   it('reads silencedetect logged under its class name, as ffmpeg 8 and older do', () => {

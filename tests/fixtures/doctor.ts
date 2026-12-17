@@ -94,9 +94,15 @@ export function doctorLibrary(dir: string): void {
     ]),
   );
   // No tags at all; its name says who and what.
+  ffmpeg([
+    ...tone(330, 4),
+    ...['-map_metadata', '-1', '-ac', '2', '-c:a', 'flac'],
+    join(dir, 'Untagged/Low Tide - Paper Boats.flac'),
+  ]);
+  // A WAV, which takes no tags.
   writeFileSync(
-    join(dir, 'Untagged/Low Tide - Paper Boats.wav'),
-    wav(sine(330, 4, 44_100, 2, 0.2), 44_100, 2),
+    join(dir, 'Untagged/Harbor Lights - Field Notes.wav'),
+    wav(sine(330, 2, 44_100, 2, 0.2), 44_100, 2),
   );
   // Clipped: a tone 24 dB too loud.
   ffmpeg([

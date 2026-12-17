@@ -48,6 +48,8 @@ export const DoctorSongSchema = z.object({
   codec: z.string().nullable(),
   bitrate: z.number().int().nullable(),
   plays: z.number().int().nonnegative(),
+  /** Whether the tag editor can write this file's format (tag-writer.ts TAGGABLE). */
+  taggable: z.boolean(),
 });
 export type DoctorSong = z.output<typeof DoctorSongSchema>;
 

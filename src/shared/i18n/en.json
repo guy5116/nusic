@@ -813,7 +813,8 @@
     },
     "doctor": {
       "nothing": "Nothing to fix: those problems are gone already.",
-      "ffmpeg": "ffmpeg couldn’t read the file."
+      "ffmpeg": "ffmpeg couldn’t read the file.",
+      "checks": "The Library Doctor couldn’t read the library. Try again."
     }
   },
   "notice": {
@@ -2197,6 +2198,7 @@
     "noBetterCover": "No larger cover in your library.",
     "fromName": "From the file name: {{artist}} — {{title}}",
     "noName": "The file name names no artist.",
+    "untaggable": "{{app}} can’t write tags into this kind of file.",
     "hf": "{{db, number}} dB above 19.5 kHz",
     "missingSince": "missing since {{date}}",
     "spectrum": "Show spectrogram",
@@ -2239,7 +2241,7 @@
       "remuxUndo": "Undo takes the header out again, byte for byte.",
       "noneUndo": "",
       "trashKeep": "{{file}} (keeping {{keep}})",
-      "cover": "the larger cover",
+      "cover": "the larger cover, in place of every picture the file holds",
       "albumArtist": "album artist “{{name}}”",
       "names": "artist “{{artist}}”, title “{{title}}”"
     },
