@@ -2056,9 +2056,9 @@ A `REACHED_BY` entry is either a per-item palette entry (`palette: …`), or the
 **Context.** §4.5 asks for an ADR defining "play" and "skip", and suggests: a play counts after 30 s or half the track; a skip is leaving before 30 s, after at least 2 s.
 **Decision.**
 - A *listen* runs from a track's load (or a gapless or crossfade join) to the next track's load, a restart of the same track, or quit. An engine restart that reloads the same track continues the listen.
-- Its time is the wall-clock time the engine reported the track playing (`ListenClock` in `src/main/player/listens.ts`). Pauses, seeks' gaps and engine downtime don't count; seeking does not add time.
+- Its time is the wall-clock time the engine reported the track playing (`ListenClock` in `src/main/player/listens.ts`). Pauses, engine downtime and system sleep (`powerMonitor` suspend to resume) don't count; seeking neither adds nor removes time.
 - **Play:** at least 30 s, or at least half the track's library duration.
-- **Skip:** the user leaves for a different track (Next, Previous to another track, or starting another track from a list) after at least 2 s and before it counted as a play. A natural end, an error, Stop, quit, and Previous restarting the same track are not skips.
+- **Skip:** the user leaves for a different track (Next, Previous to another track, or starting another track from a list) after at least 2 s and before it counted as a play. A natural end, an error, quit, and Previous restarting the same track are not skips. Stop is the engine's pause and rewind, which main sees as a pause: the listen stays open, so choosing another song after Stop is a skip if it hadn't counted yet.
 - Every listen of at least 2 s, and any play (half of a very short track), becomes a `plays` row: `completed` means it was a play, `skipped` a skip, `source 'local'`, a title/artists/album snapshot. `output_device` stays NULL until 4.3 knows devices.
 - `play_count`, `skip_count` and `last_played_at` (the listen's start) change only for plays and skips, in the same transaction as the row.
 **Consequences.** A listen is written when it ends, so a crash or a killed process loses the listen in progress. Counts move once per listen, not per second, so smart playlists and stats update when the next track starts. Imported history (3.7) and scrobbling (4.9) read the same table; 4.9 may want a stricter scrobble rule (Last.fm's 4 minutes) on top.
@@ -2070,7 +2070,8 @@ A `REACHED_BY` entry is either a per-item palette entry (`palette: …`), or the
 - Rules are `SmartRulesSchema` (`src/shared/smart.ts`): `{ match: 'all'|'any', rules, sort: { by, desc }, limit }`. Text fields title, artist, album, genre (contains, does not contain, is, is not, starts with); numbers year, duration (s), rating, plays, skips (is, is not, at least, at most); Loved (is yes/no); dates added and last played (in the last / not in the last N days, weeks or months).
 - Field, operator and sort names are closed lists in zod, mapped to fixed SQL fragments in `src/main/library/smart.ts`. Every value is a bound parameter; LIKE patterns escape `\`, `%` and `_`. Nothing the user types reaches the SQL text. The injection test compiles hostile strings for every text field and operator and checks the SQL is byte-identical to a harmless value's.
 - Text compares folded (`normalize`: NFKD, no diacritics, lowercase), through the stored `*_norm` columns or a `nusic_fold` SQL function. Artist and genre match any of a track's artists (not remixers) or genres.
-- "Not in the last" includes never. Months are calendar months in UTC. Empty groups are ignored; an empty rule list matches every present track. Missing files are never listed.
+- "Not in the last" includes never. Months are calendar months in UTC, ending on the same day or the shorter month's last (a month before 31 March is 28 February). Empty groups are ignored; an empty rule list matches every present track; every song contains and starts with empty text, even one without an artist. Missing files are never listed.
+- A rating rule's value is 0–5 in the schema, so the editor and stored rules agree.
 - Limits: 4 levels of nesting, 100 rules, a limit of at most 100 000 songs, text up to 500 characters. Ties sort by artist, album, disc, track.
 - No absolute dates ("added after 2024-03-01") yet; the schema can take a new operator without a migration.
 **Consequences.** A smart playlist is evaluated on every read, synchronously in main. Measured on 50 000 generated tracks: the five built-ins take 4–19 ms each; a text rule on artist and genre 130 ms. That's fine for opening a playlist; if it bites, cache each playlist's IDs until the next `library.changed`, or run the query off main.
@@ -2101,7 +2102,7 @@ A `REACHED_BY` entry is either a per-item palette entry (`palette: …`), or the
 **Context.** 1.6's playlists have items, snapshots, undo and export; 3.1 added ghost rows. Smart playlists have no items.
 **Decision.**
 - `playlists.get` and the browse list evaluate the rules; the detail carries `kind` and `rules`. A smart playlist has no ghosts and no missing rows.
-- Adding, removing and moving songs are refused (`PLAYLIST_SMART` for add); the sidebar refuses song drops on it and "Add to playlist" doesn't offer it. Its list view is read-only.
+- Adding, removing and moving songs are refused (`PLAYLIST_SMART` for add); the sidebar refuses song drops on it, and neither "Add to playlist" (menu and palette) nor the import sheet's playlist choice offers it; a download job that names one adds to no playlist. Its list view is read-only.
 - Duplicate keeps the rules; delete and its undo work as for any playlist; export writes the songs it matches at that moment. Rule edits, like renames, are not in the undo log.
 - `playlist.saveSmart` creates or updates (only a smart playlist); `playlists.preview` counts what unsaved rules match.
 **Consequences.** Linked playlists (3.6) are untouched. Turning a smart playlist into a manual one ("freeze") is not built; Duplicate plus export covers it for now.
@@ -2109,5 +2110,5 @@ A `REACHED_BY` entry is either a per-item palette entry (`palette: …`), or the
 ## ADR-265 — The rule editor
 
 **Context.** §4.5's rule builder; every action is a command.
-**Decision.** A dialog (`smart-editor`) opened by `playlist.newSmart` (palette, the sidebar's sparkle button) or "Edit rules…" in a smart playlist's menu. One row per rule (field, condition, value, remove), groups nest inside a tinted box up to the depth limit, then limit, sort and order. Under them, a live count of matching songs (`playlists.preview`, debounced 200 ms, `aria-live`). An invalid value (out of range, not a number) disables Save. Saving runs `playlist.saveSmart`; a new playlist opens.
+**Decision.** A dialog (`smart-editor`) opened by `playlist.newSmart` (palette, the sidebar's sparkle button), or by "Edit rules…" in a smart playlist's menu and the palette's entry for the open smart playlist, as Rename's dialog is; saving is the command. One row per rule (field, condition, value, remove), groups nest inside a tinted box up to the depth limit, then limit, sort and order. Under them, a live count of matching songs (`playlists.preview`, debounced 200 ms, `aria-live`). An invalid value (out of range, not a number) disables Save. Saving runs `playlist.saveSmart`; a new playlist opens.
 **Consequences.** The row's labels are for screen readers only, so a rule reads as a sentence. The dialog isn't a virtualized list: 100 rules is the ceiling.

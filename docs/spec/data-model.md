@@ -13,7 +13,8 @@ Conventions:
 
 ```
 meta(key PK, value)
-  -- schema_version, min_app_version, library_uuid, plus `library`-scope settings
+  -- schema_version, min_app_version, library_uuid, smart_builtins (the built-in smart
+  -- playlists were made, ADR-262), plus `library`-scope settings
 
 library_roots(id, path, mode 'managed'|'watched'|'portable', added_at,
               removed_at)                -- soft removal keeps its tracks' stats (ADR-030)
