@@ -4,6 +4,7 @@ import {
   activeLine,
   LRC_MAX_CHARS,
   LYRICS_MAX_LINES,
+  lyricsAt,
   LyricsSchema,
   parseLrc,
   pickLyrics,
@@ -29,12 +30,46 @@ describe('parseLrc', () => {
       synced: true,
       lines: [
         { ms: 12_000, text: 'First line' },
-        { ms: 19_500, text: 'Chorus with words' },
+        {
+          ms: 19_500,
+          text: 'Chorus with words',
+          words: [
+            { ms: 19_500, text: 'Chorus ' },
+            { ms: 20_500, text: 'with ' },
+            { ms: 21_000, text: 'words' },
+          ],
+        },
         { ms: 29_500, text: '' },
         { ms: 61_845, text: 'Late' },
-        { ms: 64_600, text: 'Chorus with words' },
+        // The repeat keeps its words' timing from its own start.
+        {
+          ms: 64_600,
+          text: 'Chorus with words',
+          words: [
+            { ms: 64_600, text: 'Chorus ' },
+            { ms: 65_600, text: 'with ' },
+            { ms: 66_100, text: 'words' },
+          ],
+        },
       ],
     });
+  });
+
+  it('reads enhanced LRC word by word, with or without spaces around the times', () => {
+    const r = parseLrc('[00:01.00] <00:01.00> Amazing <00:01.80> grace<00:02.40>\n[00:03]x');
+    expect(r?.lines[0]).toEqual({
+      ms: 1000,
+      text: 'Amazing  grace',
+      words: [
+        { ms: 1000, text: ' Amazing ' },
+        { ms: 1800, text: ' grace' },
+      ],
+    });
+    expect(r && LyricsSchema.safeParse(r).success).toBe(true);
+    // Controls go; a line whose words are longer than a line may be keeps only its text.
+    expect(parseLrc('[00:01]<00:01>a\u0007b')?.lines[0]?.words).toEqual([{ ms: 1000, text: 'ab' }]);
+    const long = `[00:01]${'<00:01>abcdef'.repeat(100)}`;
+    expect(parseLrc(long)?.lines[0]?.words).toBeUndefined();
   });
 
   it('reads an .lrc without times as unsynced lyrics, stanzas kept', () => {
@@ -108,6 +143,26 @@ describe('plainLyrics and toLrc', () => {
     expect(parseLrc(toLrc(synced))).toEqual(synced);
     const plain = plainLyrics('One\n\nTwo');
     expect(plain && parseLrc(toLrc(plain))).toEqual(plain);
+    const words: Lyrics = {
+      synced: true,
+      lines: [
+        {
+          ms: 1000,
+          text: 'Hello world',
+          words: [
+            { ms: 1000, text: 'Hello ' },
+            { ms: 1500, text: 'world' },
+          ],
+        },
+      ],
+    };
+    expect(toLrc(words)).toBe('[00:01.00]<00:01.00>Hello <00:01.50>world\n');
+    expect(parseLrc(toLrc(words))).toEqual(words);
+  });
+
+  it('refuses words in unsynced lyrics', () => {
+    const lines = [{ ms: null, text: 'a', words: [{ ms: 0, text: 'a' }] }];
+    expect(LyricsSchema.safeParse({ synced: false, lines }).success).toBe(false);
   });
 });
 
@@ -140,5 +195,27 @@ describe('activeLine', () => {
     expect(activeLine(lines, 1000)).toBe(2);
     expect(activeLine(lines, 9e9)).toBe(3);
     expect(activeLine([], 10)).toBe(-1);
+  });
+});
+
+describe('lyricsAt', () => {
+  const lines = [
+    { ms: 1000, text: 'a b' },
+    {
+      ms: 3000,
+      text: 'c d',
+      words: [
+        { ms: 3000, text: 'c ' },
+        { ms: 3600, text: 'd' },
+      ],
+    },
+    { ms: 5000, text: 'e' },
+  ];
+  it('gives the line, its words sung and when either changes next', () => {
+    expect(lyricsAt(lines, 0)).toEqual({ line: -1, sung: 0, next: 1000 });
+    expect(lyricsAt(lines, 1000)).toEqual({ line: 0, sung: 0, next: 3000 });
+    expect(lyricsAt(lines, 3000)).toEqual({ line: 1, sung: 1, next: 3600 });
+    expect(lyricsAt(lines, 3700)).toEqual({ line: 1, sung: 2, next: 5000 });
+    expect(lyricsAt(lines, 6000)).toEqual({ line: 2, sung: 0, next: null });
   });
 });

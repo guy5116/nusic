@@ -7,7 +7,7 @@
 // eslint-disable-next-line no-control-regex -- removing controls is the point
 const CONTROLS = /[\u0000-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2066-\u2069]/gu;
 // eslint-disable-next-line no-control-regex -- removing controls is the point
-const C0_C1 = /[\u0000-\u001f\u007f-\u009f]/gu;
+export const C0_C1 = /[\u0000-\u001f\u007f-\u009f]/gu;
 const FORBIDDEN = /[/\\:*?"<>|]/gu;
 /** Windows device names, alone or before an extension ("CON", "con.mp3", "LPT9 .flac"). */
 const RESERVED = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?=\s*(?:\.|$))/iu;
