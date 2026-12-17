@@ -23,7 +23,7 @@ _Last updated: 2026-12-16_
 - **Phase 4:** 4.1 (gapless and crossfade, ADR-220–228) and 4.2 (analysis and normalization, ADR-230–238) are built, ahead of order.
 - **Phase 5:** 5.2 (palette and keybindings) is built (ADR-320–329), ahead of order.
 - **Phase 6:** 6.1 (theme engine) is done, and on main (ADR-380–388), ahead of order (ADR-388).
-- **Parallel tracks:** the maintainer allowed anything that speeds things up. 4.8, 4.9 and 5.4 are being built; each merges only on green CI.
+- **Parallel tracks:** the maintainer allowed anything that speeds things up. 4.8, 5.4 and 6.4 are being built; each merges only on green CI.
 
 ## Decisions for the maintainer
 
@@ -267,6 +267,12 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
   - **Fixed on the way:** type-to-find swallowed a Space pressed within 800 ms of a letter; it now ends at any other key or a click.
   - **Verified:** check passes (792 tests after the rebase), and the full E2E passes (82, 3 skipped), including the `[local]` keyboard walkthrough in `tests/e2e/keys.spec.ts`.
   - **Not verified:** Windows key handling (Meta counted as Ctrl, AltGr).
+- **4.9, stats and scrobbling** (ADR-300–309). Done except "Remove from library" and "Delete file" on the Stats page, which wait for 4.8's removal core (ADR-307).
+  - **Scrobbling (ADR-300–303):** ListenBrainz (the user's token) and Last.fm (the user's own key and secret; sign-in opens last.fm in the user's browser, ADR-301). Both are off until connected on the new Scrobbling page, which says every field each one sends. Credentials live only in the secret store; the logger removes registered credential values in any form, plus token, `sk` and `api_sig` patterns. A scrobble is queued in `scrobble_queue` (migration 0021) in the transaction that records the play, sent in batches through `src/main/net` (ListenBrainz ≤ 1 request/s, batches of 100), and deleted only once the service took it. A crash between acceptance and the delete can resend one batch once (ADR-302). No "now playing" updates are sent.
+  - **Stats (ADR-306):** plays, listening time, streaks, an hour-by-weekday heatmap drawn from tokens, and top songs, artists and albums for 7 days, 30 days, 12 months or all time, from local plays only; imported plays are included and labelled.
+  - **Performance limit:** stats are computed synchronously on main per request: all time ≈ 450 ms and 30 days ≈ 85 ms with 100,000 plays (`[local]`, measured 2026-12-17). The page asks again 1 s after the library stops changing. If that stalls anything, the upgrade is a second read connection off main (ADR-306).
+  - **Verified:** 1,254 unit tests after the rebase (14 scrobbler tests against fake servers, including no loss or duplicates across restarts and a log scan for credentials); E2E for stats, desktop, security, keys, now-playing, playlists and gapless (45). `test:net` 2 passed, 2 skipped (they need real credentials). Screenshots of Stats (Nightshift, Paper) and Scrobbling; Stats again after the rebase.
+  - **Not verified:** Windows; a real sign-in and scrobble with either service. Last.fm's documentation pages refused automated reads, so its API was checked against unauthenticated calls (ADR-301).
 - **6.3, dynamic color** (ADR-400–406).
   - **Album-art color (ADR-400–402, 405):** the tasks window clusters the cover's 64 px thumbnail in OKLab. Main only reads its bytes. The accent's lightness moves until every contrast pair passes (AA; AAA on Oxide), and the art layer never makes a theme less readable. It is set per theme (Off, Accent, or Accent and surfaces), off by default, and changes over 600 ms (`--dur-art`), at once with reduced motion.
   - **Desktop palette sync (ADR-404):** one chosen JSON or TOML file (at most 256 KB, read from an open handle), watched with chokidar. A dialog maps three of its colors to background, text and accent, with guesses for pywal, matugen, Alacritty and base16. The colors go through the palette generator, so AA holds whatever the file says. The file path stays in main.
@@ -426,7 +432,7 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
 
 ## In progress (exact next step)
 
-- 4.2, 5.2, 4.1, 3.1, 2.7 and 4.6 are on main (9d5163b, green on Ubuntu and Windows). Merge `m3.2-matcher` → `m5.1-tray-mini` → `m3.3-review-queue` → `m6.2-theme-editor` → `m4.7-lyrics` → `m4.4-extras` → `m5.3-cli-deeplinks` → `m6.3-dynamic-color` once CI is green (3.3 and 6.2 are on main, 50e58bc). 3.2, 5.1, 4.5 and 4.3 are on main (3247d55).
+- 4.2, 5.2, 4.1, 3.1, 2.7 and 4.6 are on main (9d5163b, green on Ubuntu and Windows). Merge `m3.2-matcher` → `m5.1-tray-mini` → `m3.3-review-queue` → `m6.2-theme-editor` → `m4.7-lyrics` → `m4.4-extras` → `m5.3-cli-deeplinks` → `m6.3-dynamic-color` → `m4.9-stats` once CI is green (3.3 and 6.2 are on main, 50e58bc). 3.2, 5.1, 4.5 and 4.3 are on main (3247d55).
 
 ## Next up
 
@@ -481,6 +487,8 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
   - **Vim `d d`** can delete a sidebar playlist (after a confirm).
   - **ADR-327:** a generated Settings page until 6.6.
   - **ADR-329:** the lyrics key says lyrics are coming, until 4.7.
+- 4.9 choices to confirm: ADR-301 (Last.fm checked against its live API, not its docs), ADR-302 (one batch may be resent once after a crash), ADR-306 (stats on main, with the timings above).
+- `[manual]` 4.9: connect Last.fm and ListenBrainz for real and scrobble; run `npm run test:net` with the credentials in the environment; the no-keyring warning on Linux; sign off on the Stats and Scrobbling look.
 - 6.3 choices to confirm: ADR-402 (album-art color off by default), ADR-404 (a TOML subset; a synced palette over Oxide holds only AA), ADR-406 (built ahead of order).
 - `[manual]` 6.3: sign off on how album-art color and a synced desktop palette look.
 - 5.3 choices to confirm: the architecture.md origin-table edit above, ADR-336 (a stale clipboard link offered once per launch), ADR-334 (dropping songs adds their folder as watched), ADR-339 (built ahead of order).
