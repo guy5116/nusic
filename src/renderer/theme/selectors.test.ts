@@ -43,16 +43,24 @@ function inSource(): Set<string> {
   return names;
 }
 
+/** A `prefix-*` name in code stands for the names it builds, which THEMING.md may list one by one. */
+const covers = (pattern: string, name: string): boolean =>
+  pattern.endsWith('*') && name.startsWith(pattern.slice(0, -1));
+
 describe('public selectors', () => {
   const docs = documented();
   const ui = inSource();
 
   it('are all documented in THEMING.md', () => {
     expect(docs.size).toBeGreaterThan(100);
-    expect([...ui].filter((n) => !docs.has(n)).sort()).toEqual([]);
+    expect(
+      [...ui].filter((n) => !docs.has(n) && ![...docs].some((d) => covers(n, d))).sort(),
+    ).toEqual([]);
   });
 
   it('are all still in the UI: a documented one that disappears fails', () => {
-    expect([...docs].filter((n) => !ui.has(n)).sort()).toEqual([]);
+    expect(
+      [...docs].filter((n) => !ui.has(n) && ![...ui].some((p) => covers(p, n))).sort(),
+    ).toEqual([]);
   });
 });
