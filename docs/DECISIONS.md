@@ -2100,7 +2100,7 @@ The tests need fixtures and the engine's tap.
 **Context.** data-model.md: `audio_hash` is "lazily computed, audio frames only"; nothing computed it yet. Reading files is untrusted parsing, which main must not do.
 **Decision.**
 - A new utility process, `prober` (`src/utility/prober.ts`, logic in `probe-core.ts`), takes batches of 100 tracks. It hashes the audio only, per data-model.md: an MP3's frames between its ID3v2 tag and any ID3v1 or APE trailer, a FLAC's frames past its metadata blocks, a WAV's `data` chunk, an MP4's `mdat` payloads, an Ogg stream's packets. For an MP3 it also reports the first frame's Xing, Info or VBRI header, or `none`; a header frame is left out of the hash, so adding one (ADR-293) keeps the file an exact duplicate of its source.
-- Main stores `audio_hash`, `mp3_header` and `probed_mtime` (migration 0020) only where `mtime_ms` still matches; a file changed since is read again on the next pass. The pass runs on `doctor.check`, not during scans, so a library that never opens the Doctor pays nothing.
+- Main stores `audio_hash`, `mp3_header` and `probed_mtime` (migration 0022) only where `mtime_ms` still matches; a file changed since is read again on the next pass. The pass runs on `doctor.check`, not during scans, so a library that never opens the Doctor pays nothing.
 - Paths are realpath-checked to stay inside their root; replies are zod-checked; a prober that stalls for 2 minutes or exits is killed and the pass ends.
 **Consequences.** The scanner's move detection is unchanged. The first Doctor visit on a large library reads every file once; the view shows the progress.
 
@@ -2166,7 +2166,7 @@ The tests need fixtures and the engine's tap.
 ## ADR-299 — Milestone 4.8 was built ahead of order
 
 **Context.** Rule 2. 4.8 was assigned in parallel with 4.4, 5.3 and 6.3, which the maintainer allowed.
-**Decision.** 4.8 needs only 1.2's covers, 4.2's analyzer and 4.6's editor and undo, all built. Migration 0020 chains from 0016 and adds only the Doctor's columns and table.
+**Decision.** 4.8 needs only 1.2's covers, 4.2's analyzer and 4.6's editor and undo, all built. Migration 0022 (built as 0020, renumbered at merge to follow 4.9's 0021 with a later timestamp, so a database that has 0021 still gets it) chains from 0021 and adds only the Doctor's columns and table.
 **Consequences.** For the maintainer: confirm the thresholds (ADR-292, ADR-294) and keeper rules (ADR-297), and sign off on the view's look (`[manual]`).
 
 ## ADR-300 — Scrobbling is off per service until the user connects it; credentials live in the secret store only (4.9)
