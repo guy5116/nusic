@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useState } from 'react';
 import { Redirect, Route, Router, Switch, useLocation } from 'wouter';
 import { useHashLocation } from 'wouter/use-hash-location';
 import { onUiCommand } from '../commands';
@@ -252,7 +252,9 @@ export function App(): React.JSX.Element {
 function Content(): React.JSX.Element {
   const [main, setMain] = useState<HTMLElement | null>(null);
   const [location] = useLocation();
-  useEffect(() => {
+  // A layout effect, so it runs before the new view's own effects: Settings then scrolls to the
+  // setting the palette chose instead of being sent back to the top.
+  useLayoutEffect(() => {
     main?.scrollTo({ top: 0 });
   }, [main, location]);
   return (

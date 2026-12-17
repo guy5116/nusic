@@ -74,8 +74,11 @@
   color: var(--accent);
 }
 
-/* Switch */
+/* Switch. Positioned, so React Aria's visually hidden input stays inside it: otherwise the input
+   sits in the page outside any scrolling view, and focusing it (Settings' jump to a setting)
+   scrolls the whole window away. */
 .switch {
+  position: relative;
   display: inline-flex;
   gap: calc(var(--space-unit) * 2.5);
   align-items: center;
@@ -125,6 +128,7 @@
 }
 
 .checkbox {
+  position: relative; /* as .switch */
   display: inline-flex;
   gap: calc(var(--space-unit) * 2.5);
   align-items: center;
@@ -564,6 +568,7 @@
 }
 
 .segment {
+  position: relative; /* as .switch: holds its hidden radio input */
   padding: calc(var(--space-unit) * 1.5) calc(var(--space-unit) * 3);
   border-radius: var(--radius-1);
   color: var(--text-1);
