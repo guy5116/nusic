@@ -228,6 +228,9 @@ test.describe('security prompts under a hostile theme and stylesheet', () => {
     const trackId = ids.ok ? ids.value.ids[0] : 0;
     await run(ui, 'tags.apply', { edits: [{ trackId, set: { title: 'Renamed' }, rename: null }] });
     await expectNext({ message: t('tags.confirm.title', { count: 1 }) });
+    // A song's file to the trash (phase-4 §4.9, "Delete file…").
+    await run(ui, 'track.deleteFile', { trackIds: [trackId] });
+    await expectNext({ message: t('library.confirm.trash', { count: 1 }) });
 
     const shown = (await asked(app)).slice(before);
     shown.forEach((a, i) => {
