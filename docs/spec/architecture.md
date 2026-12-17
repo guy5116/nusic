@@ -142,9 +142,9 @@ defineSetting({
 | Scope | Stored in | Meaning |
 |---|---|---|
 | `app` | `userData/settings.json` | This machine: window state, tool paths, network, integrations |
-| `profile` | `userData/profiles/<name>.json` | Theme, layout, EQ, playback behavior. Switchable as a bundle (Phase 6) |
+| `profile` | `userData/profiles/<name>.json` | Theme, layout, balance and mono, playback behavior. Switchable as a bundle (Phase 6) |
 | `library` | `meta` table in the library database | Travels with a portable library: naming template, grouping rules |
-| `device` | `device_profiles` table | Per audio output device: EQ preset, volume cap |
+| `device` | `device_profiles` table | Per audio output device: EQ preset, volume cap (ADR-240, ADR-243) |
 
 Files are written atomically and carry a schema version with migrations. Secrets never go in settings; they live in a `safeStorage`-encrypted file. The settings UI, search, reset-to-default and import/export are generated from this registry.
 
@@ -156,10 +156,12 @@ Graph (built in Phase 1 with pass-through placeholders so later phases only add 
 deck ─► trackGain ─► fade ─┐ (every deck)          preview ┐ (ducks the mix while it plays, ADR-143)
 deck ─► trackGain ─► fade ─┴─► mix ─► normalization gain ─┴─► EQ chain ─► balance / mono ─► master gain
                                 └─► worklet tap ─► gain 0 ─► destination                        │
-                                   destination ◄─ safety limiter ◄──────────────────────────────┘
-                                        ▲
-              analysers (mix freq, left time, right time) tap after the limiter
+                      destination ◄─ ceiling ◄─ safety limiter ◄────────────────────────────────┘
+                                 ▲
+              analysers (mix freq, left time, right time) tap after the ceiling
 ```
+
+The EQ chain is a preamp gain and up to 32 biquads, rebuilt only when the filter count or types change (otherwise their values ramp). Balance / mono is a mono stage, a stereo stage, then one gain per side (ADR-244). The ceiling is a `WaveShaperNode`, linear below 0.97, that keeps every sample under 0.99 where the limiter overshoots (ADR-245). Main sends `output.apply { sinkId, eq, balance, mono }` whenever the device, its preset or those settings change; the engine reports its output devices with `output.devices` (ADR-243).
 
 Each deck carries two gain stages before the mix, because two tracks sound together during a crossfade: `trackGain` is the track's normalization gain and `fade` belongs to the transport (crossfades, the handoff ramp). `normalization` stays a whole-mix pass-through (ADR-222). Main computes each track's gain (phase-4 §4.2) and sends it with the track, as `gainDb` on the item in `player.load` and in `player.next`'s next item. `player.next` also carries the playing track's gain, which changes mid-track only with a normalization setting; the engine then ramps that deck (ADR-237). The worklet tap is a side branch on the mix: it captures frames for the handoff and reports onsets to tests (ADR-221).
 

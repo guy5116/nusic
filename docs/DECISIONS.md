@@ -2112,3 +2112,74 @@ A `REACHED_BY` entry is either a per-item palette entry (`palette: …`), or the
 **Context.** CLAUDE.md rule 2 says milestones are worked in order and features may not be pulled forward. Milestone 6.1 was built on `m2.4-postprocess`, while 2.5 through 5.7 are still open.
 **Decision.** The coordinating session assigned 6.1 out of order, branched from `m2.4-postprocess`. Nothing in 6.1 depends on 2.5–5.7. The parts that would (theme packs, the settings UI, profiles, the palette) stay in their own milestones (ADR-386). Until 5.2 and 6.6 exist, the app menu's Theme submenu is the way to pick a theme.
 **Consequences.** For the maintainer: confirm the reordering. Later milestones that restyle UI must use the 6.1 tokens (Stylelint already bans raw colors). They also need to extend `CONTRAST_PAIRS` when they draw text on a new background.
+
+## ADR-240 — EQ follows the device; balance and mono follow the profile
+
+**Context.** architecture.md §6 puts EQ in the `profile` scope ("Theme, layout, EQ, playback behavior"). The same table, and phase-4 §4.3, put the EQ preset in the `device` scope ("EQ preset and volume cap switch when the selected or default device changes"). Balance, mono and the chosen device have no scope in the spec.
+**Decision.**
+- `device.eqPreset` (device scope, `device_profiles.eq_preset_id`) is the EQ. It is the safer reading: an EQ made for one pair of headphones does harm on speakers. No profile-scope EQ setting exists.
+- `output.balance` and `output.mono` are profile scope: they describe the listener and the room, not the device.
+- `output.device` (the chosen device as `{ id, label }`, null for the system default) is app scope: device ids are per machine.
+- The presets themselves are rows of `eq_presets` in the library database, shared by every device.
+**Consequences.** architecture.md §6 now says "EQ preset" under `device` only. A profile switch (6.6) changes balance and mono, never the EQ. For the maintainer: confirm the scopes.
+
+## ADR-241 — EQ presets: built-ins in the database, edits fork
+
+**Context.** §4.3 asks for a 10-band graphic EQ "with presets" and a parametric mode. `eq_presets` (0000_core) has `name`, `kind`, `bands_json`, `preamp_db` and `builtin`.
+**Decision.**
+- Graphic: ten peaking filters at 31, 62, 125, 250, 500, 1k, 2k, 4k, 8k and 16 kHz, Q √2 (one octave), ±12 dB in 0.5 dB steps. Parametric: up to 32 peaking, low-shelf or high-shelf filters, 10 Hz–22 kHz, ±30 dB, Q 0.1–30. `EqEditSchema` refuses a graphic preset that isn't exactly the ten bands.
+- Six built-ins (Flat, Bass boost, Bass cut, Treble boost, Vocal, Loudness) are written at startup by name, no migration: added when missing, their bands rewritten when the code changes them. A built-in's stored name is its i18n key, translated in the UI.
+- An edit of a built-in preset, or a change of mode, makes a new preset of the user's ("Bass boost (custom)", "Custom") and selects it on the current device. An edit of the user's own preset of the same kind changes it in place.
+- `eq.delete` removes only the user's presets. The foreign key's `ON DELETE SET NULL` turns the EQ off on every device that used it.
+- Preamp: `min(stored preamp, −(largest positive gain))`, the spec's auto-preamp, applied before the filters.
+**Consequences.** No rename and no undo for a preset delete (a preset is a setting, not a file). Each 0.5 dB step of a band drag is one `eq.edit` and one row update. Both are cheap to add later.
+
+## ADR-242 — AutoEQ files are parsed in the UI
+
+**Context.** AutoEQ's `ParametricEQ.txt` is Equalizer APO syntax (`Preamp: -6.4 dB`, `Filter 1: ON PK Fc 105 Hz Gain 5.5 dB Q 0.70`). A file the user picks is untrusted input. architecture.md says untrusted bytes are never decoded in main.
+**Decision.**
+- The Sound page's hidden `<input type="file">` reads the file in the sandboxed UI. `parseParametricEq` (src/shared/eq.ts) accepts at most 64 KiB, blank and `#` lines, `OFF` filters (skipped), `Preamp:` (clamped to −60..0 dB), and `PK`/`PEQ`, `LSC`/`LS`, `HSC`/`HS`. Anything else (low-pass, notch, all-pass, a peak without a Q, a value out of range) refuses the file and names the line.
+- The UI dispatches `eq.import { name, filters, preampDb }`. Main validates it with zod like any command, stores a parametric preset named after the file (without ` ParametricEQ.txt`), and selects it.
+- `eq.chooseFile` is a UI command (the palette's route to `eq.import`): it opens the Sound page and its file picker.
+- Web Audio's shelves ignore Q (a fixed slope of S = 1, about Q 0.707). AutoEQ writes shelves at Q 0.7, so they match. A shelf with another Q is imported with Web Audio's slope, and its Q field is disabled.
+**Consequences.** Main never reads the file. Filter types Web Audio can't do are refused, not approximated.
+
+## ADR-243 — Output devices: choice by id then label, profiles by device
+
+**Context.** §4.3: the engine lists outputs and switches with `setSinkId`; contexts are created with `new AudioContext({ sinkId })`; never a no-op `setSinkId('')` before a real id (ADR-011). Device ids are salted per profile and stable across restarts. On Linux (PipeWire, Chromium 156) the `default` entry is `{ label: 'Default', groupId: 'default' }`: it doesn't say which device it is. Windows lists `Default - <device>` with the device's groupId (not verified here).
+**Decision.**
+- The engine enumerates `audiooutput` devices at start and on `devicechange` and sends them (at most 64) to main with `output.devices`. Main resolves where to play (`resolveOutput`, src/shared/output.ts): the chosen device by id; else the one real device with its label; else the system default, with `missing` set while the chosen device is away.
+- The device profile key is the device id. For the system default it is the one real device sharing the default's groupId (Windows), else `default` for the system default as a whole (`coarse`); the Sound page says so and asks the user to choose a device. When no profile has the id, the one profile with the same label is re-keyed to it (a reset profile), never `default`'s.
+- Main rebinds the `device` settings scope whenever the key changes, so the EQ preset and volume cap follow the device.
+- The engine window loads with `?sink=<id>` when a device is chosen, and creates its context with `new AudioContext({ sinkId })`. After that `output.apply` carries the sink, and the engine calls `setSinkId` only when it differs from the last one it asked for. It never sets one it already has. Going back to the system default is `setSinkId('')`, a real change.
+**Consequences.** On Linux the default device is one profile for whatever PipeWire routes to; choosing a device gives it its own. `[local]`: on real hardware, switching back and forth (including default → device after a `setSinkId('')`) moves sound each time. `[manual]` on Windows: the default entry maps to its device, and switching moves playback.
+
+## ADR-244 — Balance and mono
+
+**Context.** §4.3 asks for "Balance and mono downmix" and says nothing more.
+**Decision.**
+- After the EQ: a mono stage (a `GainNode` with `channelCount` 1, `explicit`, so Web Audio's speaker rules average L and R), then a stereo stage (`channelCount` 2, `explicit`), which plays a mono file on both sides. A splitter, one gain per side, and a merger follow.
+- Balance runs from −1 (left only) to 1 (right only). The near side stays at unity and the far side falls linearly: left `min(1, 1 − b)`, right `min(1, 1 + b)`. Centre leaves the level unchanged.
+- Balance ramps with `setTargetAtTime` (20 ms), like the rest of the graph. Mono switches at once (it changes the channel count).
+**Consequences.** Measured in `output.spec.ts` against an unprocessed render: a mono file plays at full level on both sides, mono puts half of a left-only signal on each side, and balance 0.5 halves the left.
+
+## ADR-245 — A hard ceiling after the safety limiter
+
+**Context.** The exit criterion: "A +12 dB EQ boost never clips at the output (auto-preamp plus limiter, measured)." Measured on full-scale noise through every band at +12 dB, the existing `DynamicsCompressorNode` limiter let peaks reach 1.14. It isn't a brick wall, and it adds automatic makeup gain (about +0.57 dB at threshold −1 dB, ratio 20). Overlapping graphic bands can add more than 12 dB, so the auto-preamp alone isn't enough either.
+**Decision.** A `WaveShaperNode` after the limiter, before the destination: exactly linear up to 0.97, then a tanh knee that never reaches 0.99. A WaveShaper maps input beyond ±1 to the ends of its curve, so no sample can leave above 0.99. The analysers moved after it. The auto-preamp stays the spec's formula.
+**Consequences.** Below 0.97 the ceiling changes nothing, so the gapless and crossfade measurements are untouched (their suite passes). The limiter's makeup gain predates 4.3 and is left alone; tests compare levels against an unprocessed render. Tested: each band alone at +12 dB on a full-scale sine, every band on noise, and a parametric preset, all under 1.0.
+
+## ADR-246 — Output devices in E2E: Chromium's fake devices
+
+**Context.** The `[auto]` criterion needs labeled `audiooutput` entries in the engine; CI machines have no sound card.
+**Decision.** `tests/e2e/output.spec.ts` launches with `--use-fake-device-for-media-stream`. Chromium then lists three labeled fake outputs and one fake microphone, which the engine sees unlabeled, and `getUserMedia` still fails with `NotAllowedError`. The output tests run the real permission handlers; only the devices are fake. EQ, balance and the ceiling are measured with an `OfflineAudioContext` through the engine's own `createGraph` (the debug hook `renderOutput`, compiled out of release builds).
+**Consequences.** The tests prove listing, choosing, per-device profiles, the restart path and the EQ math, not that sound reaches a speaker. That stays `[local]` and `[manual]` (ADR-243).
+
+## ADR-247 — A Sound page; what 4.3 leaves to 4.4
+
+**Context.** The settings page is generated from `defineSetting`. A device list, presets and ten bands don't fit a generated row. security.md §8 lists "capped restore volume when the output device changes" under hearing protection, which phase-4 §4.4 owns.
+**Decision.**
+- `#/sound` (sidebar "Sound") holds the device picker, the device's volume cap, the EQ and balance/mono. Settings links `output.device` and `device.eqPreset` to it, as it does keyboard shortcuts.
+- Every change is a command (`output.select`, `eq.select`, `eq.edit`, `eq.import`, `eq.delete`, `eq.chooseFile`) or a setting; the palette lists devices, presets, the mode switch and deletes.
+- The capped restore volume on a device change is left to 4.4 with the rest of hearing protection. The per-device volume cap already switches with the device.
+**Consequences.** 4.4 adds the restore cap where `output.ts` rebinds the device profile.

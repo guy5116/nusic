@@ -125,6 +125,11 @@ Structural elements carry `data-ui="<name>"` and, where useful, `data-state="<st
 | `mini-transport` / `mini-toggle` | The mini player's previous, play/pause and next buttons / its play/pause button | |
 | `mini-window` | The mini player's layout, expand and close buttons | |
 | `mini-progress` | The mini player's progress line (`role=progressbar`) | |
+| `sound-view` | The Sound page (`#/sound`): output device, equalizer, balance | |
+| `sound-device` | The output device section | |
+| `eq` | The equalizer section | |
+| `eq-bands` / `eq-band` | The graphic EQ and one of its ten bands | |
+| `eq-filter` | One filter of a parametric EQ | |
 
 React Aria state attributes (`data-hovered`, `data-pressed`, `data-selected`, `data-focus-visible`, `data-disabled`) are present on controls and may be used too.
 
