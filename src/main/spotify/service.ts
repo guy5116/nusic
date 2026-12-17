@@ -119,9 +119,16 @@ export function createSpotify(deps: SpotifyDeps): Spotify {
   const remember = (s: Saved): void => {
     for (const v of [s.clientId, s.refresh]) if (v) redactValue(v);
   };
-  async function store(s: Saved): Promise<Result<Record<string, never>>> {
+  /** Secret writes, one at a time in call order: a disconnect's delete lands after any write. */
+  let writes: Promise<unknown> = Promise.resolve();
+  function queued<T>(write: () => Promise<T>): Promise<T> {
+    const next = writes.then(write);
+    writes = next.catch(() => undefined);
+    return next;
+  }
+  function store(s: Saved): Promise<Result<Record<string, never>>> {
     remember(s);
-    return secrets.set(SECRET, JSON.stringify(s));
+    return queued(() => secrets.set(SECRET, JSON.stringify(s)));
   }
 
   /** Spotify refused the session (`invalid_grant`): forget it once, say so once (ADR-184). */
@@ -191,8 +198,7 @@ export function createSpotify(deps: SpotifyDeps): Spotify {
    * the session, so nothing loops. A 429 past the net client's own wait pauses every request
    * until Retry-After has passed.
    */
-  const get: Get = async (path, schema) => {
-    if (now() < pausedUntil) return rateLimited();
+  const authed: Get = async (path, schema) => {
     let tok = await access(false);
     if (!tok.ok) return tok;
     let r = await bearer(tok.value)(path, schema);
@@ -200,8 +206,17 @@ export function createSpotify(deps: SpotifyDeps): Spotify {
       tok = await access(true);
       if (!tok.ok) return tok;
       r = await bearer(tok.value)(path, schema);
-      if (!r.ok && r.error.status === 401) await expire();
+      if (!r.ok && r.error.status === 401) {
+        await expire();
+        return err('SPOTIFY_REVOKED', 'error.spotify.revoked');
+      }
     }
+    return r;
+  };
+  const get: Get = async (path, schema) => {
+    if (now() < pausedUntil) return rateLimited();
+    const r = await authed(path, schema);
+    // From the API or the token endpoint alike.
     if (!r.ok && r.error.code === 'NET_RATE_LIMITED') {
       pausedUntil = now() + (r.error.retryAfterMs ?? DEFAULT_PAUSE_MS);
       return rateLimited();
@@ -218,7 +233,8 @@ export function createSpotify(deps: SpotifyDeps): Spotify {
         : status === 403
           ? 'error.spotify.notListed'
           : 'error.spotify.unreachable';
-    deps.notify({ level: 'error', messageKey });
+    // `expire` has already said so.
+    if (e.code !== 'SPOTIFY_REVOKED') deps.notify({ level: 'error', messageKey });
     return err(e.code, messageKey);
   }
 
@@ -263,7 +279,11 @@ export function createSpotify(deps: SpotifyDeps): Spotify {
         user: user.value,
       };
       const stored = await store(next);
-      if (stale()) return null;
+      // Canceled while writing: put back what the user has now.
+      if (stale()) {
+        await (saved ? store(saved) : queued(() => secrets.delete(SECRET)));
+        return null;
+      }
       if (!stored.ok) return stored.error.messageKey;
       saved = next;
       tokens = tok.value;
@@ -336,7 +356,7 @@ export function createSpotify(deps: SpotifyDeps): Spotify {
       tokens = null;
       expired = false;
       known = new Map();
-      await secrets.delete(SECRET);
+      await queued(() => secrets.delete(SECRET));
       publish();
       deps.notify({ level: 'info', messageKey: 'notice.spotify.disconnected' });
     },
@@ -355,12 +375,16 @@ export function createSpotify(deps: SpotifyDeps): Spotify {
       try {
         const lists: SourcedList[] = [];
         const unreadable: string[] = [];
-        // A draft holds what a file may (ADR-150): playlists past the total are left out.
+        // A draft holds what a file may (ADR-150): playlists past the total are left out, named.
+        const left: string[] = [];
         let room = FILE_ITEMS_MAX;
         for (const id of ids) {
           const p = known.get(id);
           if (!p) continue;
-          if (room <= 0) break;
+          if (room <= 0) {
+            left.push(p.name);
+            continue;
+          }
           // Spotify's own playlists answer 404 on this tier (ADR-186): not even asked.
           if (p.spotifyOwned) {
             unreadable.push(p.name);
@@ -373,10 +397,14 @@ export function createSpotify(deps: SpotifyDeps): Spotify {
           }
           if (!r.ok) return fail(r.error);
           room -= r.value.items.length;
-          if (room < 0) break;
+          if (room < 0) {
+            left.push(p.name);
+            continue;
+          }
           lists.push({ name: p.name, liked: false, ...r.value, ref: `spotify:playlist:${id}` });
         }
-        if (liked && room > 0) {
+        if (liked && room <= 0) left.push(t('spotify.liked'));
+        else if (liked) {
           if (!saved.scopes.includes(LIKED_SCOPE))
             return fail({ code: 'SPOTIFY_NO_LIKED', messageKey: 'error.spotify.noLiked' });
           const r = await likedSongs(get);
@@ -389,12 +417,20 @@ export function createSpotify(deps: SpotifyDeps): Spotify {
               ...r.value,
               ref: `spotify:user:${user}:collection`,
             });
+          else left.push(t('spotify.liked'));
         }
+        const names = (l: string[]): string => l.map((n) => `“${n}”`).join(', ');
         if (unreadable.length > 0)
           deps.notify({
             level: 'warning',
             messageKey: 'notice.spotify.unreadable',
-            params: { count: unreadable.length, names: unreadable.map((n) => `“${n}”`).join(', ') },
+            params: { count: unreadable.length, names: names(unreadable) },
+          });
+        if (left.length > 0)
+          deps.notify({
+            level: 'warning',
+            messageKey: 'notice.spotify.full',
+            params: { count: left.length, names: names(left) },
           });
         if (lists.length > 0) deps.draft(lists, saved.user?.name ?? '');
         return ok({});

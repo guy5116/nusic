@@ -77,12 +77,27 @@ test('connects with a Client ID, picks playlists and imports them with ghost row
     await expect(sessions).toHaveCount(2);
     await expect(sessions.first()).toHaveAttribute('data-state', 'done');
     await expect(sessions.last()).toHaveAttribute('data-state', 'done');
-    // The library is empty: every song is a ghost row in its playlist, in Spotify's order.
-    const r = await ui.evaluate(async () => {
-      const lists = await window.nusic.playlists.list({});
-      return lists.ok ? lists.value.playlists.map((p) => p.name) : [];
+    // Each session keeps the playlist's URI for linking (ADR-183). The library is empty, so every
+    // song is a ghost row in its playlist, in Spotify's order.
+    const got = await ui.evaluate(async () => {
+      const r = await window.nusic.imports.list({});
+      const sessions = r.ok ? r.value.sessions : [];
+      return Promise.all(
+        sessions.map(async (s) => {
+          const p = s.playlistId ? await window.nusic.playlists.get({ id: s.playlistId }) : null;
+          const ghosts = p?.ok ? (p.value.playlist?.ghosts ?? []) : [];
+          return { source: s.source, total: s.total, missing: s.missing, ghosts };
+        }),
+      );
     });
-    expect(r).toEqual(expect.arrayContaining(['Morning Run', 'Kitchen Radio']));
+    const [run, kitchen] = [LISTS[0], LISTS[2]];
+    expect(got.map((s) => s.source).sort()).toEqual(
+      [`spotify:playlist:${run?.id ?? ''}`, `spotify:playlist:${kitchen?.id ?? ''}`].sort(),
+    );
+    for (const s of got) expect(s.missing).toBe(s.total);
+    const k = got.find((s) => s.source.endsWith(kitchen?.id ?? '?'));
+    expect(k?.ghosts.map((g) => g?.title)).toEqual(kitchen?.songs.map((x) => x.title));
+    expect(got.find((s) => s !== k)?.total).toBe(FIRST_KEPT);
 
     // Disconnecting forgets everything; the card asks for a Client ID again.
     await card.getByRole('button', { name: 'Disconnect' }).click();

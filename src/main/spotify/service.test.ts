@@ -48,6 +48,8 @@ describe('Spotify import', () => {
   let listening: { state: string; closed: boolean }[];
   let logs: string[];
   let sp: Spotify;
+  /** While set, secret writes wait for it. */
+  let gate: Promise<void> | null;
 
   addLogSink((line) => logs.push(line));
 
@@ -101,9 +103,10 @@ describe('Spotify import', () => {
       secrets: {
         weak: false,
         get: (n) => Promise.resolve(store.get(n)),
-        set: (n, v) => {
+        set: async (n, v) => {
+          if (gate) await gate;
           store.set(n, v);
-          return Promise.resolve(ok({}));
+          return ok({});
         },
         delete: (n) => {
           store.delete(n);
@@ -149,6 +152,7 @@ describe('Spotify import', () => {
     callback = null;
     listening = [];
     logs = [];
+    gate = null;
     sp = make();
     await sp.start();
   });
@@ -424,7 +428,7 @@ describe('Spotify import', () => {
       expect(tokenCalls()).toHaveLength(1);
       expect(apiCalls()).toEqual([]);
       expect(last()).toMatchObject({ state: 'expired', hasClientId: true, user: null });
-      expect(notices.filter((n) => n.key === 'notice.spotify.expired')).toHaveLength(1);
+      expect(notices.map((n) => n.key)).toEqual(['notice.spotify.expired']);
       // The Client ID stays, so connecting again needs no new one; the token is gone.
       expect(JSON.parse(store.get(SECRET) ?? '{}')).toEqual({
         clientId: CLIENT_ID,
@@ -440,13 +444,17 @@ describe('Spotify import', () => {
     it('a 401 refreshes once and asks again; a second 401 ends the session', async () => {
       route = (s) =>
         s.url.host === 'api.spotify.com' ? { status: 401 } : spotifyAnswer(s.method, s.url.href);
-      expect((await sp.playlists()).ok).toBe(false);
+      expect(await sp.playlists()).toMatchObject({
+        ok: false,
+        error: { code: 'SPOTIFY_REVOKED' },
+      });
       expect(sent.map((s) => s.url.pathname)).toEqual([
         '/v1/me/playlists',
         '/api/token',
         '/v1/me/playlists',
       ]);
       expect(last()?.state).toBe('expired');
+      expect(notices.map((n) => n.key)).toEqual(['notice.spotify.expired']);
       sent = [];
       await sp.playlists();
       expect(sent).toEqual([]);
@@ -470,6 +478,25 @@ describe('Spotify import', () => {
       expect((await sp.playlists()).ok).toBe(true);
     });
 
+    it('a long Retry-After from the token endpoint pauses too', async () => {
+      clock += 3_600_000;
+      route = (s) =>
+        s.url.pathname === '/api/token'
+          ? { status: 429, headers: { 'retry-after': '120' } }
+          : spotifyAnswer(s.method, s.url.href);
+      expect(await sp.playlists()).toMatchObject({
+        ok: false,
+        error: { code: 'SPOTIFY_RATE_LIMITED' },
+      });
+      expect(await sp.playlists()).toMatchObject({ ok: false });
+      expect(tokenCalls()).toHaveLength(1);
+      expect(last()?.state).toBe('connected');
+      expect(notices.map((n) => n.key)).toEqual([
+        'error.spotify.rateLimited',
+        'error.spotify.rateLimited',
+      ]);
+    });
+
     it('waits out a short Retry-After and goes on', async () => {
       let first = true;
       route = (s) => {
@@ -490,6 +517,22 @@ describe('Spotify import', () => {
       expect(sent).toEqual([]);
       expect((await sp.playlists()).ok).toBe(true);
       expect(sent.map((s) => s.url.pathname)).toEqual(['/api/token', '/v1/me/playlists']);
+    });
+
+    it('a disconnect during a sign-in’s secret write still forgets everything', async () => {
+      await sp.disconnect();
+      let open: () => void = () => undefined;
+      gate = new Promise((r) => (open = r));
+      expect((await sp.signIn({ clientId: CLIENT_ID })).ok).toBe(true);
+      const q = new URL(opened.at(-1) ?? '').searchParams;
+      callback?.({ code: 'AQBfakeAuthorizationCode000000', state: q.get('state') ?? '' });
+      await settle(); // the write now waits at the gate
+      const done = sp.disconnect();
+      open();
+      await done;
+      await settle();
+      expect(store.has(SECRET)).toBe(false);
+      expect(last()).toMatchObject({ state: 'off', hasClientId: false });
     });
 
     it('disconnecting forgets the Client ID and tokens', async () => {

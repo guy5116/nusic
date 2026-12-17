@@ -1516,7 +1516,7 @@ Variant markers (Live, Acoustic, Part 2…) stay in the title, so a live version
 - Sign-in: `https://accounts.spotify.com/authorize` with `client_id`, `response_type=code`, `redirect_uri`, `state`, `scope`, `code_challenge_method=S256`, `code_challenge` (SHA-256 of a 64-byte random verifier, base64url; the docs allow 43 to 128 characters). Then `POST https://accounts.spotify.com/api/token`, form body: `grant_type=authorization_code`, `code`, `redirect_uri`, `client_id`, `code_verifier`; no secret and no `Authorization` header. The answer: `access_token`, `token_type`, `scope`, `expires_in` (3600), `refresh_token`. Refresh: `grant_type=refresh_token`, `refresh_token`, `client_id`; the answer may carry a new `refresh_token`, and then the old one stops working, so a new one is stored at once.
 - `GET /v1/me`: `id`, `display_name`.
 - `GET /v1/me/playlists?limit=50&offset=N`: `items[]` with `id`, `name`, `owner.id`, `owner.display_name`, and `items.total` (`tracks.total` before the February 2026 change; both are read). `next` ends the paging.
-- `GET /v1/playlists/{id}/items?limit=100&offset=N` (renamed from `/tracks` in February 2026): each entry's `item` (`track` before; both are read), `is_local`. Spotify's own playlists answer 404 on this tier (ADR-186).
+- `GET /v1/playlists/{id}/items?limit=100&offset=N` (renamed from `/tracks` in February 2026): each entry's `item` (`track` before; both are read). A local file's entry has the same fields with a null `id` and is kept like any other. Spotify's own playlists answer 404 on this tier (ADR-186).
 - `GET /v1/me/tracks?limit=50&offset=N`: `items[].track`; needs `user-library-read`.
 - From a track: `name`, `artists[].name`, `album.name`, `duration_ms`, `type` (episodes are left out), `external_ids.isrc` (marked deprecated; its removal was reverted in March 2026; optional: read when present and valid, else null). IDs are checked as base62 before they go into a path.
 - Every response is parsed with zod in main, leniently: unknown fields are ignored, a null or malformed entry is skipped and counted, never fatal. Lists stop at the import limits (1,000 playlists, 10,000 songs a list, 100,000 in a draft).
@@ -1548,6 +1548,7 @@ Variant markers (Live, Acoustic, Part 2…) stay in the title, so a live version
 **Decision.**
 - `spotify.read` (args: playlist IDs and whether to include Liked Songs) reads each chosen list and hands them to `imports.fromLists`, which makes the same draft a file would: the Import playlists page shows it, with its "search YouTube" choice, and `import.start` creates the sessions.
 - The format is a new `spotify-api`, so a session says where it came from without a file name. Each session's `source_ref` is the playlist's URI, `spotify:playlist:<id>`, or `spotify:user:<id>:collection` for Liked Songs, for 3.6 to link later; the draft's source is the account's display name. Lists are read one after another, never in parallel.
+- One draft holds at most 100,000 songs (ADR-150). Playlists that don't fit, Liked Songs included, are left out and named in a notice, to be read on their own afterwards.
 - No migration: `source_kind` and `source_ref` were already free text.
 **Consequences.** Everything after the draft (matching, review, ghosts, resume) is 3.1 to 3.3's code, unchanged. services.md lists caching as politeness; 3.4 keeps no response cache, since every read is a user's click and the playlist list is fetched once each time the card opens. 3.6's re-checks should use `snapshot_id` to skip unchanged lists.
 
@@ -1555,9 +1556,9 @@ Variant markers (Live, Acoustic, Part 2…) stay in the title, so a live version
 
 **Context.** §3.4: refresh tokens can expire; on `invalid_grant`, prompt to reconnect; never loop. The net client's `NET_STATUS` error carries the status, not the body, so `invalid_grant` and `invalid_client` look the same: a 400 or 401 from the token endpoint.
 **Decision.**
-- The access token is refreshed a minute before it expires, one refresh at a time.
+- The access token is refreshed a minute before it expires, one refresh at a time. Secret-store writes are queued in call order, so a Disconnect's delete always lands after a write already under way, and a sign-in canceled while writing puts back what was there.
 - Any 400 or 401 from the token endpoint on refresh means the sign-in is gone: the tokens and scopes are deleted, the Client ID is kept, the card says Spotify ended the session and offers "Connect again", and a notice says so once. Nothing retries it; only the user's Connect does.
-- A 401 from the API refreshes once and retries once; a second 401 is treated the same way.
+- A 401 from the API refreshes once and retries once; a second 401 is treated the same way. Either way the user gets one notice, not one per failed request.
 - Network errors and 5xx leave the tokens alone and say Spotify can't be reached.
 **Consequences.** A Client ID deleted from the dashboard (`invalid_client`) also lands on "Connect again"; connecting then fails at sign-in, where the user can paste a new ID after Disconnect. Checked live: a made-up Client ID's refresh answers 400 (ADR-188).
 
@@ -1576,7 +1577,7 @@ Variant markers (Live, Acoustic, Part 2…) stay in the title, so a live version
 **Decision.**
 - Up front: a playlist whose owner is `spotify` is shown in the picker, disabled, with the workaround ("copy its songs into a playlist of your own in Spotify, then import that"). It is never requested.
 - On reading: a 403 or 404 for a playlist is the same refusal (some are owned by other Spotify accounts). The other lists are still read, and a notice names the ones that weren't, with the workaround.
-- 429: the net client waits out a `Retry-After` of 30 s or less and retries (ADR-087). A longer one pauses every Spotify request until it has passed (60 s when the header is missing), and the user is told to try later; nothing retries in the background.
+- 429: the net client waits out a `Retry-After` of 30 s or less and retries (ADR-087). A longer one, from the API or the token endpoint, pauses every Spotify request until it has passed (60 s when the header is missing), and the user is told to try later; nothing retries in the background.
 **Consequences.** Liked Songs and the user's own and followed playlists are readable; Discover Weekly, Release Radar and Spotify's editorial lists never are.
 
 ## ADR-187 — The Spotify card and its commands (3.4)
