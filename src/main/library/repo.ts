@@ -26,10 +26,13 @@ function prepare(db: Database.Database) {
   return {
     knownTracks: p('SELECT rel_path, size, mtime_ms, lrc_sig FROM tracks WHERE root_id = ?'),
     knownIssues: p('SELECT rel_path, size, mtime_ms FROM scan_issues WHERE root_id = ?'),
-    knownRemoved: p('SELECT rel_path, size, mtime_ms FROM removed_files WHERE root_id = ?'),
     // A removed file stays out (ADR-200); a changed one is read again only to be left out again.
-    stillRemoved: p(`UPDATE removed_files SET size = ?, mtime_ms = ?
-      WHERE root_id = ? AND rel_path = ?`),
+    // A song at that path again (a rename onto it) wins over the old row.
+    knownRemoved: p(`SELECT rel_path, size, mtime_ms FROM removed_files f WHERE root_id = @root
+      AND NOT EXISTS (SELECT 1 FROM tracks t WHERE t.root_id = @root AND t.rel_path = f.rel_path)`),
+    stillRemoved: p(`UPDATE removed_files SET size = @size, mtime_ms = @mtime
+      WHERE root_id = @root AND rel_path = @rel AND NOT EXISTS (SELECT 1 FROM tracks t
+        WHERE t.root_id = @root AND t.rel_path = @rel)`),
     knownArt: p('SELECT rel_path, art_sig FROM tracks WHERE root_id = ? AND scan_error IS NULL'),
     // A cover whose bytes never got stored leaves art_sig NULL, so the next scan tries again.
     setCover: p(`UPDATE tracks SET cover_hash = (SELECT hash FROM covers WHERE hash = @hash),
@@ -147,9 +150,9 @@ export class LibraryRepo {
       ...(this.s.knownTracks.all(rootId) as (Row & { lrc_sig: string | null })[]).map(
         (r): ScanJob['known'][number] => [r.rel_path, r.size, r.mtime_ms, r.lrc_sig],
       ),
-      ...([...this.s.knownIssues.all(rootId), ...this.s.knownRemoved.all(rootId)] as Row[]).map(
-        (r): ScanJob['known'][number] => [r.rel_path, r.size, r.mtime_ms],
-      ),
+      ...(
+        [...this.s.knownIssues.all(rootId), ...this.s.knownRemoved.all({ root: rootId })] as Row[]
+      ).map((r): ScanJob['known'][number] => [r.rel_path, r.size, r.mtime_ms]),
     ];
   }
 
@@ -205,7 +208,8 @@ export class LibraryRepo {
     const artistIds: ArtistCache = new Map();
     this.db.transaction(() => {
       for (const r of records) {
-        if (this.s.stillRemoved.run(r.size, r.mtimeMs, rootId, r.rel).changes > 0) continue;
+        const kept = { size: r.size, mtime: r.mtimeMs, root: rootId, rel: r.rel };
+        if (this.s.stillRemoved.run(kept).changes > 0) continue;
         const existing = this.s.byPath.get(rootId, r.rel) as { id: number } | undefined;
         if (!r.tags) {
           counts.failed++;
@@ -453,8 +457,7 @@ export class LibraryRepo {
       if (o.keepOut)
         db.prepare(
           `INSERT OR REPLACE INTO removed_files (root_id, rel_path, size, mtime_ms, at)
-          SELECT root_id, rel_path, size, mtime_ms, @at FROM tracks
-          WHERE id IN ${IN} AND missing_since IS NULL`,
+          SELECT root_id, rel_path, size, mtime_ms, @at FROM tracks WHERE id IN ${IN}`,
         ).run({ list, at });
       for (const sql of [
         `DELETE FROM tracks_fts WHERE rowid IN ${IN}`,
@@ -507,7 +510,9 @@ export class LibraryRepo {
       for (const [table, row] of r.owned) if (back.has(Number(row.track_id))) insert(table, row);
       // Back on purpose: its file is scanned again, and its sources may be downloaded again.
       const unremove = db.prepare('DELETE FROM removed_files WHERE root_id = ? AND rel_path = ?');
-      const unexclude = db.prepare('DELETE FROM excluded_sources WHERE kind = ? AND source_id = ?');
+      const unexclude = db.prepare(
+        `DELETE FROM excluded_sources WHERE kind = ? AND source_id = ? AND reason = 'deleted'`,
+      );
       for (const t of r.tracks) if (back.has(Number(t.id))) unremove.run(t.root_id, t.rel_path);
       for (const [table, row] of r.owned)
         if (table === 'track_sources' && back.has(Number(row.track_id)))

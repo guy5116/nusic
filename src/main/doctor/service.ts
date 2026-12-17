@@ -127,7 +127,7 @@ export function createDoctor(deps: DoctorDeps) {
   async function remove(trackIds: readonly number[]): Promise<Result<object>> {
     const gone = files(trackIds, 't.missing_since IS NOT NULL').map((f) => f.id);
     if (gone.length === 0) return err('DOCTOR_NOTHING', 'error.doctor.nothing');
-    const r = await deps.removal.remove(gone, { ask: false });
+    const r = await deps.removal.remove(gone, { ask: false, keepOut: false });
     deps.changed();
     return r;
   }

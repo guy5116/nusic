@@ -5,6 +5,7 @@
 // keep their sources from being downloaded again. Each pushes an undo entry (data-model.md §Undo
 // `library_remove`, `trash`). Nusic never deletes a file itself.
 import { existsSync } from 'node:fs';
+import { realpath } from 'node:fs/promises';
 import { join } from 'node:path';
 import type Database from 'better-sqlite3';
 import type { TrashItem } from '../../shared/doctor';
@@ -13,6 +14,7 @@ import type { EventPayload } from '../../shared/ipc/contract';
 import { err, ok, type Result } from '../../shared/result';
 import { EDIT_MAX } from '../../shared/tag-edit';
 import { logger } from '../util/logger';
+import { isInside } from '../util/paths';
 import type { LibraryRepo } from './repo';
 import type { Removed, Row, UndoEntry, UndoLog } from './undo';
 
@@ -103,13 +105,24 @@ export function createRemoval(deps: RemovalDeps) {
   };
 
   /**
-   * "Remove from library": the songs leave the database, their files stay, and a file still there
-   * is left out of later scans (ADR-200). More than one song is confirmed first, listing them.
+   * "Remove from library": the songs leave the database, their files stay, and their paths are left
+   * out of later scans (ADR-200), even a missing song's, whose drive may only be unplugged. The
+   * Doctor, removing songs whose files are gone, passes `keepOut: false`. More than one song is
+   * confirmed first, listing them. A song of a folder no longer in the library can go too.
    */
-  async function remove(trackIds: readonly number[], o: { ask: boolean }): Promise<Result<object>> {
+  async function remove(
+    trackIds: readonly number[],
+    o: { ask: boolean; keepOut?: boolean },
+  ): Promise<Result<object>> {
     const refused = tooMany(trackIds.length);
     if (refused) return refused;
-    const targets = trackFiles(db, trackIds);
+    const keepOut = o.keepOut ?? true;
+    const targets = db
+      .prepare(
+        `SELECT id, rel_path AS rel FROM tracks WHERE id IN (SELECT value FROM json_each(?))
+        ORDER BY rel_path`,
+      )
+      .all(JSON.stringify(trackIds)) as { id: number; rel: string }[];
     if (targets.length === 0) return err('LIBRARY_NOTHING', 'error.library.nothing');
     if (o.ask && targets.length > 1) {
       const a = await deps.ask({
@@ -121,12 +134,12 @@ export function createRemoval(deps: RemovalDeps) {
     }
     const ids = targets.map((f) => f.id);
     const entry = db.transaction(() => {
-      const r = deps.repo.removeTracks(ids, { keepOut: true, at: now() });
+      const r = deps.repo.removeTracks(ids, { keepOut, at: now() });
       return pushUndo({ kind: 'library_remove', payload: r });
     })();
     deps.notify({
       level: 'info',
-      messageKey: 'notice.library.removed',
+      messageKey: keepOut ? 'notice.library.removed' : 'notice.library.removedMissing',
       params: { count: ids.length },
       ...(entry === null ? {} : { undo: entry }),
     });
@@ -190,6 +203,9 @@ export function createRemoval(deps: RemovalDeps) {
     const moved: number[] = [];
     for (const f of targets) {
       try {
+        // Only a file really inside its library folder, links resolved (security.md threat 3).
+        const [real, within] = await Promise.all([realpath(pathOf(f)), realpath(f.root)]);
+        if (!isInside(real, within)) throw new Error('SECURITY_PATH');
         await deps.trash(pathOf(f));
         moved.push(f.id);
       } catch (e) {
@@ -244,11 +260,15 @@ export function createRemoval(deps: RemovalDeps) {
 
   /**
    * Songs removed from the library come back on the next scan: of folder `rootId`, or of every
-   * folder (ADR-200). Returns how many files were let back in.
+   * folder in the library; a folder taken out of it keeps its own (ADR-200). Returns how many
+   * files were let back in.
    */
   function addBack(rootId?: number): number {
     const rows = db
-      .prepare('DELETE FROM removed_files WHERE @root IS NULL OR root_id = @root RETURNING root_id')
+      .prepare(
+        `DELETE FROM removed_files WHERE (@root IS NULL OR root_id = @root)
+        AND root_id IN (SELECT id FROM library_roots WHERE removed_at IS NULL) RETURNING root_id`,
+      )
       .pluck()
       .all({ root: rootId ?? null }) as number[];
     for (const id of new Set(rows)) deps.rescan(id);

@@ -1188,6 +1188,8 @@
       "noMatch": "No songs in your library match “{{query}}”.",
       "removed_one": "Removed {{count, number}} song from the library. Its file stays where it is.",
       "removed_other": "Removed {{count, number}} songs from the library. Their files stay where they are.",
+      "removedMissing_one": "Removed {{count, number}} song from the library.",
+      "removedMissing_other": "Removed {{count, number}} songs from the library.",
       "trashed_one": "Moved {{count, number}} file to the trash.",
       "trashed_other": "Moved {{count, number}} files to the trash.",
       "trashFailed_one": "{{count, number}} file couldn’t be moved to the trash; it was left where it was.",

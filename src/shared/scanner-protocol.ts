@@ -85,14 +85,22 @@ export function fallbackOf(path: string, codec: string | null): 'flac' | 'opus' 
 export const isSkippedFileName = (name: string): boolean =>
   name.startsWith('._') || name.startsWith(TEMP_FILE_PREFIX);
 
-/** A path the walk may return as a track: playable, not in a dot-folder, not a skipped name. */
+/**
+ * A folder the walk and the watcher skip: dot-folders (the Linux and macOS trash among them), and
+ * the recycle bin and system folder at the root of a Windows drive, so a file moved to the trash
+ * from a library on a drive's root never comes back as a song.
+ */
+export const isSkippedDirName = (name: string): boolean =>
+  name.startsWith('.') || /^(\$recycle\.bin|system volume information)$/i.test(name);
+
+/** A path the walk may return as a track: playable, not in a skipped folder, not a skipped name. */
 export function isTrackPath(rel: string): boolean {
   const parts = rel.split('/');
   const name = parts.at(-1) ?? '';
   return (
     isTrackExt(extensionOf(name)) &&
     !isSkippedFileName(name) &&
-    parts.slice(0, -1).every((dir) => !dir.startsWith('.'))
+    parts.slice(0, -1).every((dir) => !isSkippedDirName(dir))
   );
 }
 

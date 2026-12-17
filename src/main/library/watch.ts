@@ -6,7 +6,7 @@ import { readFile, stat } from 'node:fs/promises';
 import { basename } from 'node:path';
 import { watch, type FSWatcher } from 'chokidar';
 import { isCoverFileName } from '../../shared/covers';
-import { isAudioName, isLrcName } from '../../shared/scanner-protocol';
+import { isAudioName, isLrcName, isSkippedDirName } from '../../shared/scanner-protocol';
 import { logger } from '../util/logger';
 import { isInside } from '../util/paths';
 
@@ -125,9 +125,9 @@ export class RootWatcher {
       ignoreInitial: true,
       followSymlinks: false, // the scanner decides which links stay inside the root
       // Same rules as the walk: audio files, their .lrc lyrics and folder covers only, no
-      // dot-folders.
+      // dot-folders or recycle bins.
       ignored: (p, stats) =>
-        (p !== path && basename(p).startsWith('.')) ||
+        (p !== path && isSkippedDirName(basename(p))) ||
         ((stats?.isFile() ?? false) &&
           !isAudioName(p) &&
           !isLrcName(p) &&

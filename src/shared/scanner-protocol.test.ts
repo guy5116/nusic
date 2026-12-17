@@ -1,7 +1,7 @@
 // What plays from a transcode (phase-4 §4.4, ADR-255), and the magic bytes the transcode vets.
 import { describe, expect, it } from 'vitest';
 import { AUDIO_MAGIC, sniffAudio } from './audio-magic';
-import { fallbackOf, isTrackPath } from './scanner-protocol';
+import { fallbackOf, isSkippedDirName, isTrackPath } from './scanner-protocol';
 
 const bytes = (ascii: string, at = 0): Uint8Array => {
   const b = new Uint8Array(64);
@@ -26,6 +26,15 @@ describe('fallbackOf', () => {
   it('indexes the fallback formats as tracks, not Musepack', () => {
     expect(isTrackPath('Album/01.wv')).toBe(true);
     expect(isTrackPath('Album/01.mpc')).toBe(false);
+  });
+
+  it("skips dot-folders and a Windows drive's recycle bin, not folders merely named like them", () => {
+    expect(isTrackPath('$RECYCLE.BIN/S-1-5-21/$RABC123.mp3')).toBe(false);
+    expect(isTrackPath('$Recycle.Bin/x.mp3')).toBe(false);
+    expect(isTrackPath('System Volume Information/x.mp3')).toBe(false);
+    expect(isTrackPath('.Trash-1000/files/x.mp3')).toBe(false);
+    expect(isSkippedDirName('$RECYCLE.BIN (old)')).toBe(false);
+    expect(isTrackPath('Recycle Bin Blues/01.mp3')).toBe(true);
   });
 });
 

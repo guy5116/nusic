@@ -12,7 +12,9 @@ import {
   realpathSync,
   renameSync,
   rmSync,
+  symlinkSync,
   utimesSync,
+  writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
@@ -82,6 +84,7 @@ async function setup() {
   const notices: EventPayload<'app.notice'>[] = [];
   const asked: Question[] = [];
   const answer = { yes: true, checked: false };
+  const fail = { trash: false };
   const gone: number[] = [];
   const undoLog = new UndoLog(sqlite, Date.now);
   const removal = createRemoval({
@@ -93,6 +96,7 @@ async function setup() {
       return Promise.resolve({ ...answer });
     },
     trash: (path) => {
+      if (fail.trash) return Promise.reject(new Error('EPERM'));
       renameSync(path, join(trash, basename(path)));
       return Promise.resolve();
     },
@@ -132,7 +136,7 @@ async function setup() {
   };
   return {
     ...{ dir, lib, trash, sqlite, library, rootId, scan, removal },
-    ...{ notices, asked, answer, gone, id, playlist, item, undo },
+    ...{ notices, asked, answer, fail, gone, id, playlist, item, undo },
   };
 }
 
@@ -178,6 +182,33 @@ describe('Remove from library', () => {
     expect(env.library.roots().roots[0]).toMatchObject({ tracks: 2, removed: 0 });
   });
 
+  it('keeps out a missing song (its drive unplugged), unless the Doctor removes it', async () => {
+    const env = await setup();
+    const away = join(env.dir, 'away');
+    mkdirSync(away);
+    const unplug = async (): Promise<void> => {
+      renameSync(join(env.lib, 'A/one.flac'), join(away, 'one.flac'));
+      await env.scan();
+    };
+    const plugIn = async (): Promise<void> => {
+      renameSync(join(away, 'one.flac'), join(env.lib, 'A/one.flac'));
+      await env.scan();
+    };
+    await unplug();
+    await env.removal.remove([env.id('A/one.flac') ?? 0], { ask: true });
+    await plugIn();
+    expect(env.id('A/one.flac')).toBeUndefined();
+
+    // The Doctor's "remove missing songs": the file is gone for good, so nothing is kept out.
+    env.removal.addBack();
+    await env.scan();
+    await unplug();
+    await env.removal.remove([env.id('A/one.flac') ?? 0], { ask: false, keepOut: false });
+    expect(env.notices.at(-1)?.messageKey).toBe('notice.library.removedMissing');
+    await plugIn();
+    expect(env.id('A/one.flac')).toBeTypeOf('number');
+  });
+
   it('asks before removing several, naming them; No changes nothing', async () => {
     const env = await setup();
     const ids = [env.id('A/one.flac') ?? 0, env.id('A/two.opus') ?? 0];
@@ -198,6 +229,11 @@ describe('Remove from library', () => {
     await env.scan();
     expect(env.id('A/one.flac')).toBeTypeOf('number');
     expect(env.removal.addBack()).toBe(0);
+    // A folder taken out of the library keeps its own, for when it is added again.
+    await env.removal.remove([env.id('A/one.flac') ?? 0], { ask: false });
+    env.sqlite.prepare('UPDATE library_roots SET removed_at = 1').run();
+    expect(env.removal.addBack()).toBe(0);
+    expect(env.sqlite.prepare('SELECT count(*) FROM removed_files').pluck().get()).toBe(1);
   });
 
   it('lets a file filed on purpose at a removed path in (a download, a watch-folder import)', async () => {
@@ -206,6 +242,7 @@ describe('Remove from library', () => {
     rmSync(join(env.lib, 'A/two.opus'));
     copyFileSync(join(audio, 'sine.opus'), join(env.lib, 'A/two.opus'));
     expect(await env.library.index(env.rootId, 'A/two.opus')).toBeTypeOf('number');
+    expect(env.sqlite.prepare('SELECT count(*) FROM removed_files').pluck().get()).toBe(0);
   });
 
   it('refuses more songs than one undo entry holds', async () => {
@@ -284,6 +321,53 @@ describe('Delete file', () => {
     expect(env.notices.at(-1)?.messageKey).toBe('notice.library.nothingToDelete');
     expect(env.id('A/two.opus')).toBe(two);
   });
+
+  it('leaves the box unticked outside a linked playlist, and an unticked box excludes nothing', async () => {
+    const env = await setup();
+    const two = env.id('A/two.opus') ?? 0;
+    env.sqlite
+      .prepare(
+        `INSERT INTO track_sources (track_id, kind, source_id, url, downloaded_at)
+        VALUES (?, 'youtube', 'abcdefghijk', 'https://www.youtube.com/watch?v=abcdefghijk', 1)`,
+      )
+      .run(two);
+    const listed = env.playlist('manual', two);
+    await env.removal.trash([{ trackId: two, keep: null }], { offerExclude: true });
+    expect(env.asked[0]?.checkbox).toEqual({
+      label: 'Don’t download this song again',
+      checked: false,
+    });
+    expect(env.item(listed)).toEqual({ track_id: null, ghost_reason: 'removed' });
+    expect(env.sqlite.prepare('SELECT count(*) FROM excluded_sources').pluck().get()).toBe(0);
+  });
+
+  it('keeps the song when its file cannot go to the trash, and says so', async () => {
+    const env = await setup();
+    const one = env.id('A/one.flac') ?? 0;
+    env.fail.trash = true;
+    await env.removal.trash([{ trackId: one, keep: null }], { offerExclude: true });
+    expect(env.id('A/one.flac')).toBe(one);
+    expect(existsSync(join(env.lib, 'A/one.flac'))).toBe(true);
+    expect(env.notices.map((n) => n.messageKey)).toEqual(['notice.library.trashFailed']);
+  });
+
+  // Windows makes symbolic links only with Developer Mode or as an administrator.
+  it.skipIf(process.platform === 'win32')(
+    'never trashes a file outside the library folder, through a link put there after the scan',
+    async () => {
+      const env = await setup();
+      const one = env.id('A/one.flac') ?? 0;
+      const outside = join(env.dir, 'outside.flac');
+      writeFileSync(outside, 'not music');
+      rmSync(join(env.lib, 'A/one.flac'));
+      symlinkSync(outside, join(env.lib, 'A/one.flac'));
+      await env.removal.trash([{ trackId: one, keep: null }], { offerExclude: true });
+      expect(existsSync(outside)).toBe(true);
+      expect(readdirSync(env.trash)).toEqual([]);
+      expect(env.id('A/one.flac')).toBe(one);
+      expect(env.notices.at(-1)?.messageKey).toBe('notice.library.trashFailed');
+    },
+  );
 
   it('changes nothing when the confirmation is answered No', async () => {
     const env = await setup();

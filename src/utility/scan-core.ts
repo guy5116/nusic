@@ -43,6 +43,7 @@ import {
   WALK_BEAT_MS,
   type IssueReason,
   isLrcName,
+  isSkippedDirName,
   type ScanJob,
   type ScanRecord,
   type ScannerMessage,
@@ -134,7 +135,7 @@ export async function walk(
           if (!isInside(real, rootReal)) return;
         }
         if (isDir) {
-          if (!d.name.startsWith('.')) (linked ? linkedDirs : subdirs).push([abs, real, rel]);
+          if (!isSkippedDirName(d.name)) (linked ? linkedDirs : subdirs).push([abs, real, rel]);
           return;
         }
         if (isFile && !linked && d.name.startsWith(TEMP_FILE_PREFIX)) {
