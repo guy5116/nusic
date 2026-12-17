@@ -2351,7 +2351,7 @@
   },
   "scrobble": {
     "title": "Scrobbling",
-    "intro": "Scrobbling keeps a record of what you listen to in your account at ListenBrainz or Last.fm. Both are off until you connect them here with your own account; {{app}} has no key of its own to share.",
+    "intro": "Scrobbling keeps a record of what you listen to in your account at ListenBrainz or Last.fm. Connecting an account here signs you in; nothing is sent until you switch scrobbling on for it. {{app}} has no key of its own to share.",
     "weakStorage": "Your system has no keyring {{app}} can use, so these credentials would only be obfuscated on disk, not encrypted.",
     "token": "User token",
     "apiKey": "API key",
@@ -2631,7 +2631,7 @@
     "copyLink": "Copy sign-in link"
   },
   "sources": {
-    "scrobbleNote": "Connecting there also turns scrobbling on. Switch it off there if you only want to import.",
+    "scrobbleNote": "Connecting there signs you in only: scrobbling stays off until you switch it on.",
     "youtubeMusic": {
       "title": "YouTube Music",
       "text": "Paste a YouTube Music playlist or album link into Import. {{app}} downloads its songs with yt-dlp, as it does any link. Choose New playlist under Add to playlist to keep them together.",

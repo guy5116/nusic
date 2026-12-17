@@ -1672,6 +1672,12 @@ Variant markers (Live, Acoustic, Part 2…) stay in the title, so a live version
 - `tests/fixtures/sources.ts` fakes the three APIs from ADR-191 to ADR-193's shapes, with made-up songs, token and keys; unit tests route the net client's transport to it, and E2E and `npm run shot -- imports --sources` answer HTTPS on the `nusic-net` session. `tests/net/sources.net.test.ts` reads Deezer live, checks ListenBrainz's refusals, and with the maintainer's credentials lists and reads their ListenBrainz playlists and Last.fm loved tracks.
 **Consequences.** The fakes can drift; the net test is the check, run by the maintainer.
 
+## ADR-197 — Connecting a scrobbling account signs in; only the switch sends (3.5)
+
+**Context.** ADR-300 (4.9) made connecting ListenBrainz or Last.fm turn scrobbling on. 3.5 reuses those connections to import loved tracks and playlists, and its cards send the user to the Scrobbling page to connect. Someone who connects only to import would then start sending every song they play to the service. CLAUDE.md: private by default, every external service opt-in.
+**Decision.** Connecting stores the credentials and nothing more; `scrobble.listenbrainz` and `scrobble.lastfm` change only through their switch (shown on the card once connected, under its disclosure) or the settings. Disconnecting still turns the switch off. The Scrobbling page's intro and the import cards say so.
+**Consequences.** One more click for someone connecting to scrobble. Imports from those services never start scrobbling. The scrobbler's unit tests check that a connection leaves the switch off.
+
 ## ADR-220 — Main decides each join; the engine makes it and reports `advanced`
 
 **Context.** §4.1 needs boundaries on the audio clock, so the engine must start the next track without a round trip through main. But the queue, shuffle, repeat and settings live in main (architecture.md §8).
@@ -2336,7 +2342,7 @@ The tests need fixtures and the engine's tap.
 
 **Context.** phase-4 §4.9: scrobbling is opt-in, to ListenBrainz with the user's token and to Last.fm with the user's own key and secret. services.md lists both as off, with the credentials in `safeStorage`. Onboarding (7.6) will ask about scrobbling; ADR-283 set the pattern for a service before then: a setting off by default, and a disclosure where the user turns it on.
 **Decision.**
-- Two settings, `scrobble.listenbrainz` and `scrobble.lastfm` (app scope, off by default). Their descriptions say what is sent and where. Connecting a service turns its setting on; turning it off pauses sending (listens are not queued while off); disconnecting turns it off.
+- Two settings, `scrobble.listenbrainz` and `scrobble.lastfm` (app scope, off by default). Their descriptions say what is sent and where. Connecting a service turns its setting on (superseded by ADR-197: connecting no longer does); turning it off pauses sending (listens are not queued while off); disconnecting turns it off.
 - A Scrobbling page (`#/scrobbling`) shows each service with what it sends, to the named host, under the user's account, above its sign-in fields: to ListenBrainz the title, artists, album, length, track number, MusicBrainz recording ID and ISRC when present, the play time, and Nusic's name and version; to Last.fm the title, artists, album, album artist, length, track number, MusicBrainz recording ID when present and the play time. The settings' descriptions say the same. On Linux with the `basic_text` backend it warns that credentials would only be obfuscated (security.md §5).
 - Credentials reach main through the `scrobble.signIn` IPC request (UI window only, zod-validated), never as command args, so no key binding, palette entry, CLI or deep link can carry them. Main checks them with the service first and stores them only then, as one secret per service (`scrobble.listenbrainz`: token and user name; `scrobble.lastfm`: key, secret, session and user name). They are never in settings, the database, events or logs; the UI sees only the user name.
 - Every credential value main loads or receives is registered with the logger (`redactValue`), which removes it from every line in any shape. The logger also redacts `Token <uuid>`, `sk` and `api_sig`. `logger.test.ts` and the scrobbler's tests (which scan every log line they produce) check this.

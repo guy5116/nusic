@@ -168,8 +168,13 @@ describe('the scrobbler', () => {
         : { status: 200, body: { code: 200, message: 'Token invalid.', valid: false } };
     return { status: 200, body: { status: 'ok' } };
   };
-  const signInLb = async (): Promise<void> => {
+  /** Connects ListenBrainz and, unless `on` is false, switches scrobbling on as the user would. */
+  const signInLb = async (on = true): Promise<void> => {
     expect(await s.signIn({ service: 'listenbrainz', token: TOKEN })).toEqual(ok({}));
+    await settle();
+    if (!on) return;
+    settings.listenbrainz = true;
+    s.kick();
     await settle();
   };
 
@@ -225,7 +230,7 @@ describe('the scrobbler', () => {
       error: { code: 'SCROBBLE_BAD_TOKEN' },
     });
     expect(settings.listenbrainz).toBe(false);
-    await signInLb();
+    await signInLb(false);
     const [check] = requests;
     expect(check).toMatchObject({ url: `${LB}/validate-token`, method: 'GET' });
     expect(check?.url).not.toContain(TOKEN);
@@ -233,7 +238,8 @@ describe('the scrobbler', () => {
       token: TOKEN,
       user: 'rob',
     });
-    expect(settings.listenbrainz).toBe(true);
+    // Connecting signs in only; scrobbling waits for its switch (ADR-197).
+    expect(settings.listenbrainz).toBe(false);
     expect(s.status().services[0]).toMatchObject({ state: 'connected', user: 'rob', pending: 0 });
     expect(JSON.stringify(statuses)).not.toContain(TOKEN);
   });
@@ -492,7 +498,7 @@ describe('the scrobbler', () => {
         session: SESSION,
         user: 'RJ',
       });
-      expect(settings.lastfm).toBe(true);
+      expect(settings.lastfm).toBe(false);
     });
 
     it('refuses a key and secret Last.fm does not know', async () => {

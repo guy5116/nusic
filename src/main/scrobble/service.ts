@@ -366,7 +366,7 @@ export function createScrobbler(deps: ScrobblerDeps): Scrobbler {
     v.problem = null;
     v.retryAt = 0;
     v.backoff = 0;
-    deps.setEnabled(s, true);
+    // Connecting signs in; only the switch sends (ADR-197).
     publish();
     kick();
     return ok({});
