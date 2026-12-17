@@ -9,7 +9,7 @@ import { basename, dirname, join } from 'node:path';
 import type Database from 'better-sqlite3';
 import { TEMP_FILE_PREFIX } from '../../shared/constants';
 import type { EventPayload } from '../../shared/ipc/contract';
-import { pickLyrics, toLrc, type Lyrics, type LyricsView } from '../../shared/lyrics';
+import { cleanLyrics, pickLyrics, toLrc, type Lyrics, type LyricsView } from '../../shared/lyrics';
 import { err, ok, type Result } from '../../shared/result';
 import { extensionOf, lrcSig } from '../../shared/scanner-protocol';
 import type { SettingValue } from '../../shared/settings';
@@ -90,10 +90,13 @@ export function createLyrics(deps: LyricsDeps) {
       const stem = basename(t.rel).replace(/\.[^.]*$/, '');
       const name = `${stem}.lrc`;
       if (!isInside(join(dir, name), rootReal)) return null;
+      // Compared without case: on NTFS and APFS `song.lrc` is the file `Song.lrc` would replace.
+      // Only this song's own sidecar (same stem) is ever trashed; any other stops the write.
       const existing = (await readdir(dir)).filter(
-        (n) => n.slice(0, -4) === stem && extensionOf(n) === '.lrc',
+        (n) => extensionOf(n) === '.lrc' && n.slice(0, -4).toLowerCase() === stem.toLowerCase(),
       );
-      if (existing.length > 0 && !replace) return null;
+      if (existing.length > 0 && (!replace || existing.some((n) => n.slice(0, -4) !== stem)))
+        return null;
       for (const n of existing) await deps.trash(join(dir, n));
       const target = join(dir, name);
       const tmp = join(dir, `${TEMP_FILE_PREFIX}${randomUUID()}-${name}`);
@@ -187,9 +190,11 @@ export function createLyrics(deps: LyricsDeps) {
     },
 
     /** The editor's lyrics: shown from now on, and in an .lrc beside the song where allowed. */
-    async save(trackId: number, lyrics: Lyrics): Promise<Result<void>> {
+    async save(trackId: number, given: Lyrics): Promise<Result<void>> {
       const t = trackRow.get(trackId) as TrackRow | undefined;
       if (!t) return err('LYRICS_NO_TRACK', 'error.lyrics.noTrack');
+      const lyrics = cleanLyrics(given); // the renderer is not trusted (security.md §1)
+      if (!lyrics) return err('LYRICS_EMPTY', 'error.lyrics.empty');
       deps.store.set(trackId, { user: lyrics }, now());
       const sig = await writeLrc(t, lyrics, true);
       if (sig !== null) wrote(trackId, sig, lyrics);

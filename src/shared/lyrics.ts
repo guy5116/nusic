@@ -112,6 +112,12 @@ export function timedLyrics(timed: readonly { ms: number; text: string }[]): Lyr
   return hasWords(lines) ? { synced: true, lines } : null;
 }
 
+/** Lyrics from elsewhere (the renderer) cleaned as file lyrics are: controls out, limits kept. */
+export const cleanLyrics = (l: Lyrics): Lyrics | null =>
+  l.synced
+    ? timedLyrics(l.lines.map((x) => ({ ms: x.ms ?? 0, text: x.text })))
+    : plainLyrics(l.lines.map((x) => x.text).join('\n'));
+
 /** `mm:ss.xx`, LRC's usual time tag. */
 export function lrcTime(ms: number): string {
   const cs = Math.round(Math.min(Math.max(ms, 0), LRC_MAX_MS) / 10);

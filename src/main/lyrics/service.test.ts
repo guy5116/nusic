@@ -303,6 +303,40 @@ describe('lyrics', () => {
     ).toEqual([managed.trackId]);
   });
 
+  it('writes .lrc files where lyrics.writeLrc says: every folder, or none', async () => {
+    const all = await setup();
+    all.settings['lyrics.writeLrc'] = 'all';
+    all.answers.push({ status: 200, body: record() });
+    await all.settled();
+    expect(readdirSync(join(all.music, 'A')).sort()).toEqual(['Song.flac', 'Song.lrc']);
+
+    const never = await setup({ mode: 'managed' });
+    never.settings['lyrics.writeLrc'] = 'never';
+    await never.lyrics.save(never.trackId, synced('Mine'));
+    expect(readdirSync(join(never.music, 'A'))).toEqual(['Song.flac']);
+    expect(never.trash).not.toHaveBeenCalled();
+  });
+
+  it('leaves an .lrc whose name differs only in case alone, even on save', async () => {
+    const env = await setup({ mode: 'managed' });
+    writeFileSync(join(env.music, 'A/song.lrc'), 'theirs');
+    await env.lyrics.save(env.trackId, synced('Mine'));
+    expect(env.trash).not.toHaveBeenCalled();
+    expect(readFileSync(join(env.music, 'A/song.lrc'), 'utf8')).toBe('theirs');
+    expect(env.lyrics.get(env.trackId)).toMatchObject({ source: 'user', lyrics: synced('Mine') });
+  });
+
+  it('cleans what the renderer sends, and refuses lyrics without words', async () => {
+    const env = await setup();
+    const dirty: Lyrics = { synced: true, lines: [{ ms: 1000, text: 'a\u0002b\n[ar:x]' }] };
+    await env.lyrics.save(env.trackId, dirty);
+    expect(env.lyrics.get(env.trackId).lyrics).toEqual(synced('ab[ar:x]'));
+    expect(await env.lyrics.save(env.trackId, plain(' '))).toMatchObject({
+      ok: false,
+      error: { code: 'LYRICS_EMPTY' },
+    });
+  });
+
   it('refuses a song it doesn’t know', async () => {
     const env = await setup();
     expect(await env.lyrics.save(999, synced('x'))).toMatchObject({

@@ -408,7 +408,7 @@
     },
     "lyricsWriteLrc": {
       "label": "Save lyrics as .lrc files",
-      "desc": "Puts lyrics found on LRCLIB or synced in {{app}} into an .lrc file beside the song. An .lrc already there is replaced only when you save synced lyrics, and the old one goes to the trash."
+      "desc": "Puts lyrics found on LRCLIB or saved in the editor into an .lrc file beside the song. An .lrc already there is replaced only when you save lyrics in the editor, and the old one goes to the trash."
     }
   },
   "titlebar": {
@@ -740,7 +740,8 @@
       "image": "Couldn’t import the theme: an image in the pack is unreadable or over 8192 pixels a side."
     },
     "lyrics": {
-      "noTrack": "That song is no longer in your library."
+      "noTrack": "That song is no longer in your library.",
+      "empty": "These lyrics have no words to save."
     }
   },
   "notice": {
