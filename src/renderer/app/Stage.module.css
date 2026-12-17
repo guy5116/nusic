@@ -1,5 +1,9 @@
 /* Stage view (phase-7 §7.1). Over the app, under dialogs (10) and the palette (20). */
 .stage {
+  /* Over any cover the scrim keeps --text-1 at 4.5:1 in every built-in theme; --text-2 not
+     (ADR-443), so small text here uses --text-1, the bar's included. */
+  --text-2: var(--text-1);
+
   position: fixed;
   inset: 0;
   z-index: 5;
@@ -52,6 +56,14 @@
   will-change: transform;
 }
 
+/* No cover: the backdrop's own glow, fading in over the last cover. */
+.glow {
+  position: absolute;
+  inset: 0;
+  background: inherit;
+  animation: fade-in var(--dur-art) var(--ease-out);
+}
+
 @keyframes fade-in {
   from {
     opacity: 0;
@@ -69,7 +81,7 @@
 }
 
 /* global.css shortens animations to nothing under reduced motion, which would make the drift
-   jump about every frame: no drift at all. */
+   jump about every frame: no animation at all. */
 @media (prefers-reduced-motion: reduce) {
   .layer {
     animation: none;
@@ -110,10 +122,10 @@
 .body {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
-  gap: clamp(32px, 6vw, 112px);
+  gap: clamp(calc(var(--space-unit) * 8), 6vw, calc(var(--space-unit) * 28));
   align-items: center;
   min-height: 0;
-  padding: 0 clamp(32px, 7vw, 136px);
+  padding: 0 clamp(calc(var(--space-unit) * 8), 7vw, calc(var(--space-unit) * 34));
 }
 
 .stage[data-lyrics='none'] .body {
@@ -173,7 +185,7 @@
 /* Synced lyrics: a window onto the list, faded at both ends. */
 .lyrics {
   height: 100%;
-  overflow: hidden;
+  overflow: clip; /* focus never scrolls it: the list moves by its transform */
   mask-image: linear-gradient(transparent, var(--text-0) 18%, var(--text-0) 78%, transparent);
 }
 
@@ -206,7 +218,7 @@
   cursor: pointer;
 
   /* Only transform and opacity move, so the compositor animates them, not the page. */
-  opacity: 0.4;
+  opacity: 0.55;
   transform: scale(0.94);
   transform-origin: left center;
   transition:
@@ -215,17 +227,17 @@
 }
 
 .lineButton:hover {
-  opacity: 0.7;
+  opacity: 0.75;
 }
 
-[data-state='active'] > .lineButton {
+.line[data-state='active'] > .lineButton {
   opacity: 1;
   transform: none;
 }
 
 /* Word by word (enhanced LRC): the words still to come wait, faint; each lights up at once. */
-[data-state='active'] .word[data-state='waiting'] {
-  opacity: 0.4;
+.line[data-state='active'] .word[data-state='waiting'] {
+  opacity: 0.55;
 }
 
 .plain {
@@ -268,7 +280,7 @@
 
 .upNextArt {
   flex: none;
-  width: 44px;
+  width: calc(var(--space-unit) * 11);
 }
 
 .upNextText {
@@ -300,4 +312,13 @@
 .upNextArtist {
   color: var(--text-1);
   font-size: var(--font-size-xs);
+}
+
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }

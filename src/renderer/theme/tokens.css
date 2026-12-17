@@ -124,7 +124,7 @@
 
   /* Stage view (7.1): the blurred art behind it, its veil and drift, and the lyrics */
   --stage-blur: 64px;
-  --stage-scrim: color-mix(in oklch, var(--surface-0) 58%, transparent);
+  --stage-scrim: color-mix(in oklch, var(--surface-0) 80%, transparent);
   --dur-drift: 40s;
   --dur-lyrics: 480ms;
   --font-size-lyrics: clamp(24px, 2.4vw, 44px);

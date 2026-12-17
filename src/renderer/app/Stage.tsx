@@ -10,24 +10,35 @@ import { lyricsAt, type LyricLine, type Lyrics } from '../../shared/lyrics';
 import { runCommand } from '../commands';
 import { usePlayer, useTrack } from '../stores/player';
 import { useSetting } from '../stores/settings';
+import { useUi } from '../stores/ui';
 import { Art } from '../ui/Art';
 import { Button } from '../ui/controls';
 import { positionMs, useLyrics } from './Lyrics';
 import { Controls } from './NowPlayingBar';
 import styles from './Stage.module.css';
 
+/** Where focus was when Stage opened, read before the app below goes inert; it goes back there. */
+let returnFocus: Element | null = null;
+
+/** Opens or closes Stage view (its commands' handlers). */
+export function setStage(open: boolean): void {
+  if (open && !useUi.getState().stage) returnFocus = document.activeElement;
+  useUi.getState().setStage(open);
+}
+
 export function Stage(): React.JSX.Element {
   const id = usePlayer((s) => s.queue.current);
   const track = useTrack(id);
   const lyrics = useLyrics(id)?.lyrics ?? null;
+  const announcement = usePlayer((s) => s.announcement);
   const idle = useIdle();
   const root = useRef<HTMLElement>(null);
   // Focus moves in (the rest of the app is inert meanwhile), and back to where it was after.
   useEffect(() => {
-    const before = document.activeElement;
     root.current?.focus();
     return () => {
-      if (before instanceof HTMLElement) before.focus();
+      if (returnFocus instanceof HTMLElement) returnFocus.focus();
+      returnFocus = null;
     };
   }, []);
   const leave = (): void => {
@@ -44,7 +55,7 @@ export function Stage(): React.JSX.Element {
       data-lyrics={lyrics ? (lyrics.synced ? 'synced' : 'plain') : 'none'}
       aria-label={t('stage.label')}
     >
-      <Backdrop hash={art} />
+      <Backdrop hash={track === undefined ? undefined : art} />
       <header className={styles.top}>
         <span className={styles.chrome}>
           <Button
@@ -95,6 +106,10 @@ export function Stage(): React.JSX.Element {
         </div>
         <UpNext />
       </footer>
+      {/* The bar's live region is inert under Stage (architecture.md §11). */}
+      <div className={styles.srOnly} aria-live="polite" data-ui="stage-announcer">
+        {announcement}
+      </div>
     </section>
   );
 }
@@ -129,41 +144,71 @@ function useIdle(): boolean {
   return seconds > 0 && idle;
 }
 
+/** A cover stays at least this long before the next replaces it, whatever the theme's timings. */
+const COVER_HOLD_MS = 600;
+
 /**
- * The art blurred behind everything, drifting; the next cover fades in over the last. Without a
- * cover, a glow of the accent. The 64 px thumbnail is plenty under the blur and cheap to decode.
+ * The art blurred behind everything, drifting; the next cover (or the glow of the accent, for a
+ * song without one) fades in over the last. Nothing ever cuts (security.md §8): a layer goes only
+ * once the one over it has faded in, and a skip meanwhile waits for that and for the hold, so the
+ * backdrop changes under 2 Hz however fast songs change. `undefined` (the song is loading) keeps
+ * what shows. The 64 px thumbnail is plenty under the blur and cheap to decode.
  */
-function Backdrop({ hash }: { hash: string | null }): React.JSX.Element {
-  const [layers, setLayers] = useState<string[]>(hash ? [hash] : []);
-  const [shown, setShown] = useState(hash);
-  if (hash !== shown) {
-    setShown(hash);
-    setLayers((l) => (hash ? [...l.filter((x) => x !== hash).slice(-1), hash] : []));
+function Backdrop({ hash }: { hash: string | null | undefined }): React.JSX.Element {
+  const [layers, setLayers] = useState(() => [{ key: 0, hash: hash ?? null }]);
+  const top = layers[layers.length - 1] ?? { key: 0, hash: null };
+  // The newest layer whose hold has passed.
+  const [free, setFree] = useState(-1);
+  if (layers.length === 1 && free === top.key && hash !== undefined && hash !== top.hash) {
+    setLayers([top, { key: top.key + 1, hash }]);
   }
+  useEffect(() => {
+    const key = top.key;
+    const timer = setTimeout(() => {
+      setFree(key);
+    }, COVER_HOLD_MS);
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [top.key]);
+  // The layer under the newest goes once the newest has faded in: at once when there is no fade
+  // (reduced motion, or a stylesheet that took it away), so the backdrop never sticks.
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (layers.length < 2) return;
+    const fade = box.current?.lastElementChild
+      ?.getAnimations()
+      .find((a) => a instanceof CSSAnimation && a.animationName.includes('fade-in'));
+    let live = true;
+    const done = (): void => {
+      if (live) setLayers((l) => l.slice(-1));
+    };
+    void (fade?.finished ?? Promise.resolve()).then(done, done);
+    return () => {
+      live = false;
+    };
+  }, [layers.length, top.key]);
   return (
     <div
+      ref={box}
       className={styles.backdrop}
       data-ui="stage-backdrop"
-      data-state={hash ? 'art' : 'plain'}
+      data-state={top.hash ? 'art' : 'plain'}
       aria-hidden
     >
-      {layers.map((h, i) => (
-        <img
-          key={h}
-          className={styles.layer}
-          src={artUrl(h, 64)}
-          alt=""
-          draggable={false}
-          // Once the newest has faded in, the one under it goes.
-          onAnimationEnd={
-            i === layers.length - 1
-              ? () => {
-                  setLayers([h]);
-                }
-              : undefined
-          }
-        />
-      ))}
+      {layers.map((l) =>
+        l.hash ? (
+          <img
+            key={l.key}
+            className={styles.layer}
+            src={artUrl(l.hash, 64)}
+            alt=""
+            draggable={false}
+          />
+        ) : (
+          <div key={l.key} className={styles.glow} />
+        ),
+      )}
     </div>
   );
 }
@@ -206,12 +251,15 @@ function useLyricsClock(id: number, lines: readonly LyricLine[]): { line: number
 function Synced({ id, lines }: { id: number; lines: Lyrics['lines'] }): React.JSX.Element {
   const { line: at, sung } = useLyricsClock(id, lines);
   const list = useRef<HTMLOListElement>(null);
+  // A line focused from the keyboard is held in view instead of the one playing.
+  const [focused, setFocused] = useState<number | null>(null);
+  const shown = focused ?? Math.max(at, 0);
   useLayoutEffect(() => {
     const ol = list.current;
     const box = ol?.parentElement;
     if (!ol || !box) return;
     const place = (): void => {
-      const li = ol.children[Math.max(at, 0)];
+      const li = ol.children[shown];
       if (!(li instanceof HTMLElement)) return;
       const y = box.clientHeight * 0.42 - li.offsetTop - li.offsetHeight / 2;
       ol.style.transform = `translateY(${String(Math.round(y))}px)`;
@@ -222,16 +270,39 @@ function Synced({ id, lines }: { id: number; lines: Lyrics['lines'] }): React.JS
     return () => {
       resized.disconnect();
     };
-  }, [at, lines]);
+  }, [shown, lines]);
+  const indexOf = (el: EventTarget): number =>
+    [...(list.current?.children ?? [])].findIndex((li) => li.contains(el as Node));
   return (
     <div className={styles.lyrics} data-ui="stage-lyrics" data-state="synced">
-      <ol ref={list} className={styles.lines} aria-label={t('lyrics.lines')}>
+      {/* One tab stop, the playing line; arrows move between lines, as in the lyrics panel. */}
+      <ol
+        ref={list}
+        className={styles.lines}
+        aria-label={t('lyrics.lines')}
+        onFocus={(e) => {
+          // Not after a click: the lyrics keep following the song.
+          if (e.target.matches(':focus-visible')) setFocused(indexOf(e.target));
+        }}
+        onBlur={() => {
+          setFocused(null);
+        }}
+        onKeyDown={(e) => {
+          if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+          const items = [...(list.current?.querySelectorAll('button') ?? [])];
+          const from = items.findIndex((b) => b === document.activeElement);
+          items[Math.max(0, from + (e.key === 'ArrowDown' ? 1 : -1))]?.focus();
+          e.preventDefault();
+          e.stopPropagation();
+        }}
+      >
         {lines.map((l, i) => (
           <Line
             key={i}
             line={l}
             state={i === at ? 'active' : i < at ? 'past' : 'next'}
             sung={i < at ? Infinity : i === at ? sung : 0}
+            stop={i === Math.max(at, 0)}
           />
         ))}
       </ol>
@@ -244,16 +315,23 @@ const Line = memo(function Line({
   line,
   state,
   sung,
+  stop,
 }: {
   line: LyricLine;
   state: 'active' | 'past' | 'next';
   sung: number;
+  stop: boolean;
 }): React.JSX.Element {
   return (
-    <li className={styles.line} data-ui="stage-lyrics-line" data-state={state}>
+    <li
+      className={styles.line}
+      data-ui="stage-lyrics-line"
+      data-state={state}
+      aria-current={state === 'active' || undefined}
+    >
       <button
         type="button"
-        tabIndex={-1}
+        tabIndex={stop ? 0 : -1}
         className={styles.lineButton}
         onClick={() => {
           runCommand('player.seek', { to: (line.ms ?? 0) / 1000 });

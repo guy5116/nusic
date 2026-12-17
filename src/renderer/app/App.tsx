@@ -60,7 +60,7 @@ import { RightPanel } from './RightPanel';
 import { SafeModeBar } from './SafeMode';
 import { SmartEditor } from './SmartEditor';
 import { Sidebar } from './Sidebar';
-import { Stage } from './Stage';
+import { setStage, Stage } from './Stage';
 import { Titlebar } from './Titlebar';
 import styles from './App.module.css';
 
@@ -125,10 +125,10 @@ export function App(): React.JSX.Element {
       rememberPanel();
     });
     const offStage = onUiCommand('view.toggleStage', () => {
-      useUi.getState().setStage(!useUi.getState().stage);
+      setStage(!useUi.getState().stage);
     });
     const offCloseStage = onUiCommand('view.closeStage', () => {
-      useUi.getState().setStage(false);
+      setStage(false);
     });
     // The tap-to-sync editor, for the song playing (phase-4 §4.7).
     const offEdit = onUiCommand('lyrics.edit', () => {

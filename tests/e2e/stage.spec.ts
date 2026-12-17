@@ -122,6 +122,13 @@ test('F11 opens Stage over the app with the song and its cover; Escape and F11 l
     await ui.evaluate(() => document.querySelector('[data-ui="sidebar"]')?.closest('[inert]')),
   ).not.toBeNull();
   await expect(stage()).toBeFocused();
+  await ui
+    .locator('[data-ui="sidebar-item"]')
+    .first()
+    .evaluate((el) => {
+      (el as HTMLElement).focus();
+    });
+  await expect(stage()).toBeFocused();
   // The bar's keys still work: Space plays.
   await ui.keyboard.press('Space');
   await expect(ui.locator('[data-ui="now-playing"]')).toHaveAttribute('data-state', 'playing');
@@ -131,10 +138,14 @@ test('F11 opens Stage over the app with the song and its cover; Escape and F11 l
   await ui.keyboard.press('Escape');
   await expect(stage()).toHaveCount(0);
   expect(await ui.evaluate(() => document.querySelector('[inert]'))).toBeNull();
+  // Focus goes back where it was.
+  const item = ui.locator('[data-ui="sidebar-item"]').first();
+  await item.focus();
   await ui.keyboard.press('F11');
-  await expect(stage()).toBeVisible();
+  await expect(stage()).toBeFocused();
   await ui.keyboard.press('F11');
   await expect(stage()).toHaveCount(0);
+  await expect(item).toBeFocused();
 });
 
 test('synced lyrics follow the song line by line and word by word', async () => {
@@ -175,6 +186,15 @@ test('synced lyrics follow the song line by line and word by word', async () => 
   await lines.nth(2).getByRole('button').click();
   await expect(lines.nth(2)).toHaveAttribute('data-state', 'active');
   await expect(stage().locator('[data-ui="now-playing-elapsed"]')).toHaveText('0:40');
+  // From the keyboard: the playing line is the tab stop, arrows move, Enter plays from a line.
+  const button = (i: number) => lines.nth(i).getByRole('button');
+  await expect(button(2)).toHaveAttribute('tabindex', '0');
+  await expect(button(1)).toHaveAttribute('tabindex', '-1');
+  await button(2).focus();
+  await ui.keyboard.press('ArrowUp');
+  await expect(button(1)).toBeFocused();
+  await ui.keyboard.press('Enter');
+  await expect(lines.nth(1)).toHaveAttribute('data-state', 'active');
   await dispatch('view.closeStage');
   await expect(stage()).toHaveCount(0);
 });
@@ -235,7 +255,7 @@ test('the background drifts unless motion is reduced, and glows without a cover'
   const animations = () => layer.evaluate((el) => getComputedStyle(el).animationName);
   await expect.poll(animations).toMatch(/drift/);
   await ui.emulateMedia({ reducedMotion: 'reduce' });
-  await expect.poll(animations).toBe('none');
+  await expect.poll(animations).not.toMatch(/drift/);
   await ui.emulateMedia({ reducedMotion: 'no-preference' });
   await expect.poll(animations).toMatch(/drift/);
 
@@ -248,5 +268,52 @@ test('the background drifts unless motion is reduced, and glows without a cover'
   await expect(stage().locator('[data-ui="stage-backdrop"] img')).toHaveCount(0);
   await expect(stage().locator('[data-ui="stage-art"] [data-state="placeholder"]')).toBeVisible();
   await expect(stage()).toHaveAttribute('data-lyrics', 'none');
+  await dispatch('view.closeStage');
+});
+
+test('skipping fast never cuts the background, and Stage announces each song', async () => {
+  await load(bare);
+  await dispatch('view.toggleStage');
+  const backdrop = stage().locator('[data-ui="stage-backdrop"]');
+  await expect(backdrop.locator(':scope > *')).toHaveCount(1);
+  // Every change to the layers: how many there are, when one is added, and how far the layer over
+  // a removed one had faded in ('none': the removed one was on top).
+  await backdrop.evaluate((el) => {
+    const log = { most: 1, added: [] as number[], over: [] as string[] };
+    (window as unknown as { stageLog: typeof log }).stageLog = log;
+    new MutationObserver((records) => {
+      log.most = Math.max(log.most, el.children.length);
+      for (const r of records) {
+        if (r.addedNodes.length) log.added.push(performance.now());
+        if (r.removedNodes.length)
+          log.over.push(
+            r.nextSibling instanceof Element ? getComputedStyle(r.nextSibling).opacity : 'none',
+          );
+      }
+    }).observe(el, { childList: true });
+  });
+  // Repeat one: the short song without a cover stays, rather than the next coming after it.
+  await dispatch('player.repeat', { mode: 'one' });
+  for (let i = 0; i < 8; i++) {
+    await dispatch('playback.playTrack', { trackId: i % 2 ? bare : grace });
+    await ui.waitForTimeout(80);
+  }
+  await expect(backdrop).toHaveAttribute('data-state', 'plain');
+  await expect(backdrop.locator(':scope > *')).toHaveCount(1);
+  const log = await ui.evaluate(
+    () =>
+      (window as unknown as { stageLog: { most: number; added: number[]; over: string[] } })
+        .stageLog,
+  );
+  expect(log.most).toBeLessThanOrEqual(2);
+  expect(log.over.length).toBeGreaterThan(0);
+  expect(log.over).toEqual(log.over.map(() => '1'));
+  // At most one new layer every 600 ms: under 2 Hz (security.md §8).
+  for (let i = 1; i < log.added.length; i++)
+    expect((log.added[i] ?? 0) - (log.added[i - 1] ?? 0)).toBeGreaterThan(590);
+  // The bar is inert under Stage, so Stage has the live region.
+  await expect(stage().locator('[data-ui="stage-announcer"]')).toContainText(await titleOf(bare));
+  await dispatch('playback.pause');
+  await dispatch('player.repeat', { mode: 'off' });
   await dispatch('view.closeStage');
 });
