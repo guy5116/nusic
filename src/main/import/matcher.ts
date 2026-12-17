@@ -6,7 +6,7 @@ import type { ImportItem } from '../../shared/playlist-import';
 import { ok, type Result } from '../../shared/result';
 import { channelName, cleanQuery, HINT, type Found } from '../downloads/candidates';
 import { jaroWinkler, similarity, splitArtists } from '../library/text';
-import { HARD_MARKERS, parseTitle, titleKey, words } from './match';
+import { HARD_MARKERS, hasWords, parseTitle, titleKey, words } from './match';
 
 /** matching.md §4. */
 export const WEIGHTS = { title: 0.35, artist: 0.25, duration: 0.25, source: 0.1, album: 0.05 };
@@ -39,7 +39,10 @@ export interface Part {
 /** Why a candidate scored what it did (`match_candidates.explain_json`). */
 export interface Explain {
   parts: Part[];
-  /** Variant markers on one side only: a hard one rejects, any other costs 0.25. */
+  /**
+   * Variant markers on one side only: a hard one rejects, any other costs 0.25. Other qualifiers
+   * kept from brackets and dash parts ("Part 2", "Reprise") count as soft ones (ADR-162).
+   */
   variants: { marker: string; side: 'source' | 'candidate' }[];
   /** What rejected it outright: `duration`, or a hard marker. */
   rejected: string | null;
@@ -62,6 +65,8 @@ export interface Scored {
 export interface SourceSide {
   base: string;
   variants: string[];
+  /** Bracket and dash segments that are neither noise nor markers. */
+  kept: string[];
   artists: string[];
   durationS: number | null;
   album: string | null;
@@ -97,6 +102,7 @@ export function sourceOf(item: ImportItem): SourceSide {
   return {
     base: t.base,
     variants: t.variants,
+    kept: t.kept,
     artists: [...credits(item.artists), ...t.featured],
     durationS: item.durationMs === null ? null : item.durationMs / 1000,
     album: item.album,
@@ -183,6 +189,11 @@ export function score(
   for (const p of parts) p.weight /= total;
   let value = parts.reduce((n, p) => n + p.weight * p.value, 0);
 
+  // Qualifiers: kept segments without a marker ("Part 2"); a marker's segment is its marker.
+  const plain = (kept: string[], markers: string[]): string[] =>
+    kept.filter((k) => !markers.some((m) => hasWords(k, m)));
+  const mine = plain(src.kept, src.variants);
+  const theirs = plain(t.kept, t.variants);
   const variants = [
     ...src.variants
       .filter((m) => !t.variants.includes(m))
@@ -190,6 +201,10 @@ export function score(
     ...t.variants
       .filter((m) => !src.variants.includes(m))
       .map((m) => ({ marker: m, side: 'candidate' as const })),
+    ...mine.filter((k) => !theirs.includes(k)).map((k) => ({ marker: k, side: 'source' as const })),
+    ...theirs
+      .filter((k) => !mine.includes(k))
+      .map((k) => ({ marker: k, side: 'candidate' as const })),
   ];
   const hard = variants.find((v) => HARD_MARKERS.includes(v.marker));
   const rejected = gap !== null && gap > 20 ? 'duration' : (hard?.marker ?? null);
@@ -197,8 +212,11 @@ export function score(
   const distrust = o.distrust ?? 0;
   value -= distrust;
 
-  const corroborated =
-    gap !== null && gap <= 5
+  // A candidate whose artist can't be read is never accepted on title and length alone (ADR-162).
+  const unread = src.artists.length > 0 && !parts.some((p) => p.c === 'artist');
+  const corroborated = unread
+    ? null
+    : gap !== null && gap <= 5
       ? 'duration'
       : scripts
         ? null // §6: only the length vouches for a title it can't read

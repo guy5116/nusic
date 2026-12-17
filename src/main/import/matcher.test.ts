@@ -482,6 +482,31 @@ describe('classification (matching.md §5) and the traps of §7', () => {
     expect(verdict(i, found('Paper Orbit', { artists: ['Little Mix'], durationS: 200 }))).toBe(
       'auto',
     );
+    // …nor a candidate whose artist can't be read: no credits, no channel.
+    const unread = scored(i, found('Paper Orbit', { durationS: 200 }));
+    expect(unread.score).toBeCloseTo(1);
+    expect(part(unread, 'artist')).toBeUndefined();
+    expect(classify(unread, THRESHOLDS)).toBe('review');
+    expect(verdict(i, video('Paper Orbit', '', { durationS: 200 }))).toBe('review');
+  });
+
+  it('another part, a reprise or a re-recording is a different recording', () => {
+    const i = item('Song', ['Low Tide'], 200);
+    for (const t of ['Song (Part 2)', 'Song (Re-Recorded)', 'Song - BBC Session', 'Song (Reprise)'])
+      expect(verdict(i, found(t, { artists: ['Low Tide'], durationS: 201 })), t).toBe('review');
+    expect(
+      verdict(
+        item('Song (Part 1)', ['Low Tide'], 200),
+        found('Song (Part 2)', { artists: ['Low Tide'] }),
+      ),
+    ).toBe('review');
+    // The same qualifier on both sides costs nothing.
+    expect(
+      verdict(
+        item('Song - From "The Film"', ['Low Tide'], 200),
+        found('Song (From "The Film")', { artists: ['Low Tide'] }),
+      ),
+    ).toBe('auto');
   });
 
   it('a remaster 3 seconds longer is still auto', () => {
