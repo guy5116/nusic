@@ -73,7 +73,12 @@ test.beforeAll(async () => {
   writeFileSync(
     join(exportDir, 'Spotify Extended Streaming History', 'Streaming_History_Audio_2026.json'),
     JSON.stringify([
-      extendedRow({ ts: new Date(at).toISOString(), ms: 180_000, track: a.title, artist: a.artist }),
+      extendedRow({
+        ts: new Date(at).toISOString(),
+        ms: 180_000,
+        track: a.title,
+        artist: a.artist,
+      }),
       extendedRow({
         ts: new Date(at + 600_000).toISOString(),
         ms: 200_000,

@@ -32,6 +32,7 @@ import {
   installFakeYtdlp,
   provideFfmpeg,
 } from '../tests/fixtures/fake-tools/install';
+import { extendedRow, listenLine } from '../tests/fixtures/history';
 import { hostileCss } from '../tests/fixtures/hostile';
 import { csv, songs } from '../tests/fixtures/playlists';
 import { seedPlays } from '../tests/fixtures/plays';
@@ -123,6 +124,8 @@ const { values, positionals } = parseArgs({
     watch: { type: 'boolean', default: false },
     /** Opens a small library manifest, so Sync and export shows its preview (5.4). */
     manifest: { type: 'boolean', default: false },
+    /** Imports a generated listening-history export (3.7); the `stats` view scrolls to it. */
+    history: { type: 'boolean', default: false },
     /**
      * Opens the Spotify card (`imports` view) against the fake Web API (tests/fixtures/spotify.ts):
      * `off` asks for a Client ID; `waiting` has one sent; `connected` signs in and picks two
@@ -225,6 +228,49 @@ async function watchShot(app: ElectronApplication, ui: Page): Promise<void> {
     await new Promise((res) => setTimeout(res, 200));
   }
   throw new Error('the watch folder offered nothing within 30 s');
+}
+
+/** Imports a generated export folder of Spotify and ListenBrainz history over the library. */
+async function historyShot(app: ElectronApplication, ui: Page): Promise<void> {
+  const rows = await ui.evaluate(async () => {
+    const list = await window.nusic.library.list({
+      source: { kind: 'all', sort: { by: 'title', desc: false } },
+    });
+    const r = await window.nusic.library.rows({ ids: list.ok ? list.value.ids.slice(0, 500) : [] });
+    const tagged = r.ok ? r.value.rows.filter((x) => x.artist !== '').slice(0, 30) : [];
+    return tagged.map((x) => ({ title: x.title, artist: x.artist }));
+  });
+  const at = (i: number) => {
+    const s = i % 6 === 0 ? undefined : rows[i % Math.max(1, rows.length)];
+    return s ?? { title: `Old Favourite ${String(i % 4)}`, artist: 'Gone Band' };
+  };
+  const dir = join(mkdtempSync(join(tmpdir(), 'nusic-shot-history-')), 'my_spotify_data');
+  mkdirSync(dir);
+  const now = Date.now();
+  writeFileSync(
+    join(dir, 'Streaming_History_Audio_2026.json'),
+    JSON.stringify(
+      Array.from({ length: 400 }, (_, i) =>
+        extendedRow({
+          ts: new Date(now - (i + 1) * 5_400_000).toISOString(),
+          ms: 180_000,
+          track: at(i).title,
+          artist: at(i).artist,
+        }),
+      ),
+    ),
+  );
+  writeFileSync(
+    join(dir, 'listens.jsonl'),
+    Array.from({ length: 60 }, (_, i) => {
+      const { title, artist } = at(i + 1);
+      return listenLine({ at: now - 30 * 86_400_000 - i * 7_200_000, track: title, artist });
+    }).join('\n'),
+  );
+  await answerOpen(app, dir);
+  await ui.evaluate(() =>
+    window.nusic.commands.dispatch({ id: 'history.chooseFiles', args: {}, origin: 'menu' }),
+  );
 }
 
 /** Opens a small manifest of downloads, so Sync and export shows its preview. */
@@ -404,6 +450,7 @@ try {
   if (doctorDir) await doctorReady(page, doctorDir);
   if (values.watch) await watchShot(app, page);
   if (values.manifest) await manifestShot(app, page);
+  if (values.history) await historyShot(app, page);
   if (values.spotify !== undefined) await installFakeSpotify(app);
   if (values.sources) await installFakeSources(app);
   if (values.play) {
@@ -640,6 +687,12 @@ try {
       if (view === 'stats') await button.click();
       else await page.locator('[data-ui="track-row"]').first().click({ button: 'right' });
       await page.locator('[data-ui="context-menu"]').waitFor();
+    }
+    if (values.history && view === 'stats') {
+      await page.evaluate(() =>
+        window.nusic.commands.dispatch({ id: 'history.show', args: {}, origin: 'menu' }),
+      );
+      await page.locator('[data-ui="history-import"]').first().waitFor();
     }
     if (values.stage !== undefined) await stageShot(page, values.stage, values['stage-lyrics']);
     await page.waitForTimeout(800);
