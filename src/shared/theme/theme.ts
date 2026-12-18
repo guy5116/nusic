@@ -83,6 +83,8 @@ export const THEME_TOKENS = {
   '--viz-low': 'color',
   '--viz-high': 'color',
   '--viz-peak': 'color',
+  '--waveform-played': 'color',
+  '--waveform-unplayed': 'color',
 } as const;
 
 export type ThemeToken = keyof typeof THEME_TOKENS;

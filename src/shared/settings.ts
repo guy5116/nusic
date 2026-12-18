@@ -409,6 +409,16 @@ export const settingList = [
     descriptionKey: 'set.showRemainingTime.desc',
   }),
   defineSetting({
+    // The seek bar draws the song's waveform and chapters once analyzed (phase-7 §7.3, ADR-480).
+    id: 'layout.waveform',
+    schema: z.boolean(),
+    default: true,
+    scope: 'profile',
+    category: 'appearance',
+    labelKey: 'set.waveform.label',
+    descriptionKey: 'set.waveform.desc',
+  }),
+  defineSetting({
     // Stage view's idle mode (phase-7 §7.1): its controls and the pointer hide after this many
     // seconds without input; 0 keeps them.
     id: 'stage.idleSeconds',

@@ -256,6 +256,27 @@
   opacity: 1;
 }
 
+/* Bare: what lies under the slider draws its track (the seek bar's waveform, 7.3). It fills its
+   container's height, so every pixel of the drawing takes the pointer, and the thumb is a playhead. */
+.slider.bare {
+  align-self: stretch;
+}
+
+.slider.bare .track {
+  height: 100%;
+}
+
+.slider.bare .track::before,
+.slider.bare .fill {
+  display: none;
+}
+
+.slider.bare .thumb {
+  width: 2px;
+  height: 100%;
+  border-radius: 1px;
+}
+
 .slider[data-disabled] {
   opacity: 0.4;
 }

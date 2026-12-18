@@ -51,19 +51,23 @@
   --sidebar-width: calc(var(--space-unit) * 16);
 }
 
-/* Now-playing bar presets: their height and art size, which views that fit the window use too. */
+/* Now-playing bar presets: their height and art size, which views that fit the window use too, and
+   the waveform's height within the bar. */
 .app[data-bar-preset='centered'] {
   --bar-height: 108px;
+  --waveform-height: 20px;
 }
 
 .app[data-bar-preset='minimal'] {
   --bar-height: 60px;
   --bar-art-size: 40px;
+  --waveform-height: 20px;
 }
 
 .app[data-bar-preset='artForward'] {
   --bar-height: 120px;
   --bar-art-size: 96px;
+  --waveform-height: 36px;
 }
 
 /* Groups the shell's grid areas, so Stage view can make them inert at once. */

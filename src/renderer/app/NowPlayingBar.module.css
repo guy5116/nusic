@@ -142,6 +142,56 @@ button.time[data-hovered] {
   min-width: 0;
 }
 
+/* The waveform seek bar (phase-7 §7.3, ADR-480): the bars lie under the bare slider, which takes
+   the pointer. The played copy is revealed by two opposite transforms (compositor only). */
+.seek[data-state='waveform'] {
+  height: var(--waveform-height);
+}
+
+.wave {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  animation: grow var(--dur-med) var(--ease-out);
+}
+
+@keyframes grow {
+  from {
+    opacity: 0;
+    transform: scaleY(0);
+  }
+}
+
+.bars {
+  display: block;
+  width: 100%;
+  height: 100%;
+  fill: var(--waveform-unplayed);
+}
+
+.played {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  will-change: transform;
+}
+
+.unshift {
+  height: 100%;
+  will-change: transform;
+}
+
+.played .bars {
+  fill: var(--waveform-played);
+  transition: fill var(--dur-fast) var(--ease-out);
+}
+
+/* As the plain bar's fill: the accent while the pointer or focus is on it. */
+.seek:hover .played .bars,
+.seek:focus-within .played .bars {
+  fill: var(--accent);
+}
+
 /* The time under the pointer, just above the seek bar; it may overlap the transport while the
    pointer is on the bar, never catching clicks. */
 .hoverTime {
@@ -154,6 +204,7 @@ button.time[data-hovered] {
   font-family: var(--font-mono);
   font-size: var(--font-size-2xs);
   font-variant-numeric: var(--numerals);
+  white-space: nowrap;
   transform: translateX(-50%);
   pointer-events: none;
 }

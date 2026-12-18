@@ -198,15 +198,21 @@ export function Choice<T extends string>({
 
 export function Slider({
   origin,
+  bare = false,
   ...props
 }: Omit<SliderProps<number>, 'className' | 'children'> & {
   'aria-label': string;
   /** The value the fill starts from (an EQ band's 0 dB); the minimum by default. */
   origin?: number;
+  /**
+   * No line or fill, and a playhead for a thumb, over its container's height: something under it
+   * draws the track (the seek bar's waveform, 7.3).
+   */
+  bare?: boolean;
 }): React.JSX.Element {
   const vertical = props.orientation === 'vertical';
   return (
-    <AriaSlider {...props} className={cls('slider')}>
+    <AriaSlider {...props} className={bare ? cls('slider', 'bare') : cls('slider')}>
       <SliderTrack className={cls('track')}>
         {({ state }) => {
           const at = state.getThumbPercent(0) * 100;

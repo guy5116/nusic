@@ -385,6 +385,10 @@
       "label": "Show remaining time",
       "desc": "The now-playing bar shows the time left in the track instead of its length."
     },
+    "waveform": {
+      "label": "Waveform seek bar",
+      "desc": "The seek bar shows the song’s waveform, with a mark where each chapter starts. Songs not yet analyzed show the plain bar."
+    },
     "stageIdle": {
       "label": "Stage view: hide controls after",
       "desc": "Seconds without mouse or keyboard input before Stage view hides its controls and the pointer. 0 keeps them showing."
@@ -1679,6 +1683,7 @@
     "next": "Next",
     "position": "Position",
     "approximateTime": "≈{{time}}",
+    "chapterTime": "{{time}} · {{title}}",
     "approximateHint": "Approximate: this file format can’t seek to an exact position",
     "volume": "Volume",
     "queue": "Up next",

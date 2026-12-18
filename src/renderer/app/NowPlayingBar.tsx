@@ -15,20 +15,22 @@ import {
   SpeakerHighIcon,
   SpeakerSlashIcon,
 } from '@phosphor-icons/react';
-import { Fragment, useEffect, useState } from 'react';
+import { Fragment, memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ToggleButton as AriaToggleButton } from 'react-aria-components';
 import { Link } from 'wouter';
 import { t } from '../../shared/i18n';
-import { SLEEP_MINUTES, SPEEDS } from '../../shared/player';
+import { SLEEP_MINUTES, SPEEDS, type Chapter } from '../../shared/player';
 import { runCommand } from '../commands';
 import { ensureRows, rowOf, useLibrary } from '../stores/library';
 import { usePlayer, useTrack } from '../stores/player';
 import { useSetting } from '../stores/settings';
 import { useUi } from '../stores/ui';
+import { useWaveform } from '../stores/waveform';
 import { Art } from '../ui/Art';
 import { Button, MenuButton, MenuItem, Slider, ToggleButton } from '../ui/controls';
 import { Visualizer } from '../viz/Visualizer';
 import styles from './NowPlayingBar.module.css';
+import { barPath, chapterAt } from './peaks';
 
 /** m:ss, or h:mm:ss from an hour. */
 export function formatTime(seconds: number): string {
@@ -343,12 +345,22 @@ function TrackInfo({ id }: { id: number | null }): React.JSX.Element {
   );
 }
 
-/** Seek bar: follows the engine, except while the user drags it; shows the time under the pointer. */
+/**
+ * Seek bar: follows the engine, except while the user drags it; shows the time under the pointer.
+ * With `layout.waveform`, the song's waveform and chapter markers lie under the slider once they
+ * are in (phase-7 §7.3, ADR-480); the slider itself, and with it the keyboard and screen readers,
+ * works as before.
+ */
 function Progress(): React.JSX.Element {
   const position = usePlayer((s) => s.deck.position);
   const duration = usePlayer((s) => s.deck.duration);
   const approximate = usePlayer((s) => s.deck.approximate);
   const remaining = useSetting('layout.showRemainingTime');
+  const waveOn = useSetting('layout.waveform');
+  const wave = useWaveform((s) => (waveOn ? s.wave : null));
+  const waveId = useWaveform((s) => s.trackId);
+  const peaks = wave?.peaks?.length ? wave.peaks : null;
+  const chapters = wave?.chapters ?? [];
   const [scrub, setScrub] = useState<number | null>(null);
   const [hover, setHover] = useState<number | null>(null);
   const shown = Math.min(scrub ?? position, duration);
@@ -357,6 +369,11 @@ function Progress(): React.JSX.Element {
   const right = remaining
     ? mark(t('player.remaining', { time: formatTime(duration - shown) }))
     : formatTime(duration);
+  const at = (share: number): string => {
+    const time = formatTime(share * duration);
+    const title = chapterAt(chapters, share * duration * 1000)?.title;
+    return title ? t('player.chapterTime', { time, title }) : time;
+  };
   return (
     <div className={styles.progress}>
       <span
@@ -370,6 +387,7 @@ function Progress(): React.JSX.Element {
       <div
         className={styles.seek}
         data-ui="now-playing-seek"
+        data-state={peaks ? 'waveform' : 'plain'}
         onPointerMove={(e) => {
           const r = e.currentTarget.getBoundingClientRect();
           setHover(Math.min(Math.max((e.clientX - r.left) / r.width, 0), 1));
@@ -378,6 +396,16 @@ function Progress(): React.JSX.Element {
           setHover(null);
         }}
       >
+        {peaks && (
+          // A new song's waveform grows in afresh.
+          <Waveform
+            key={waveId}
+            peaks={peaks}
+            chapters={chapters}
+            duration={duration}
+            progress={duration > 0 ? shown / duration : 0}
+          />
+        )}
         <Slider
           aria-label={t('player.position')}
           minValue={0}
@@ -386,6 +414,7 @@ function Progress(): React.JSX.Element {
           formatOptions={seconds}
           value={shown}
           isDisabled={duration === 0}
+          bare={peaks !== null}
           onChange={setScrub}
           onChangeEnd={(to) => {
             setScrub(null);
@@ -399,7 +428,7 @@ function Progress(): React.JSX.Element {
             style={{ left: `${String(hover * 100)}%` }}
             aria-hidden
           >
-            {formatTime(hover * duration)}
+            {at(hover)}
           </span>
         )}
       </div>
@@ -419,6 +448,75 @@ function Progress(): React.JSX.Element {
     </div>
   );
 }
+
+/**
+ * The song's waveform under the seek slider, which keeps the pointer. Played and unplayed are two
+ * copies of one path; opposite transforms reveal the played one, so playback moves it on the
+ * compositor with no repaint. A gap in the bars marks where each chapter starts. It grows out of
+ * the plain bar's line as the peaks arrive (at once under reduced motion, global.css).
+ */
+function Waveform({
+  peaks,
+  chapters,
+  duration,
+  progress,
+}: {
+  peaks: Uint8Array;
+  chapters: readonly Chapter[];
+  /** Seconds. */
+  duration: number;
+  /** Played share, 0–1. */
+  progress: number;
+}): React.JSX.Element {
+  const ref = useRef<HTMLDivElement>(null);
+  const [width, setWidth] = useState(0);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const ro = new ResizeObserver(([e]) => {
+      setWidth(Math.round(e?.contentRect.width ?? 0));
+    });
+    ro.observe(el);
+    return () => {
+      ro.disconnect();
+    };
+  }, []);
+  const d = useMemo(
+    () => barPath(peaks, width, duration > 0 ? chapters.map((c) => c.ms / (duration * 1000)) : []),
+    [peaks, width, chapters, duration],
+  );
+  const p = Math.min(Math.max(progress, 0), 1);
+  return (
+    <div ref={ref} className={styles.wave} data-ui="now-playing-waveform" aria-hidden>
+      <Bars d={d} width={width} />
+      <div
+        className={styles.played}
+        data-ui="now-playing-waveform-played"
+        style={{ transform: `translateX(${String((p - 1) * 100)}%)` }}
+      >
+        <div
+          className={styles.unshift}
+          style={{ transform: `translateX(${String((1 - p) * 100)}%)` }}
+        >
+          <Bars d={d} width={width} />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** One copy of the bars, drawn again only for a new song or width. */
+const Bars = memo(function Bars({ d, width }: { d: string; width: number }) {
+  return (
+    <svg
+      className={styles.bars}
+      viewBox={`0 0 ${String(Math.max(width, 1))} 100`}
+      preserveAspectRatio="none"
+    >
+      <path d={d} />
+    </svg>
+  );
+});
 
 function Volume(): React.JSX.Element {
   const volume = usePlayer((s) => s.deck.volume);

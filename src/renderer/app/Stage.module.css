@@ -276,6 +276,8 @@
 }
 
 .controls {
+  --waveform-height: 40px;
+
   display: flex;
   grid-column: 2;
   justify-content: center;

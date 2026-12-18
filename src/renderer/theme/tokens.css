@@ -49,6 +49,7 @@
   --panel-width: 320px;
   --bar-height: 84px;
   --bar-art-size: 56px;
+  --waveform-height: 28px;
 
   /* Rows of track lists and Up Next: one fixed height per list, read when the list mounts. */
   --row-height: calc(36px * var(--density));
@@ -133,4 +134,7 @@
   --viz-low: var(--accent);
   --viz-high: var(--text-1);
   --viz-peak: var(--text-0);
+  /* The waveform seek bar (7.3): what has played, what hasn't */
+  --waveform-played: var(--text-1);
+  --waveform-unplayed: color-mix(in oklch, var(--text-2) 45%, transparent);
 }

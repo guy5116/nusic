@@ -34,6 +34,7 @@ const LAYOUT = [
   '--panel-width',
   '--bar-height',
   '--bar-art-size',
+  '--waveform-height',
   '--row-height',
   '--queue-row-height',
   '--tree-row-height',
