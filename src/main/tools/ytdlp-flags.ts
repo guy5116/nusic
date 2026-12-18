@@ -24,6 +24,7 @@ export const YTDLP_FLAGS = [
   '--sponsorblock-remove',
   '--no-sponsorblock',
   '--split-chapters',
+  '--embed-chapters',
   '--match-filters',
   '--max-filesize',
   '--no-overwrites',

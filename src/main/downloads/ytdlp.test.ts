@@ -51,11 +51,13 @@ describe('yt-dlp arguments (ytdlp-runner.md §1)', () => {
     const plain = downloadArgs(opts, url);
     expect(plain).toContain('--no-sponsorblock');
     expect(plain).not.toContain('--split-chapters');
+    expect(plain).toContain('--embed-chapters'); // phase-7 §7.3, ADR-483
     expect(plain).not.toContain('--sponsorblock-remove');
     const both = lists[4] ?? [];
     expect(both.join(' ')).toContain('--sponsorblock-remove music_offtopic');
     expect(both).not.toContain('--no-sponsorblock');
     expect(both).toContain('--split-chapters');
+    expect(both).not.toContain('--embed-chapters');
   });
 
   it('convert to MP3 at the chosen quality, or keep the original stream, with the thumbnail', () => {

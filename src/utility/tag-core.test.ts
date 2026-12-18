@@ -23,6 +23,7 @@ import { FileOperationError, TagLib } from 'taglib-wasm';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ffmpegSync, testFfmpegDir } from '../../tests/fixtures/fake-tools/install';
 import { forkedTagger } from '../../tests/fixtures/tagger';
+import { readChapters } from '../main/analysis/chapters';
 import type { TagError, TagJob, TagReply } from '../main/tags/taglib-tag-writer';
 import { patchOf, type TagPatch, type Tags } from '../main/tags/tag-writer';
 import { writeTags } from './tag-core';
@@ -293,6 +294,50 @@ describe.skipIf(!testFfmpegDir())('tagger (taglib-wasm)', () => {
     expect(v1(file)).not.toBe('TAG');
     expect((await parseFile(file)).format.tagTypes).toEqual(['ID3v2.4']);
   });
+
+  // yt-dlp's --embed-chapters puts a video's chapters in the file before Nusic tags it (ADR-483).
+  it.each(['mp3', 'm4a', 'opus'] as const)(
+    'keeps the chapters in a %s file, for the waveform seek bar',
+    async (ext) => {
+      const { dir, write } = setup();
+      const fixture = FORMATS.find((f) => f.ext === ext)?.fixture ?? '';
+      const chapters = [
+        { ms: 0, title: 'Intro' },
+        { ms: 400, title: 'Verse “one”' },
+      ];
+      const meta = join(dir, 'meta.txt');
+      writeFileSync(
+        meta,
+        [
+          ';FFMETADATA1',
+          ...chapters.flatMap((c, i) => [
+            '[CHAPTER]',
+            'TIMEBASE=1/1000',
+            `START=${String(c.ms)}`,
+            `END=${String(chapters[i + 1]?.ms ?? 900)}`,
+            `title=${c.title}`,
+          ]),
+        ].join('\n'),
+      );
+      const file = join(dir, `in.${ext}`);
+      ffmpegSync([
+        ...['-v', 'error', '-i', join(fixtures, 'audio', fixture), '-i', meta],
+        ...['-map', '0:a', '-map_chapters', '1', '-c', 'copy', file],
+      ]);
+      const ffprobe = join(
+        testFfmpegDir() ?? '',
+        process.platform === 'win32' ? 'ffprobe.exe' : 'ffprobe',
+      );
+      const deps = {
+        tools: { resolve: () => Promise.resolve({ ok: true as const, value: ffprobe }) },
+        userData: dir,
+      };
+      const read = () => readChapters({ path: file, root: dir }, deps, null);
+      expect(await read()).toEqual({ ok: true, value: chapters });
+      expect(await write(file)).toBeNull();
+      expect(await read()).toEqual({ ok: true, value: chapters });
+    },
+  );
 
   it('keeps the MP3 Xing/LAME header, so gapless playback still works', async () => {
     const { dir, write } = setup();

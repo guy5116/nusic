@@ -122,7 +122,8 @@ export const downloadArgs = (o: DownloadOptions & FormatOptions, url: string): s
     ? ['--download-sections', o.section]
     : ['--write-thumbnail', '--convert-thumbnails', 'jpg']),
   ...(o.sponsorblock ? ['--sponsorblock-remove', 'music_offtopic'] : ['--no-sponsorblock']),
-  ...(o.splitChapters ? ['--split-chapters'] : []),
+  // Kept whole, a video's chapters go into the file for the waveform seek bar (ADR-483).
+  ...(o.splitChapters ? ['--split-chapters'] : ['--embed-chapters']),
   // `?`: an item without a live status (most sites but YouTube) passes (ADR-101).
   '--match-filters',
   '!is_live & live_status!=?is_upcoming',
