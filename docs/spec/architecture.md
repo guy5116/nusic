@@ -129,7 +129,8 @@ defineCommand({
 | `mini` | `playback.*`, `queue.next/previous`, `player.*`, `window.show`, `mini.*`. Main assigns this origin to everything the mini player window dispatches (ADR-314) |
 | `deeplink` | `import.openSheet` only (opens a confirmation; see security.md) |
 | `clipboard` | `import.openSheet` only: the opt-in clipboard check (ADR-336) |
-| `remote` | `playback.*`, `queue.add/next/previous`, `library.search`; guests only `party.request` |
+| `remote` | `playback.*`, `queue.add/next/previous`; reads are endpoints, not commands (ADR-351) |
+| `guest` | `party.request` only; main names the guest from its token (ADR-353) |
 
 ## 6. Settings registry
 
@@ -309,9 +310,9 @@ nusic/
 │  │  ├─ import/              # source adapters, sessions, matcher
 │  │  ├─ tags/                # TagWriter interface + the client that drives the tagger utility (ADR-009)
 │  │  ├─ tools/               # managed binaries: install, verify, update, rollback
-│  │  ├─ net/                 # the only HTTP client: allowlist, timeouts, activity log
+│  │  ├─ net/                 # the only HTTP client: allowlist, timeouts, activity log; the LAN remote's listener (ADR-350)
 │  │  ├─ services/            # musicbrainz, coverart, lrclib, scrobblers, discord
-│  │  ├─ remote/              # LAN remote server (Phase 5)
+│  │  ├─ remote/              # LAN remote: devices, pairing, party mode (Phase 5)
 │  │  └─ util/                # paths, logger, result types
 │  ├─ utility/                # scanner.ts, analyzer.ts, tagger.ts, parser.ts
 │  ├─ preload/                # ui.ts, mini.ts, engine.ts, tasks.ts (separate, minimal)

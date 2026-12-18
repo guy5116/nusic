@@ -191,12 +191,13 @@ When the user deletes a downloaded track and ticks "don't download again" (pre-t
 ```
 eq_presets(id, name, kind 'graphic'|'parametric', bands_json, preamp_db, builtin)
 device_profiles(device_key PK, label, eq_preset_id → eq_presets, volume_cap, last_seen_at)
-remote_devices(id, name, role 'owner'|'guest', token_hash, created_at, last_seen_at, revoked_at)
 net_log(id, at, host, purpose, bytes_out, bytes_in, status)     -- ring buffer, newest 5,000 rows
 undo_log(id, kind, payload_json, blob_ref, created_at, expires_at)
 album_overrides(track_id PK → tracks ON DELETE CASCADE, album_id → albums)
 doctor_ignored(check, key, at, PRIMARY KEY(check, key))  -- findings set aside (ADR-296)
 ```
+
+The LAN remote's paired devices are not a table: they live in the secret store as `remote.devices`, each with only its token's SHA-256, and a removed device is deleted (ADR-352).
 
 ## Undo
 

@@ -2863,6 +2863,66 @@ A `REACHED_BY` entry is either a per-item palette entry (`palette: …`), or the
 **Decision.** Nothing in 5.4 needs an open milestone. Not built: copying dropped loose files into the managed folder (ADR-334 left it here; the watch-folder import could serve it), deleting from a device what left its playlists, watching subfolders of a watch folder, and saving changes made to a read-only portable library.
 **Consequences.** For the maintainer: confirm the reordering; check a portable library on a Windows NTFS drive and on a network share (`[manual]`, untested here).
 
+## ADR-350 — The LAN remote's listener lives in `src/main/net` (5.5)
+
+**Context.** architecture.md puts the remote server in `src/main/remote/`, but the lint rule (security.md §4, ADR-080) lets only `src/main/net` (and the tool and download runners) import `node:http`.
+**Decision.** The HTTP server is `src/main/net/remote-server.ts`: routing, the Host check, tokens on the wire, rate limits and size caps, with no knowledge of the library. `src/main/remote/service.ts` owns everything else (turning on and off, devices, party mode) and hands the server plain handlers. Tests that make HTTP requests sit in `src/main/net` too. The lint rule is unchanged.
+**Consequences.** Everything that listens or talks to the network is still in one folder. architecture.md's tree says so.
+
+## ADR-351 — The remote reads through endpoints; `library.search` leaves its allowlist (5.5)
+
+**Context.** architecture.md §5 lists `library.search` for origin `remote`, but commands return no data: a search command could only drive the host's own UI.
+**Decision.** Reads are endpoints that return only what the page shows: `GET /api/state` (now playing, the next 30 in Up Next, requests), `GET /api/search?q=` (50 tracks), `GET /api/art/<hash>/<64|256>` (WebP thumbnails) and `GET /api/events` (state as server-sent events). Each track is ID, title, artist, album, duration and an art hash: never a path, a file name or audio. Every change is `POST /api/command` through the dispatcher with origin `remote` (owners) or `guest`. The remote's list is `playback.*` and `queue.add/next/previous`; `library.search` is gone from it.
+**Consequences.** A remote can never reach `queue.clear`, playlists, files, tools, its own pairing or the party's answers (tested). architecture.md §5 is updated.
+
+## ADR-352 — Pairing tokens: in the fragment, hashed, kept in the secret store (5.5)
+
+**Context.** security.md §6 asks for 128-bit tokens in the fragment, stored hashed, listed and revocable. data-model.md had a `remote_devices` table; the brief puts pairing secrets in the secret store.
+**Decision.** A token is 16 random bytes, base64url (22 characters), shown once in the pairing link `http://<address>:<port>/#t=<token>` and its QR code. Only its SHA-256 is kept, with the device's ID, role, number, creation and last-seen times, as one JSON value `remote.devices` in the secret store. No `remote_devices` table: removing a device deletes its entry (no `revoked_at`), its token gets 401 at once, and its open streams end. Logs carry only the status and a known route name: never a header, a query or an unknown path.
+**Consequences.** A database backup or a copied profile carries no pairing. Devices are named "Phone 1", "Guest 2" by role and number; renaming is left for later. data-model.md is updated.
+
+## ADR-353 — A guest is named by its token, never by what it sends (5.5)
+
+**Context.** `party.request` needs to know which guest asked (for the hourly limit and votes), and it must stay a registered command (palette orphan test).
+**Decision.** `party.request {trackId, guest?}`: the server overwrites `guest` with the device's ID before dispatching as origin `guest`, and the handler refuses any other origin (`PARTY_GUESTS_ONLY`). Only `guest` may dispatch it, and `guest` may dispatch nothing else. The orphan test accepts a `remote: <origin>` route in `REACHED_BY` when that origin allows the command.
+**Consequences.** One guest can't spend another's requests or vote twice under another name. The host answers with `party.approve`/`party.decline`, which the palette also lists per request, as it lists Remove per device.
+
+## ADR-354 — It listens on one IPv4 address, checked in every Host header (5.5)
+
+**Context.** security.md §6: bind to one user-chosen interface; check `Host` against the bound address and port.
+**Decision.** The Remote page offers the machine's IPv4 addresses (loopback last; IPv6 left out, since phones scan a v4 link and link-local v6 needs a zone). The settings `remote.address` (null picks the first non-loopback) and `remote.port` (default 47620) decide where it listens, exclusively. A `Host` other than exactly `<address>:<port>` gets 421 before anything else, so `localhost`, another name or a rebound domain never reaches the API. If the chosen address is gone, it doesn't start.
+**Consequences.** Changing networks means choosing again while it's off. Loopback is there for tests and a browser on the same computer.
+
+## ADR-355 — Off at every launch, both questions native, the warning always shown (5.5)
+
+**Context.** security.md §6 asks for off by default, auto-off, a banner, and a plain-HTTP warning in the enable dialog, "and warn when the OS reports a public network". platform-notes.md: explain the firewall prompt. §7: remote pairing prompts are immune to styling.
+**Decision.** No setting keeps it on: it starts off at every launch, and `remote.enable` and `remote.pair` (which turns it on first) each ask with `dialog.showMessageBox`, Cancel the default. The enable question names the address, interface and port, says the traffic is plain HTTP that anyone on the network can read, says to use it only on a trusted home network and never on public Wi-Fi, explains the firewall prompt, and gives the auto-off time (`remote.autoOffHours`, 1–24, default 8). The pairing question repeats the plain-HTTP warning. Nusic doesn't ask the OS whether the network is public (that takes a PowerShell or NetworkManager call per platform); it warns every time instead. A bar on every view shows the address and when it turns off, with Turn off. It also stops on quit.
+**Consequences.** For the maintainer: confirm warning every time in place of detecting public networks. The firewall prompt itself is unverified on Windows.
+
+## ADR-356 — The remote page: its own bundle, its strings from the server, state over fetch (5.5)
+
+**Context.** §5.5: a small mobile page with its own bundle and CSP, sandboxed like the app's own pages.
+**Decision.** `src/remote-web` is an electron-vite renderer entry with no React and no imports from the app (8 KB of script). Main reads the built HTML and the files it loads into memory when the remote turns on, and serves only those. Every response carries `default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`, nosniff, no-referrer, no-store, same-origin CORP and COOP, and `X-Frame-Options: DENY`; no CORS headers, no cookies. The page reads the token from the fragment, drops it from the address bar and history, and sends it as `Authorization: Bearer`. Since `EventSource` can't send that header, it reads the event stream with `fetch`, and covers with `fetch` too, shown as `blob:` URLs. Its words come from `GET /api/strings` (the `remoteWeb` namespace) and its colors are Nightshift's, fixed in its own token file.
+**Consequences.** The page follows the app's language but not its theme, and needs no library or theme code on the phone.
+
+## ADR-357 — The remote's limits (5.5)
+
+**Context.** security.md §6: rate limits and request-size caps per device.
+**Decision.** Token buckets: each device gets 60 requests, then 2 a second; unauthenticated requests (the page, its strings, bad tokens) get 20 per address, then one every two seconds, so guessing tokens runs out at once. URLs over 2 KB get 414, headers over 8 KB are refused by Node, command bodies over 4 KB get 413, only JSON is taken (415), and search queries are 200 characters at most. 64 connections, 2 event streams per device and 32 in all, 10 s per request, a full state every 15 s on each stream.
+**Consequences.** A search of 50 songs with new covers can use most of a device's burst; past it, covers show their placeholder until the budget refills.
+
+## ADR-358 — Party mode: requests in memory, votes as repeat requests (5.5)
+
+**Context.** §5.5: guests only request; the host approves or auto-approves; per-guest rate limits; optional voting.
+**Decision.** Requests live in memory and go when the remote stops. Each guest may ask `remote.partyRequestsPerHour` times an hour (default 6). A request for a song already waiting is refused, unless voting (`remote.partyVoting`) is on and it's another guest's: then it counts as a vote, and requests are listed by votes. Without voting a guest sees only its own requests. With `remote.partyAutoApprove` a request goes straight to the end of Up Next; otherwise the host gets a notice and answers on the Remote page or in the palette.
+**Consequences.** No request survives a restart. Votes order the request list only, not Up Next.
+
+## ADR-359 — The QR code is ours; the code shows in the app; 5.5 was built ahead of order
+
+**Context.** A pairing link needs a QR code, and no QR library is approved. A native message box can't show an image. 5.5 was assigned while earlier milestones are open.
+**Decision.** `src/shared/qr.ts` encodes byte mode at level M, versions 1–6 (106 bytes, more than the longest IPv4 link), checked module for module against libqrencode and decoded with zbar. The code shows in an app dialog, black on white in system colors so no theme can make it unreadable, after the native question that gates it; the warning that matters is in that question. The milestone uses only what is built (commands, settings, secret store, notices, player).
+**Consequences.** For the maintainer: confirm the reordering, and the `[manual]` check with a real phone on a home network. A theme can restyle the pairing dialog but can't skip the native question before it.
+
 ## ADR-360 — Discord's application ID is empty until the maintainer creates the app
 
 **Context.** §5.6 Rich Presence needs a public application ID (services.md: the maintainer creates it; public identifiers may ship in constants). None exists yet, and a borrowed ID would show another app's name.
