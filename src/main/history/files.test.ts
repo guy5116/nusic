@@ -7,6 +7,8 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { HistoryFileSchema } from '../../shared/history';
 import { extendedRow, listenLine } from '../../../tests/fixtures/history';
+import { hostileTitles } from '../../../tests/fixtures/hostile';
+import { tagText } from '../../shared/sanitize';
 import { parseHistory, runHistoryJob } from './files';
 
 const MBID = '0f0e0d0c-0b0a-4908-8706-050403020100';
@@ -153,5 +155,33 @@ describe('history files', () => {
       JSON.stringify([extendedRow({ ts: '2024-03-01T20:04:00Z', ms: 60_000, track: 'A' })]),
     );
     expect(await runHistoryJob(file)).toMatchObject({ ok: true, value: { format: 'spotify' } });
+  });
+
+  it('takes hostile values as text, and leaves out times that cannot be', () => {
+    const now = Date.now();
+    const astral = '🎵'.repeat(1_500);
+    const lines = [
+      ...hostileTitles.map((title, i) =>
+        listenLine({ at: now - (i + 1) * 60_000, track: title, artist: title }),
+      ),
+      listenLine({ at: now - 1, track: astral, artist: astral }),
+      // Milliseconds where seconds belong: the year 55,000.
+      JSON.stringify({ listened_at: now, track_metadata: { track_name: 'Far', artist_name: 'X' } }),
+      listenLine({ at: now + 2 * 86_400_000, track: 'Tomorrow', artist: 'X' }),
+      '{"listened_at": 1709323200, "__proto__": {"polluted": true}, "track_metadata": ' +
+        '{"track_name": "Proto", "artist_name": "X", "constructor": {"prototype": {"x": 1}}}}',
+    ];
+    const r = parseHistory(lines.join('\n'));
+    if (!r.ok) throw new Error(r.error);
+    // What the utility sends main passes main's check.
+    expect(HistoryFileSchema.safeParse(r.value).success).toBe(true);
+    const titles = r.value.plays.map((p) => p.title);
+    expect(titles).not.toContain('Far');
+    expect(titles).not.toContain('Tomorrow');
+    expect(titles).toContain('Proto');
+    expect(titles.find((x) => x.startsWith('🎵'))).toHaveLength(2_000); // 1,000 code points
+    expect(titles.every((x) => tagText(x) === x)).toBe(true); // no controls left to strip
+    expect(r.value.skipped).toBe(3); // the empty title and the two times
+    expect(({} as Record<string, unknown>).polluted).toBeUndefined();
   });
 });

@@ -261,6 +261,8 @@ function readError(o: SendOutcome): Result<never> {
 export const RECENT_PAGE = 200;
 /** Pages one read requests at most: HISTORY_MAX scrobbles. */
 export const RECENT_PAGES_MAX = HISTORY_MAX / RECENT_PAGE;
+/** Times a page is asked for, at the same pace, before the read fails. */
+const PAGE_TRIES = 3;
 const RecentTrack = z.object({
   name: z.string().optional(),
   mbid: z.string().optional(),
@@ -314,8 +316,6 @@ export async function recentTracks(
   const plays: HistoryPlay[] = [];
   let skipped = 0;
   for (let page = 1, pages = 1; page <= pages && plays.length < HISTORY_MAX; page++) {
-    await pace();
-    if (signal.aborted) return err('HISTORY_CANCELED', 'notice.history.canceled');
     const params = {
       user,
       limit: String(RECENT_PAGE),
@@ -324,18 +324,32 @@ export async function recentTracks(
       to: String(range.to),
       sk: session,
     };
-    const r = await call(http, 'user.getRecentTracks', params, key, 4 * 1024 * 1024);
-    if (!r.ok) return readError(r.outcome);
-    const p = RecentSchema.safeParse(r.body);
-    if (!p.success) return err('NET_BAD_BODY', 'error.net.badBody');
-    const tracks = [p.data.recenttracks.track ?? []].flat();
+    // A read changes nothing, so a server error, or an empty page before the last, is asked again.
+    let data: z.output<typeof RecentSchema> | null = null;
+    let failure: Result<never> = err('SOURCE_UNREACHABLE', 'error.sources.lastfmUnreachable');
+    for (let tries = 0; tries < PAGE_TRIES && !data; tries++) {
+      await pace();
+      if (signal.aborted) return err('HISTORY_CANCELED', 'notice.history.canceled');
+      const r = await call(http, 'user.getRecentTracks', params, key, 4 * 1024 * 1024);
+      if (!r.ok) {
+        const o = r.outcome;
+        failure = readError(o);
+        if (o.kind === 'later' && !o.offline && !o.rateLimited) continue;
+        return failure;
+      }
+      const p = RecentSchema.safeParse(r.body);
+      if (!p.success) return err('NET_BAD_BODY', 'error.net.badBody');
+      if (page >= pages || [p.data.recenttracks.track ?? []].flat().length > 0) data = p.data;
+    }
+    if (!data) return failure;
+    const tracks = [data.recenttracks.track ?? []].flat();
     for (const t of tracks) {
       if (t && !t.date) continue; // playing now
       const x = t?.date ? scrobbled(t, t.date.uts) : null;
       if (x) plays.push(x);
       else skipped++;
     }
-    pages = Math.min(RECENT_PAGES_MAX, p.data.recenttracks['@attr']?.totalPages ?? page);
+    pages = Math.min(RECENT_PAGES_MAX, data.recenttracks['@attr']?.totalPages ?? page);
     progress(page, pages);
     if (tracks.length === 0) break;
   }

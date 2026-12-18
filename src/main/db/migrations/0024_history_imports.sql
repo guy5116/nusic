@@ -7,7 +7,11 @@ CREATE TABLE `history_imports` (
 	`name` text NOT NULL,
 	`created_at` integer NOT NULL,
 	`finished_at` integer,
-	`skipped` integer DEFAULT 0 NOT NULL
+	`skipped` integer DEFAULT 0 NOT NULL,
+	`plays` integer DEFAULT 0 NOT NULL,
+	`matched` integer DEFAULT 0 NOT NULL,
+	`first_at` integer,
+	`last_at` integer
 );
 --> statement-breakpoint
 ALTER TABLE `plays` ADD `history_id` integer REFERENCES history_imports(id) ON DELETE cascade;--> statement-breakpoint

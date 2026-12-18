@@ -19,9 +19,10 @@ export const LISTEN_MIN_MS = 2_000;
 /** A listen of this long counts as a play when the track's length is unknown (ADR-260). */
 export const PLAY_MIN_MS = 30_000;
 /** Imports the Stats page lists. */
-export const HISTORY_LISTED = 1_000;
+export const HISTORY_LISTED = 200;
 
-const str = z.string().max(FIELD_MAX);
+// tagText caps code points; one may take two UTF-16 units.
+const str = z.string().max(2 * FIELD_MAX);
 const count = z.number().int().nonnegative();
 
 /** One listen as a service recorded it. */

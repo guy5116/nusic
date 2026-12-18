@@ -1178,7 +1178,8 @@
       "none": "No newer version was found."
     },
     "history": {
-      "failed": "The listening history couldn’t be saved. Nothing of it was kept."
+      "failed": "The listening history couldn’t be saved. Nothing of it was kept.",
+      "removeFailed": "The imported listening history couldn’t all be removed. The rest is removed the next time {{app}} starts."
     }
   },
   "notice": {
@@ -1407,6 +1408,8 @@
       "canceled": "Stopped importing listening history. Nothing was saved.",
       "unread_one": "{{count, number}} file couldn’t be read.",
       "unread_other": "{{count, number}} files couldn’t be read.",
+      "tooLarge_one": "{{count, number}} file was too large to read (over 32 MB).",
+      "tooLarge_other": "{{count, number}} files were too large to read (over 32 MB).",
       "noHistory": "No listening history found there. Choose the folder of your Spotify streaming history or your ListenBrainz export.",
       "removed_one": "Removed {{count, number}} imported play.",
       "removed_other": "Removed {{count, number}} imported plays.",
@@ -3215,7 +3218,7 @@
     "title": "Imported listening history",
     "intro": "Plays from Spotify, Last.fm or ListenBrainz count in these stats, marked as imported. They are never scrobbled, and each import can be removed whole.",
     "files": {
-      "choose": "Choose export files…",
+      "choose": "Choose export folder…",
       "text": "Spotify: the “Extended streaming history” you can request in your account’s privacy settings, or the streaming history in your account data. ListenBrainz: the export from your settings. Unzip it and choose the folder. Files are only read, on this computer."
     },
     "lastfm": {

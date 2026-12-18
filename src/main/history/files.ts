@@ -29,8 +29,9 @@ const mbidOf = (s: unknown): string | null => {
 const msOf = (n: unknown): number | null =>
   typeof n === 'number' && Number.isFinite(n) && n >= 0 && n < DAY_MS ? Math.round(n) : null;
 
+/** A play, unless it has no title or a time that can't be (before 1970, or later than tomorrow). */
 function play(p: Omit<HistoryPlay, 'artists'> & { artist: string }): HistoryPlay | null {
-  if (!p.title || !Number.isFinite(p.at) || p.at < 0) return null;
+  if (!p.title || !Number.isFinite(p.at) || p.at < 0 || p.at > Date.now() + DAY_MS) return null;
   const { artist, ...rest } = p;
   return { ...rest, artists: artist ? [artist] : [] };
 }

@@ -4,7 +4,7 @@
 // later, a quit part-way leaves nothing behind, and Last.fm's scrobbles are read through 4.9's
 // client at 3.5's pace from a fake server. Nothing is ever scrobbled; nothing reaches a real host.
 import { EventEmitter } from 'node:events';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, truncateSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type Database from 'better-sqlite3';
@@ -69,6 +69,10 @@ describe('listening-history import', () => {
   let chosen: string[] | null;
   let answer: boolean;
   let connected: boolean;
+  /** Which Last.fm account is connected. */
+  let account: string;
+  /** What goes wrong with page 2 of a Last.fm read, in turn: a server error, an empty page. */
+  let hiccups: ('down' | 'empty')[];
   let notices: EventPayload<'app.notice'>[];
   let states: HistoryState[];
   let scrobbles: Scrobble[];
@@ -82,7 +86,10 @@ describe('listening-history import', () => {
         const form = new URLSearchParams(req.body ? new TextDecoder().decode(req.body) : '');
         sent.push({ at: clock, form });
         if (gate) await gate;
+        const hiccup = form.get('page') === '2' ? hiccups.shift() : undefined;
+        if (hiccup === 'down') return { status: 503, headers: {}, body: (async function* () {})() };
         const body = lastfmAnswer(form);
+        if (hiccup === 'empty') Object.assign(body.recenttracks as object, { track: [] });
         return {
           status: 'error' in body ? 403 : 200,
           headers: { 'content-type': 'application/json' },
@@ -114,7 +121,7 @@ describe('listening-history import', () => {
       parse: (path) => read({ history: path }),
       pick: () => Promise.resolve(chosen),
       confirm: () => Promise.resolve(answer),
-      lastfm: () => (connected ? LASTFM : null),
+      lastfm: () => (connected ? { ...LASTFM, user: account } : null),
       paced: (r) => sources.paced(r),
       http,
       undoLog,
@@ -215,6 +222,8 @@ describe('listening-history import', () => {
     chosen = null;
     answer = true;
     connected = true;
+    account = LASTFM.user;
+    hiccups = [];
     notices = [];
     states = [];
     scrobbles = [];
@@ -298,6 +307,9 @@ describe('listening-history import', () => {
 
     // Imported plays change no song's counts, and nothing waits to be scrobbled (ADR-302).
     expect(db.prepare('SELECT sum(play_count) FROM tracks').pluck().get()).toBe(0);
+    expect(
+      db.prepare('SELECT sum(skip_count) + count(last_played_at) FROM tracks').pluck().get(),
+    ).toBe(0);
     expect(db.prepare('SELECT count(*) FROM scrobble_queue').pluck().get()).toBe(0);
 
     const { imports } = h.state();
@@ -418,6 +430,7 @@ describe('listening-history import', () => {
     await waitFor(() => {
       expect(count('track_id IS NOT NULL')).toBe(1);
     });
+    expect(h.state().imports[0]).toMatchObject({ plays: 2, matched: 1 });
     const id = db
       .prepare('SELECT id FROM tracks WHERE title = ?')
       .pluck()
@@ -434,6 +447,27 @@ describe('listening-history import', () => {
     await waitFor(() => {
       expect(count('track_id IS NULL')).toBe(0);
     });
+    expect(h.state().imports[0]).toMatchObject({ plays: 2, matched: 2 });
+  });
+
+  it('takes away what a failed save wrote, and says so', async () => {
+    db.exec(`CREATE TRIGGER boom BEFORE INSERT ON plays WHEN NEW.ms_listened = 4321
+      BEGIN SELECT RAISE(ABORT, 'disk full'); END`);
+    // The oldest play fails, in the second transaction, after 5,000 were written.
+    const lines = Array.from({ length: 6_000 }, (_, i) =>
+      listenLine({
+        at: T0 - i * 600_000,
+        track: `S${String(i)}`,
+        artist: 'A',
+        durationMs: i === 5_999 ? 4321 : 200_000,
+      }),
+    );
+    chosen = [folder({ 'listens.jsonl': lines.join('\n') })];
+    await dispatch('history.chooseFiles', {}, 'menu');
+    expect(keys()).toContain('error.history.failed');
+    expect(count('1')).toBe(0);
+    expect(db.prepare('SELECT count(*) FROM history_imports').pluck().get()).toBe(0);
+    expect(h.state()).toEqual({ imports: [], busy: null });
   });
 
   it('finishes at the next launch what a quit cut short', async () => {
@@ -451,12 +485,13 @@ describe('listening-history import', () => {
     expect(db.prepare('SELECT count(*) FROM history_imports').pluck().get()).toBe(0);
   });
 
-  it("reads Last.fm's scrobbles a page a second, then only newer ones", async () => {
+  it("reads Last.fm's scrobbles a page a second, asks again after a hiccup, then only newer ones", async () => {
     scrobbles = Array.from({ length: 450 }, (_, i) => ({
       uts: T0 / 1000 - i * 300,
       name: song(i % 6).title,
       artist: song(i % 6).artist,
     }));
+    hiccups = ['down', 'empty'];
     await command('history.lastfm');
     expect(count("source = 'import:lastfm'")).toBe(450);
     expect(count("source = 'import:lastfm' AND track_id IS NOT NULL")).toBe(450);
@@ -465,6 +500,8 @@ describe('listening-history import', () => {
       sent.map((s) => [s.form.get('method'), s.form.get('page'), s.form.get('limit')]),
     ).toEqual([
       ['user.getRecentTracks', '1', '200'],
+      ['user.getRecentTracks', '2', '200'],
+      ['user.getRecentTracks', '2', '200'],
       ['user.getRecentTracks', '2', '200'],
       ['user.getRecentTracks', '3', '200'],
     ]);
@@ -486,6 +523,20 @@ describe('listening-history import', () => {
     await command('history.lastfm');
     expect(sent.map((s) => s.form.get('from'))).toEqual([String(T0 / 1000)]);
     expect(count("source = 'import:lastfm'")).toBe(451);
+    expect(h.state().imports).toHaveLength(2);
+
+    // Another account starts from its own beginning; what it repeats is left out.
+    account = 'early_bird';
+    sent = [];
+    await command('history.lastfm');
+    expect(sent[0]?.form.has('from')).toBe(false);
+    expect(keys().at(-1)).toBe('notice.history.nothingNew');
+
+    // A page that fails three times fails the read, and nothing is saved.
+    account = 'third';
+    hiccups = ['down', 'down', 'down'];
+    expect((await dispatch('history.lastfm', {}, 'menu')).ok).toBe(false);
+    expect(keys().at(-1)).toBe('error.sources.lastfmUnreachable');
     expect(h.state().imports).toHaveLength(2);
   });
 
@@ -521,8 +572,17 @@ describe('listening-history import', () => {
   });
 
   it('says so when the folder holds no history', async () => {
-    chosen = [folder({ 'Playlist1.json': '{"playlists": []}', 'notes.txt': 'hi' })];
+    const f = folder({
+      'Playlist1.json': '{"playlists": []}',
+      'notes.txt': 'hi',
+      'StreamingHistory_music_0.json': '',
+    });
+    truncateSync(join(f, 'StreamingHistory_music_0.json'), 33 * 1024 * 1024);
+    chosen = [f];
     expect((await dispatch('history.chooseFiles', {}, 'menu')).ok).toBe(false);
+    expect(notices.find((n) => n.messageKey === 'notice.history.tooLarge')?.params).toEqual({
+      count: 1,
+    });
     expect(keys().at(-1)).toBe('notice.history.noHistory');
     chosen = null;
     await command('history.chooseFiles');

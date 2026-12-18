@@ -128,7 +128,9 @@ plays(id, track_id → tracks ON DELETE SET NULL, track_snapshot_json,
 
 history_imports(id, source 'spotify'|'lastfm'|'listenbrainz', name, created_at,
                 finished_at,        -- NULL while being saved or removed (ADR-450)
-                skipped)            -- plays left out: already in the history, too short, not music
+                skipped,            -- plays left out: already in the history, too short, not music
+                plays, matched,     -- kept so listing never counts plays; matched recounted
+                first_at, last_at)  -- its first and last play (Last.fm's next read starts there)
 
 scrobble_queue(id, service 'listenbrainz'|'lastfm', payload_json, attempts, next_attempt_at, created_at)
 ```

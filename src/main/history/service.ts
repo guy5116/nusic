@@ -118,10 +118,13 @@ const itemOf = (
 });
 
 /** The history files among the chosen paths: folders searched, links inside them not followed. */
-export async function historyFiles(paths: readonly string[]): Promise<string[]> {
+export async function historyFiles(
+  paths: readonly string[],
+  signal?: AbortSignal,
+): Promise<string[]> {
   const out: string[] = [];
   const walk = async (p: string, depth: number): Promise<void> => {
-    if (out.length >= HISTORY_FILES_MAX) return;
+    if (out.length >= HISTORY_FILES_MAX || signal?.aborted) return;
     // What the user chose may be a link; what a folder holds is looked at, not followed.
     const s = await (depth === 0 ? stat(p) : lstat(p)).catch(() => null);
     if (s?.isFile()) {
@@ -141,38 +144,49 @@ export function createHistory(deps: HistoryDeps): History {
   const pause = deps.pause ?? (() => new Promise<void>((r) => setImmediate(r)));
   const st = {
     begin: db.prepare('INSERT INTO history_imports (source, name, created_at) VALUES (?, ?, ?)'),
-    finish: db.prepare('UPDATE history_imports SET finished_at = ?, skipped = ? WHERE id = ?'),
+    finish: db.prepare(`UPDATE history_imports SET finished_at = @at, skipped = @skipped,
+      plays = @plays, matched = @matched, first_at = @first, last_at = @last WHERE id = @id`),
     unfinish: db.prepare('UPDATE history_imports SET finished_at = NULL WHERE id = ?'),
     unfinished: db.prepare('SELECT id FROM history_imports WHERE finished_at IS NULL').pluck(),
     exists: db.prepare('SELECT 1 FROM history_imports WHERE id = ?').pluck(),
     dropPlays: db.prepare(`DELETE FROM plays WHERE id IN
       (SELECT id FROM plays WHERE history_id = ? LIMIT ${String(CHUNK)})`),
     dropImport: db.prepare('DELETE FROM history_imports WHERE id = ?'),
-    // Left out when a play of the same title, not from this import, started within SAME_PLAY_MS.
+    // Left out when a play of the same title or song, not from this import, started within
+    // SAME_PLAY_MS (a scrobble Last.fm corrected keeps its song).
     insert: db.prepare(`INSERT INTO plays (track_id, track_snapshot_json, started_at, ms_listened,
         completed, skipped, source, history_id)
       SELECT @trackId, @snap, @at, @ms, @completed, @skipped, @source, @id
       WHERE NOT EXISTS (SELECT 1 FROM plays p
         WHERE p.started_at BETWEEN @at - ${String(SAME_PLAY_MS)} AND @at + ${String(SAME_PLAY_MS)}
           AND p.history_id IS NOT @id
-          AND p.track_snapshot_json ->> '$.title' = @title COLLATE NOCASE)`),
-    newest: db.prepare('SELECT max(started_at) FROM plays WHERE source = ?').pluck(),
+          AND (p.track_snapshot_json ->> '$.title' = @title COLLATE NOCASE
+            OR p.track_id = @trackId))`),
+    newest: db
+      .prepare(
+        `SELECT max(last_at) FROM history_imports
+      WHERE source = 'lastfm' AND name = ? AND finished_at IS NOT NULL`,
+      )
+      .pluck(),
     duration: db.prepare('SELECT duration_ms FROM tracks WHERE id = ?').pluck(),
     topTrack: db.prepare('SELECT coalesce(max(id), 0) FROM tracks').pluck(),
-    unmatched: db.prepare(`SELECT id, track_snapshot_json AS snap FROM plays
-      WHERE track_id IS NULL AND history_id IS NOT NULL`),
+    // A page at a time, through the track index: unmatched plays may be most of 500,000.
+    unmatched: db.prepare(`SELECT id, history_id AS h, track_snapshot_json AS snap
+      FROM plays INDEXED BY plays_track_idx
+      WHERE track_id IS NULL AND history_id IS NOT NULL AND id > ? ORDER BY id
+      LIMIT ${String(CHUNK)}`),
     // A scrobble's length is the song's (ADR-453).
     attach: db.prepare(`UPDATE plays SET track_id = @trackId,
         ms_listened = CASE WHEN ms_listened = 0
           THEN coalesce((SELECT duration_ms FROM tracks WHERE id = @trackId), 0)
           ELSE ms_listened END
       WHERE id = @id AND track_id IS NULL`),
-    list: db.prepare(`SELECT h.id, h.source, h.name, h.created_at AS createdAt, h.skipped,
-        count(p.id) AS plays, count(p.track_id) AS matched,
-        min(p.started_at) AS "from", max(p.started_at) AS "to"
-      FROM history_imports h LEFT JOIN plays p ON p.history_id = h.id
-      WHERE h.finished_at IS NOT NULL
-      GROUP BY h.id ORDER BY h.created_at DESC, h.id DESC LIMIT ${String(HISTORY_LISTED)}`),
+    allMatched: db.prepare('UPDATE history_imports SET matched = plays'),
+    unmatchedIn: db.prepare('UPDATE history_imports SET matched = max(0, plays - ?) WHERE id = ?'),
+    list: db.prepare(`SELECT id, source, name, created_at AS createdAt, skipped, plays, matched,
+        first_at AS "from", last_at AS "to"
+      FROM history_imports WHERE finished_at IS NOT NULL
+      ORDER BY created_at DESC, id DESC LIMIT ${String(HISTORY_LISTED)}`),
   };
 
   let imports = st.list.all() as HistoryImport[];
@@ -192,13 +206,13 @@ export function createHistory(deps: HistoryDeps): History {
     emit();
   };
 
-  /** Writes run one at a time: a save, a removal, an attach pass. */
+  /** Writes run one at a time: a save, a removal, an attach pass. A failure is told with `failKey`. */
   let queue = Promise.resolve();
-  function serial(fn: () => Promise<void>): Promise<void> {
+  function serial(fn: () => Promise<void>, failKey?: string): Promise<void> {
     const p = queue.then(fn);
     queue = p.catch((e: unknown) => {
       log.error('history write failed', e);
-      deps.notify({ level: 'error', messageKey: 'error.history.failed' });
+      if (failKey) deps.notify({ level: 'error', messageKey: failKey });
     });
     return queue;
   }
@@ -209,6 +223,17 @@ export function createHistory(deps: HistoryDeps): History {
     while (st.dropPlays.run(id).changes > 0) await pause();
     st.dropImport.run(id);
     refresh();
+  }
+
+  /** Removes an import still there; false when it was gone already (undone, say). */
+  async function remove(id: number): Promise<boolean> {
+    let removed = false;
+    await serial(async () => {
+      if (st.exists.get(id) === undefined) return;
+      await drop(id);
+      removed = true;
+    }, 'error.history.removeFailed');
+    return removed;
   }
 
   /** Matches, saves and announces one import. Returns once it is saved or found to add nothing. */
@@ -225,7 +250,16 @@ export function createHistory(deps: HistoryDeps): History {
     // One library check per song, not per play.
     const songs = new Map<string, { trackId: number | null; ms: number }>();
     const seen = new Set<string>();
-    const rows: Record<string, unknown>[] = [];
+    const rows: {
+      trackId: number | null;
+      snap: string;
+      at: number;
+      ms: number;
+      completed: number;
+      skipped: number;
+      source: string;
+      title: string;
+    }[] = [];
     for (const p of kept) {
       const twice = `${String(p.at)}\u001f${p.title.toLowerCase()}`;
       if (seen.has(twice)) continue; // the same file chosen twice
@@ -254,18 +288,28 @@ export function createHistory(deps: HistoryDeps): History {
     const id = Number(st.begin.run(source, tagText(name, 300), now()).lastInsertRowid);
     let saved = 0;
     let matched = 0;
-    const write = db.transaction((chunk: Record<string, unknown>[]) => {
+    let first = Infinity;
+    let last = -Infinity;
+    const write = db.transaction((chunk: typeof rows) => {
       for (const r of chunk) {
         if (st.insert.run({ ...r, id }).changes === 0) continue;
         saved++;
         if (r.trackId !== null) matched++;
+        first = Math.min(first, r.at);
+        last = Math.max(last, r.at);
       }
     });
-    for (let i = 0; i < rows.length; i += CHUNK) {
-      if (stopped) return; // quitting: the next launch removes the unfinished import
-      write(rows.slice(i, i + CHUNK));
-      progress({ step: 'saving', done: Math.min(rows.length, i + CHUNK), total: rows.length });
-      await pause();
+    try {
+      for (let i = 0; i < rows.length; i += CHUNK) {
+        if (stopped) return; // quitting: the next launch removes the unfinished import
+        write(rows.slice(i, i + CHUNK));
+        progress({ step: 'saving', done: Math.min(rows.length, i + CHUNK), total: rows.length });
+        await pause();
+      }
+    } catch (e) {
+      // What was written leaves now; if this fails too, the next launch removes it.
+      await drop(id).catch(() => undefined);
+      throw e;
     }
     const already = rows.length - saved;
     if (saved === 0) {
@@ -274,7 +318,15 @@ export function createHistory(deps: HistoryDeps): History {
       return;
     }
     db.transaction(() => {
-      st.finish.run(now(), skipped + already, id);
+      st.finish.run({
+        at: now(),
+        skipped: skipped + already,
+        plays: saved,
+        matched,
+        first,
+        last,
+        id,
+      });
       deps.undoLog.push({ kind: 'history_import', payload: { id } });
     })();
     refresh();
@@ -306,20 +358,24 @@ export function createHistory(deps: HistoryDeps): History {
     }
   }
 
+  function canceled(): Result<never> {
+    deps.notify({ level: 'info', messageKey: 'notice.history.canceled' });
+    return err('HISTORY_CANCELED', 'notice.history.canceled');
+  }
+
   async function files(chosen: string[], signal: AbortSignal): Promise<Result<object>> {
     progress({ step: 'files', done: 0, total: null });
-    const paths = await historyFiles(chosen);
+    const paths = await historyFiles(chosen, signal);
     const found = new Map<HistoryFile['format'], { plays: HistoryPlay[]; skipped: number }>();
     let unread = 0;
+    let tooLarge = 0;
     for (const [i, path] of paths.entries()) {
-      if (signal.aborted) {
-        deps.notify({ level: 'info', messageKey: 'notice.history.canceled' });
-        return err('HISTORY_CANCELED', 'notice.history.canceled');
-      }
+      if (signal.aborted) return canceled();
       progress({ step: 'files', done: i, total: paths.length });
       const r = await deps.parse(path);
       if (!r.ok) {
-        if (!NOT_HISTORY.has(r.error.code)) unread++;
+        if (r.error.code === 'IMPORT_FILE_TOO_LARGE') tooLarge++;
+        else if (!NOT_HISTORY.has(r.error.code)) unread++;
         continue;
       }
       const g = found.get(r.value.format) ?? { plays: [], skipped: 0 };
@@ -332,6 +388,13 @@ export function createHistory(deps: HistoryDeps): History {
       }
       found.set(r.value.format, g);
     }
+    if (signal.aborted) return canceled();
+    if (tooLarge > 0)
+      deps.notify({
+        level: 'warning',
+        messageKey: 'notice.history.tooLarge',
+        params: { count: tooLarge },
+      });
     if (unread > 0)
       deps.notify({
         level: 'warning',
@@ -347,7 +410,7 @@ export function createHistory(deps: HistoryDeps): History {
       const g = found.get(format);
       if (!g) continue;
       const source = format === 'listenbrainz' ? 'listenbrainz' : 'spotify';
-      await serial(() => save(source, name, g.plays, g.skipped));
+      await serial(() => save(source, name, g.plays, g.skipped), 'error.history.failed');
     }
     return ok({});
   }
@@ -359,8 +422,8 @@ export function createHistory(deps: HistoryDeps): History {
       return err('SOURCE_NOT_CONNECTED', 'error.sources.lastfmNotConnected');
     }
     progress({ step: 'lastfm', done: 0, total: null });
-    // Only scrobbles newer than the last imported: an import is saved whole or not at all.
-    const newest = st.newest.get('import:lastfm') as number | null;
+    // Only scrobbles newer than this account's last import: an import is saved whole or not at all.
+    const newest = st.newest.get(tagText(c.user, 300)) as number | null;
     const range = {
       from: newest === null ? 0 : Math.floor(newest / 1000),
       to: Math.floor(now() / 1000),
@@ -381,9 +444,8 @@ export function createHistory(deps: HistoryDeps): History {
     );
     if (!r.ok) {
       // Busy was told by the sources; a cancel is told here.
-      if (r.error.code === 'HISTORY_CANCELED')
-        deps.notify({ level: 'info', messageKey: 'notice.history.canceled' });
-      else if (r.error.code !== 'SOURCE_BUSY')
+      if (r.error.code === 'HISTORY_CANCELED') return canceled();
+      if (r.error.code !== 'SOURCE_BUSY')
         deps.notify({ level: 'error', messageKey: r.error.messageKey });
       return r;
     }
@@ -391,46 +453,64 @@ export function createHistory(deps: HistoryDeps): History {
       deps.notify({ level: 'info', messageKey: 'notice.history.nothingNew' });
       return ok({});
     }
-    await serial(() => save('lastfm', c.user, r.value.plays, r.value.skipped));
+    await serial(
+      () => save('lastfm', c.user, r.value.plays, r.value.skipped),
+      'error.history.failed',
+    );
     return ok({});
   }
 
   // ponytail: tracks are looked at once, by ID; a song that was missing and comes back keeps its
   // old ID and isn't looked at again (a full pass at the next launch finds it).
   let looked = 0;
+  /** Unmatched imported plays look for songs added since the last pass; each import's count follows. */
   async function attach(): Promise<void> {
     const top = st.topTrack.get() as number;
     if (top <= looked) return;
-    const rows = st.unmatched.all() as { id: number; snap: string }[];
-    if (rows.length === 0) {
+    if (st.unmatched.get(0) === undefined) {
       looked = top;
+      if (imports.some((i) => i.matched < i.plays)) {
+        st.allMatched.run();
+        refresh();
+      }
       return;
     }
     const index = await loadIndex(db, pause, looked);
     looked = top;
     const songs = new Map<string, { item: ImportItem; ids: number[] }>();
-    for (const r of rows) {
-      let raw: unknown = null;
-      try {
-        raw = JSON.parse(r.snap);
-      } catch {
-        // an unreadable snapshot stays unmatched
+    const unmatched = new Map<number, number>();
+    const ofPlay = new Map<number, number>();
+    for (let after = 0; ;) {
+      const page = st.unmatched.all(after) as { id: number; h: number; snap: string }[];
+      const end = page.at(-1);
+      if (!end) break;
+      after = end.id;
+      for (const r of page) {
+        unmatched.set(r.h, (unmatched.get(r.h) ?? 0) + 1);
+        ofPlay.set(r.id, r.h);
+        let raw: unknown = null;
+        try {
+          raw = JSON.parse(r.snap);
+        } catch {
+          // an unreadable snapshot stays unmatched
+        }
+        const s = SnapSchema.safeParse(raw);
+        if (!s.success) continue;
+        const key = [s.data.title, s.data.artists, s.data.mbid, s.data.isrc].join('\u001f');
+        const song = songs.get(key) ?? {
+          item: itemOf({
+            title: s.data.title,
+            artists: s.data.artists ? [s.data.artists] : [],
+            album: s.data.album ?? null,
+            isrc: s.data.isrc ?? null,
+            mbid: s.data.mbid ?? null,
+          }),
+          ids: [],
+        };
+        song.ids.push(r.id);
+        songs.set(key, song);
       }
-      const s = SnapSchema.safeParse(raw);
-      if (!s.success) continue;
-      const key = [s.data.title, s.data.artists, s.data.mbid, s.data.isrc].join('\u001f');
-      const song = songs.get(key) ?? {
-        item: itemOf({
-          title: s.data.title,
-          artists: s.data.artists ? [s.data.artists] : [],
-          album: s.data.album ?? null,
-          isrc: s.data.isrc ?? null,
-          mbid: s.data.mbid ?? null,
-        }),
-        ids: [],
-      };
-      song.ids.push(r.id);
-      songs.set(key, song);
+      await pause();
     }
     const found: { id: number; trackId: number }[] = [];
     let n = 0;
@@ -439,9 +519,21 @@ export function createHistory(deps: HistoryDeps): History {
       if (trackId !== null) for (const id of ids) found.push({ id, trackId });
       if (++n % 500 === 0) await pause();
     }
-    if (found.length === 0) return;
+    const write = db.transaction((chunk: typeof found) => {
+      for (const f of chunk) {
+        if (st.attach.run(f).changes === 0) continue;
+        const h = ofPlay.get(f.id);
+        if (h !== undefined) unmatched.set(h, (unmatched.get(h) ?? 1) - 1);
+      }
+    });
+    for (let i = 0; i < found.length; i += CHUNK) {
+      write(found.slice(i, i + CHUNK));
+      await pause();
+    }
+    // Recounted whole: a song removed since leaves its plays unmatched again.
     db.transaction(() => {
-      for (const f of found) st.attach.run(f);
+      st.allMatched.run();
+      for (const [h, count] of unmatched) st.unmatchedIn.run(count, h);
     })();
     refresh();
   }
@@ -470,13 +562,12 @@ export function createHistory(deps: HistoryDeps): History {
       detail: t('history.remove.detail', { count: h.plays }),
       yes: t('history.remove.yes'),
     });
-    if (!yes) return ok({});
-    await serial(() => drop(id));
-    deps.notify({
-      level: 'info',
-      messageKey: 'notice.history.removed',
-      params: { count: h.plays },
-    });
+    if (yes && (await remove(id)))
+      deps.notify({
+        level: 'info',
+        messageKey: 'notice.history.removed',
+        params: { count: h.plays },
+      });
     return ok({});
   });
 
@@ -488,12 +579,11 @@ export function createHistory(deps: HistoryDeps): History {
     },
     kick,
     async undo(id) {
-      if (st.exists.get(id) === undefined) {
-        deps.notify({ level: 'info', messageKey: 'notice.undo.nothing' });
-        return;
-      }
-      await serial(() => drop(id));
-      deps.notify({ level: 'info', messageKey: 'notice.history.undone' });
+      const removed = await remove(id);
+      deps.notify({
+        level: 'info',
+        messageKey: removed ? 'notice.history.undone' : 'notice.undo.nothing',
+      });
     },
     idle: () => queue,
     stop() {

@@ -173,3 +173,18 @@ describe('profiles (phase-6 §6.6)', () => {
     expect(parseInput('profiles.get', {}).ok).toBe(true);
   });
 });
+
+describe('history import (phase-3 §3.7)', () => {
+  const from = (kind: 'ui' | 'mini' | 'engine' | 'tasks') => ({
+    isMainFrame: true,
+    origin: 'nusic-app://nusic',
+    kind,
+  });
+  it('lists imports to the UI window only', () => {
+    expect(checkSender(from('ui'), 'history.list', allowed).ok).toBe(true);
+    for (const other of ['mini', 'engine', 'tasks'] as const)
+      expect(checkSender(from(other), 'history.list', allowed).ok).toBe(false);
+    expect(parseInput('history.list', {}).ok).toBe(true);
+    expect(parseInput('history.list', 'x').ok).toBe(false);
+  });
+});

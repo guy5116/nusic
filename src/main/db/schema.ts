@@ -359,6 +359,12 @@ export const historyImports = sqliteTable('history_imports', {
   finishedAt: integer('finished_at'),
   /** Plays left out: already in the history, too short, or past the cap. */
   skipped: integer('skipped').notNull().default(0),
+  // Kept here so the Stats page lists imports without counting their plays (ADR-450).
+  plays: integer('plays').notNull().default(0),
+  /** Recounted after each pass that looks for songs. */
+  matched: integer('matched').notNull().default(0),
+  firstAt: integer('first_at'),
+  lastAt: integer('last_at'),
 });
 
 export const plays = sqliteTable(
