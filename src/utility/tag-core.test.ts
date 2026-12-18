@@ -26,7 +26,7 @@ import { forkedTagger } from '../../tests/fixtures/tagger';
 import { readChapters } from '../main/analysis/chapters';
 import type { TagError, TagJob, TagReply } from '../main/tags/taglib-tag-writer';
 import { patchOf, type TagPatch, type Tags } from '../main/tags/tag-writer';
-import { writeTags } from './tag-core';
+import { taggerPort, writeTags } from './tag-core';
 
 const fixtures = join(import.meta.dirname, '../../tests/fixtures/generated');
 const JPEG = readFileSync(join(fixtures, 'audio', 'cover.jpg'));
@@ -544,6 +544,46 @@ describe.skipIf(!testFfmpegDir())('the editor’s writes and their undo (phase-4
     );
     expect(v1().equals(oldV1)).toBe(true);
     expect(await tagsOf(file)).toEqual(original);
+  });
+
+  it('a staged write asks main before the new file replaces the old, and No keeps the old', async () => {
+    const { dir } = setup();
+    const file = planted(dir, 'sine-vbr-xing.mp3', 'mp3');
+    const bytes = readFileSync(file);
+    const asked: { same: boolean; staged: number; before: unknown }[] = [];
+    const run = (go: boolean): Promise<unknown> =>
+      new Promise((resolve) => {
+        const take = taggerPort((m) => {
+          if ('staged' in m) {
+            asked.push({
+              same: readFileSync(file).equals(bytes),
+              staged: tmpFiles(dir).length,
+              before: m.staged.props,
+            });
+            take({ id: m.id, commit: go });
+          } else resolve(m);
+        });
+        take({
+          id: 1,
+          path: file,
+          within: dir,
+          patch: { props: { TITLE: ['Staged'] }, pictures: null },
+          id3v2Version: 4,
+          preserve: true,
+          id3v1: null,
+          staged: true,
+        });
+      });
+    expect(await run(false)).toEqual({ id: 1, ok: false, error: 'TAGS_FAILED' });
+    expect(readFileSync(file).equals(bytes)).toBe(true);
+    expect(tmpFiles(dir)).toEqual([]);
+    expect(await run(true)).toMatchObject({ id: 1, ok: true });
+    expect((await parseFile(file)).common.title).toBe('Staged');
+    // Each time, the new file was on disk beside the untouched old one, with what it replaces.
+    expect(asked).toEqual([
+      { same: true, staged: 1, before: expect.any(Object) as unknown },
+      { same: true, staged: 1, before: expect.any(Object) as unknown },
+    ]);
   });
 
   it('adds no ID3v1 tag to a file that has none', async () => {

@@ -35,7 +35,7 @@ import { Roots } from '../library/roots';
 import { Scanner } from '../library/scan';
 import { registerUndo, UndoLog } from '../library/undo';
 import { createChecks, fromFileName } from './checks';
-import { createProber } from './prober';
+import { createProber, type ProberChild } from './prober';
 import { createDoctor } from './service';
 
 const audio = join(import.meta.dirname, '../../../tests/fixtures/generated/audio');
@@ -71,7 +71,7 @@ async function frames(file: string): Promise<Buffer> {
   return readFileSync(join(audio, file)).subarray(r.mp3.at, r.end);
 }
 
-async function setup(o: { answer?: boolean } = {}) {
+async function setup(o: { answer?: boolean; prober?: () => ProberChild } = {}) {
   const dir = realpathSync.native(mkdtempSync(join(tmpdir(), 'nusic-doctor-')));
   const lib = join(dir, 'Library');
   const trash = join(dir, 'Trash');
@@ -158,7 +158,7 @@ async function setup(o: { answer?: boolean } = {}) {
       findings: (check) => Promise.resolve(checks.findings(check)),
     },
     removal,
-    prober: createProber(() => child<ProbeJob>(runProbeJob, { done: true })),
+    prober: createProber(o.prober ?? (() => child<ProbeJob>(runProbeJob, { done: true }))),
     undoLog,
     tools: { resolve: () => Promise.resolve(ok(exe)) },
     userData: join(dir, 'userData'),
@@ -413,6 +413,37 @@ describe.runIf(ffmpegDir)('the seek-header fix', () => {
     await env.undo();
     expect(readFileSync(file).equals(bytes)).toBe(true);
     expect(env.count('seekHeader')).toBe(1);
+  });
+
+  it('keeps the undo of a file the prober changed just before it died (ADR-466)', async () => {
+    // The first real splice changes the file, then the prober dies before main hears of it.
+    let died = false;
+    const dies = (): ProberChild => {
+      const ee = new EventEmitter();
+      return {
+        postMessage: (job: ProbeJob) => {
+          const dying = !died && 'splice' in job && job.splice.some((f) => f.dry !== true);
+          died ||= dying;
+          void runProbeJob(structuredClone(job), (m) => {
+            const copy = structuredClone(m);
+            setImmediate(() => (dying ? ee.emit('exit', 9) : ee.emit('message', copy)));
+          }).then(() => setImmediate(() => ee.emit('message', { done: true })));
+        },
+        on: (event: string, listener: (arg: never) => void) =>
+          ee.on(event, listener as (a: unknown) => void),
+        kill: () => true,
+      };
+    };
+    const env = await setup({ prober: dies });
+    const file = join(env.lib, 'C/noxing.mp3');
+    const bytes = readFileSync(file);
+    await env.doctor.remux([env.id('C/noxing.mp3')]);
+    expect(died).toBe(true);
+    expect(readFileSync(file).equals(bytes)).toBe(false);
+    expect(env.notices.at(-1)?.messageKey).toBe('notice.doctor.remuxFailed');
+    // Its undo was saved before the splice, so undo still takes the header out.
+    await env.undo();
+    expect(readFileSync(file).equals(bytes)).toBe(true);
   });
 
   it('draws a spectrogram once and serves it from the cache', async () => {

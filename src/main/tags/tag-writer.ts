@@ -112,6 +112,11 @@ export interface WriteOptions {
   preserve: boolean;
   /** Undo: this ID3v1 block replaces the one the write leaves, byte for byte. */
   id3v1?: Uint8Array | null;
+  /**
+   * Told what the write will replace once the new file is on disk, before it replaces the old
+   * one: the editor saves its undo line here. False leaves the old file as it was (ADR-466).
+   */
+  commit?: (before: TagSnapshot) => Promise<boolean>;
   signal: AbortSignal;
   timeoutMs: number;
 }

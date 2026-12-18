@@ -11,7 +11,7 @@ import { z } from 'zod';
 import { err, ok, type Result } from '../../shared/result';
 import { logger } from '../util/logger';
 import { isInside } from '../util/paths';
-import type { TagPatch, TagWriter, Written } from './tag-writer';
+import type { TagPatch, TagWriter, WriteOptions, Written } from './tag-writer';
 
 const log = logger('tags');
 
@@ -41,7 +41,15 @@ export interface TagJob {
   id3v2Version: 3 | 4;
   preserve: boolean;
   id3v1: Uint8Array | null;
+  /** The new file waits for main's `TagCommit` before it replaces the old (ADR-466). */
+  staged?: boolean;
 }
+/** Main's answer to a staged write: whether the new file may replace the old. */
+export interface TagCommit {
+  id: number;
+  commit: boolean;
+}
+export type TaggerMessage = TagJob | TagCommit;
 
 const bytes = z.custom<Uint8Array>((b) => b instanceof Uint8Array);
 /** Values come from the file and are only ever written back to it (ADR-270). */
@@ -53,26 +61,30 @@ const PictureSchema = z.object({
   description: z.string(),
 });
 
+const SnapshotSchema = z.object({
+  props: PropsSchema,
+  pictures: z.array(PictureSchema).max(1000).nullable(),
+  id3v1: bytes.refine((b) => b.byteLength === 128).nullable(),
+});
 /** The tagger's answer: `error` null when the file was replaced, with what it replaced. */
 const ReplySchema = z.discriminatedUnion('ok', [
   z.object({ id: z.number().int(), ok: z.literal(false), error: z.enum(CODES) }),
   z.object({
     id: z.number().int(),
     ok: z.literal(true),
-    before: z.object({
-      props: PropsSchema,
-      pictures: z.array(PictureSchema).max(1000).nullable(),
-      id3v1: bytes.refine((b) => b.byteLength === 128).nullable(),
-    }),
+    before: SnapshotSchema,
     size: z.number().int().nonnegative(),
     mtimeMs: z.number().int(),
   }),
 ]);
 export type TagReply = z.input<typeof ReplySchema>;
+/** A staged write's new file is on disk; this is what it will replace (ADR-466). */
+const StagedSchema = z.object({ id: z.number().int(), staged: SnapshotSchema });
+export type TagStaged = z.input<typeof StagedSchema>;
 
 /** The tagger as main sees it (Electron's UtilityProcess, or the in-process one in tests). */
 export interface TaggerChild {
-  postMessage(job: TagJob): void;
+  postMessage(message: TaggerMessage): void;
   on(event: 'message', listener: (message: unknown) => void): unknown;
   on(event: 'exit', listener: (code: number) => void): unknown;
   kill(): boolean;
@@ -105,9 +117,13 @@ async function allowed(within: string, deps: TaglibTagWriterDeps): Promise<strin
 }
 
 export function createTaglibTagWriter(deps: TaglibTagWriterDeps): TagWriter {
+  interface Pending {
+    done: (r: Result<Written>) => void;
+    commit: WriteOptions['commit'];
+  }
   interface Tagger {
     child: TaggerChild;
-    pending: Map<number, (r: Result<Written>) => void>;
+    pending: Map<number, Pending>;
   }
   let current: Tagger | null = null;
   let nextId = 0;
@@ -123,6 +139,15 @@ export function createTaglibTagWriter(deps: TaglibTagWriterDeps): TagWriter {
     if (current) return current;
     const t: Tagger = { child: deps.spawn(), pending: new Map() };
     t.child.on('message', (raw) => {
+      const staged = StagedSchema.safeParse(raw);
+      if (staged.success) {
+        const { id, staged: before } = staged.data;
+        const commit = t.pending.get(id)?.commit;
+        void (commit ? commit(before).catch(() => false) : Promise.resolve(false)).then((go) => {
+          if (t.pending.has(id)) t.child.postMessage({ id, commit: go });
+        });
+        return;
+      }
       const reply = ReplySchema.safeParse(raw);
       if (!reply.success) {
         log.warn('ignored a malformed tagger reply');
@@ -131,12 +156,12 @@ export function createTaglibTagWriter(deps: TaglibTagWriterDeps): TagWriter {
       const r = reply.data;
       const done = t.pending.get(r.id);
       t.pending.delete(r.id);
-      done?.(r.ok ? ok({ before: r.before, size: r.size, mtimeMs: r.mtimeMs }) : fail(r.error));
+      done?.done(r.ok ? ok({ before: r.before, size: r.size, mtimeMs: r.mtimeMs }) : fail(r.error));
     });
     t.child.on('exit', (code) => {
       if (current === t) current = null;
       if (t.pending.size > 0) log.warn('the tagger exited during a write', code);
-      for (const done of t.pending.values()) done(fail('TAGS_FAILED'));
+      for (const p of t.pending.values()) p.done(fail('TAGS_FAILED'));
       t.pending.clear();
     });
     current = t;
@@ -161,9 +186,12 @@ export function createTaglibTagWriter(deps: TaglibTagWriterDeps): TagWriter {
           resolve(TIMEOUT);
           retire(t);
         }, o.timeoutMs);
-        t.pending.set(id, (result) => {
-          clearTimeout(timer);
-          resolve(result);
+        t.pending.set(id, {
+          done: (result) => {
+            clearTimeout(timer);
+            resolve(result);
+          },
+          commit: o.commit,
         });
         t.child.postMessage({
           id,
@@ -173,6 +201,7 @@ export function createTaglibTagWriter(deps: TaglibTagWriterDeps): TagWriter {
           id3v2Version: o.id3v2Version,
           preserve: o.preserve,
           id3v1: o.id3v1 ?? null,
+          staged: o.commit !== undefined,
         });
       });
       if (current === t && t.pending.size === 0) {

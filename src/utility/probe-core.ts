@@ -32,6 +32,8 @@ export interface ProbeFile {
 export interface SpliceFile extends ProbeFile {
   from: { path: string; within: string } | null;
   cut: string | null;
+  /** Writes nothing: answers with the sha the splice would put in. */
+  dry?: boolean;
 }
 export type ProbeJob = { files: ProbeFile[]; hash: boolean } | { splice: SpliceFile[] };
 
@@ -311,6 +313,8 @@ export async function spliceFile(j: SpliceFile): Promise<SpliceReply> {
     if (o.mp3.header === 'none' || sha256(frame) !== j.cut) return fail('changed');
     cut = o.mp3.len;
   }
+  // A dry run checks everything and names the frame, so main can save the undo first (ADR-466).
+  if (j.dry === true) return { id: j.id, ok: true, sha: sha256(frame) };
   const at = o.mp3.at;
   const dir = dirname(real);
   const tmp = join(dir, `${TEMP_FILE_PREFIX}${randomUUID()}-${basename(real)}`);

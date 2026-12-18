@@ -4,19 +4,17 @@ import { fork, type ChildProcess } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 import { join } from 'node:path';
 import type { TaggerChild } from '../../src/main/tags/taglib-tag-writer';
-import { writeTags } from '../../src/utility/tag-core';
+import { taggerPort } from '../../src/utility/tag-core';
 
 export function inProcessTagger(): TaggerChild {
   const events = new EventEmitter();
   let alive = true;
-  let queue = Promise.resolve();
+  const take = taggerPort((m) => {
+    if (alive) events.emit('message', structuredClone(m));
+  });
   return {
-    postMessage(job) {
-      const copy = structuredClone(job); // as the real postMessage does
-      queue = queue.then(async () => {
-        const reply = await writeTags(copy);
-        if (alive) events.emit('message', reply);
-      });
+    postMessage(m) {
+      take(structuredClone(m)); // as the real postMessage does
     },
     on(event: 'message' | 'exit', listener: (x: never) => void) {
       events.on(event, listener as (x: unknown) => void);

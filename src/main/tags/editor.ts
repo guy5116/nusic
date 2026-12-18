@@ -253,12 +253,14 @@ export function createTagEditor(deps: EditorDeps): TagEditor {
     rel: string,
     patch: { props: Props; pictures: Picture[] | null },
     id3v1: Uint8Array | null = null,
+    commit?: (before: TagSnapshot) => Promise<boolean>,
   ) =>
     deps.writer.write(abs(root, rel), patch, {
       within: root,
       id3v2Version: deps.settings.get('tags.id3v2Version'),
       preserve: true,
       id3v1,
+      ...(commit ? { commit } : {}),
       signal: new AbortController().signal,
       timeoutMs: WRITE_TIMEOUT_MS,
     });
@@ -358,8 +360,9 @@ export function createTagEditor(deps: EditorDeps): TagEditor {
       if (!yes) return ok({});
     }
 
-    // The entry goes in first, and each file's line once that file is written, so a crash or a
-    // quit mid-batch keeps the undo of every file changed before it (ADR-270).
+    // The entry goes in first, and each file's line before its new tags replace the old (the
+    // tagger waits for it), so a crash or a quit at any moment keeps the undo of every file
+    // changed (ADR-270, ADR-466). A rename's line follows the rename, superseding the first.
     const snapshot = `${randomUUID()}.jsonl`;
     await mkdir(deps.undoDir, { recursive: true });
     const fh = await open(join(deps.undoDir, snapshot), 'wx', 0o600);
@@ -371,6 +374,21 @@ export function createTagEditor(deps: EditorDeps): TagEditor {
     const roots = new Set<number>();
     let saved = 0;
     let failed = 0;
+    let undoable = true as boolean; // set false by `keep`, which TypeScript can't see
+    let lines = 0;
+    /** Appends a file's undo line; false when it can't be saved, and the batch stops. */
+    const keep = async (f: FileUndo): Promise<boolean> => {
+      try {
+        await fh.appendFile(line(f));
+        await fh.sync();
+        lines++;
+        return true;
+      } catch (x) {
+        // No undo for what comes next: stop rather than change files it can't put back.
+        log.error('the undo snapshot could not be saved; the edit stopped', x);
+        return (undoable = false);
+      }
+    };
     try {
       for (const [i, { e, r }] of todo.entries()) {
         const root = deps.roots.get(r.rootId);
@@ -378,6 +396,7 @@ export function createTagEditor(deps: EditorDeps): TagEditor {
           failed++;
           continue;
         }
+        const file = { trackId: r.id, rootId: r.rootId, rel: r.rel, from: null };
         let before: TagSnapshot | null = null;
         if (tagsOf(e)) {
           const cover = e.cover === undefined ? null : await deps.cover(e.cover);
@@ -386,13 +405,20 @@ export function createTagEditor(deps: EditorDeps): TagEditor {
             continue;
           }
           const pictures = cover && [{ ...cover, type: 'FrontCover', description: '' }];
-          const w = await write(root.path, r.rel, { props: toProps(e.set), pictures });
+          const w = await write(root.path, r.rel, { props: toProps(e.set), pictures }, null, (b) =>
+            keep({ ...file, before: b }),
+          );
+          if (!undoable) {
+            failed += todo.length - i;
+            break;
+          }
           if (!w.ok) {
             log.warn('a tag write failed', w.error.code);
             failed++;
             continue;
           }
           before = w.value.before;
+          saved++;
         }
         let rel = r.rel;
         if (e.rename) {
@@ -404,23 +430,20 @@ export function createTagEditor(deps: EditorDeps): TagEditor {
         }
         stale.run(r.id);
         roots.add(r.rootId);
-        if (!before && rel === r.rel) continue;
-        const from = rel === r.rel ? null : r.rel;
-        try {
-          await fh.appendFile(line({ trackId: r.id, rootId: r.rootId, rel, from, before }));
-          await fh.sync();
-          saved++;
-        } catch (x) {
-          // No undo for what comes next: stop rather than change files it can't put back.
-          log.error('the undo snapshot could not be saved; the edit stopped', x);
+        if (rel === r.rel) continue;
+        // ponytail: a crash between the rename and this line loses the way back to the old
+        // name (never the file or its tags); writing the line first needs the name filing picks.
+        if (!(await keep({ ...file, rel, from: r.rel, before }))) {
           failed += todo.length - i - 1;
           break;
         }
+        if (!before) saved++;
       }
     } finally {
       await fh.close();
     }
-    if (saved === 0 && entry !== null) deps.undoLog.pop(entry);
+    // A line saved for a write whose answer never came stays: that file may have changed.
+    if (lines === 0 && entry !== null) deps.undoLog.pop(entry);
     await sweep();
     for (const id of roots) await deps.rescan(id);
     if (saved > 0)
@@ -449,7 +472,8 @@ export function createTagEditor(deps: EditorDeps): TagEditor {
       deps.notify({ level: 'warning', messageKey: 'notice.undo.invalid' });
       return;
     }
-    const files = parseLines(text);
+    // A file's last line wins: a rename's line supersedes the one its tag write left (ADR-466).
+    const files = [...new Map(parseLines(text).map((f) => [f.trackId, f])).values()];
     const roots = new Set<number>();
     /** Files that couldn't be put back now (busy, or their old name taken): undo tries again. */
     const left: FileUndo[] = [];

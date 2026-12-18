@@ -203,7 +203,7 @@ The LAN remote's paired devices are not a table: they live in the secret store a
 
 | Kind | Payload | Undo does |
 |---|---|---|
-| `tag_edit` | track IDs + the name of a snapshot (JSON Lines, one line per file, appended as each file is written) of the previous tag values (changed properties, replaced pictures, an MP3's ID3v1 block) and paths, saved under `userData/undo/` (ADR-270) | Rewrites the old tags atomically and moves renamed files back |
+| `tag_edit` | track IDs + the name of a snapshot (JSON Lines, one line per file, saved before the new file replaces the old and again after a rename, the last line per file winning; ADR-466) of the previous tag values (changed properties, replaced pictures, an MP3's ID3v1 block) and paths, saved under `userData/undo/` (ADR-270) | Rewrites the old tags atomically and moves renamed files back |
 | `file_move` | track IDs + the name of a snapshot holding the old and new relative paths (ADR-270) | Moves files back |
 | `playlist_edit` | snapshot ID | Restores the snapshot |
 | `playlist_delete` | the playlist row and its items (ADR-076) | Reinserts the playlist, with its old ID when free |
@@ -211,7 +211,7 @@ The LAN remote's paired devices are not a table: they live in the secret store a
 | `library_remove` | full row JSON: the tracks, their owned rows, albums and artists they took with them, and the playlist items, plays and import items that pointed at them (ADR-295) | Reinserts rows, un-ghosts playlist items, relinks the rest, and lets the files back into scans (ADR-200) |
 | `trash` | the `library_remove` payload, whose track rows say where each file was (ADR-295) | Puts the rows back as missing songs and drops the songs' `excluded_sources` with reason `deleted` (ADR-202); the files stay in the OS trash, and the notice says to restore them from there |
 | `doctor_ignore` | the (check, key) pairs set aside (ADR-296) | Shows them again |
-| `remux` | per track, the SHA-256 of the seek-header frame the Doctor inserted (ADR-293) | Cuts that frame out again when the file still starts with it |
+| `remux` | per track, the SHA-256 of the seek-header frame the Doctor inserted, saved before the splice (ADR-293, ADR-466) | Cuts that frame out again when the file still starts with it |
 | `history_import` | the `history_imports` ID (ADR-455) | Removes the import's plays |
 
 Entries persist across restarts and expire after 30 days or 500 entries, whichever comes first.

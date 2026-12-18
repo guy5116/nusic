@@ -194,6 +194,7 @@ export function createDoctor(deps: DoctorDeps) {
     const done: RemuxUndo['files'] = [];
     let entry: number | null = null;
     let failed = 0;
+    let fixed = 0;
     for (const f of targets) {
       const out = join(work, `${randomUUID()}.mp3`);
       try {
@@ -203,36 +204,43 @@ export function createDoctor(deps: DoctorDeps) {
           out,
           new AbortController().signal,
         );
-        const spliced = r.ok
-          ? (
-              await deps.prober.splice([
-                {
-                  id: f.id,
-                  path: pathOf(f),
-                  within: f.root,
-                  from: { path: out, within: work },
-                  cut: null,
-                },
-              ])
-            ).get(f.id)
-          : undefined;
-        if (spliced?.ok) {
-          // The entry goes in with the first file and grows with each, so a quit mid-batch
-          // keeps the undo of every file changed before it (ADR-293, as ADR-270).
-          done.push({ trackId: f.id, sha: spliced.sha });
-          const e: UndoEntry = { kind: 'remux', payload: { files: done } };
-          if (entry === null) entry = pushUndo(e);
-          else deps.undoLog.amend(entry, e);
-        } else failed++;
+        const splice = async (dry: boolean) =>
+          (
+            await deps.prober.splice([
+              {
+                id: f.id,
+                path: pathOf(f),
+                within: f.root,
+                from: { path: out, within: work },
+                cut: null,
+                dry,
+              },
+            ])
+          ).get(f.id);
+        // A dry run names the frame, and the undo is saved before the file changes, so a crash
+        // or a quit at any moment keeps it (ADR-466). The entry goes in with the first file and
+        // grows with each (ADR-293). It stays whatever the answer: a failure may come after the
+        // file changed, and undo cuts only that frame, so a file never changed stays as it is.
+        const planned = r.ok ? await splice(true) : undefined;
+        if (!planned?.ok) {
+          failed++;
+          continue;
+        }
+        done.push({ trackId: f.id, sha: planned.sha });
+        const e: UndoEntry = { kind: 'remux', payload: { files: done } };
+        if (entry === null) entry = pushUndo(e);
+        else deps.undoLog.amend(entry, e);
+        if ((await splice(false))?.ok) fixed++;
+        else failed++;
       } finally {
         await rm(out, { force: true });
       }
     }
-    if (done.length > 0)
+    if (fixed > 0)
       deps.notify({
         level: 'info',
         messageKey: 'notice.doctor.remuxed',
-        params: { count: done.length },
+        params: { count: fixed },
         ...(entry === null ? {} : { undo: entry }),
       });
     if (failed > 0)

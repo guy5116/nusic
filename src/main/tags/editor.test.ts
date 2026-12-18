@@ -31,7 +31,7 @@ import { Roots } from '../library/roots';
 import { Scanner, type ScannerChild } from '../library/scan';
 import { registerUndo, UndoLog } from '../library/undo';
 import { createTagEditor, type EditorDeps } from './editor';
-import { createTaglibTagWriter } from './taglib-tag-writer';
+import { createTaglibTagWriter, type TaggerChild } from './taglib-tag-writer';
 
 const audio = join(import.meta.dirname, '../../../tests/fixtures/generated/audio');
 const md5 = (p: string): string => createHash('md5').update(readFileSync(p)).digest('hex');
@@ -59,7 +59,7 @@ const scannerChild = (): ScannerChild => {
   };
 };
 
-async function setup(o: { answer?: boolean; autoTag?: boolean } = {}) {
+async function setup(o: { answer?: boolean; autoTag?: boolean; tagger?: () => TaggerChild } = {}) {
   const dir = realpathSync.native(mkdtempSync(join(tmpdir(), 'nusic-editor-')));
   const managed = join(dir, 'Managed');
   const watched = join(dir, 'Watched');
@@ -111,7 +111,7 @@ async function setup(o: { answer?: boolean; autoTag?: boolean } = {}) {
   const editor = createTagEditor({
     sqlite,
     writer: createTaglibTagWriter({
-      spawn: inProcessTagger,
+      spawn: o.tagger ?? inProcessTagger,
       roots: () => roots.active().map((r) => r.path),
       staging: join(dir, 'staging'),
     }),
@@ -315,6 +315,41 @@ describe('the tag editor', () => {
     expect(ghost?.m).toBeTypeOf('number');
     expect(env.notices.at(-1)?.messageKey).toBe('notice.undo.tags');
     expect(readdirSync(env.undoDir)).toEqual([]);
+  });
+
+  it('keeps the undo of a file the tagger replaced just before it died (ADR-466)', async () => {
+    // The tagger renames the new file over the old, then dies before its answer reaches main.
+    const dies = (): TaggerChild => {
+      const real = inProcessTagger();
+      const ee = new EventEmitter();
+      real.on('message', (m) => {
+        if ((m as { ok?: unknown }).ok === true) ee.emit('exit', 9);
+        else ee.emit('message', m);
+      });
+      return {
+        postMessage: (m) => {
+          real.postMessage(m);
+        },
+        on: (event: string, listener: (arg: never) => void) =>
+          ee.on(event, listener as (a: unknown) => void),
+        kill: () => real.kill(),
+      };
+    };
+    let spawned = 0; // the next tagger, started for the undo, lives
+    const env = await setup({ tagger: () => (spawned++ === 0 ? dies() : inProcessTagger()) });
+    const id = env.id('In/one.flac');
+    const file = join(env.managed, 'In/one.flac');
+    const bytes = md5(file);
+    const [t] = env.editor.load([id], false);
+    if (!t) throw new Error('not indexed');
+    const set = changes(t.values, { ...t.values, album: 'Changed' });
+    await env.editor.apply([{ trackId: id, set, rename: null }]);
+    expect(md5(file)).not.toBe(bytes); // the file changed, though main heard of no success
+    expect(env.notices.map((n) => n.messageKey)).toEqual(['notice.tags.failed']);
+    // Its undo line was saved first, so undo still puts the old tags back.
+    await dispatch('edit.undo', {}, 'menu');
+    expect(env.editor.load([id], false)[0]?.values).toEqual(t.values);
+    expect(env.notices.at(-1)?.messageKey).toBe('notice.undo.tags');
   });
 
   it('refuses renames the editor could not have made', async () => {

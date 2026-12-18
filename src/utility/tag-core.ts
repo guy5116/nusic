@@ -7,7 +7,8 @@
 //   4. Edit the copy in place through taglib-wasm's path (WASI) mode. A path outside its WASI
 //      preopens (a Windows UNC path, a drive mounted after the tagger started) is edited in
 //      memory instead, up to 128 MB: that peaks at about 8× the file size.
-//   5. fsync the copy, rename it over the original, fsync the folder.
+//   5. fsync the copy; for the editor, wait while main saves the undo line (ADR-466); rename it
+//      over the original, fsync the folder.
 // The answer carries what the write replaced (the undo snapshot, ADR-270) and the new size and
 // mtime. A file the user already has keeps its ID3v2 version and its ID3v1 tag (ADR-271).
 import { randomUUID } from 'node:crypto';
@@ -22,8 +23,14 @@ import {
   type AudioFile,
   type PropertyMap,
 } from 'taglib-wasm';
-import type { TagError, TagJob, TagReply } from '../main/tags/taglib-tag-writer';
-import { taggable, type Picture, type Props } from '../main/tags/tag-writer';
+import type {
+  TagError,
+  TaggerMessage,
+  TagJob,
+  TagReply,
+  TagStaged,
+} from '../main/tags/taglib-tag-writer';
+import { taggable, type Picture, type Props, type TagSnapshot } from '../main/tags/tag-writer';
 import { fsyncFile, fsyncFolder, renameOver } from '../main/util/atomic';
 import { isInside } from '../main/util/paths';
 import { TEMP_FILE_PREFIX } from '../shared/constants';
@@ -138,8 +145,14 @@ async function restoreId3v1(path: string, v1: Uint8Array): Promise<void> {
   }
 }
 
-/** Writes one file's tags. Never throws. */
-export async function writeTags(job: TagJob): Promise<TagReply> {
+/**
+ * Writes one file's tags. Never throws. With `commit`, the new file waits beside the old one
+ * until main has saved what it replaces (ADR-466); false leaves the old file as it was.
+ */
+export async function writeTags(
+  job: TagJob,
+  commit?: (before: TagSnapshot) => Promise<boolean>,
+): Promise<TagReply> {
   const fail = (error: TagError): TagReply => ({ id: job.id, ok: false, error });
   const real = await realpath(job.path).catch(() => null);
   const within = await realpath(job.within).catch(() => null);
@@ -173,13 +186,15 @@ export async function writeTags(job: TagJob): Promise<TagReply> {
     }
     if (job.id3v1 && format === 'mp3') await restoreId3v1(tmp, job.id3v1);
     await fsyncFile(tmp);
+    const before = { ...changed, id3v1: id3.v1 };
+    if (commit && !(await commit(before))) return fail('TAGS_FAILED');
     await renameOver(tmp, real);
     await fsyncFolder(dir);
     const st = await stat(real);
     return {
       id: job.id,
       ok: true,
-      before: { ...changed, id3v1: id3.v1 },
+      before,
       size: st.size,
       mtimeMs: Math.floor(st.mtimeMs),
     };
@@ -191,4 +206,33 @@ export async function writeTags(job: TagJob): Promise<TagReply> {
   } finally {
     await unlink(tmp).catch(() => undefined);
   }
+}
+
+/**
+ * The tagger's message loop (the utility process, and the tests' in-process one): one write at
+ * a time. A `staged` job posts what it will replace and waits for main's `commit` (ADR-466).
+ */
+export function taggerPort(post: (m: TagReply | TagStaged) => void): (m: TaggerMessage) => void {
+  let queue = Promise.resolve();
+  const commits = new Map<number, (go: boolean) => void>();
+  return (m) => {
+    if ('commit' in m) {
+      commits.get(m.id)?.(m.commit);
+      commits.delete(m.id);
+      return;
+    }
+    const commit =
+      m.staged === true
+        ? (before: TagSnapshot) =>
+            new Promise<boolean>((resolve) => {
+              commits.set(m.id, resolve);
+              post({ id: m.id, staged: before });
+            })
+        : undefined;
+    queue = queue
+      .then(async () => {
+        post(await writeTags(m, commit));
+      })
+      .catch(() => undefined); // never stall the writes behind it; main times this one out
+  };
 }
