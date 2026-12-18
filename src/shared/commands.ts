@@ -1670,6 +1670,52 @@ export const commandList = [
     needsVisibleUi: false,
   }),
   defineCommand({
+    // Listening history (phase-3 §3.7): main's picker for Spotify's streaming history or the
+    // ListenBrainz export, files or the folder holding them; the parser utility reads each.
+    id: 'history.chooseFiles',
+    titleKey: 'cmd.history.chooseFiles',
+    args: none,
+    target: 'main',
+    when: 'always',
+    needsVisibleUi: true,
+  }),
+  defineCommand({
+    // Reads the scrobbles of the Last.fm account connected on the Scrobbling page (ADR-454).
+    id: 'history.lastfm',
+    titleKey: 'cmd.history.lastfm',
+    args: none,
+    target: 'main',
+    when: 'always',
+    needsVisibleUi: false,
+  }),
+  defineCommand({
+    // Stops the history import under way; nothing of it is saved.
+    id: 'history.cancel',
+    titleKey: 'cmd.history.cancel',
+    args: none,
+    target: 'main',
+    when: 'always',
+    needsVisibleUi: false,
+  }),
+  defineCommand({
+    // Removes an imported history's plays, after a native confirmation (ADR-455).
+    id: 'history.remove',
+    titleKey: 'cmd.history.remove',
+    args: z.object({ id: z.number().int().positive() }),
+    target: 'main',
+    when: 'always',
+    needsVisibleUi: false,
+  }),
+  defineCommand({
+    // Opens the Stats page at its imported listening history.
+    id: 'history.show',
+    titleKey: 'cmd.history.show',
+    args: none,
+    target: 'ui',
+    when: 'always',
+    needsVisibleUi: true,
+  }),
+  defineCommand({
     // The now-playing file's folder, from main's folder dialog; choosing one turns the file on
     // (phase-5 §5.6, ADR-364). The path never leaves main.
     id: 'integrations.chooseNowPlayingFolder',

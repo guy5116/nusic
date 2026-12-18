@@ -176,6 +176,7 @@ async function setup(o: { answer?: boolean } = {}) {
     tag_edit: () => undefined,
     file_move: () => undefined,
     review: () => undefined,
+    history_import: () => undefined,
   });
   doctor.check();
   await waitFor(() => {

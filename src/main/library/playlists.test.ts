@@ -323,6 +323,7 @@ describe('playlist commands', () => {
       trash: () => undefined,
       doctor_ignore: () => undefined,
       remux: () => undefined,
+      history_import: () => undefined,
       review: () => undefined,
     });
   });

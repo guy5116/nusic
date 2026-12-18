@@ -50,6 +50,7 @@ import { ScrobbleStatusSchema, SignInSchema } from '../scrobble';
 import { SmartRulesSchema } from '../smart';
 import { ListenBrainzPlaylistsSchema } from '../sources';
 import { SpotifyPlaylistsSchema, SpotifySignInSchema, SpotifyStatusSchema } from '../spotify';
+import { HistoryStateSchema } from '../history';
 import { StatsPeriodSchema, StatsSchema } from '../stats';
 import {
   AcoustidStateSchema,
@@ -461,6 +462,8 @@ export const requests = {
     output: StatsSchema,
     windows: ['ui'],
   },
+  /** Imported listening history and the import under way (3.7); then `history.changed`. */
+  'history.list': { input: empty, output: HistoryStateSchema, windows: ['ui'] },
   /** Each scrobbling service's state; later changes arrive as `scrobble.changed`. */
   'scrobble.status': { input: empty, output: ScrobbleStatusSchema, windows: ['ui'] },
   /**
@@ -698,6 +701,8 @@ export const events = {
     payload: z.object({ trackId: z.number().int().positive() }),
     windows: ['ui'],
   },
+  /** An imported history came or went, or an import's progress moved. */
+  'history.changed': { payload: HistoryStateSchema, windows: ['ui'] },
   /** A scrobbling service connected, disconnected, sent or failed to. */
   'scrobble.changed': { payload: ScrobbleStatusSchema, windows: ['ui'] },
   /** Spotify connected, signed in, expired or disconnected. */

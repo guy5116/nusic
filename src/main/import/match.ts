@@ -256,10 +256,14 @@ export function addToIndex(index: LibraryIndex, r: IndexRow): void {
 /** Rows per query, so no single query on main gets near 16 ms (architecture.md §1). */
 const CHUNK = 1000;
 
-/** Reads every present track in chunks, yielding between them so main stays responsive. */
+/**
+ * Reads every present track (with an ID over `after`) in chunks, yielding between them so main
+ * stays responsive.
+ */
 export async function loadIndex(
   db: Database.Database,
   pause: () => Promise<void> = () => new Promise((r) => setImmediate(r)),
+  after = 0,
 ): Promise<LibraryIndex> {
   const index = newIndex();
   const page = db.prepare(
@@ -271,7 +275,7 @@ export async function loadIndex(
      FROM tracks t JOIN library_roots r ON r.id = t.root_id
      WHERE t.missing_since IS NULL AND t.id > ? ORDER BY t.id LIMIT ${String(CHUNK)}`,
   );
-  for (let last = 0; ;) {
+  for (let last = after; ;) {
     const rows = page.all(last) as IndexRow[];
     for (const r of rows) addToIndex(index, r);
     const end = rows.at(-1);

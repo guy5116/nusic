@@ -147,6 +147,7 @@ async function setup(more: Partial<ReviewDeps> = {}) {
     trash: () => undefined,
     doctor_ignore: () => undefined,
     remux: () => undefined,
+    history_import: () => undefined,
     review: (e) => {
       review.undo(e.payload);
     },

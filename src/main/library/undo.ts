@@ -1,7 +1,7 @@
 // The undo log (data-model.md §Undo): newest entry first, kept 30 days or 500 entries, whichever
 // comes first, across restarts. Payloads are zod-validated JSON. Milestone 1.6 writes the
 // playlist kinds, 4.6 tag edits and file moves, 3.3 review decisions, 4.8 (the Doctor) library
-// removals, trashed files, ignored findings and seek headers.
+// removals, trashed files, ignored findings and seek headers, 3.7 imported listening history.
 // `edit.undo` takes the newest entry and hands it to its kind's handler (registerUndo).
 import type Database from 'better-sqlite3';
 import { z } from 'zod';
@@ -142,6 +142,11 @@ export const UndoEntrySchema = z.discriminatedUnion('kind', [
     payload: z.object({ keys: z.array(z.tuple([z.string().max(50), z.string().max(300)])) }),
   }),
   z.object({ kind: z.literal('remux'), payload: RemuxUndoSchema }),
+  /** Listening history imported (3.7, ADR-455): undo removes the import's plays. */
+  z.object({
+    kind: z.literal('history_import'),
+    payload: z.object({ id: z.number().int().positive() }),
+  }),
 ]);
 export type UndoEntry = z.output<typeof UndoEntrySchema>;
 

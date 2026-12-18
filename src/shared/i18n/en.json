@@ -279,6 +279,13 @@
     },
     "network": {
       "setLocalSources": "Allow local network sources"
+    },
+    "history": {
+      "chooseFiles": "Import listening history from files…",
+      "lastfm": "Import listening history from Last.fm",
+      "cancel": "Stop importing listening history",
+      "remove": "Remove imported listening history",
+      "show": "Show imported listening history"
     }
   },
   "set": {
@@ -1169,6 +1176,9 @@
       "off": "This copy of {{app}} doesn’t check for updates.",
       "failed": "GitHub couldn’t be reached to check for updates. Try again later.",
       "none": "No newer version was found."
+    },
+    "history": {
+      "failed": "The listening history couldn’t be saved. Nothing of it was kept."
     }
   },
   "notice": {
@@ -1388,6 +1398,19 @@
     },
     "diagnostics": {
       "reportCopied": "Debug report copied. {{app}} took out your home folder and the tokens it recognized; read it before you share it."
+    },
+    "history": {
+      "imported_one": "Imported {{count, number}} play from {{source}}: {{matched, number}} matched to songs in your library, {{already, number}} already in your history.",
+      "imported_other": "Imported {{count, number}} plays from {{source}}: {{matched, number}} matched to songs in your library, {{already, number}} already in your history.",
+      "nothingNew": "Nothing new to import: every play is already in your history.",
+      "busy": "Listening history is already being imported.",
+      "canceled": "Stopped importing listening history. Nothing was saved.",
+      "unread_one": "{{count, number}} file couldn’t be read.",
+      "unread_other": "{{count, number}} files couldn’t be read.",
+      "noHistory": "No listening history found there. Choose the folder of your Spotify streaming history or your ListenBrainz export.",
+      "removed_one": "Removed {{count, number}} imported play.",
+      "removed_other": "Removed {{count, number}} imported plays.",
+      "undone": "The imported listening history was removed."
     }
   },
   "dialog": {
@@ -3186,6 +3209,45 @@
       "update-check": "Update check",
       "yt-dlp": "Download (yt-dlp)",
       "discord": "Discord Rich Presence"
+    }
+  },
+  "history": {
+    "title": "Imported listening history",
+    "intro": "Plays from Spotify, Last.fm or ListenBrainz count in these stats, marked as imported. They are never scrobbled, and each import can be removed whole.",
+    "files": {
+      "choose": "Choose export files…",
+      "text": "Spotify: the “Extended streaming history” you can request in your account’s privacy settings, or the streaming history in your account data. ListenBrainz: the export from your settings. Unzip it and choose the folder. Files are only read, on this computer."
+    },
+    "lastfm": {
+      "read": "Import Last.fm scrobbles",
+      "sends": "Asks ws.audioscrobbler.com for your scrobbles, 200 a second, signed with the key you connected on the Scrobbling page. After the first import, only newer scrobbles are read."
+    },
+    "source": {
+      "spotify": "Spotify",
+      "lastfm": "Last.fm",
+      "listenbrainz": "ListenBrainz"
+    },
+    "busy": {
+      "files": "Reading files…",
+      "filesOf": "Reading file {{done, number}} of {{total, number}}…",
+      "lastfm": "Reading Last.fm scrobbles…",
+      "lastfmOf": "Reading Last.fm scrobbles: page {{done, number}} of {{total, number}}…",
+      "saving": "Saving plays…",
+      "savingOf": "Saving plays: {{done, number}} of {{total, number}}…"
+    },
+    "cancel": "Stop",
+    "none": "No listening history imported yet.",
+    "plays_one": "{{count, number}} play, {{matched, number}} matched",
+    "plays_other": "{{count, number}} plays, {{matched, number}} matched",
+    "range": "{{from}} to {{to}}",
+    "importedOn": "Imported {{date}}",
+    "remove": {
+      "button": "Remove",
+      "label": "Remove “{{name}}”",
+      "message": "Remove the listening history imported from “{{name}}”?",
+      "detail_one": "{{count, number}} imported play leaves your stats. Your own listens stay, and you can import the history again.",
+      "detail_other": "{{count, number}} imported plays leave your stats. Your own listens stay, and you can import the history again.",
+      "yes": "Remove"
     }
   }
 }

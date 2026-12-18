@@ -114,6 +114,7 @@ async function setup() {
     review: none,
     doctor_ignore: none,
     remux: none,
+    history_import: none,
   });
   const id = (rel: string): number | undefined =>
     sqlite.prepare('SELECT id FROM tracks WHERE rel_path = ?').pluck().get(rel) as

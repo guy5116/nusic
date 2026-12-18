@@ -139,6 +139,7 @@ async function setup(o: { answer?: boolean; autoTag?: boolean } = {}) {
     trash: () => undefined,
     doctor_ignore: () => undefined,
     remux: () => undefined,
+    history_import: () => undefined,
     review: () => undefined,
   });
   const id = (rel: string): number =>

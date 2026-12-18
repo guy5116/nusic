@@ -83,7 +83,7 @@ import { createDesktop, launchCommandHere, type Desktop, type NowPlaying } from 
 import { fixtureResolver } from './dev-fixtures';
 import { APP_VERSION, FLAVOR } from './flavor';
 import { emit, registerIpc } from './ipc/router';
-import { createParser } from './import/parser';
+import { createChildJob, createParser } from './import/parser';
 import { createReview } from './import/review';
 import { createLinked } from './import/linked';
 import { createImports } from './import/sessions';
@@ -161,6 +161,8 @@ import { createLrclib } from './lyrics/lrclib';
 import { createLyrics } from './lyrics/service';
 import { createScrobbler, type Scrobbler } from './scrobble/service';
 import { createSources } from './sources/service';
+import { createHistory, type History } from './history/service';
+import { HistoryFileSchema } from '../shared/history';
 import { createSpotify } from './spotify/service';
 import { LyricsStore } from './lyrics/store';
 import { createTaglibTagWriter } from './tags/taglib-tag-writer';
@@ -271,6 +273,8 @@ const LAUNCH_SETTLED_MS = 10_000;
 let analysisSetting = (_id: string): void => undefined;
 /** Loudness analysis (phase-4 §4.2); created with the library. */
 let analysis: AnalysisQueue | undefined;
+/** Imported listening history (phase-3 §3.7); unmatched plays look for songs as they arrive. */
+let history: History | undefined;
 /** The tool manager has looked for ffmpeg; analysis waits until then. */
 let toolsUp = false;
 /**
@@ -811,6 +815,7 @@ async function start(): Promise<void> {
       emit('library.changed', p);
       if (p.kinds.includes('tracks')) {
         analysis?.kick(); // scans and downloads alike
+        history?.kick();
         summary = null; // a tag edit of the playing track
         desktop?.refresh();
       }
@@ -1206,6 +1211,7 @@ async function start(): Promise<void> {
     doctorChecks.stop();
   });
   registerUndo(undoLog, notify, {
+    history_import: (e) => history?.undo(e.payload.id),
     ...removal.undo,
     ...doctor.undo,
     review: (e) => {
@@ -1310,6 +1316,42 @@ async function start(): Promise<void> {
   onMainCommand('import.deezer', ({ link }) => sources.deezer(link));
   onMainCommand('import.lastfmLoved', () => sources.lastfmLoved());
   onMainCommand('import.listenbrainz', ({ ids }) => sources.listenbrainz(ids));
+  // Listening history (phase-3 §3.7): export files read by the parser utility, Last.fm's scrobbles
+  // through 4.9's client at 3.5's pace; plays labelled as imported and never scrobbled.
+  const readHistory = createChildJob<{ history: string }, typeof HistoryFileSchema>(
+    () =>
+      utilityProcess.fork(join(import.meta.dirname, 'parser.js'), [], {
+        serviceName: `${APP_NAME} parser`,
+      }),
+    HistoryFileSchema,
+  );
+  const historyService = createHistory({
+    sqlite,
+    parse: (path) => readHistory({ history: path }),
+    pick: async () => {
+      const ui = getWindow('ui');
+      // Windows and Linux pick folders here, macOS files or folders: an export is a folder.
+      const opts = {
+        properties: ['openFile' as const, 'openDirectory' as const, 'multiSelections' as const],
+      };
+      const r = ui ? await dialog.showOpenDialog(ui, opts) : await dialog.showOpenDialog(opts);
+      return r.canceled ? null : r.filePaths;
+    },
+    confirm,
+    lastfm: () => scrobbles.credentials('lastfm'),
+    paced: (read) => sources.paced(read),
+    http,
+    undoLog,
+    notify,
+    changed: (state) => {
+      if (ready.has('ui')) emit('history.changed', state);
+    },
+  });
+  history = historyService;
+  void historyService.start();
+  app.on('will-quit', () => {
+    historyService.stop();
+  });
 
   // Linked playlists and followed uploads (phase-3 §3.6): re-checked while the app runs, through
   // Spotify's client or a yt-dlp resolve under the rate budget; offline mode holds them.
@@ -1664,6 +1706,7 @@ async function start(): Promise<void> {
     'doctor.spectrum': async ({ trackId }) => ok(await doctor.spectrum(trackId)),
     'lyrics.get': ({ trackId }) => ok(lyrics.get(trackId)),
     'stats.get': ({ period }) => ok(stats.get(period, Date.now())),
+    'history.list': () => ok(historyService.state()),
     'scrobble.status': () => ok(scrobbles.status()),
     'scrobble.signIn': (input) => scrobbles.signIn(input),
     'spotify.status': () => ok(spotify.status()),
