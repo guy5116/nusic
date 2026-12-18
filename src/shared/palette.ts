@@ -99,4 +99,9 @@ export const REACHED_BY: Readonly<Record<string, string>> = {
   'playlist.unpin': 'palette: the current playlist',
   'profile.switch': 'palette: profiles',
   'profile.create': 'profile.new',
+  'playlist.link': 'palette: the current playlist',
+  'playlist.unlink': 'palette: the current playlist',
+  'playlist.checkLink': 'palette: the current playlist',
+  'playlist.linkOptions': 'palette: the current playlist (Download new songs by themselves)',
+  'import.follow': 'import.openSheet',
 };

@@ -497,8 +497,19 @@ export const importItems = sqliteTable(
     durationMs: integer('duration_ms'),
     isrc: text('isrc'),
     status: text('status', {
-      // `search`: not in the library, waiting for its YouTube search (3.2).
-      enum: ['pending', 'owned', 'search', 'auto', 'review', 'not_found', 'skipped', 'done'],
+      // `search`: not in the library, waiting for its YouTube search (3.2). `removed`: a linked
+      // playlist's re-check found it gone upstream (3.6, ADR-212).
+      enum: [
+        'pending',
+        'owned',
+        'search',
+        'auto',
+        'review',
+        'not_found',
+        'skipped',
+        'done',
+        'removed',
+      ],
     })
       .notNull()
       .default('pending'),

@@ -331,6 +331,14 @@ export class PlaylistRepo {
     });
   }
 
+  /**
+   * A linked playlist's re-check (phase-3 §3.6): `fn` changes its items, snapshotted first and
+   * undoable like any edit; false when it changed nothing.
+   */
+  sync(id: number, fn: () => boolean): boolean {
+    return this.edit(id, 'sync', fn);
+  }
+
   /** The playlist's place in the sidebar: the list is renumbered 1..n (it is short). */
   reorder(id: number, target: { id: number; position: 'before' | 'after' }): boolean {
     if (id === target.id) return false;

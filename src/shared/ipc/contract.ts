@@ -12,6 +12,7 @@ import { CheckIdSchema, DoctorSummarySchema, FINDINGS_LISTED, FindingSchema } fr
 import { DownloadJobSchema, LOG_KEPT, QueueStateSchema } from '../downloads';
 import { FindResultsSchema } from '../find';
 import { PreviewSchema, URL_MAX } from '../import';
+import { LinkInfoSchema, ProvenanceSchema } from '../linked';
 import { LyricsViewSchema } from '../lyrics';
 import { DEVICES_MAX, OutputApplySchema, OutputDeviceSchema, OutputViewSchema } from '../output';
 import { DraftSchema, SESSIONS_LISTED, SessionRowSchema } from '../playlist-import';
@@ -439,6 +440,19 @@ export const requests = {
   'playlists.get': {
     input: z.object({ id: dbId }),
     output: z.object({ playlist: PlaylistDetailSchema.nullable() }),
+    windows: ['ui'],
+  },
+  /** A playlist's link to its source (phase-3 §3.6); null when it has none Nusic can re-check. */
+  'playlists.link': {
+    input: z.object({ id: dbId }),
+    output: z.object({ link: LinkInfoSchema.nullable() }),
+    windows: ['ui'],
+  },
+  /** Where a downloaded song came from: the provenance panel (phase-3 §3.6). */
+  'tracks.provenance': {
+    input: z.object({ id: dbId }),
+    // `query`: the song's artist and title, for Find a better source.
+    output: z.object({ sources: z.array(ProvenanceSchema).max(100), query: z.string().max(200) }),
     windows: ['ui'],
   },
   /** How many songs smart playlist rules match now: the rule editor's live count (§4.5). */

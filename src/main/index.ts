@@ -80,6 +80,7 @@ import { APP_VERSION, FLAVOR } from './flavor';
 import { emit, registerIpc } from './ipc/router';
 import { createParser } from './import/parser';
 import { createReview } from './import/review';
+import { createLinked } from './import/linked';
 import { createImports } from './import/sessions';
 import { createListening } from './library/listening';
 import { createStats } from './library/stats';
@@ -1280,6 +1281,30 @@ async function start(): Promise<void> {
   onMainCommand('import.lastfmLoved', () => sources.lastfmLoved());
   onMainCommand('import.listenbrainz', ({ ids }) => sources.listenbrainz(ids));
 
+  // Linked playlists and followed uploads (phase-3 §3.6): re-checked while the app runs, through
+  // Spotify's client or a yt-dlp resolve under the rate budget; offline mode holds them.
+  const linked = createLinked({
+    sqlite,
+    readList: (ref) => spotify.readList(ref),
+    listEntries: (url, items) => downloads.listEntries(url, items),
+    queue: (urls) => downloads.queueMatched(urls, true),
+    match: () => void imports.resume(),
+    createPlaylist: (name, origin) => playlists.create(name, origin),
+    current: () => player.currentTrack,
+    openExternal: (url) => {
+      openExternalSafe(url);
+    },
+    isOffline: () => settings.get('network.offline'),
+    notify,
+    changed: () => {
+      emit('library.changed', { kinds: ['playlists'] });
+    },
+    open: (view) => void dispatch('nav.go', { view }, 'menu'),
+  });
+  app.on('will-quit', () => {
+    linked.stop();
+  });
+
   // Folders and portability (phase-5 §5.4): watch folders, the portable library's commands,
   // device sync and the library manifest. Their state is one request; one event says it changed.
   const portabilityChanged = (): void => {
@@ -1492,6 +1517,9 @@ async function start(): Promise<void> {
     'player.upNext': ({ section, offset, limit }) => ok(player.upNext(section, offset, limit)),
     'playlists.list': () => ok({ playlists: playlists.list() }),
     'playlists.get': ({ id }) => ok({ playlist: playlists.get(id) }),
+    'playlists.link': ({ id }) => ok({ link: linked.info(id) }),
+    'tracks.provenance': ({ id }) =>
+      ok({ sources: linked.provenance(id), query: linked.query(id) }),
     'playlists.preview': ({ rules }) => ok({ count: playlists.preview(rules) }),
     'imports.list': () => ok({ sessions: imports.list(), draft: imports.draft() }),
     'review.list': ({ session }) => ok(review.list(session)),
@@ -1745,6 +1773,7 @@ async function start(): Promise<void> {
   rmSync(watchStaging, { recursive: true, force: true });
   void watchFolders.start();
   void imports.resume(); // an import the last run didn't finish
+  linked.start();
   tools
     .start()
     .catch((e: unknown) => {

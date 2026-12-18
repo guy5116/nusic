@@ -29,7 +29,8 @@
       "fromSource": "Import from another source",
       "deezer": "Read a Deezer playlist",
       "lastfmLoved": "Import loved tracks from Last.fm",
-      "listenbrainz": "Read ListenBrainz playlists"
+      "listenbrainz": "Read ListenBrainz playlists",
+      "follow": "Follow a channel’s new uploads"
     },
     "nav": {
       "go": "Go to view",
@@ -97,7 +98,11 @@
       "saveSmart": "Edit smart playlist rules",
       "newSmart": "New smart playlist…",
       "pin": "Pin to the sidebar",
-      "unpin": "Unpin from the sidebar"
+      "unpin": "Unpin from the sidebar",
+      "link": "Keep a playlist in sync with its source",
+      "unlink": "Stop keeping a playlist in sync",
+      "checkLink": "Check a linked playlist for changes now",
+      "linkOptions": "Change how a linked playlist is kept in sync"
     },
     "edit": {
       "undo": "Undo"
@@ -157,7 +162,9 @@
       "rate": "Rate the playing song",
       "love": "Love / unlove the playing song",
       "removeFromLibrary": "Remove songs from the library",
-      "deleteFile": "Move songs’ files to the trash"
+      "deleteFile": "Move songs’ files to the trash",
+      "showSource": "Show where a song came from",
+      "openSource": "Open a song’s source in the browser"
     },
     "output": {
       "select": "Output device"
@@ -715,7 +722,8 @@
       "inLibrary": "Already in library",
       "experimental": "Other (experimental)",
       "skipped_one": "{{count, number}} item is left out: it is listed twice, on another site, unreadable, or past the first 5,000.",
-      "skipped_other": "{{count, number}} items are left out: they are listed twice, on another site, unreadable, or past the first 5,000."
+      "skipped_other": "{{count, number}} items are left out: they are listed twice, on another site, unreadable, or past the first 5,000.",
+      "follow": "Follow new uploads"
     },
     "entries": {
       "picked": "{{count, number}} of {{total, number}} picked",
@@ -1109,6 +1117,18 @@
       "write": "The profile couldn’t be read or written. Check that the folder exists and isn’t full or read-only.",
       "invalid": "That isn’t a {{app}} profile file, or it’s damaged.",
       "size": "That profile file is too large."
+    },
+    "linked": {
+      "notLinked": "This playlist isn’t kept in sync with its source.",
+      "unlinkable": "Only a playlist imported from Spotify, YouTube Music, YouTube or SoundCloud can be kept in sync.",
+      "busy": "This playlist is still being imported. Check again once it’s done.",
+      "otherAccount": "These Liked Songs belong to another Spotify account. Connect that account to keep them in sync.",
+      "notice": "Accept the note about downloading first: download one song yourself, then turn this on again.",
+      "site": "Only a playlist on YouTube Music, YouTube or SoundCloud can be read again.",
+      "notList": "This link is a single song, not a playlist or a channel.",
+      "notChannel": "Only a YouTube channel or a SoundCloud artist can be followed.",
+      "noSource": "This song wasn’t downloaded by {{app}}, so it has no source to open.",
+      "tooLong": "This playlist has grown past 5,000 songs, more than {{app}} keeps in sync."
     }
   },
   "notice": {
@@ -1299,6 +1319,14 @@
       "imported": "Imported the profile “{{name}}”. Choose it under Profile to use it.",
       "exported": "Exported the profile “{{name}}”.",
       "scheduled": "Switched to the profile “{{name}}”, as scheduled."
+    },
+    "linked": {
+      "synced": "“{{name}}” follows its source: {{added, number}} added, {{removed, number}} removed, {{moved, number}} moved.",
+      "uploads_one": "“{{name}}”: {{count, number}} new upload.",
+      "uploads_other": "“{{name}}”: {{count, number}} new uploads.",
+      "unchanged": "“{{name}}” is already up to date.",
+      "unlinked": "“{{name}}” is a plain playlist now. Its songs stay as they are.",
+      "following": "Following {{name}}. New uploads join the playlist as they appear."
     }
   },
   "dialog": {
@@ -1658,7 +1686,8 @@
     "stars_other": "{{count, number}} stars",
     "noRating": "No rating",
     "removeFromLibrary": "Remove from library",
-    "deleteFile": "Delete file…"
+    "deleteFile": "Delete file…",
+    "showSource": "Where it came from…"
   },
   "drag": {
     "tracks_one": "{{count, number}} song",
@@ -1728,7 +1757,42 @@
     "missing_other": "{{count, number}} not in your library",
     "smartKicker": "Smart playlist",
     "editRules": "Edit rules…",
-    "smartEmpty": "No songs match these rules right now. The playlist fills itself as your library and listening change."
+    "smartEmpty": "No songs match these rules right now. The playlist fills itself as your library and listening change.",
+    "linkedKicker": "Linked playlist",
+    "link": {
+      "region": "Sync with its source",
+      "offer": "Keep in sync with {{site}}",
+      "offerHint": "While {{app}} runs, it checks {{site}} now and then and adds, removes and reorders songs here to match. Your files are never deleted.",
+      "follow": "Follow new uploads",
+      "followHint": "While {{app}} runs, it checks {{site}} now and then and adds new uploads here.",
+      "on": "In sync with {{site}}",
+      "following": "Following new uploads on {{site}}",
+      "checking": "Checking…",
+      "never": "Not checked yet",
+      "checked": "Checked {{when}}",
+      "next": "Next check {{when}}",
+      "last": "Last change: {{added, number}} added, {{removed, number}} removed, {{moved, number}} moved",
+      "check": "Check now",
+      "unlink": "Stop syncing",
+      "auto": "Download new songs by themselves",
+      "every": "Check",
+      "hours_6": "Every 6 hours",
+      "hours_12": "Every 12 hours",
+      "hours_24": "Daily",
+      "hours_168": "Weekly",
+      "lengths": "Uploads to add",
+      "lengthsAny": "Any length",
+      "lengthsSongs": "Songs (1 to 15 minutes)",
+      "lengthsShort": "Short songs (2 to 8 minutes)",
+      "autoOn": "Download a linked playlist’s new songs by themselves",
+      "autoOff": "Stop downloading a linked playlist’s new songs by themselves",
+      "sites": {
+        "spotify": "Spotify",
+        "youtube": "YouTube",
+        "youtube-music": "YouTube Music",
+        "soundcloud": "SoundCloud"
+      }
+    }
   },
   "tools": {
     "title": "Download tools",
@@ -2952,5 +3016,22 @@
       "profile": "Profile",
       "remove": "Remove the change at {{time}}"
     }
+  },
+  "provenance": {
+    "title": "Where it came from",
+    "none": "This song wasn’t downloaded by {{app}}: it was already a file in your library.",
+    "source": "Source",
+    "import": "Import",
+    "direct": "Downloaded from a link",
+    "score": "Match score",
+    "scoreValue": "{{score, number}}%",
+    "tool": "Downloaded with",
+    "toolValue": "yt-dlp {{version}}",
+    "date": "Downloaded",
+    "unknown": "Unknown",
+    "open": "Open source",
+    "better": "Find a better source",
+    "again": "Download again",
+    "close": "Close"
   }
 }

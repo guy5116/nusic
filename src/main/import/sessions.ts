@@ -188,6 +188,45 @@ export function insertCandidates(
   );
 }
 
+/**
+ * Adds items to a session at these positions, normalized as matching reads them (ADR-151); their
+ * IDs. A linked playlist's re-check adds what upstream added this way (phase-3 §3.6).
+ */
+export function insertItems(
+  sqlite: Database.Database,
+  sessionId: string,
+  items: readonly { item: ImportItem; position: number }[],
+): number[] {
+  const add = sqlite.prepare(
+    `INSERT INTO import_items (session_id, position, raw_json, norm_title, norm_artists, album,
+       duration_ms, isrc) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+  );
+  return items.map(({ item, position }) => {
+    const n = normalized(item);
+    return Number(
+      add.run(
+        sessionId,
+        position,
+        JSON.stringify(item),
+        n.title,
+        n.artists,
+        item.album,
+        item.durationMs,
+        item.isrc,
+      ).lastInsertRowid,
+    );
+  });
+}
+
+/** An entry's normalized title and artists (a JSON array), as `import_items` keeps them. */
+export function normalized(item: ImportItem): { title: string; artists: string } {
+  const { key, featured } = titleKey(item.title);
+  return {
+    title: key,
+    artists: JSON.stringify([...new Set([...artistKeys(item.artists), ...featured])]),
+  };
+}
+
 export function createImports(deps: ImportsDeps): Imports {
   const { sqlite } = deps;
   const now = deps.now ?? Date.now;
@@ -285,26 +324,15 @@ export function createImports(deps: ImportsDeps): Imports {
           playlistId,
           search ? 1 : 0,
         );
-      const add = sqlite.prepare(
-        `INSERT INTO import_items (session_id, position, raw_json, norm_title, norm_artists, album,
-           duration_ms, isrc) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      insertItems(
+        sqlite,
+        id,
+        list.items.map((raw, i) => ({
+          // A relative path is resolved against the file's folder now, as text (ADR-151).
+          item: { ...raw, location: localPath(raw.location, d.folder) ?? raw.location },
+          position: i + 1,
+        })),
       );
-      list.items.forEach((raw, i) => {
-        // A relative path is resolved against the file's folder now, as text (ADR-151).
-        const item = { ...raw, location: localPath(raw.location, d.folder) ?? raw.location };
-        const { key, featured } = titleKey(item.title);
-        const artists = [...new Set([...artistKeys(item.artists), ...featured])];
-        add.run(
-          id,
-          i + 1,
-          JSON.stringify(item),
-          key,
-          JSON.stringify(artists),
-          item.album,
-          item.durationMs,
-          item.isrc,
-        );
-      });
       return playlistId;
     },
   );
@@ -692,7 +720,8 @@ export function createImports(deps: ImportsDeps): Imports {
         .prepare(
           `SELECT s.id, s.name, s.source_kind AS format, s.source_ref AS source, s.status,
              s.created_at AS createdAt, s.playlist_id AS playlistId,
-             (SELECT count(*) FROM import_items i WHERE i.session_id = s.id) AS total,
+             (SELECT count(*) FROM import_items i
+              WHERE i.session_id = s.id AND i.status != 'removed') AS total,
              ${(['owned', 'auto', 'review', 'not_found', 'done'] as const)
                .map(
                  (k) =>

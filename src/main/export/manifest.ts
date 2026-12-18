@@ -96,7 +96,10 @@ export function buildManifest(sqlite: Database.Database, now: number): Manifest 
   const listed = new Set(tracks.map((t) => t.id));
   const playlists = (
     sqlite
-      .prepare(`SELECT id, name FROM playlists WHERE kind = 'manual' ORDER BY position, id`)
+      // A linked playlist is a list of songs too (phase-3 §3.6); its link stays with this library.
+      .prepare(
+        `SELECT id, name FROM playlists WHERE kind IN ('manual', 'linked') ORDER BY position, id`,
+      )
       .all() as { id: number; name: string }[]
   )
     .map((p) => ({

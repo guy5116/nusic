@@ -4,6 +4,7 @@ import { EqEditSchema, FiltersSchema, PRESET_NAME_MAX } from './eq';
 import { CheckIdSchema, FINDINGS_LISTED, FIX_MAX, TrashItemSchema } from './doctor';
 import { QUERY_MAX, VIDEO_ID } from './find';
 import { ChosenOptionsSchema, MAX_ENTRIES, URL_MAX } from './import';
+import { LinkOptionsSchema } from './linked';
 import { LyricsSchema } from './lyrics';
 import { ItemTargetSchema, PlaylistNameSchema } from './library';
 import {
@@ -399,6 +400,43 @@ const playlists = [
     when: 'always',
     needsVisibleUi: true,
   }),
+  // Linked playlists (phase-3 §3.6): an imported playlist re-checked on a schedule while the
+  // app runs. A sync's changes are undoable playlist edits; it never touches a file.
+  defineCommand({
+    // Only a playlist from Spotify, YouTube Music, YouTube or SoundCloud; a channel's page is
+    // followed (its uploads from now on, ADR-214).
+    id: 'playlist.link',
+    titleKey: 'cmd.playlist.link',
+    args: z.object({ id: playlistId }),
+    target: 'main',
+    when: 'always',
+    needsVisibleUi: false,
+  }),
+  defineCommand({
+    id: 'playlist.unlink',
+    titleKey: 'cmd.playlist.unlink',
+    args: z.object({ id: playlistId }),
+    target: 'main',
+    when: 'always',
+    needsVisibleUi: false,
+  }),
+  defineCommand({
+    id: 'playlist.checkLink',
+    titleKey: 'cmd.playlist.checkLink',
+    args: z.object({ id: playlistId }),
+    target: 'main',
+    when: 'always',
+    needsVisibleUi: false,
+  }),
+  defineCommand({
+    // How often it is checked, whether additions download by themselves, a follow's lengths.
+    id: 'playlist.linkOptions',
+    titleKey: 'cmd.playlist.linkOptions',
+    args: LinkOptionsSchema.extend({ id: playlistId }),
+    target: 'main',
+    when: 'always',
+    needsVisibleUi: false,
+  }),
   defineCommand({
     // 0–5 stars, 0 for none (phase-4 §4.5). Without track IDs, the playing track.
     id: 'track.rate',
@@ -443,6 +481,25 @@ const playlists = [
     id: 'track.deleteFile',
     titleKey: 'cmd.track.deleteFile',
     args: z.object({ trackIds }),
+    target: 'main',
+    when: 'always',
+    needsVisibleUi: false,
+  }),
+  defineCommand({
+    // Where a downloaded song came from (phase-3 §3.6): its source, import, match score, tool
+    // and date. Without a track, the song playing.
+    id: 'track.showSource',
+    titleKey: 'cmd.track.showSource',
+    args: z.object({ trackId: z.number().int().positive().optional() }),
+    target: 'ui',
+    when: 'always',
+    needsVisibleUi: true,
+  }),
+  defineCommand({
+    // Its source's page in the browser (openExternalSafe). Without a track, the song playing.
+    id: 'track.openSource',
+    titleKey: 'cmd.track.openSource',
+    args: z.object({ trackId: z.number().int().positive().optional() }),
     target: 'main',
     when: 'always',
     needsVisibleUi: false,
@@ -1170,6 +1227,16 @@ export const commandList = [
     id: 'import.download',
     titleKey: 'cmd.import.download',
     args: z.object({ id: z.string().min(1).max(100) }),
+    target: 'main',
+    when: 'always',
+    needsVisibleUi: false,
+  }),
+  defineCommand({
+    // A YouTube channel's or SoundCloud artist's uploads from now on, in a new linked playlist
+    // (phase-3 §3.6, ADR-214). Opt-in: only this command follows anything.
+    id: 'import.follow',
+    titleKey: 'cmd.import.follow',
+    args: z.object({ url: z.string().max(URL_MAX) }),
     target: 'main',
     when: 'always',
     needsVisibleUi: false,
