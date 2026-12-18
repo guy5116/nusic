@@ -100,3 +100,12 @@ h2 {
   transition-duration: 0.01ms !important;
 }
 /* stylelint-enable declaration-property-value-disallowed-list */
+
+/* View transitions (7.5, ADR-501): only with full motion (ui/motion.ts), at the motion tokens. An
+   album's cover grows from the grid into its page while the views cross-fade. */
+::view-transition-group(*),
+::view-transition-old(*),
+::view-transition-new(*) {
+  animation-duration: var(--dur-med);
+  animation-timing-function: var(--ease-out);
+}

@@ -199,7 +199,7 @@ export function AlbumPage({ id }: { id: number }): React.JSX.Element | null {
   const exclude: ColumnId[] = ['album'];
   return (
     <div className={styles.view} data-ui="album-view">
-      <header className={styles.hero}>
+      <header className={styles.hero} data-ui="album-hero">
         <Art hash={album.art} size={256} className={styles.heroArt ?? ''} />
         <div className={styles.heroText}>
           <span className={styles.kicker}>{t('browse.album')}</span>

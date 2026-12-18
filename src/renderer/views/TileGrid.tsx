@@ -17,6 +17,7 @@ import { useListActions } from '../lists';
 import { useSetting } from '../stores/settings';
 import { Art } from '../ui/Art';
 import { openContextMenu, pointIn, type MenuEntry } from '../ui/ContextMenu';
+import { morph } from '../ui/motion';
 import { useScrollElement, useScrollMargin } from '../ui/scroll';
 import styles from './Browse.module.css';
 
@@ -111,6 +112,21 @@ export function TileGrid({
     focusRef.current = el ?? null;
   });
 
+  /** Opens a tile's page; an album's cover grows into the page's (phase-7 §7.5, ADR-501). */
+  const open = (i: number): void => {
+    const tile = tiles[i];
+    if (!tile) return;
+    const art = album
+      ? grid.current?.querySelector<HTMLElement>(`[data-tile="${String(i)}"] [data-ui="art"]`)
+      : null;
+    morph(
+      art,
+      () => {
+        navigate(tile.href);
+      },
+      () => document.querySelector<HTMLElement>('[data-ui="album-hero"] > [data-ui="art"]'),
+    );
+  };
   const openMenu = (i: number, at: { x: number; y: number }): void => {
     const tile = tiles[i];
     if (!tile) return;
@@ -152,8 +168,7 @@ export function TileGrid({
         move(f - cols * 3);
       },
       Enter: () => {
-        const tile = tiles[f];
-        if (tile) navigate(tile.href);
+        open(f);
       },
       ContextMenu: () => {
         const el = grid.current?.querySelector(`[data-tile="${String(f)}"]`);
@@ -208,7 +223,7 @@ export function TileGrid({
                 className={styles.tile}
                 onClick={() => {
                   setFocus(i);
-                  navigate(tile.href);
+                  open(i);
                 }}
                 onContextMenu={(e) => {
                   e.preventDefault();
