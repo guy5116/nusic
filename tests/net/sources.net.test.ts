@@ -2,13 +2,14 @@
 // ADR-191 to ADR-193). Deezer needs no account: a public editorial playlist is read and a missing
 // one refused. ListenBrainz refuses a made-up token; with the maintainer's token the playlists are
 // listed and the first read. Last.fm's loved tracks need a session key, made by signing in on the
-// Scrobbling page (or with pylast); nothing is written to any account.
+// Scrobbling page (or with pylast); so do its scrobbles, read for history import (3.7, ADR-454),
+// of which the last day's are read. Nothing is written to any account.
 //   NUSIC_TEST_LISTENBRAINZ_TOKEN   a ListenBrainz user token
 //   NUSIC_TEST_LASTFM_KEY, NUSIC_TEST_LASTFM_SECRET, NUSIC_TEST_LASTFM_SESSION,
 //   NUSIC_TEST_LASTFM_USER          a Last.fm API account and a session key for a user
 import { expect, it } from 'vitest';
 import { createNetClient } from '../../src/main/net/client';
-import { lovedTracks } from '../../src/main/scrobble/lastfm';
+import { lovedTracks, recentTracks } from '../../src/main/scrobble/lastfm';
 import {
   playlistSongs,
   readError,
@@ -91,6 +92,33 @@ it.skipIf(
     );
     if (!r.ok) throw new Error(r.error.code);
     expect(r.value.items.every((i) => i.title.length > 0 && i.artists.length > 0)).toBe(true);
+  },
+  120_000,
+);
+
+it.skipIf(
+  !env.NUSIC_TEST_LASTFM_KEY ||
+    !env.NUSIC_TEST_LASTFM_SECRET ||
+    !env.NUSIC_TEST_LASTFM_SESSION ||
+    !env.NUSIC_TEST_LASTFM_USER,
+)(
+  "Last.fm reads a signed-in user's scrobbles of the last day",
+  async () => {
+    const to = Math.floor(Date.now() / 1000);
+    const r = await recentTracks(
+      http,
+      { apiKey: env.NUSIC_TEST_LASTFM_KEY ?? '', secret: env.NUSIC_TEST_LASTFM_SECRET ?? '' },
+      env.NUSIC_TEST_LASTFM_SESSION ?? '',
+      env.NUSIC_TEST_LASTFM_USER ?? '',
+      { from: to - 86_400, to },
+      pace,
+      () => undefined,
+      new AbortController().signal,
+    );
+    if (!r.ok) throw new Error(r.error.code);
+    expect(r.value.plays.every((p) => p.title.length > 0 && p.at >= (to - 86_400) * 1000)).toBe(
+      true,
+    );
   },
   120_000,
 );

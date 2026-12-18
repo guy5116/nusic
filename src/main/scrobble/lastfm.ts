@@ -6,6 +6,7 @@
 // the signature against the live service with the maintainer's own key (ADR-301).
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
+import { HISTORY_MAX, type HistoryPlay } from '../../shared/history';
 import { ITEMS_MAX, MBID, PAGES_MAX, type ImportItem } from '../../shared/playlist-import';
 import { err, ok, type Result } from '../../shared/result';
 import { tagText } from '../../shared/sanitize';
@@ -225,7 +226,7 @@ export async function lovedTracks(
     await pace();
     const params = { user, limit: String(LOVED_PAGE), page: String(page), sk: session };
     const r = await call(http, 'user.getLovedTracks', params, key, 4 * 1024 * 1024);
-    if (!r.ok) return lovedError(r.outcome);
+    if (!r.ok) return readError(r.outcome);
     const p = LovedSchema.safeParse(r.body);
     if (!p.success) return err('NET_BAD_BODY', 'error.net.badBody');
     const tracks = [p.data.lovedtracks.track ?? []].flat();
@@ -243,10 +244,103 @@ export async function lovedTracks(
   });
 }
 
-function lovedError(o: SendOutcome): Result<never> {
+/** A failed read (loved tracks, scrobbles) as the user should see it. */
+function readError(o: SendOutcome): Result<never> {
   if (o.kind === 'auth' || o.kind === 'refused')
     return err('SOURCE_LASTFM_REFUSED', 'error.sources.lastfmRefused');
   if (o.kind === 'later' && o.offline) return err('NET_OFFLINE', 'error.net.offline');
   if (o.kind === 'later' && o.rateLimited) return err('SOURCE_SLOW', 'error.sources.lastfmSlow');
   return err('SOURCE_UNREACHABLE', 'error.sources.lastfmUnreachable');
+}
+
+// Scrobbles, for history import (phase-3 §3.7, ADR-454): `user.getRecentTracks`, newest first,
+// signed with the Scrobbling page's session like every call here, so a private profile reads too.
+// `to` pins the newest end, so a scrobble made while reading doesn't shift the pages.
+
+/** Scrobbles asked per page; Last.fm long answered at most 200 whatever was asked. */
+export const RECENT_PAGE = 200;
+/** Pages one read requests at most: HISTORY_MAX scrobbles. */
+export const RECENT_PAGES_MAX = HISTORY_MAX / RECENT_PAGE;
+const RecentTrack = z.object({
+  name: z.string().optional(),
+  mbid: z.string().optional(),
+  artist: z.object({ '#text': z.string().optional(), name: z.string().optional() }).optional(),
+  album: z.object({ '#text': z.string().optional() }).optional(),
+  /** Absent on the song playing now, which isn't a scrobble yet. */
+  date: z.object({ uts: z.coerce.number().int().nonnegative() }).optional(),
+});
+const RecentSchema = z.object({
+  recenttracks: z.object({
+    // One track comes back as an object, several as an array.
+    track: z.union([RecentTrack, z.array(RecentTrack.nullable().catch(null))]).optional(),
+    '@attr': z.object({ totalPages: z.coerce.number().int().nonnegative() }).optional(),
+  }),
+});
+
+/** A scrobble as a play: a counted listen of unknown length. */
+function scrobbled(t: z.output<typeof RecentTrack>, uts: number): HistoryPlay | null {
+  const title = tagText(t.name ?? '');
+  if (!title) return null;
+  const artist = tagText(t.artist?.['#text'] ?? t.artist?.name ?? '');
+  const mbid = (t.mbid ?? '').toLowerCase();
+  return {
+    at: uts * 1000,
+    ms: 0,
+    completed: true,
+    skipped: false,
+    title,
+    artists: artist ? [artist] : [],
+    album: tagText(t.album?.['#text'] ?? '') || null,
+    isrc: null,
+    mbid: MBID.test(mbid) ? mbid : null,
+  };
+}
+
+/**
+ * The user's scrobbles after `from` and before `to` (UNIX seconds), newest first, up to
+ * HISTORY_MAX; `pace` runs before each request and `progress` after it. Stops with
+ * `HISTORY_CANCELED` once `signal` aborts.
+ */
+export async function recentTracks(
+  http: Pick<NetClient, 'request'>,
+  key: LastfmKey,
+  session: string,
+  user: string,
+  range: { from: number; to: number },
+  pace: () => Promise<void>,
+  progress: (page: number, pages: number) => void,
+  signal: AbortSignal,
+): Promise<Result<{ plays: HistoryPlay[]; skipped: number }>> {
+  const plays: HistoryPlay[] = [];
+  let skipped = 0;
+  for (let page = 1, pages = 1; page <= pages && plays.length < HISTORY_MAX; page++) {
+    await pace();
+    if (signal.aborted) return err('HISTORY_CANCELED', 'notice.history.canceled');
+    const params = {
+      user,
+      limit: String(RECENT_PAGE),
+      page: String(page),
+      ...(range.from > 0 ? { from: String(range.from) } : {}),
+      to: String(range.to),
+      sk: session,
+    };
+    const r = await call(http, 'user.getRecentTracks', params, key, 4 * 1024 * 1024);
+    if (!r.ok) return readError(r.outcome);
+    const p = RecentSchema.safeParse(r.body);
+    if (!p.success) return err('NET_BAD_BODY', 'error.net.badBody');
+    const tracks = [p.data.recenttracks.track ?? []].flat();
+    for (const t of tracks) {
+      if (t && !t.date) continue; // playing now
+      const x = t?.date ? scrobbled(t, t.date.uts) : null;
+      if (x) plays.push(x);
+      else skipped++;
+    }
+    pages = Math.min(RECENT_PAGES_MAX, p.data.recenttracks['@attr']?.totalPages ?? page);
+    progress(page, pages);
+    if (tracks.length === 0) break;
+  }
+  return ok({
+    plays: plays.slice(0, HISTORY_MAX),
+    skipped: skipped + Math.max(0, plays.length - HISTORY_MAX),
+  });
 }

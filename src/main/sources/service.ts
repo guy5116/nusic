@@ -42,6 +42,11 @@ export interface Sources {
   listenbrainzPlaylists(): Promise<Result<{ playlists: ListenBrainzPlaylist[] }>>;
   /** Reads the chosen ListenBrainz playlists. */
   listenbrainz(ids: readonly string[]): Promise<Done>;
+  /**
+   * Runs another reader (history import, 3.7) under the same rules: one read at a time, its
+   * requests paced a second apart with every other source's.
+   */
+  paced<T>(read: (pace: () => Promise<void>) => Promise<Result<T>>): Promise<Result<T>>;
 }
 
 export function createSources(deps: SourcesDeps): Sources {
@@ -70,17 +75,21 @@ export function createSources(deps: SourcesDeps): Sources {
   }
 
   /** One read at a time across the sources. */
-  async function reading(read: () => Promise<Done>): Promise<Done> {
+  async function paced<T>(
+    read: (p: () => Promise<void>) => Promise<Result<T>>,
+  ): Promise<Result<T>> {
     if (busy) return fail({ code: 'SOURCE_BUSY', messageKey: 'error.sources.busy' });
     busy = true;
     try {
-      return await read();
+      return await read(pace);
     } finally {
       busy = false;
     }
   }
+  const reading = (read: () => Promise<Done>): Promise<Done> => paced(read);
 
   return {
+    paced,
     deezer: (link) =>
       reading(async () => {
         const id = deezerPlaylistId(link);
