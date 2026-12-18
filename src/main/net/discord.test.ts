@@ -191,6 +191,26 @@ describe('discordPresence against a fake Discord', () => {
     expect(activities(d.frames)[1]).toEqual({ pid: 4242 });
   });
 
+  it('records each frame it sends for Network Activity (phase-5 §5.7)', async () => {
+    const d = await fakeDiscord();
+    const sent: number[] = [];
+    const p = discordPresence({
+      clientId: '1234567890',
+      paths: [d.path],
+      pid: 4242,
+      log: quiet,
+      record: (bytes) => sent.push(bytes),
+    });
+    presences.push(p);
+    p.set({ details: 'Song', state: 'Band' });
+    await waitFor(() => {
+      expect(activities(d.frames)).toHaveLength(1);
+    });
+    // The handshake and the activity, each by its size on the wire.
+    expect(sent).toHaveLength(2);
+    expect(sent.reduce((a, b) => a + b, 0)).toBe(Buffer.concat(d.raw).byteLength);
+  });
+
   it('clears the activity and hangs up when stopped, and connects again when asked', async () => {
     const d = await fakeDiscord();
     const p = presence([d.path]);

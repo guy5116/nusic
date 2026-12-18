@@ -170,10 +170,19 @@ function fmt(v: unknown): string {
   }
 }
 
+/** The newest warnings and errors, redacted, for Diagnostics and its report (phase-5 §5.7). */
+export const RECENT_KEPT = 50;
+const recent: string[] = [];
+export const recentProblems = (): string[] => [...recent];
+
 function write(level: Level, scope: string, parts: unknown[]): void {
   const line = redact(
     `${new Date().toISOString()} ${level.toUpperCase()} [${scope}] ${parts.map(fmt).join(' ')}`,
   );
+  if (level === 'warn' || level === 'error') {
+    recent.push(line);
+    if (recent.length > RECENT_KEPT) recent.shift();
+  }
   for (const sink of sinks) sink(line);
 }
 

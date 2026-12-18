@@ -1,7 +1,7 @@
 import { homedir, userInfo } from 'node:os';
 import { describe, expect, it } from 'vitest';
 import { hostileLog } from '../../../tests/fixtures/hostile';
-import { addLogSink, logger, redact, redactValue } from './logger';
+import { addLogSink, logger, RECENT_KEPT, recentProblems, redact, redactValue } from './logger';
 
 describe('redact', () => {
   it.each([
@@ -117,5 +117,19 @@ describe('redact', () => {
       redact(line);
       expect(performance.now() - start, unit).toBeLessThan(300);
     }
+  });
+});
+
+describe('recent problems (phase-5 §5.7)', () => {
+  it('keeps the newest warnings and errors, redacted, and nothing quieter', () => {
+    const log = logger('test');
+    log.info('only info');
+    for (let i = 0; i < RECENT_KEPT + 3; i++) log.warn(`warning ${String(i)}`);
+    log.error('failed in', `${homedir()}/Music/secret.mp3`);
+    const recent = recentProblems();
+    expect(recent).toHaveLength(RECENT_KEPT);
+    expect(recent.some((l) => l.includes('only info'))).toBe(false);
+    expect(recent.at(-1)).toMatch(/ERROR \[test\] failed in ~\/Music\/secret\.mp3$/);
+    expect(recent.join('\n')).not.toContain(homedir());
   });
 });

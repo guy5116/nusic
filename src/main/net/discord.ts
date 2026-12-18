@@ -106,6 +106,8 @@ export interface PresenceDeps {
   pid: number;
   retryMs?: number;
   log: { info(msg: string): void; warn(msg: string, e?: unknown): void };
+  /** Each frame sent but pongs, by its size: Network Activity's row (phase-5 §5.7, ADR-377). */
+  record?: (bytes: number) => void;
 }
 
 export type Presence = ReturnType<typeof discordPresence>;
@@ -115,8 +117,17 @@ export function presenceFor(
   appId: string,
   paths: readonly string[],
   log: PresenceDeps['log'],
+  record?: PresenceDeps['record'],
 ): Presence | null {
-  return appId === '' ? null : discordPresence({ clientId: appId, paths, pid: process.pid, log });
+  return appId === ''
+    ? null
+    : discordPresence({
+        clientId: appId,
+        paths,
+        pid: process.pid,
+        log,
+        ...(record ? { record } : {}),
+      });
 }
 
 /**
@@ -136,7 +147,10 @@ export function discordPresence(deps: PresenceDeps) {
   let stopped = false;
 
   function send(op: number, payload: unknown): void {
-    socket?.write(encodeFrame(op, payload));
+    if (!socket) return;
+    const frame = encodeFrame(op, payload);
+    socket.write(frame);
+    if (op !== OP.pong) deps.record?.(frame.byteLength);
   }
 
   function flush(): void {

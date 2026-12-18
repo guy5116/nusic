@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { hostileLog } from '../../../tests/fixtures/hostile';
 import { LOG_KEPT } from '../../shared/downloads';
 import type { ToolsStatus } from '../../shared/tools';
-import { debugReport, type ReportInput } from './report';
+import { debugReport, diagnosticsReport, type ReportInput } from './report';
 
 const home = homedir();
 const app = {
@@ -117,5 +117,28 @@ describe('the debug report (phase-2 §2.7)', () => {
     // Quoted on Windows, where the raw path held backslashes before the home folder became ~.
     expect(report).toMatch(/--paths '?~\/\.config\/Nusic\/staging\/01JNUSIC/);
     expect(report).toContain('Link: https://cdn.example.net/a.mp3?[redacted]');
+  });
+});
+
+describe("Diagnostics' report (phase-5 §5.7)", () => {
+  it('has the versions, the facts and recent errors, redacted again whole', () => {
+    const report = diagnosticsReport({
+      app,
+      tools,
+      facts: [
+        ['Secrets', 'libsecret'],
+        ['Database', `${home}/.config/Nusic/library.sqlite`],
+      ],
+      errors: [`ERROR [x] failed: Authorization: Bearer abcdef1234567890 in ${home}/a`],
+      now: Date.UTC(2026, 11, 16),
+    });
+    expect(report).toContain('  yt-dlp 2026.12.12 (managed)');
+    expect(report).toContain('  Secrets: libsecret');
+    expect(report).toContain('Recent warnings and errors (1)');
+    expect(report).not.toContain(home);
+    expect(report).not.toContain('abcdef1234567890');
+    expect(diagnosticsReport({ app, tools, facts: [], errors: [], now: 0 })).toContain(
+      '(none this session)',
+    );
   });
 });

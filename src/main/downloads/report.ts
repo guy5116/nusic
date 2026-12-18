@@ -40,19 +40,27 @@ export interface ReportInput {
 const quote = (a: string): string =>
   /^[\w@%+=:,./~-]+$/u.test(a) ? a : `'${a.replaceAll("'", "'\\''")}'`;
 
-export function debugReport(r: ReportInput): string {
-  const { app, subject: s } = r;
-  const lines = r.lines.slice(-LOG_KEPT);
-  const tools = r.tools.flatMap((t) => t.binaries);
-  const text = [
-    `${app.name} debug report, ${new Date(r.now).toISOString()}`,
+/** The report's heading and versions, the app's and each tool's. */
+function versions(app: AppAbout, tools: ToolsStatus['tools'], now: number): string[] {
+  return [
+    `${app.name} debug report, ${new Date(now).toISOString()}`,
     '',
     'Versions',
     `  ${app.name} ${app.version} (${app.flavor}) on ${app.platform} ${app.arch}`,
     `  Electron ${app.electron}, Chromium ${app.chrome}, Node ${app.node}`,
-    ...tools.map(
-      (b) => `  ${b.binary} ${b.found ? `${b.found.version} (${b.found.origin})` : 'not found'}`,
-    ),
+    ...tools
+      .flatMap((t) => t.binaries)
+      .map(
+        (b) => `  ${b.binary} ${b.found ? `${b.found.version} (${b.found.origin})` : 'not found'}`,
+      ),
+  ];
+}
+
+export function debugReport(r: ReportInput): string {
+  const { app, subject: s } = r;
+  const lines = r.lines.slice(-LOG_KEPT);
+  const text = [
+    ...versions(app, r.tools, r.now),
     '',
     s.kind === 'download' ? 'Download' : 'Look-up',
     `  Link: ${s.url}`,
@@ -67,6 +75,35 @@ export function debugReport(r: ReportInput): string {
     '',
     `Log, last ${String(lines.length)} lines`,
     ...lines,
+    '',
+  ].join('\n');
+  return redact(text);
+}
+
+export interface DiagnosticsInput {
+  app: AppAbout;
+  tools: ToolsStatus['tools'];
+  /** `[label, value]` pairs: the secrets backend, database and library facts. */
+  facts: readonly (readonly [string, string | number])[];
+  /** The newest warnings and errors logged this session, already redacted. */
+  errors: readonly string[];
+  now: number;
+}
+
+/** Diagnostics' "Copy debug report" (phase-5 §5.7): the page as text, redacted again whole. */
+export function diagnosticsReport(r: DiagnosticsInput): string {
+  const text = [
+    ...versions(r.app, r.tools, r.now),
+    // Managed installs and whether they passed this session's check (ADR-029).
+    ...r.tools.flatMap((t) =>
+      t.managed ? [`  ${t.install} ${t.managed.version} (managed): ${t.managed.health}`] : [],
+    ),
+    '',
+    'Facts',
+    ...r.facts.map(([k, v]) => `  ${k}: ${String(v)}`),
+    '',
+    `Recent warnings and errors (${String(r.errors.length)})`,
+    ...(r.errors.length > 0 ? r.errors : ['  (none this session)']),
     '',
   ].join('\n');
   return redact(text);

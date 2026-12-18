@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { openDatabase } from '../db/database';
-import { NET_LOG_KEEP, netLogWriter } from './net-log';
+import { NET_LOG_KEEP, netActivity, netLogWriter } from './net-log';
 
 describe('net_log', () => {
   it('keeps only the newest 5,000 rows', () => {
@@ -37,6 +37,37 @@ describe('net_log', () => {
       (c) => c.name,
     );
     expect(cols).toEqual(['id', 'at', 'host', 'purpose', 'bytes_out', 'bytes_in', 'status']);
+    sqlite.close();
+  });
+
+  it('sums each host and purpose for the privacy view, newest first (phase-5 §5.7)', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'nusic-netlog-'));
+    const opened = openDatabase({
+      file: join(dir, 'library.sqlite'),
+      migrationsDir: join(import.meta.dirname, '../db/migrations'),
+      backupsDir: join(dir, 'backups'),
+      appVersion: '0.0.1',
+    });
+    if (!opened.ok) throw new Error(opened.error.code);
+    const { sqlite } = opened.value;
+    const write = netLogWriter(sqlite);
+    const row = { bytesOut: 10, bytesIn: 100, status: 200 };
+    write({ ...row, at: 1, host: 'musicbrainz.org', purpose: 'musicbrainz' });
+    write({ ...row, at: 2, host: 'discord-ipc', purpose: 'discord', status: null });
+    write({ ...row, at: 3, host: 'musicbrainz.org', purpose: 'musicbrainz' });
+    const got = netActivity(sqlite, 2);
+    expect(got.activity.map((r) => r.at)).toEqual([3, 2]);
+    expect(got.services).toEqual([
+      {
+        host: 'musicbrainz.org',
+        purpose: 'musicbrainz',
+        last: 3,
+        count: 2,
+        bytesOut: 20,
+        bytesIn: 200,
+      },
+      { host: 'discord-ipc', purpose: 'discord', last: 2, count: 1, bytesOut: 10, bytesIn: 100 },
+    ]);
     sqlite.close();
   });
 });

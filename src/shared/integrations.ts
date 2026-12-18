@@ -36,13 +36,21 @@ export const INTEGRATIONS = [
   },
 ] as const satisfies readonly Integration[];
 
+export type IntegrationId = (typeof INTEGRATIONS)[number]['id'];
+
+/** userData/privacy.json: when each integration last connected or sent anything (ADR-377). */
+export const LastUsedSchema = z.partialRecord(
+  z.enum(INTEGRATIONS.map((i) => i.id) as [IntegrationId, ...IntegrationId[]]),
+  z.number().int().nonnegative(),
+);
+
 /** Discord needs the public application ID the maintainer creates (ADR-360). */
 export const discordAvailable = (): boolean => DISCORD_APP_ID !== '';
 
 /** Each integration, whether it can run in this build, and whether it is on. */
 export function integrationStates(
   get: (id: SettingId) => unknown,
-): (Integration & { available: boolean; on: boolean })[] {
+): ((typeof INTEGRATIONS)[number] & { available: boolean; on: boolean })[] {
   return INTEGRATIONS.map((i) => {
     const available = i.id !== 'discord' || discordAvailable();
     return { ...i, available, on: available && get(i.setting) === true };
