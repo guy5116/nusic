@@ -270,8 +270,7 @@
     },
     "backup": {
       "exportSettings": "Export settings…",
-      "exportProfile": "Export the profile…",
-      "importSettings": "Import settings or a profile…",
+      "importSettings": "Import settings…",
       "exportArchive": "Back up everything…",
       "restoreArchive": "Restore from a backup…"
     },
@@ -3120,10 +3119,11 @@
   "backup": {
     "title": "Backups",
     "settings": "Settings",
-    "settingsBody": "Save your settings, or only this profile’s (theme, layout and playback), to a file, and read one back. Importing changes profile and library settings only; integrations, download tools and network options stay as they are. Passwords and tokens are never saved.",
+    "settingsBody": "Save your settings to a file and read one back. Importing changes the profile in use and library settings only; integrations, download tools and network options stay as they are. Passwords and tokens are never saved. A profile on its own travels as a .nusicprofile file.",
     "exportSettings": "Export settings…",
-    "exportProfile": "Export the profile…",
-    "importSettings": "Import settings or a profile…",
+    "exportProfile": "Export the profile in use…",
+    "importProfile": "Import a profile…",
+    "importSettings": "Import settings…",
     "themes": "Themes",
     "themesBody": "A theme travels as a theme pack file. Export the one showing, or import one.",
     "exportTheme": "Export the theme showing…",
@@ -3134,11 +3134,11 @@
     "exportJspf": "Export every playlist as JSON…",
     "importPlaylist": "Import a playlist file…",
     "archive": "Everything",
-    "archiveBody": "One file with your settings (app settings too), themes and library: playlists, ratings and listening history. Not in it: your music files, covers, download tools, and passwords or tokens. Restoring one replaces all of that, asks first and restarts {{app}}; what it replaced is kept aside.",
+    "archiveBody": "One file with your settings (app settings too), every profile, your themes and library: playlists, ratings and listening history. Not in it: your music files, covers, download tools, and passwords or tokens. Restoring one replaces all of that, asks first and restarts {{app}}; what it replaced is kept aside.",
     "exportArchive": "Back up everything…",
     "restoreArchive": "Restore from a backup…",
     "restoreConfirm": "Restore the backup from {{date}}?",
-    "restoreDetail": "It replaces your settings, including integrations, download tools and network options, your themes, and your library: {{tracks, number}} songs and {{playlists, number}} playlists with their listening history, saved by {{app}} {{version}}. Your music files aren’t touched, and no passwords or tokens are in a backup. What is replaced is kept aside. Restore only a backup you made. {{app}} restarts.",
+    "restoreDetail": "It replaces your settings, including integrations, download tools and network options, your profiles and themes, and your library: {{tracks, number}} songs and {{playlists, number}} playlists with their listening history, saved by {{app}} {{version}}. Your music files aren’t touched, and no passwords or tokens are in a backup. What is replaced is kept aside. Restore only a backup you made. {{app}} restarts.",
     "restoreYes": "Restore and restart",
     "settingsFilter": "Settings file",
     "archiveFilter": "{{app}} backup"

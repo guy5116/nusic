@@ -39,6 +39,7 @@ function setup(o: Partial<BackupDeps> = {}) {
     schemaVersion: APP_SCHEMA_VERSION,
     themes: () => [],
     exportTheme: () => Promise.resolve(ok({})),
+    profiles: () => Promise.resolve([{ name: 'Default', values: {} }]),
     portable: false,
     saveFile: () => Promise.resolve(file),
     openFile: () => Promise.resolve(file),
@@ -75,7 +76,6 @@ describe('backup commands', () => {
       JSON.stringify({
         format: SETTINGS_FORMAT,
         version: 1,
-        kind: 'settings',
         exportedAt: 1,
         appVersion: '0.0.1',
         values: {
@@ -97,29 +97,6 @@ describe('backup commands', () => {
     });
   });
 
-  it('take only profile settings from a profile file', async () => {
-    const s = setup();
-    const path = join(s.userData, 'profile.json');
-    writeFileSync(
-      path,
-      JSON.stringify({
-        format: SETTINGS_FORMAT,
-        version: 1,
-        kind: 'profile',
-        exportedAt: 1,
-        appVersion: '0.0.1',
-        values: {
-          profile: { 'playback.crossfadeSeconds': 2 },
-          library: { 'lyrics.writeLrc': 'all' },
-        },
-      }),
-    );
-    s.pick(path);
-    await dispatch('backup.importSettings', {}, 'menu');
-    expect(s.values.get('playback.crossfadeSeconds')).toBe(2);
-    expect(s.values.has('lyrics.writeLrc')).toBe(false);
-  });
-
   it('export settings without secrets, and refuse a name without .json', async () => {
     const s = setup();
     s.pick(join(s.userData, 'out.txt'));
@@ -127,9 +104,11 @@ describe('backup commands', () => {
     expect(wrong.ok ? null : wrong.error.messageKey).toBe('error.backup.wrongName.settings');
     expect(existsSync(join(s.userData, 'out.txt'))).toBe(false);
     s.pick(join(s.userData, 'out.json'));
-    expect((await dispatch('backup.exportProfile', {}, 'menu')).ok).toBe(true);
+    expect((await dispatch('backup.exportSettings', {}, 'menu')).ok).toBe(true);
     const text = readFileSync(join(s.userData, 'out.json'), 'utf8');
-    expect(Object.keys(SettingsFileSchema.parse(JSON.parse(text)).values)).toEqual(['profile']);
+    const values = SettingsFileSchema.parse(JSON.parse(text)).values;
+    expect(Object.keys(values).sort()).toEqual(['app', 'library', 'profile']);
+    expect(values.app).not.toHaveProperty(['tools.paths']);
     expect(text).not.toMatch(/token|secret|password/i);
   });
 

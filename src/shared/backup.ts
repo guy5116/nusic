@@ -1,5 +1,5 @@
-// Backups (phase-5 §5.7): the settings file (all settings, or a profile's) and the full app-data
-// archive. Every file read back is zod-checked and size-capped first (ADR-370).
+// Backups (phase-5 §5.7): the settings file and the full app-data archive. A profile travels as
+// 6.6's `.nusicprofile` (shared/profile.ts). Every file read back is zod-checked and size-capped first (ADR-370).
 import { z } from 'zod';
 import { APP_SLUG } from './constants';
 
@@ -24,8 +24,6 @@ export const SettingsFileSchema = z
   .object({
     format: z.literal(SETTINGS_FORMAT),
     version: z.literal(1),
-    /** `profile`: the profile-scope settings only (phase-6 §6.6 names profiles; ADR-370). */
-    kind: z.enum(['settings', 'profile']),
     exportedAt: z.number().int().nonnegative(),
     appVersion: z.string().max(50),
     values: z.object({ app: values, profile: values, library: values }).partial().strict(),

@@ -1,4 +1,4 @@
-// Backups (phase-5 §5.7, ADR-370–374): settings and the profile, themes, playlists and the full
+// Backups (phase-5 §5.7, ADR-370–374): settings, profiles (6.6's), themes, playlists and the full
 // archive, each out to a file and back. Every file comes from main's native dialogs, and main
 // says how it went in a notice; a full restore asks natively before it changes anything.
 import { useState } from 'react';
@@ -56,8 +56,9 @@ export function Backups(): React.JSX.Element {
       )}
       <Section id="settings" title={t('backup.settings')} body={t('backup.settingsBody')}>
         {button(t('backup.exportSettings'), 'backup.exportSettings', {})}
-        {button(t('backup.exportProfile'), 'backup.exportProfile', {})}
         {button(t('backup.importSettings'), 'backup.importSettings', {})}
+        {button(t('backup.exportProfile'), 'profile.export', {})}
+        {button(t('backup.importProfile'), 'profile.import', {})}
       </Section>
       <Section id="themes" title={t('backup.themes')} body={t('backup.themesBody')}>
         {button(t('backup.exportTheme'), 'theme.export', {})}

@@ -1164,13 +1164,8 @@ const backups = [
     ...inMain,
   }),
   defineCommand({
-    id: 'backup.exportProfile',
-    titleKey: 'cmd.backup.exportProfile',
-    args: none,
-    ...inMain,
-  }),
-  defineCommand({
-    // A settings or profile file: profile and library settings only, never app settings.
+    // A settings file: profile and library settings only, never app settings. A profile travels
+    // as a `.nusicprofile` (profile.export / profile.import, 6.6).
     id: 'backup.importSettings',
     titleKey: 'cmd.backup.importSettings',
     args: none,

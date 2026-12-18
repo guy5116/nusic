@@ -3,7 +3,7 @@
 import { rm } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import type Database from 'better-sqlite3';
-import { BACKUP_FORMAT, FILE_SCOPES, type SettingsFile } from '../../shared/backup';
+import { BACKUP_FORMAT, FILE_SCOPES } from '../../shared/backup';
 import { APP_SLUG, BACKUP_EXT } from '../../shared/constants';
 import { i18n, t } from '../../shared/i18n';
 import type { EventPayload } from '../../shared/ipc/contract';
@@ -36,6 +36,8 @@ export interface BackupDeps {
   /** The user's theme IDs, and the store's pack export. */
   themes: () => string[];
   exportTheme: (id: string, dest: string) => Promise<Result<unknown>>;
+  /** Every profile and its settings (6.6), the one in use as it is now. */
+  profiles: () => Promise<{ name: string; values: Record<string, unknown> }[]>;
   /** A portable library is open: its database isn't the profile's to restore (ADR-373). */
   portable: boolean;
   saveFile: (defaultName: string, kind: BackupFile) => Promise<string | null>;
@@ -75,16 +77,11 @@ export function createBackups(deps: BackupDeps): void {
     return fail(err('BACKUP_WRONG_NAME', `error.backup.wrongName.${kind}`));
   };
 
-  const exportSettings = async (kind: SettingsFile['kind']): Promise<Result<unknown>> => {
-    const chosen = await saveAs(`${APP_SLUG}-${kind}-${day()}.json`, 'settings');
+  onMainCommand('backup.exportSettings', async () => {
+    const chosen = await saveAs(`${APP_SLUG}-settings-${day()}.json`, 'settings');
     if (!chosen.ok || chosen.value === null) return chosen;
     const file = chosen.value;
-    const data = settingsFile(
-      kind,
-      (id: SettingId) => deps.settings.stored(id),
-      now(),
-      deps.appVersion,
-    );
+    const data = settingsFile((id: SettingId) => deps.settings.stored(id), now(), deps.appVersion);
     try {
       await writeFileAtomic(file, `${JSON.stringify(data, null, 2)}\n`);
     } catch (e) {
@@ -93,9 +90,7 @@ export function createBackups(deps: BackupDeps): void {
     }
     info('notice.backup.settingsExported', { file: basename(file) });
     return ok({});
-  };
-  onMainCommand('backup.exportSettings', () => exportSettings('settings'));
-  onMainCommand('backup.exportProfile', () => exportSettings('profile'));
+  });
 
   // Profile and library settings only: app settings (integrations, tools, network) change only
   // through a full restore, which asks first (§5.7, phase-6 §6.6).
@@ -106,9 +101,7 @@ export function createBackups(deps: BackupDeps): void {
     if (!file.ok) return fail(file);
     let count = 0;
     let left = 0;
-    // A profile carries the profile's settings only (phase-6 §6.6), whatever else it holds.
-    const scopes = file.value.kind === 'profile' ? (['profile'] as const) : FILE_SCOPES;
-    for (const scope of scopes) {
+    for (const scope of FILE_SCOPES) {
       const values = checkedValues(file.value.values[scope], scope);
       if (scope === 'app') {
         left = Object.keys(values).length;
@@ -141,9 +134,10 @@ export function createBackups(deps: BackupDeps): void {
         appVersion: deps.appVersion,
         schemaVersion: deps.schemaVersion,
       },
-      settings: settingsFile('settings', (id) => deps.settings.stored(id), now(), deps.appVersion),
+      settings: settingsFile((id) => deps.settings.stored(id), now(), deps.appVersion),
       themes: deps.themes(),
       exportTheme: deps.exportTheme,
+      profiles: await deps.profiles(),
     });
     if (!r.ok) return fail(r);
     info('notice.backup.archived', { file: basename(file) });
