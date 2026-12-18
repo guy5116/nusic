@@ -24,7 +24,7 @@
 | Engine | Hidden window (`show: false`, `backgroundThrottling: false`, `autoplayPolicy: 'no-user-gesture-required'`). All audio lives here. | Low |
 | Tasks | Hidden sandboxed renderer created on demand and destroyed after 60 s idle. Decodes and resizes images (`createImageBitmap` + `OffscreenCanvas`, on the page itself: ADR-057) and extracts palettes. | Low |
 | Utility: scanner | Walks folders, parses tags with music-metadata, returns batches. | Medium (no Electron APIs) |
-| Utility: analyzer | Drives ffmpeg for loudness, silence and waveform peaks. Until a utility process is needed, main runs the managed ffmpeg itself and reads only its text output (ADR-230). | Medium |
+| Utility: analyzer | Drives ffmpeg for loudness, silence and waveform peaks, and ffprobe for a file's chapters (the seek bar's, ADR-481). Until a utility process is needed, main runs the managed tools itself and reads only their text output (ADR-230). | Medium |
 | Utility: tagger | Reads and writes tags behind `TagWriter` (ADR-009: taglib-wasm; ADR-127). Started on demand, closed after 60 s idle. | Medium (no Electron APIs) |
 | Utility: parser | Reads and parses one playlist file or pasted list (CSV, JSON, XML, M3U, text), then exits (ADR-150). | Medium (no Electron APIs) |
 | Viz frame | `nusic-viz://` iframe for Butterchurn. No preload, no IPC. | Untrusted |

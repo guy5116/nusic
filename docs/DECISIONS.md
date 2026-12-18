@@ -3709,3 +3709,68 @@ Three earlier runs, before the pacing fix (120 draws a second), at load average 
 - Met with room: the UI keeps 238 fps and every visualizer draws 144 a second (the cap), with under 3 ms of work at p99. A visualizer costs about 1–2% of a core in the renderer and 1.5–2.5% in the GPU process.
 - Each visualizer had one or two frames of 18–35 ms per 10 s, which Stage without one doesn't; the cause is not investigated.
 - Not measured on Windows, on a 60 Hz display or on an idle machine.
+
+## ADR-480 — The waveform seek bar: stored peaks over IPC, drawn under the slider (7.3)
+
+**Context.** §7.3: "Precomputed peaks from the analysis pass, played and unplayed coloring, hover time, smooth scrubbing, and chapter markers." 4.2 already stores peaks (`waveforms`, `PEAKS_VERSION` 1: one byte per 100 ms). The renderer has no file access. A song not yet analyzed must show the plain bar. The bar's keyboard and screen-reader seeking must not change. Stage shows the bar's `Controls` (ADR-444).
+**Decision.**
+- **Data.** The UI request `waveform.get` (`trackId`) returns `{ peaks, chapters }` at once: the stored v1 peaks as bytes, or `null` until the song is analyzed (or after a version change), and its chapters if they have been read (ADR-481). When analysis saves the playing song, or its chapters have been read, main sends `waveform.changed`. A small store follows the playing song, drops the old song's data at once and asks again on that event. Nothing is asked for while `layout.waveform` is off.
+- **Drawing.** One SVG path of bars, 2 px wide every 3 px, on whole pixels. Each bar is the loudest 100 ms block it covers against the song's loudest, with a floor so silence still shows as a line. The path is built again only for a new song or a new width (ResizeObserver), never for playback.
+- **Played and unplayed.** Two copies of the bars. The played copy sits in a clipping layer moved left by the unplayed width, its contents moved right by the same, so only transforms change while playing (`will-change: transform`). The edge moves a whole bar at a time, so between bars a position update changes nothing on the page. Hovering or focusing the bar turns the played bars to `--accent`, as the plain bar does.
+- **Chapters.** A one-bar gap where each chapter after the first starts. The time under the pointer gains the chapter's title ("1:03 · Chorus"), cut with an ellipsis past the bar's width. The plain bar shows neither.
+- **Height.** While the setting is on, the seek area is `--waveform-height` tall whether or not the peaks are in, so the transport above it never moves when they arrive or when the song changes.
+- **The slider.** The same React Aria slider lies on top, with its track and fill hidden and its thumb a 2 px line the bar's height. Its step, value text, label and keys are untouched (ADR-484).
+- **Motion.** The waveform grows out of the line (opacity and `scaleY`, `--dur-med`) when its peaks arrive. Reduced motion skips it through global.css's rule.
+- **Theming.** Tokens `--waveform-played`, `--waveform-unplayed` (colors, in `THEME_TOKENS`) and `--waveform-height` (layout: 28 px; the centered and minimal presets 20 px, art-forward 36 px, Stage 40 px). Hooks `now-playing-waveform`, `now-playing-waveform-played`; `now-playing-seek` gains `data-state` `plain` or `waveform`.
+**Consequences.** Peaks show only once a song is analyzed: with analysis off, or on battery while `analysis.pauseOnBattery` holds it, the plain bar stays. A bar narrower than a song's blocks shows each bar's loudest block, so short spikes are never lost; a song shorter than the bar repeats blocks across bars. Hidden chapters: two chapters less than one bar apart share one gap.
+
+## ADR-481 — Chapters are read with ffprobe when the bar asks, and kept in memory (7.3)
+
+**Context.** Chapter markers "where the file or its source provided chapters". Storing chapters would need a migration and a rescan of every file.
+**Decision.** `waveform.get` reads a file's chapters with the managed ffprobe (`-show_chapters -of json`) the first time a song is asked for in a session. It answers with the peaks at once and the chapters it already has; when a read finds chapters, main sends `waveform.changed` and the bar asks again. The read waits for the tool manager's first look for its tools (at launch the restored song is asked for before that). The file is vetted first (real path inside its root, magic bytes; threat 5), the demuxer is forced, and the run goes through `runTool` with a 30 s cap and 1 MB of output at most. The JSON is checked with zod. Chapters outside the song, or sharing a start, are dropped; at most 500 are kept, and titles are tag text (no control characters, trimmed, at most 200 code points). Results are cached per track and file version (mtime) for the 50 most recent songs. A file ffprobe fails on shows no chapters and is not read again until it changes; with no ffprobe (a `TOOL_*` error) nothing is cached, so the next time the song is asked for, it is read. No migration.
+**Consequences.** One short ffprobe run per song per session; the waveform never waits for it. Chapters are not in the database, so they cannot be searched or shown elsewhere without reading them again. Tested on MP3 (ID3v2 CHAP), M4A and Opus files ffmpeg wrote; FLAC and WAV chapters are whatever ffprobe reports (usually none).
+
+## ADR-482 — ffprobe has no `-nostdin` (7.3)
+
+**Context.** security.md threat 5 said every ffmpeg and ffprobe call passes `-nostdin`. This is Nusic's first ffprobe run of its own. ffprobe (checked on n9.1) rejects `-nostdin`: it is an ffmpeg-only option.
+**Decision.** ffprobe runs through `runTool`, which spawns every tool with stdin closed (`'ignore'`). That guarantees what `-nostdin` exists for: no interactive input. Every other part of the rule stays: the vetted file, `-protocol_whitelist file,pipe`, the forced demuxer. security.md now says so.
+**Consequences.** No rule is weakened, but a security rule's wording changed: for the maintainer to confirm. `runner.test.ts` checks that a tool's first read of stdin is its end.
+
+## ADR-483 — A video's chapters are embedded when it isn't split (7.3)
+
+**Context.** "Chapter markers where … its source provided chapters." yt-dlp knows a video's chapters but writes them into the file only when asked. 2.5's `downloads.splitChapters` cuts a video into one file per chapter instead.
+**Decision.** When a download isn't split by chapters, yt-dlp gets `--embed-chapters` (in the pinned 2026.12.12 `--help` and `YTDLP_FLAGS`); a Find music preview clip (`--download-sections`) doesn't. The tagger's write keeps them in MP3, M4A and Opus (`tag-core.test.ts`).
+**Consequences.** Downloads made before this have no chapters; downloading again adds them. Split downloads have none, since each chapter is its own song. With SponsorBlock removing segments, yt-dlp's chapter postprocessor shifts the chapters to match (not tested here).
+
+## ADR-484 — Scrubbing keeps the slider's 1 s step (7.3)
+
+**Context.** "Smooth scrubbing", and "keep the bar's keyboard and screen-reader seek behavior exactly as it is". React Aria's slider moves by its `step` for arrow keys, so a finer step would change the keys.
+**Decision.** The step stays 1 s. A drag shows the played part, the time and the chapter under the pointer as it moves, with no repaint; the song seeks once, on release, as before (`waveform.spec.ts`).
+**Consequences.** A drag snaps to whole seconds: about 3 px on a 3-minute song in the classic bar, one bar of the waveform. Finer scrubbing would need its own pointer handling beside the slider; not built.
+
+## ADR-485 — `layout.waveform` (7.3)
+
+**Context.** Every option is a `defineSetting`. Some people prefer a plain line.
+**Decision.** `layout.waveform` (boolean, default on, profile scope, Appearance): "Waveform seek bar". Off, the bar is the plain one, without chapter marks or titles, and the UI asks main for nothing (no ffprobe runs).
+**Consequences.** Peaks are still computed by analysis, which has its own settings.
+
+## ADR-486 — Drawing the waveform: about 1 ms of main-thread work a second (7.3)
+
+**Context.** "Drawing the waveform must not add measurable main-thread work on the hot path." Measured with `scripts/perf-browse.ts waveform <scratch userData> 5`: the generated 90 s song playing, 10 s with `layout.waveform` off then on, five times in turn, in the bar and in Stage, at 1440×900 on the 240 Hz dev display. Frame work is rAF to after paint; `busy` is the UI renderer's whole task time from Chromium's counters (CDP `Performance.getMetrics`), which also counts the 5 Hz position updates between frames and the meter's own loop. The machine was loaded (load average 5 to 7 on 8 cores), and other agents' work disturbed the first rounds of each, off and on alike.
+**Decision.**
+- A first build moved the played layer on every position update. In Stage, `busy` rose in every round (median 45 → 65 ms/s, dropped frames 3 → 6), and a trace showed `Layerize` and style work doing it. The played edge now moves a whole bar at a time (about every 0.5 s for this song in the classic bar; a 4-minute song's bar every 1.3 s), and between bars nothing on the page changes.
+- Medians of five rounds (off → on), after that change:
+
+| | Frame work p50 / p95 / p99 (ms) | Busy (ms/s) | Style + layout (ms/s) | Dropped frames of ~2,390 | UI CPU % |
+|---|---|---|---|---|---|
+| Bar | 0.4/0.5/1.0 → 0.4/0.6/1.1 | 41.1 → 42.9 | 0.3 → 0.5 | 1 → 2 | 0.8 → 0.8 |
+| Stage | 0.4/0.6/1.8 → 0.4/0.5/1.6 | 41.6 → 41.8 | 0.6 → 0.7 | 1 → 1 | 0.8 → 0.8 |
+
+- A Chromium trace of the UI's main thread (5 s each, without the meter's loop) agrees: with the waveform on, about 1 ms more a second, mostly `Layerize` for its two composited layers and React drawing the bar again.
+**Consequences.** The cost is about 1 ms a second, 0.1% of one core, and frame times are unchanged; strictly, that is measurable, but it is within run-to-run noise on this machine. For the maintainer to accept. Not measured: Windows, a 60 Hz display, an idle machine. Re-run with the command above after `npx electron-vite build`.
+
+## ADR-487 — Milestone 7.3 was built ahead of order
+
+**Context.** Rule 2. 7.3 was built on `2643be2` (main with 3.6, 5.7 and 3.7) while 5.5 and 7.2 were being built; the maintainer allowed parallel milestones.
+**Decision.** It uses only what is built: 4.2's analysis and stored peaks, 7.1's Stage `Controls`, 6.5's motion attribute and bar presets, 2.5's download arguments. No migration.
+**Consequences.** For the maintainer: confirm the reordering, the reworded threat-5 rule (ADR-482), the default-on setting (ADR-485) and the waveform's small cost (ADR-486).
