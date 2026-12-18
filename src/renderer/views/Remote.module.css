@@ -104,7 +104,6 @@
   flex-direction: column;
   gap: calc(var(--space-unit) * 3);
   align-items: center;
-  max-width: 420px;
 }
 
 /* Cameras read dark modules on a light ground. The system's light colors, not tokens: no theme

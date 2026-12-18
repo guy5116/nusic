@@ -121,7 +121,7 @@ function tick(): void {
 }
 setInterval(tick, 1000);
 
-function row(t: WireTrack, ...actions: HTMLElement[]): HTMLElement {
+function row(t: WireTrack, ...actions: Child[]): HTMLElement {
   return el(
     'li',
     { class: 'row', 'data-ui': 'remote-track' },
@@ -177,7 +177,7 @@ function renderState(): void {
             ...state.requests.map((r) =>
               row(
                 r.track,
-                el('span', { class: 'votes' }, s('votes', r.votes)),
+                state?.voting ? el('span', { class: 'votes' }, s('votes', r.votes)) : null,
                 ...(state?.voting && !r.mine && !owner
                   ? [
                       button(

@@ -7,7 +7,7 @@
 //   [--safe-mode] [--suffix <name>] [--plays <n>] [--doctor <check>[+preview|+spectrum]]
 //   [--watch] [--manifest] [--spotify off|waiting|connected] [--sources] [--set <id>=<json>]...
 //   [--panel queue|lyrics] [--song-menu] [--stage on|idle] [--stage-lyrics <seconds>]
-//   [--reduced-motion] [--follow] [--source]
+//   [--reduced-motion] [--follow] [--source] [--remote on|pair|phone]
 // Launches the app with the generated library (testing.md §7), opens each view and writes PNGs to
 // .artifacts/shots/. The library defaults to tests/fixtures/generated/library-2000 when present.
 import {
@@ -163,6 +163,12 @@ const { values, positionals } = parseArgs({
     follow: { type: 'boolean', default: false },
     /** Downloads one song through the fake yt-dlp and opens where it came from (3.6). */
     source: { type: 'boolean', default: false },
+    /**
+     * Turns the LAN remote on over loopback (5.5) with a phone and a guest paired and a request
+     * waiting (`remote` view); `pair` leaves the pairing code open; `phone` also shoots the page a
+     * phone loads, at 390x844, playing --play's track.
+     */
+    remote: { type: 'string' },
   },
 });
 const sets = values.set.map((s) => {
@@ -695,6 +701,7 @@ try {
       await page.locator('[data-ui="history-import"]').first().waitFor();
     }
     if (values.stage !== undefined) await stageShot(page, values.stage, values['stage-lyrics']);
+    if (values.remote !== undefined) await remoteShot(app, page, values.remote);
     await page.waitForTimeout(800);
     const stageName = values.stage === undefined ? '' : `-stage-${values.stage}`;
     const name = (suffix: string): string =>
@@ -784,6 +791,62 @@ async function sourceCards(page: Page): Promise<void> {
  * Stage view (7.1) over the view. With `at`, the playing song first gets synced lyrics (a public
  * domain hymn, lines 0.3 s apart, each timed word by word) and pauses at `at` seconds.
  */
+/** The LAN remote on loopback, paired through the real UI with the native questions answered. */
+async function remoteShot(app: ElectronApplication, page: Page, mode: string): Promise<void> {
+  await app.evaluate(({ dialog }) => {
+    dialog.showMessageBox = () => Promise.resolve({ response: 0, checkboxChecked: false });
+  });
+  await page.evaluate(() =>
+    window.nusic.settings.set({ id: 'remote.address', value: '127.0.0.1' }),
+  );
+  const dialog = page.locator('[data-ui="remote-pairing"]');
+  const pair = async (name: string): Promise<string> => {
+    await page.getByRole('button', { name }).click();
+    const link = (await dialog.locator('[data-ui="remote-link"]').textContent()) ?? '';
+    return link;
+  };
+  const owner = await pair('Pair a phone');
+  await dialog.getByRole('button', { name: 'Done' }).click();
+  const guest = await pair('Invite a guest');
+  if (mode !== 'pair') await dialog.getByRole('button', { name: 'Done' }).click();
+  // The guest asks for the first song its search finds.
+  await app.evaluate(async (_e, link) => {
+    const url = new URL(link);
+    const auth = { Authorization: `Bearer ${url.hash.slice(3)}` };
+    const found = (await (
+      await fetch(new URL('/api/search?q=a', url), { headers: auth })
+    ).json()) as {
+      tracks: { id: number }[];
+    };
+    await fetch(new URL('/api/command', url), {
+      method: 'POST',
+      headers: { ...auth, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id: 'party.request', args: { trackId: found.tracks[0]?.id } }),
+    });
+  }, guest);
+  await page.locator('[data-ui="remote-request"]').first().waitFor();
+  if (mode !== 'phone') return;
+  const opened = app.waitForEvent('window');
+  await app.evaluate(({ BrowserWindow }, link) => {
+    const w = new BrowserWindow({
+      width: 390,
+      height: 844,
+      show: false,
+      webPreferences: { partition: 'shot-phone', sandbox: true, contextIsolation: true },
+    });
+    void w.loadURL(link);
+  }, owner);
+  const phone = await opened;
+  await phone.locator('[data-ui="remote-now"] h1').waitFor();
+  await phone.locator('[data-ui="remote-search"]').fill('a');
+  await phone.locator('[data-ui="remote-results"] [data-ui="remote-track"]').first().waitFor();
+  await phone.waitForTimeout(1500); // the covers
+  const file = join(outDir, 'remote-phone-390x844.png');
+  await phone.screenshot({ path: file });
+  console.log(file);
+  await phone.close();
+}
+
 async function stageShot(page: Page, mode: string, at: string | undefined): Promise<void> {
   const send = (id: string, args: object = {}) =>
     page.evaluate(([i, a]) => window.nusic.commands.dispatch({ id: i, args: a, origin: 'menu' }), [
