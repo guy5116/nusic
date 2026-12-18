@@ -33,8 +33,8 @@ export function paletteArgs(def: CommandDef): Record<string, unknown>[] | null {
 
 /**
  * Commands whose args the palette can't offer as such, and what runs each (ADR-328): a per-item
- * palette entry (`palette: …`, built in Palette.tsx with the command's ID), or commands that run
- * it. A command with no route here, no `paletteArgs` and no key binding with args is an orphan,
+ * palette entry (`palette: …`, built in Palette.tsx with the command's ID), commands that run
+ * it, or (`remote: <origin>`) only an origin outside the app, which must be allowed it. A command with no route here, no `paletteArgs` and no key binding with args is an orphan,
  * and `src/main/commands/registry.test.ts` fails on it.
  */
 export const REACHED_BY: Readonly<Record<string, string>> = {
@@ -105,4 +105,9 @@ export const REACHED_BY: Readonly<Record<string, string>> = {
   'playlist.checkLink': 'palette: the current playlist',
   'playlist.linkOptions': 'palette: the current playlist (Download new songs by themselves)',
   'import.follow': 'import.openSheet',
+  'remote.revoke': 'palette: a paired device',
+  'party.approve': 'palette: a guest’s request',
+  'party.decline': 'palette: a guest’s request',
+  // Run only from outside the app: the LAN remote's guest page (ADR-353).
+  'party.request': 'remote: guest',
 };

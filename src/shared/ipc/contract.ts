@@ -18,6 +18,7 @@ import { DEVICES_MAX, OutputApplySchema, OutputDeviceSchema, OutputViewSchema } 
 import { DraftSchema, SESSIONS_LISTED, SessionRowSchema } from '../playlist-import';
 import { PortabilityStateSchema } from '../portability';
 import { ProfilesViewSchema } from '../profile';
+import { RemotePairingSchema, RemoteStatusSchema } from '../remote';
 import { ReviewItemSchema, ReviewListSchema, ReviewThumbsSchema } from '../review';
 import {
   AlbumDetailSchema,
@@ -338,6 +339,8 @@ export const requests = {
   },
   /** Watch folders, the portable library, device sync and a manifest read (phase-5 §5.4). */
   'portability.state': { input: empty, output: PortabilityStateSchema, windows: ['ui'] },
+  /** The LAN remote (phase-5 §5.5): on or off, networks, paired devices, guests' requests. */
+  'remote.status': { input: empty, output: RemoteStatusSchema, windows: ['ui'] },
   /** The tasks window's thumbnails (or failure) for the cover main sent it. */
   'covers.done': { input: CoverResultSchema, output: empty, windows: ['tasks'] },
   /** The tasks window's square cover for a download's thumbnail (phase-2 §2.4 step 4). */
@@ -711,6 +714,10 @@ export const events = {
   'tools.changed': { payload: empty, windows: ['ui'] },
   /** Watch folders, offers, sync progress or a manifest changed; fetch `portability.state`. */
   'portability.changed': { payload: empty, windows: ['ui'] },
+  /** The remote turned on or off, a device was paired or removed, or a request came or went. */
+  'remote.changed': { payload: empty, windows: ['ui'] },
+  /** A pairing link to show once as a QR code (it carries the device's token). */
+  'remote.pairing': { payload: RemotePairingSchema, windows: ['ui'] },
   /** Download jobs that changed: a new state, or progress while downloading. */
   'downloads.changed': {
     payload: z.object({ jobs: z.array(DownloadJobSchema).max(10_000) }),

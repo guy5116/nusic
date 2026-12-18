@@ -1,0 +1,153 @@
+@import url('./tokens.css');
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--surface-0);
+  color: var(--text-0);
+  font-family: var(--font-ui);
+  font-size: var(--font-size-md);
+}
+
+main {
+  max-width: 560px;
+  margin: 0 auto;
+  padding: var(--gap);
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--gap) * 1.5);
+}
+
+h1 {
+  margin: 0;
+  font-size: var(--font-size-2xl);
+}
+
+h2 {
+  margin: 0 0 var(--gap);
+  font-size: var(--font-size-lg);
+  color: var(--text-1);
+}
+
+p {
+  margin: 0;
+}
+
+.now {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--gap);
+  text-align: center;
+}
+
+.cover {
+  width: min(70vw, 256px);
+  aspect-ratio: 1;
+  border-radius: var(--radius);
+  background: var(--surface-2);
+  object-fit: cover;
+}
+
+.thumb {
+  width: 44px;
+  height: 44px;
+  flex: none;
+  border-radius: calc(var(--radius) / 2);
+  background: var(--surface-2);
+  object-fit: cover;
+}
+
+.sub,
+.time,
+.note,
+.votes {
+  color: var(--text-2);
+  font-size: var(--font-size-sm);
+}
+
+button {
+  min-height: 44px;
+  padding: 0 var(--gap);
+  border: 0;
+  border-radius: var(--radius);
+  background: var(--surface-2);
+  color: var(--text-0);
+  font: inherit;
+}
+
+input {
+  width: 100%;
+  min-height: 48px;
+  padding: 0 var(--gap);
+  border: 0;
+  border-radius: var(--radius);
+  background: var(--surface-1);
+  color: var(--text-0);
+  font: inherit;
+}
+
+.controls {
+  display: flex;
+  gap: calc(var(--gap) * 2);
+}
+
+.controls button {
+  width: 64px;
+  height: 64px;
+  border-radius: 50%;
+  font-size: var(--font-size-xl);
+}
+
+button:focus-visible,
+input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+[data-ui='remote-toggle'] {
+  background: var(--accent);
+  color: var(--accent-contrast);
+}
+
+.list {
+  margin: var(--gap) 0 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--gap) / 2);
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: var(--gap);
+}
+
+.words {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.words > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.status {
+  min-height: 1.5em;
+  color: var(--accent);
+}
+
+.message {
+  margin-top: 30vh;
+  text-align: center;
+  font-size: var(--font-size-lg);
+}

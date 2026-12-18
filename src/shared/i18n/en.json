@@ -286,6 +286,17 @@
       "cancel": "Stop importing listening history",
       "remove": "Remove imported listening history",
       "show": "Show imported listening history"
+    },
+    "remote": {
+      "enable": "Turn on the LAN remote",
+      "disable": "Turn off the LAN remote",
+      "pair": "Pair with the LAN remote",
+      "revoke": "Remove a paired device"
+    },
+    "party": {
+      "request": "Request a song (party guest)",
+      "approve": "Approve a guest’s request",
+      "decline": "Decline a guest’s request"
     }
   },
   "set": {
@@ -712,6 +723,30 @@
     "updatesCheck": {
       "label": "Check for updates",
       "desc": "Once a day, ask GitHub (api.github.com) whether a newer {{app}} exists, and tell you. GitHub sees your IP address and {{app}}’s version; nothing else is sent. Installs from pacman or a .deb package never check: their updates come from the package manager."
+    },
+    "remoteAddress": {
+      "label": "Remote network",
+      "desc": "The network the LAN remote listens on, one of this computer’s own addresses."
+    },
+    "remotePort": {
+      "label": "Remote port",
+      "desc": "The port the LAN remote listens on. Paired phones keep working while it stays the same. Takes effect the next time the remote turns on."
+    },
+    "remoteAutoOff": {
+      "label": "Turn the remote off after (hours)",
+      "desc": "The LAN remote turns itself off this long after it turns on."
+    },
+    "partyAutoApprove": {
+      "label": "Add guests’ requests to Up Next at once",
+      "desc": "Otherwise each request waits on the Remote page until you approve or decline it."
+    },
+    "partyLimit": {
+      "label": "Requests per guest per hour",
+      "desc": "How many songs each party guest may request in an hour. A vote counts as a request."
+    },
+    "partyVoting": {
+      "label": "Let guests vote",
+      "desc": "Guests see the songs waiting for you and vote by requesting one too. The most wanted come first."
     }
   },
   "titlebar": {
@@ -1180,6 +1215,20 @@
     "history": {
       "failed": "The listening history couldn’t be saved. Nothing of it was kept.",
       "removeFailed": "The imported listening history couldn’t all be removed. The rest is removed the next time {{app}} starts."
+    },
+    "remote": {
+      "canceled": "The remote stayed off.",
+      "portInUse": "Another program uses the remote’s port. Choose another port in Settings.",
+      "listenFailed": "The remote couldn’t listen on that network.",
+      "noInterface": "The network chosen for the remote isn’t there. Choose one on the Remote page.",
+      "off": "The LAN remote is off."
+    },
+    "party": {
+      "unknownTrack": "That song isn’t in the library.",
+      "rateLimited": "That’s enough requests for now. Try again later.",
+      "already": "That song is already requested.",
+      "noRequest": "That request was already answered.",
+      "guestsOnly": "Only party guests request songs. Add it to Up Next instead."
     }
   },
   "notice": {
@@ -1414,6 +1463,12 @@
       "removed_one": "Removed {{count, number}} imported play.",
       "removed_other": "Removed {{count, number}} imported plays.",
       "undone": "The imported listening history was removed."
+    },
+    "remote": {
+      "autoOff": "The LAN remote turned itself off after {{hours}} h."
+    },
+    "party": {
+      "request": "A guest requested “{{title}}”. Approve or decline it on the Remote page."
     }
   },
   "dialog": {
@@ -1475,6 +1530,22 @@
       "message": "Delete the profile “{{name}}”?",
       "detail": "It is moved to the trash. Settings outside profiles stay as they are.",
       "yes": "Delete profile"
+    },
+    "remoteEnable": {
+      "message": "Turn on the LAN remote?",
+      "detail": "Phones you pair will control playback on this computer. It listens on {{address}} ({{name}}), port {{port}}.\n\nThe connection is plain HTTP and is not encrypted: anyone on this network can read it, pairing codes included. Use the remote only on a home network you trust, never on public or shared Wi-Fi.\n\nYour firewall may ask whether {{app}} may accept connections. Allow it on private networks only.\n\nThe remote turns itself off after {{hours}} h.",
+      "yes": "Turn on"
+    },
+    "remotePair": {
+      "owner": {
+        "message": "Pair a phone?",
+        "detail": "Anyone who scans the code can control playback on this computer until you remove the phone on the Remote page.\n\nThe code travels over plain HTTP, so someone on this network could read it. Show it only to people you trust."
+      },
+      "guest": {
+        "message": "Invite a party guest?",
+        "detail": "Anyone who scans the code can request songs until you remove the guest on the Remote page.\n\nThe code travels over plain HTTP, so someone on this network could read it. Show it only to people you trust."
+      },
+      "yes": "Show the code"
     }
   },
   "nav": {
@@ -1526,7 +1597,8 @@
     "moveUpNamed": "Move {{name}} up",
     "moveDownNamed": "Move {{name}} down",
     "backups": "Backups",
-    "privacy": "Privacy and network"
+    "privacy": "Privacy and network",
+    "remote": "Remote"
   },
   "diagnostics": {
     "title": "Diagnostics",
@@ -2169,7 +2241,9 @@
       "m3u8": "M3U8",
       "jspf": "JSON (JSPF)",
       "true": "on",
-      "false": "off"
+      "false": "off",
+      "owner": "a phone that controls playback",
+      "guest": "a party guest"
     }
   },
   "settings": {
@@ -2192,7 +2266,8 @@
       "sync": "Device sync",
       "integrations": "Integrations",
       "window": "Window",
-      "profiles": "Profiles"
+      "profiles": "Profiles",
+      "remote": "LAN remote"
     },
     "value": {
       "320": "320 kbps",
@@ -2269,7 +2344,8 @@
     "noMatch": "No settings match “{{query}}”.",
     "changed": "Changed from default",
     "reset": "Reset",
-    "resetNamed": "Reset {{name}} to its default"
+    "resetNamed": "Reset {{name}} to its default",
+    "openRemote": "Open the Remote page"
   },
   "shortcuts": {
     "title": "Keyboard shortcuts",
@@ -3252,5 +3328,70 @@
       "detail_other": "{{count, number}} imported plays leave your stats. Your own listens stay, and you can import the history again.",
       "yes": "Remove"
     }
+  },
+  "remote": {
+    "title": "LAN remote",
+    "intro": "Control playback from a phone on the same network, and let party guests request songs. The remote stays off until you turn it on, and turns itself off after a few hours. It never sends your music anywhere.",
+    "off": "Off",
+    "on": "On at {{url}} until {{time}}",
+    "network": "Network",
+    "thisComputer": "this computer only",
+    "turnOn": "Turn on",
+    "turnOff": "Turn off",
+    "devices": "Paired devices",
+    "noDevices": "Nothing paired yet.",
+    "owner": "Phone {{n}}",
+    "guest": "Guest {{n}}",
+    "paired": "Paired {{date}}",
+    "lastSeen": "last used {{date}}",
+    "neverSeen": "not used yet",
+    "remove": "Remove",
+    "pairPhone": "Pair a phone",
+    "inviteGuest": "Invite a guest",
+    "requests": "Guests’ requests",
+    "noRequests": "No requests waiting.",
+    "requestBy_one": "{{guest}} · {{count}} vote",
+    "requestBy_other": "{{guest}} · {{count}} votes",
+    "approve": "Approve",
+    "decline": "Decline",
+    "banner": "The LAN remote is on at {{url}} until {{time}}.",
+    "pairing": {
+      "owner": "Scan to pair Phone {{n}}",
+      "guest": "Scan to invite Guest {{n}}",
+      "note": "Point the phone’s camera at the code, or open the link below in its browser. The link works until you remove the device, and it travels unencrypted on this network: show it only to people you trust.",
+      "qr": "QR code of the pairing link",
+      "done": "Done"
+    }
+  },
+  "remoteWeb": {
+    "title": "{{app}} remote",
+    "nothing": "Nothing is playing.",
+    "play": "Play",
+    "pause": "Pause",
+    "previous": "Previous",
+    "next": "Next",
+    "upNext": "Up next",
+    "upNextEmpty": "Nothing queued.",
+    "search": "Search the library",
+    "noResults": "No songs found.",
+    "playNow": "Play",
+    "add": "Add to Up Next",
+    "added": "Added to Up Next.",
+    "request": "Request",
+    "requested": "Requested. The host will see it.",
+    "vote": "Vote",
+    "voted": "Voted.",
+    "requests": "Requested songs",
+    "votes_one": "{{count}} vote",
+    "votes_other": "{{count}} votes",
+    "guest": "You’re a party guest: find a song and request it.",
+    "plainHttp": "This connection isn’t encrypted. Use the remote only on a network you trust.",
+    "noToken": "Scan the pairing code shown in {{app}} on the computer to use this remote.",
+    "revoked": "This device isn’t paired any more. Ask for a new code.",
+    "offline": "Can’t reach {{app}}. Trying again…",
+    "slowDown": "Too many taps. Wait a moment.",
+    "already": "That song is already requested.",
+    "limit": "That’s enough requests for now. Try again later.",
+    "failed": "That didn’t work."
   }
 }

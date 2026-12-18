@@ -4,7 +4,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { commandById, commandList } from '../../shared/commands';
+import { commandById, commandList, originAllows, type CommandOrigin } from '../../shared/commands';
 import { hasKey } from '../../shared/i18n';
 import { DEFAULT_KEYMAP } from '../../shared/keymap';
 import { paletteArgs, REACHED_BY } from '../../shared/palette';
@@ -44,6 +44,13 @@ describe('the command registry', () => {
   it('routes every REACHED_BY entry through a palette entry or palette commands', () => {
     for (const [id, via] of Object.entries(REACHED_BY)) {
       expect(commandById.has(id), id).toBe(true);
+      if (via.startsWith('remote:')) {
+        // Only the LAN remote runs it (ADR-353): its origin must be allowed to.
+        const origin = via.slice('remote:'.length).trim() as CommandOrigin;
+        expect(['remote', 'guest'], id).toContain(origin);
+        expect(originAllows(origin, id), id).toBe(true);
+        continue;
+      }
       if (via.startsWith('palette:')) {
         // A per-item palette entry: Palette.tsx dispatches the command by its ID.
         expect(palette, `${id}: no palette entry dispatches it`).toContain(`'${id}'`);

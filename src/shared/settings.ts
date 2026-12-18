@@ -12,6 +12,12 @@ import { ART_STRENGTHS } from './theme/art';
 import { EMPTY_PALETTE_MAP, PaletteMapSchema } from './theme/desktop';
 import { SYNC_FORMATS, WATCH_FOLDERS_MAX, WatchFolderSchema } from './portability';
 import { DEFAULT_THEME, ThemeIdSchema } from './theme/theme';
+import {
+  AUTO_OFF_DEFAULT_HOURS,
+  Ipv4Schema,
+  PARTY_LIMIT_DEFAULT,
+  REMOTE_DEFAULT_PORT,
+} from './remote';
 import { ToolBinarySchema } from './tools';
 import {
   ART_SHAPES,
@@ -549,6 +555,66 @@ export const settingList = [
     labelKey: 'set.nowPlayingFolder.label',
     descriptionKey: 'set.nowPlayingFolder.desc',
     hidden: true,
+  }),
+  defineSetting({
+    // The LAN remote (phase-5 §5.5, security.md §6): off at every launch, turned on from the
+    // Remote page or the palette after a native question. It listens on this address only, one
+    // of the computer's own (ADR-354); null is the first that isn't loopback.
+    id: 'remote.address',
+    schema: Ipv4Schema.nullable(),
+    default: null,
+    scope: 'app',
+    category: 'remote',
+    labelKey: 'set.remoteAddress.label',
+    descriptionKey: 'set.remoteAddress.desc',
+  }),
+  defineSetting({
+    id: 'remote.port',
+    schema: z.number().int().min(1024).max(65_535),
+    default: REMOTE_DEFAULT_PORT,
+    scope: 'app',
+    category: 'remote',
+    labelKey: 'set.remotePort.label',
+    descriptionKey: 'set.remotePort.desc',
+  }),
+  defineSetting({
+    // security.md §6: it turns itself off after this many hours.
+    id: 'remote.autoOffHours',
+    schema: z.number().int().min(1).max(24),
+    default: AUTO_OFF_DEFAULT_HOURS,
+    scope: 'app',
+    category: 'remote',
+    labelKey: 'set.remoteAutoOff.label',
+    descriptionKey: 'set.remoteAutoOff.desc',
+  }),
+  defineSetting({
+    // Party mode: guests' requests go straight to Up Next instead of waiting for the host.
+    id: 'remote.partyAutoApprove',
+    schema: z.boolean(),
+    default: false,
+    scope: 'app',
+    category: 'remote',
+    labelKey: 'set.partyAutoApprove.label',
+    descriptionKey: 'set.partyAutoApprove.desc',
+  }),
+  defineSetting({
+    id: 'remote.partyRequestsPerHour',
+    schema: z.number().int().min(1).max(60),
+    default: PARTY_LIMIT_DEFAULT,
+    scope: 'app',
+    category: 'remote',
+    labelKey: 'set.partyLimit.label',
+    descriptionKey: 'set.partyLimit.desc',
+  }),
+  defineSetting({
+    // Guests see the waiting requests and vote by asking for one too; most votes first.
+    id: 'remote.partyVoting',
+    schema: z.boolean(),
+    default: false,
+    scope: 'app',
+    category: 'remote',
+    labelKey: 'set.partyVoting.label',
+    descriptionKey: 'set.partyVoting.desc',
   }),
   defineSetting({
     id: 'layout.trackColumns',

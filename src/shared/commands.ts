@@ -27,6 +27,7 @@ import { ThemeFileSchema, ThemeIdSchema } from './theme/theme';
 import { EDIT_MAX, TagEditSchema } from './tag-edit';
 import { ToolBinarySchema, ToolInstallSchema } from './tools';
 import { BAR_POSITIONS, BAR_PRESETS, DENSITIES, NavItemSchema, PANEL_POSITIONS } from './layout';
+import { RemoteIdSchema, RemoteRoleSchema } from './remote';
 import { MINI_LAYOUTS } from './windows';
 
 export type CommandTarget = 'main' | 'engine' | 'ui';
@@ -1079,6 +1080,47 @@ const offerIds = z
   .min(1)
   .max(1000);
 const inMain = { target: 'main', when: 'always', needsVisibleUi: false } as const;
+/** The LAN remote and party mode (phase-5 §5.5, security.md §6, ADR-350–356). */
+const remote = [
+  // Asks natively first; binds the network chosen on the Remote page.
+  defineCommand({ id: 'remote.enable', titleKey: 'cmd.remote.enable', args: none, ...inMain }),
+  defineCommand({ id: 'remote.disable', titleKey: 'cmd.remote.disable', args: none, ...inMain }),
+  defineCommand({
+    // Asks natively, then shows the pairing link once as a QR code; turns the remote on first.
+    id: 'remote.pair',
+    titleKey: 'cmd.remote.pair',
+    args: z.object({ role: RemoteRoleSchema }),
+    target: 'main',
+    when: 'always',
+    needsVisibleUi: true,
+  }),
+  defineCommand({
+    id: 'remote.revoke',
+    titleKey: 'cmd.remote.revoke',
+    args: z.object({ id: RemoteIdSchema }),
+    ...inMain,
+  }),
+  defineCommand({
+    // A guest asks for a song, or votes for one already asked for. `guest` is set by the remote's
+    // server from the token it checked, never by what the guest sent (ADR-353).
+    id: 'party.request',
+    titleKey: 'cmd.party.request',
+    args: z.object({ trackId: z.number().int().positive(), guest: RemoteIdSchema.optional() }),
+    ...inMain,
+  }),
+  defineCommand({
+    id: 'party.approve',
+    titleKey: 'cmd.party.approve',
+    args: z.object({ id: z.number().int().positive() }),
+    ...inMain,
+  }),
+  defineCommand({
+    id: 'party.decline',
+    titleKey: 'cmd.party.decline',
+    args: z.object({ id: z.number().int().positive() }),
+    ...inMain,
+  }),
+] as const;
 const portability = [
   defineCommand({ id: 'watch.addFolder', titleKey: 'cmd.watch.addFolder', args: none, ...inMain }),
   defineCommand({
@@ -1223,6 +1265,7 @@ export const commandList = [
   ...player,
   ...portability,
   ...backups,
+  ...remote,
   ...playlists,
   ...tools,
   ...list,
@@ -1924,7 +1967,10 @@ const originPatterns: Record<CommandOrigin, readonly string[]> = {
   deeplink: ['import.openSheet'],
   // A link found on the clipboard as the window gains focus (phase-5 §5.3, ADR-336).
   clipboard: ['import.openSheet'],
-  remote: ['playback.*', 'queue.add', 'queue.next', 'queue.previous', 'library.search'],
+  // A paired phone (phase-5 §5.5). Its reads (now playing, Up Next, search, covers) are the
+  // server's own endpoints, not commands (ADR-351).
+  remote: ['playback.*', 'queue.add', 'queue.next', 'queue.previous'],
+  // A party guest: requests only (security.md §6).
   guest: ['party.request'],
 };
 

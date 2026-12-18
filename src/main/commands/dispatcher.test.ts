@@ -67,6 +67,18 @@ describe('dispatch', () => {
         error: { code: 'CMD_FORBIDDEN' },
       });
     }
+    for (const [id, origin] of [
+      ['queue.clear', 'remote'],
+      ['remote.revoke', 'remote'],
+      ['party.request', 'remote'],
+      ['playback.toggle', 'guest'],
+      ['queue.add', 'guest'],
+      ['party.approve', 'guest'],
+    ] as const)
+      expect(await dispatch(id, {}, origin), `${origin} ${id}`).toMatchObject({
+        ok: false,
+        error: { code: 'CMD_FORBIDDEN' },
+      });
     expect(await dispatch('app.quit', {}, 'remote')).toMatchObject({
       ok: false,
       error: { code: 'CMD_FORBIDDEN' },
@@ -98,10 +110,35 @@ describe('originAllows', () => {
     for (const c of commandList) {
       expect(originAllows('deeplink', c.id)).toBe(c.id === 'import.openSheet');
       expect(originAllows('clipboard', c.id)).toBe(c.id === 'import.openSheet');
-      expect(originAllows('guest', c.id)).toBe(false);
+      expect(originAllows('guest', c.id)).toBe(c.id === 'party.request');
     }
     const all: CommandOrigin[] = ['palette', 'keybinding', 'menu', 'tray'];
     for (const o of all) expect(originAllows(o, 'app.quit')).toBe(true);
+  });
+
+  it('lets a paired phone reach transport and Up Next only, and nothing of its own (5.5)', () => {
+    const remote = commandList.filter((c) => originAllows('remote', c.id)).map((c) => c.id);
+    expect(remote.sort()).toEqual(
+      [
+        'playback.pause',
+        'playback.play',
+        'playback.playTrack',
+        'playback.stop',
+        'playback.toggle',
+        'queue.add',
+        'queue.next',
+        'queue.previous',
+      ].sort(),
+    );
+    // Not its own pairing, the party's answers, a guest's request, or anything that touches files.
+    for (const id of [
+      'remote.pair',
+      'remote.enable',
+      'remote.revoke',
+      'party.approve',
+      'party.request',
+    ])
+      expect(originAllows('remote', id), id).toBe(false);
   });
 
   it('lets OS media controls reach transport only (ADR-007)', () => {

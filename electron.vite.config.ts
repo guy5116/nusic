@@ -72,6 +72,8 @@ export default defineConfig(({ command }) => ({
           mini: r('src/mini/index.html'),
           engine: r('src/engine/index.html'),
           tasks: r('src/tasks/index.html'),
+          // The LAN remote's page, served over HTTP by main, never loaded in a window (5.5).
+          'remote-web': r('src/remote-web/index.html'),
         },
       },
     },

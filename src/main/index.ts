@@ -2,7 +2,7 @@
 import { createHash } from 'node:crypto';
 import { readFileSync, rmSync, statSync } from 'node:fs';
 import { readFile, realpath } from 'node:fs/promises';
-import { availableParallelism, release as osRelease } from 'node:os';
+import { availableParallelism, networkInterfaces, release as osRelease } from 'node:os';
 import { basename, join } from 'node:path';
 import {
   app,
@@ -34,7 +34,8 @@ import {
   THEME_PACK_EXT,
 } from '../shared/constants';
 import { DEV_STYLE_NONCE } from '../shared/dev';
-import { t } from '../shared/i18n';
+import { i18n, t } from '../shared/i18n';
+import { STRINGS_NS } from '../remote-web/api';
 import { ALBUM_SORTS } from '../shared/library';
 import { IMPORT_EXTENSIONS } from '../shared/playlist-import';
 import {
@@ -122,6 +123,14 @@ import {
 } from './integrations/integrations';
 import { nowPlayingWriter } from './integrations/now-playing-file';
 import { netActivity, netLogWriter } from './net/net-log';
+import type { PageFile } from './net/remote-server';
+import {
+  createRemote,
+  ipv4Interfaces,
+  loadPage,
+  registerRemoteCommands,
+  type Remote,
+} from './remote/service';
 import { screenUrl } from './net/screen';
 import { createAppProtocolHandler } from './security/app-protocol';
 import { cspFor, kindForPath } from './security/csp';
@@ -298,6 +307,8 @@ let ffmpegMissing = false;
 let scrobbler: Scrobbler | undefined;
 /** Discord, notifications and the now-playing file (phase-5 §5.6); made with the tray. */
 let integrationsSetting = (_id: string): void => undefined;
+/** The LAN remote (phase-5 §5.5); told when what it shows may have changed. */
+let remote: Remote | undefined;
 
 // `--status` only asks (ADR-332): it prints what the running Nusic plays, or that none runs, and
 // exits. It never starts Nusic or raises its window.
@@ -702,6 +713,7 @@ async function start(): Promise<void> {
       emit('player.changed', s);
       analysis?.kick(); // the playing track and Up Next go first
       desktop?.refresh();
+      remote?.kick();
     },
     saveQueue: (s) => {
       queueFile.write(s);
@@ -710,6 +722,7 @@ async function start(): Promise<void> {
     saveDeck: (d) => {
       deckFile.write(d);
       desktop?.refresh();
+      remote?.kick();
     },
     notify,
     clearManualOnActivate: () => settings.get('playback.clearQueueOnPlay'),
@@ -1594,6 +1607,8 @@ async function start(): Promise<void> {
         sync: deviceSync.state(),
         manifest: manifestState.state(),
       }),
+    'remote.status': async () =>
+      remote ? ok(await remote.status()) : err('REMOTE_UNAVAILABLE', 'error.remote.listenFailed'),
     'app.info': () => ok(appInfo()),
     // The mini player dispatches as `mini`, whatever it claims (ADR-314).
     'commands.dispatch': (input, { kind }) =>
@@ -1934,6 +1949,102 @@ async function start(): Promise<void> {
   app.on('will-quit', () => {
     presence?.close();
     nowPlayingFile.stoppedSync(Date.now());
+  });
+  // The LAN remote and party mode (phase-5 §5.5, security.md §6): off until turned on, each time.
+  let page: Promise<ReadonlyMap<string, PageFile>> | null = null;
+  const lanRemote = createRemote({
+    secrets,
+    settings: {
+      address: () => settings.get('remote.address'),
+      port: () => settings.get('remote.port'),
+      autoOffHours: () => settings.get('remote.autoOffHours'),
+      autoApprove: () => settings.get('remote.partyAutoApprove'),
+      requestsPerHour: () => settings.get('remote.partyRequestsPerHour'),
+      voting: () => settings.get('remote.partyVoting'),
+    },
+    interfaces: () => ipv4Interfaces(networkInterfaces()),
+    page: () => (page ??= loadPage(join(import.meta.dirname, '../renderer'))),
+    // The raw strings, plural forms included; the page fills in {{count}} itself.
+    strings: () =>
+      Object.fromEntries(
+        Object.entries(
+          (i18n.getResource('en', 'translation', STRINGS_NS) ?? {}) as Record<string, unknown>,
+        ).map(([k, v]) => [k, String(v).replaceAll('{{app}}', APP_NAME)]),
+      ),
+    tracks: (ids) =>
+      trackSummaries(sqlite, ids).map(({ id, title, artist, album, art, durationMs }) => ({
+        id,
+        title,
+        artist,
+        album,
+        art,
+        durationMs,
+      })),
+    search: (q) => reader.search(q).tracks,
+    art: async (hash, size) => {
+      const target = lib.resolveArt(`${hash}/${String(size)}`);
+      return target ? readFile(target.path).catch(() => null) : null;
+    },
+    dispatch,
+    playing: () => {
+      const s = player.snapshot();
+      return {
+        trackId: player.currentTrack,
+        playing: player.playing,
+        position: player.position(),
+        upNext: [...s.manual, ...s.upcoming].map((e) => e.trackId).filter((id) => id > 0),
+      };
+    },
+    enqueue: (ids) => {
+      player.enqueue(ids, false);
+    },
+    // Native, so no theme can restyle or hide them (security.md §7, ADR-415). Cancel is the default.
+    ask: async (q) => {
+      const ui = getWindow('ui');
+      const words =
+        q.kind === 'enable'
+          ? {
+              message: t('dialog.remoteEnable.message'),
+              detail: t('dialog.remoteEnable.detail', { ...q }),
+              yes: t('dialog.remoteEnable.yes'),
+            }
+          : {
+              message: t(`dialog.remotePair.${q.role}.message`),
+              detail: t(`dialog.remotePair.${q.role}.detail`),
+              yes: t('dialog.remotePair.yes'),
+            };
+      const opts = {
+        type: 'warning' as const,
+        message: words.message,
+        detail: words.detail,
+        buttons: [words.yes, t('dialog.cancel')],
+        defaultId: 1,
+        cancelId: 1,
+        noLink: true,
+      };
+      const r = ui ? await dialog.showMessageBox(ui, opts) : await dialog.showMessageBox(opts);
+      return r.response === 0;
+    },
+    changed: () => {
+      if (ready.has('ui')) emit('remote.changed', {});
+    },
+    pairing: (p) => {
+      emit('remote.pairing', p);
+    },
+    notify,
+    log: logger('remote'),
+    now: Date.now,
+    schedule: (ms, fn) => {
+      const timer = setTimeout(fn, ms);
+      return () => {
+        clearTimeout(timer);
+      };
+    },
+  });
+  remote = lanRemote;
+  registerRemoteCommands(lanRemote);
+  app.on('will-quit', () => {
+    void lanRemote.stop();
   });
   // The tray, launch at login, the taskbar and global keys (phase-5 §5.1).
   desktop = createDesktop({

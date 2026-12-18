@@ -11,6 +11,7 @@
     "src/engine/**/*",
     "src/tasks/**/*",
     "src/viz/**/*",
+    "src/remote-web/**/*",
     "src/shared/**/*"
   ],
   // Unit tests run on Node and are checked by tsconfig.node.json.
