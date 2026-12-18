@@ -2,7 +2,14 @@
 // display metadata for track IDs, fetched in batches.
 import { useEffect } from 'react';
 import { create } from 'zustand';
-import { DeckMessageSchema, portPeer, PreviewMessageSchema } from '../../shared/engine-protocol';
+import {
+  DeckMessageSchema,
+  portPeer,
+  PreviewMessageSchema,
+  VizMessageSchema,
+  type ToEngine,
+  type VizFrame,
+} from '../../shared/engine-protocol';
 import { t } from '../../shared/i18n';
 import type { DeckState, QueueSnapshot, TrackSummary } from '../../shared/player';
 
@@ -45,6 +52,16 @@ export const usePlayer = create<PlayerStore>()(() => ({
   preview: { playing: false, failed: false },
 }));
 
+/** Where visualizer frames go while one draws (renderer/viz/feed.ts); null asks for none. */
+let vizHandler: ((frame: VizFrame) => void) | null = null;
+export function setVizHandler(handler: ((frame: VizFrame) => void) | null): void {
+  vizHandler = handler;
+  toEngine({ type: handler ? 'viz.subscribe' : 'viz.unsubscribe' });
+}
+function toEngine(m: ToEngine): void {
+  port?.postMessage(m);
+}
+
 // Deck state over the engine port; a recreated engine brings a new port.
 let port: MessagePort | undefined;
 window.addEventListener('message', (e: MessageEvent<unknown>) => {
@@ -53,7 +70,13 @@ window.addEventListener('message', (e: MessageEvent<unknown>) => {
   if (!next) return;
   port?.close();
   port = next;
+  if (vizHandler) toEngine({ type: 'viz.subscribe' });
   port.onmessage = (m: MessageEvent<unknown>) => {
+    if ((m.data as { type?: unknown } | null)?.type === 'viz') {
+      const frame = VizMessageSchema.safeParse(m.data);
+      if (frame.success) vizHandler?.(frame.data);
+      return;
+    }
     const parsed = DeckMessageSchema.safeParse(m.data);
     if (parsed.success) usePlayer.setState({ deck: parsed.data.state });
     const preview = PreviewMessageSchema.safeParse(m.data);

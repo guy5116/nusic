@@ -4,7 +4,7 @@
 // changes and every 5 s (ADR-040, ADR-220).
 import type { CommandArgs } from '../shared/commands';
 import { APP_NAME } from '../shared/constants';
-import { portPeer, type FromEngine } from '../shared/engine-protocol';
+import { portPeer, ToEngineSchema, VIZ_BINS, type FromEngine } from '../shared/engine-protocol';
 import { DEVICES_MAX, type OutputApply } from '../shared/output';
 import { volumeGain, type DeckReport, type DeckState } from '../shared/player';
 import { BufferDeck, MediaElementDeck, trackUrl } from './deck';
@@ -320,15 +320,63 @@ window.nusic.on('commands.run', ({ id, args }) => {
   }
 });
 
+// Visualizer frames (architecture.md §7, ADR-471): at most 60 a second while a peer is subscribed,
+// none without one, and none while paused once the mix has gone silent.
+const VIZ_FRAME_MS = 17;
+const vizPeers = new Set<string>();
+let vizTimer: ReturnType<typeof setInterval> | undefined;
+let vizPosted = 0;
+let vizSilent = false;
+const vizScratch = new Uint8Array(new ArrayBuffer(graph.analysers.left.fftSize));
+/** The channel's latest VIZ_BINS samples (the analyser holds more). */
+function latest(analyser: AnalyserNode): Uint8Array<ArrayBuffer> {
+  analyser.getByteTimeDomainData(vizScratch);
+  return vizScratch.slice(vizScratch.length - VIZ_BINS);
+}
+function postViz(): void {
+  const freq = new Uint8Array(VIZ_BINS);
+  graph.analysers.freq.getByteFrequencyData(freq);
+  const silent = freq.every((v) => v === 0);
+  if (silent && vizSilent && !transport.playing) return;
+  vizSilent = silent;
+  const frame: FromEngine = {
+    type: 'viz',
+    t: performance.timeOrigin + performance.now(),
+    rate: ctx.sampleRate,
+    freq,
+    timeL: latest(graph.analysers.left),
+    timeR: latest(graph.analysers.right),
+  };
+  for (const peer of vizPeers) peers.get(peer)?.postMessage(frame);
+  vizPosted += 1;
+}
+function syncViz(): void {
+  if (vizPeers.size > 0 && vizTimer === undefined) {
+    vizSilent = false;
+    vizTimer = setInterval(postViz, VIZ_FRAME_MS);
+  } else if (vizPeers.size === 0 && vizTimer !== undefined) {
+    clearInterval(vizTimer);
+    vizTimer = undefined;
+  }
+}
+
 window.addEventListener('message', (e: MessageEvent<unknown>) => {
   const peer = e.source === window ? portPeer(e.data) : null;
   const port = e.ports[0];
   if (peer === null || !port) return;
-  // A reloaded or reopened window brings a new port; the old one goes.
+  // A reloaded or reopened window brings a new port; the old one goes, with its subscription.
   peers.get(peer)?.close();
   peers.set(peer, port);
+  vizPeers.delete(peer);
+  syncViz();
+  port.onmessage = (m: MessageEvent<unknown>) => {
+    const msg = ToEngineSchema.safeParse(m.data);
+    if (!msg.success) return;
+    if (msg.data.type === 'viz.subscribe') vizPeers.add(peer);
+    else vizPeers.delete(peer);
+    syncViz();
+  };
   post();
-  // Visualizer subscriptions (ToEngine messages) are handled from Phase 7.
 });
 
 // Test hooks: compiled out of release builds.
@@ -371,6 +419,7 @@ if (__NUSIC_FLAVOR__ !== 'release') {
           applied,
           switches: sinkSwitches,
         },
+        viz: { peers: [...vizPeers], posted: vizPosted },
       };
     },
     capture: async (frames) => {

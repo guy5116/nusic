@@ -17,7 +17,27 @@ export function portPeer(data: unknown): string | null {
   return type === PORT_MESSAGE_TYPE && typeof peer === 'string' ? peer : null;
 }
 
-export type ToEngine = { type: 'viz.subscribe' } | { type: 'viz.unsubscribe' };
+/** A peer asks for visualizer frames, or stops (architecture.md §7: no subscriber, no frames). */
+export const ToEngineSchema = z.object({ type: z.enum(['viz.subscribe', 'viz.unsubscribe']) });
+export type ToEngine = z.output<typeof ToEngineSchema>;
+
+/** Bins of the spectrum and samples of each channel in a visualizer frame. */
+export const VIZ_BINS = 1024;
+const bytes = z.instanceof(Uint8Array).refine((a) => a.length === VIZ_BINS);
+/**
+ * A visualizer frame, at most 60 a second while a peer is subscribed: the mix's spectrum (byte
+ * dB, 0 Hz to half `rate`) and each channel's latest samples (128 is silence). `t` is the
+ * engine's wall clock in ms, `rate` the context's sample rate (ADR-471).
+ */
+export const VizMessageSchema = z.object({
+  type: z.literal('viz'),
+  t: z.number(),
+  rate: z.number().positive(),
+  freq: bytes,
+  timeL: bytes,
+  timeR: bytes,
+});
+export type VizFrame = z.output<typeof VizMessageSchema>;
 
 /** Deck state: on every discrete change, and position at most every 200 ms while playing. */
 export const DeckMessageSchema = z.object({ type: z.literal('state'), state: DeckStateSchema });
@@ -75,6 +95,8 @@ export interface EngineDebug {
     /** The context's output device and the last `output.apply` (4.3). */
     /** `switches`: the `setSinkId` calls since the context was made. */
     output: { sinkId: string; applied: OutputApply | null; switches: number };
+    /** Peers subscribed to visualizer frames, and the frames posted since the engine started. */
+    viz: { peers: string[]; posted: number };
   };
   /** The next `frames` frames of the mix (mono) on the engine's worklet tap. */
   capture(frames: number): Promise<{ start: number; samples: number[] }>;
@@ -109,13 +131,28 @@ export interface EngineDebug {
   }): Promise<{ peak: number[]; rms: number[] }>;
 }
 
+/**
+ * Made-up frames for the visualizer tests:
+ * - `gated`: loud noise across the spectrum, on for half of each period and silent for the rest;
+ * - `alternate`: the lows loud, then the highs, in turn each half period;
+ * - `random`: every frame a new random spectrum and waveform;
+ * - `tone`: one steady low tone;
+ * - `music`: something like a song, for screenshots.
+ */
+export type VizSignal = 'gated' | 'alternate' | 'random' | 'tone' | 'music';
+
+/** `window.nusicVizDebug` in the UI: hooks for E2E tests; compiled out of release builds. */
+export interface VizDebug {
+  /** Frames of `signal` (with a period of 1 / `hz` s) in place of the engine's; null: the engine's. */
+  drive(signal: VizSignal | null, hz?: number): void;
+  /** Frames drawn so far by the visualizer at a place. */
+  frames(place: 'stage' | 'bar'): number;
+  /**
+   * For `ms`, each frame drawn at `place` as the mean relative luminance of a 3×3 grid of its
+   * canvas, painted over the theme's `--surface-0` (without Stage's scrim: the worst case).
+   */
+  record(place: 'stage' | 'bar', ms: number): Promise<{ t: number[]; tiles: number[][] }>;
+}
+
 export type FromEngine =
-  | z.output<typeof DeckMessageSchema>
-  | z.output<typeof PreviewMessageSchema>
-  | {
-      type: 'viz';
-      t: number;
-      freq: Uint8Array;
-      timeL: Uint8Array;
-      timeR: Uint8Array;
-    };
+  z.output<typeof DeckMessageSchema> | z.output<typeof PreviewMessageSchema> | VizFrame;
