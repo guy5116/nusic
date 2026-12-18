@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import { t } from '../../shared/i18n';
 import type { RequestOutput } from '../../shared/ipc/contract';
+import { runCommand } from '../commands';
+import { Button } from '../ui/controls';
 import styles from './Diagnostics.module.css';
 import { ToolDiagnostics } from './Tools';
 
@@ -94,7 +96,17 @@ export function Diagnostics(): React.JSX.Element {
   const limitHit = data.library.periodic.some((p) => p.reason === 'limit');
   return (
     <div className={styles.page} data-ui="diagnostics">
-      <h1 className={styles.title}>{t('diagnostics.title')}</h1>
+      <div className={styles.top}>
+        <h1 className={styles.title}>{t('diagnostics.title')}</h1>
+        {/* Main builds it, redacted, onto the clipboard; this page never sees the text (§5.7). */}
+        <Button
+          onPress={() => {
+            runCommand('diagnostics.copyReport', {});
+          }}
+        >
+          {t('diagnostics.copyReport')}
+        </Button>
+      </div>
       {data.secrets.weak && (
         <p className={styles.warning} role="alert">
           {t('diagnostics.secretsWeak')}
@@ -121,6 +133,14 @@ export function Diagnostics(): React.JSX.Element {
       <section className={styles.section} data-testid="diagnostics-tools">
         <h2 className={styles.heading}>{t('tools.title')}</h2>
         <ToolDiagnostics />
+      </section>
+      <section className={styles.section} data-ui="recent-errors">
+        <h2 className={styles.heading}>{t('diagnostics.errors')}</h2>
+        {data.errors.length > 0 ? (
+          <pre className={styles.errors}>{data.errors.toReversed().join('\n')}</pre>
+        ) : (
+          <p className={styles.none}>{t('diagnostics.noErrors')}</p>
+        )}
       </section>
     </div>
   );

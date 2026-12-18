@@ -31,6 +31,24 @@ export function Notices(): React.JSX.Element {
               {t('notice.undo.action')}
             </button>
           )}
+          {n.action && (
+            <button
+              type="button"
+              className={styles.undo}
+              data-ui="notice-action"
+              onClick={() => {
+                dismiss(n.id);
+                if (n.action)
+                  void window.nusic.commands.dispatch({
+                    id: n.action.command,
+                    args: {},
+                    origin: 'menu',
+                  });
+              }}
+            >
+              {t(n.action.labelKey)}
+            </button>
+          )}
           <button
             type="button"
             className={styles.close}

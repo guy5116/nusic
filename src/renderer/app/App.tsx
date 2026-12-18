@@ -27,6 +27,7 @@ import {
   Recent,
   Songs,
 } from '../views/Browse';
+import { Backups } from '../views/Backups';
 import { Diagnostics } from '../views/Diagnostics';
 import { FIND_INPUT, FindMusic } from '../views/FindMusic';
 import { FolderTree } from '../views/FolderTree';
@@ -39,6 +40,7 @@ import { SPOTIFY_FIELD } from '../views/Spotify';
 import { Gallery } from '../views/Gallery';
 import { LibraryFolders } from '../views/LibraryFolders';
 import { SyncView } from '../views/Portability';
+import { Privacy } from '../views/Privacy';
 import { PlaylistPage } from '../views/Playlist';
 import { Search } from '../views/Search';
 import { Settings } from '../views/Settings';
@@ -383,6 +385,8 @@ function Content(): React.JSX.Element {
           <Route path="/folders" component={LibraryFolders} />
           <Route path="/sync" component={SyncView} />
           <Route path="/diagnostics" component={Diagnostics} />
+          <Route path="/privacy" component={Privacy} />
+          <Route path="/backups" component={Backups} />
           <Route path="/tools" component={Tools} />
           <Route path="/downloads" component={Downloads} />
           <Route path="/find" component={FindMusic} />

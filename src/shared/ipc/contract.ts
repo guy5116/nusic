@@ -173,6 +173,60 @@ export const DiagnosticsSchema = z.object({
   }),
   /** Loudness analysis progress over present tracks (phase-4 §4.2). */
   analysis: AnalysisStatusSchema,
+  /** The newest warnings and errors logged this session, redacted, first line each (§5.7). */
+  errors: z.array(z.string().max(500)).max(50),
+});
+
+/** How this copy was installed (ADR-375): what the update check may do. */
+export const INSTALL_KINDS = ['appimage', 'nsis', 'portable', 'mac', 'package', 'dev'] as const;
+export const UpdatesViewSchema = z.object({
+  kind: z.enum(INSTALL_KINDS),
+  lastCheck: int.nullable(),
+  /** A newer version than this one, when the last check found one. */
+  latest: z.string().max(20).nullable(),
+});
+
+/** Network Activity rows the privacy view shows: the newest, live (ADR-377). */
+export const ACTIVITY_SHOWN = 200;
+const NetRowSchema = z.object({
+  id: int,
+  at: int,
+  host: z.string().max(300),
+  purpose: z.string().max(50),
+  bytesOut: int,
+  bytesIn: int,
+  status: int.nullable(),
+});
+export const PrivacySchema = z.object({
+  integrations: z
+    .array(
+      z.object({
+        id: z.string(),
+        nameKey: z.string(),
+        sendsKey: z.string(),
+        available: z.boolean(),
+        on: z.boolean(),
+        /** When it last connected or sent anything; null: never. */
+        lastUsed: int.nullable(),
+      }),
+    )
+    .max(20),
+  /** Import links may reach this network (security.md threat 9). */
+  localSources: z.boolean(),
+  /** Every host in Network Activity and purpose: the latest exchange, how many, bytes. */
+  services: z
+    .array(
+      z.object({
+        host: z.string().max(300),
+        purpose: z.string().max(50),
+        last: int,
+        count: int,
+        bytesOut: int,
+        bytesIn: int,
+      }),
+    )
+    .max(500),
+  activity: z.array(NetRowSchema).max(ACTIVITY_SHOWN),
 });
 
 export const NoticeSchema = z.object({
@@ -182,6 +236,8 @@ export const NoticeSchema = z.object({
   params: z.record(z.string(), z.union([z.string(), z.number()])).optional(),
   /** Shows an Undo button that runs `edit.undo` for this undo-log entry (phase-1 §1.6). */
   undo: z.number().int().positive().optional(),
+  /** A button that runs this command, without args (an update's release page, §5.7). */
+  action: z.object({ labelKey: z.string().max(100), command: z.string().max(100) }).optional(),
 });
 
 /** resources/licenses/third-party.json, written by scripts/licenses.ts. */
@@ -235,6 +291,9 @@ export const requests = {
   /** The profiles and the one in use (phase-6 §6.6); later changes arrive as `profiles.changed`. */
   'profiles.get': { input: empty, output: ProfilesViewSchema, windows: ['ui'] },
   'diagnostics.get': { input: empty, output: DiagnosticsSchema, windows: ['ui'] },
+  /** Integrations, local sources and Network Activity (phase-5 §5.7). */
+  'privacy.get': { input: empty, output: PrivacySchema, windows: ['ui'] },
+  'updates.get': { input: empty, output: UpdatesViewSchema, windows: ['ui'] },
   /** The user's themes; later changes arrive as `themes.changed`. */
   'themes.list': { input: empty, output: UserThemesSchema, windows: ['ui', 'mini'] },
   /**

@@ -16,7 +16,9 @@
     "app": {
       "quit": "Quit",
       "leaveSafeMode": "Leave safe mode (restart)",
-      "restart": "Restart {{app}}"
+      "restart": "Restart {{app}}",
+      "checkForUpdates": "Check for updates",
+      "openReleasePage": "Open the new version’s release page"
     },
     "import": {
       "openSheet": "Import…",
@@ -102,7 +104,8 @@
       "link": "Keep a playlist in sync with its source",
       "unlink": "Stop keeping a playlist in sync",
       "checkLink": "Check a linked playlist for changes now",
-      "linkOptions": "Change how a linked playlist is kept in sync"
+      "linkOptions": "Change how a linked playlist is kept in sync",
+      "exportAll": "Export every playlist"
     },
     "edit": {
       "undo": "Undo"
@@ -264,6 +267,19 @@
       "delete": "Delete profile…",
       "import": "Import a profile…",
       "export": "Export this profile…"
+    },
+    "backup": {
+      "exportSettings": "Export settings…",
+      "exportProfile": "Export the profile…",
+      "importSettings": "Import settings or a profile…",
+      "exportArchive": "Back up everything…",
+      "restoreArchive": "Restore from a backup…"
+    },
+    "diagnostics": {
+      "copyReport": "Copy the debug report"
+    },
+    "network": {
+      "setLocalSources": "Allow local network sources"
     }
   },
   "set": {
@@ -686,6 +702,10 @@
     "profileSchedule": {
       "label": "Schedule",
       "desc": "Each day at these times, the profile in use changes. Switching by hand holds until the next time."
+    },
+    "updatesCheck": {
+      "label": "Check for updates",
+      "desc": "Once a day, ask GitHub (api.github.com) whether a newer {{app}} exists, and tell you. Nothing else is sent. Installs from pacman or a .deb package never check: their updates come from the package manager."
     }
   },
   "titlebar": {
@@ -892,7 +912,8 @@
       "unknown": "That playlist no longer exists.",
       "exportFailed": "{{app}} couldn’t write the playlist file. Check that you can save in that folder.",
       "exportNotM3u": "Nothing was exported: the file name must end in .m3u8 or .m3u.",
-      "smart": "Smart playlists fill themselves from their rules; songs can’t be added by hand."
+      "smart": "Smart playlists fill themselves from their rules; songs can’t be added by hand.",
+      "exportNotJspf": "Nothing was exported: the file name must end in .jspf or .json."
     },
     "queue": {
       "empty": "Up Next is empty, so there is nothing to save."
@@ -1131,6 +1152,24 @@
       "noSource": "This song wasn’t downloaded by {{app}}, so it has no source to open.",
       "tooLong": "This playlist has grown too long for {{app}} to keep in sync.",
       "lengths": "Choose a shortest length below the longest."
+    },
+    "backup": {
+      "invalid": "This isn’t a {{app}} backup, or it is damaged. Nothing was changed.",
+      "unreadable": "The file couldn’t be read.",
+      "tooLarge": "The file is too large to be a {{app}} backup.",
+      "tooNew": "This backup is from a newer {{app}}. Update {{app}} to restore it.",
+      "failed": "The backup couldn’t be written. Check that there is room where you saved it.",
+      "restoreFailed": "The backup couldn’t be restored. Anything already replaced is kept in the restore-previous folder of {{app}}’s data folder.",
+      "portable": "A portable library is open. Switch to the library on this computer to restore a backup.",
+      "wrongName": {
+        "settings": "Nothing was saved: the file name must end in .json.",
+        "archive": "Nothing was saved: a backup’s file name must keep its extension."
+      }
+    },
+    "updates": {
+      "off": "This copy of {{app}} doesn’t check for updates.",
+      "failed": "GitHub couldn’t be reached to check for updates. Try again later.",
+      "none": "No newer version was found."
     }
   },
   "notice": {
@@ -1162,7 +1201,11 @@
       "exported_one": "Exported “{{name}}” as {{file}} ({{count, number}} song).",
       "exported_other": "Exported “{{name}}” as {{file}} ({{count, number}} songs).",
       "exportedSome_one": "Exported “{{name}}” as {{file}} ({{count, number}} song). {{skipped, number}} more are no longer in your library and were left out.",
-      "exportedSome_other": "Exported “{{name}}” as {{file}} ({{count, number}} songs). {{skipped, number}} more are no longer in your library and were left out."
+      "exportedSome_other": "Exported “{{name}}” as {{file}} ({{count, number}} songs). {{skipped, number}} more are no longer in your library and were left out.",
+      "exportedAll_one": "Exported {{count, number}} playlist to {{folder}}.",
+      "exportedAll_other": "Exported {{count, number}} playlists to {{folder}}.",
+      "exportedAllSome_one": "Exported {{count, number}} playlist to {{folder}}. {{skipped, number}} songs no longer in your library were left out.",
+      "exportedAllSome_other": "Exported {{count, number}} playlists to {{folder}}. {{skipped, number}} songs no longer in your library were left out."
     },
     "undo": {
       "action": "Undo",
@@ -1329,6 +1372,23 @@
       "unchanged": "“{{name}}” is already up to date.",
       "unlinked": "“{{name}}” is a plain playlist now. Its songs stay as they are.",
       "following": "Following {{name}}. New uploads join the playlist as they appear."
+    },
+    "updates": {
+      "available": "{{app}} {{version}} is available.",
+      "open": "Release page",
+      "current": "{{app}} is up to date."
+    },
+    "backup": {
+      "settingsExported": "Settings saved as {{file}}.",
+      "settingsImported_one": "Imported {{count, number}} setting.",
+      "settingsImported_other": "Imported {{count, number}} settings.",
+      "settingsImportedApp_one": "Imported {{count, number}} setting. The file’s {{left, number}} app settings (integrations, download tools, network) were left as they are; only a full restore changes those.",
+      "settingsImportedApp_other": "Imported {{count, number}} settings. The file’s {{left, number}} app settings (integrations, download tools, network) were left as they are; only a full restore changes those.",
+      "archived": "Backup saved as {{file}}. It holds your listening history, so keep it somewhere private.",
+      "restored": "Restored the backup from {{date}}. What it replaced is kept in {{folder}}."
+    },
+    "diagnostics": {
+      "reportCopied": "Debug report copied. {{app}} took out your home folder and the tokens it recognized; read it before you share it."
     }
   },
   "dialog": {
@@ -1439,7 +1499,9 @@
     "customize": "Customize the sidebar…",
     "pinned": "Pinned playlists",
     "moveUpNamed": "Move {{name}} up",
-    "moveDownNamed": "Move {{name}} down"
+    "moveDownNamed": "Move {{name}} down",
+    "backups": "Backups",
+    "privacy": "Privacy and network"
   },
   "diagnostics": {
     "title": "Diagnostics",
@@ -1485,7 +1547,10 @@
       "running": "Running",
       "battery": "Paused on battery",
       "tool": "Waiting for ffmpeg (Download tools)"
-    }
+    },
+    "copyReport": "Copy debug report",
+    "errors": "Recent warnings and errors",
+    "noErrors": "None since {{app}} started."
   },
   "empty": {
     "library": {
@@ -1560,7 +1625,17 @@
     "thirdParty": "Third-party software",
     "thirdPartyBody": "{{app}} is built on these open-source packages. Select one to read its license.",
     "chromium": "Chromium’s license notices ship next to the {{app}} program file, in LICENSES.chromium.html.",
-    "close": "Close"
+    "close": "Close",
+    "updates": {
+      "package": "Updates come from your package manager.",
+      "dev": "This build doesn’t check for updates.",
+      "available": "{{app}} {{version}} is available.",
+      "current": "{{app}} is up to date (checked {{date}}).",
+      "never": "Not checked for updates yet.",
+      "open": "Open the release page",
+      "check": "Check now",
+      "checking": "Checking…"
+    }
   },
   "queue": {
     "title": "Up next",
@@ -1794,7 +1869,9 @@
         "youtube-music": "YouTube Music",
         "soundcloud": "SoundCloud"
       }
-    }
+    },
+    "exportJspf": "Export as JSON (JSPF)…",
+    "jspf": "JSPF playlist"
   },
   "tools": {
     "title": "Download tools",
@@ -2063,7 +2140,11 @@
       "artForward": "large art",
       "compact": "compact",
       "comfortable": "comfortable",
-      "spacious": "spacious"
+      "spacious": "spacious",
+      "m3u8": "M3U8",
+      "jspf": "JSON (JSPF)",
+      "true": "on",
+      "false": "off"
     }
   },
   "settings": {
@@ -3035,5 +3116,76 @@
     "better": "Find a better source",
     "again": "Download again",
     "close": "Close"
+  },
+  "backup": {
+    "title": "Backups",
+    "settings": "Settings",
+    "settingsBody": "Save your settings, or only this profile’s (theme, layout and playback), to a file, and read one back. Importing changes profile and library settings only; integrations, download tools and network options stay as they are. Passwords and tokens are never saved.",
+    "exportSettings": "Export settings…",
+    "exportProfile": "Export the profile…",
+    "importSettings": "Import settings or a profile…",
+    "themes": "Themes",
+    "themesBody": "A theme travels as a theme pack file. Export the one showing, or import one.",
+    "exportTheme": "Export the theme showing…",
+    "importTheme": "Import a theme…",
+    "playlists": "Playlists",
+    "playlistsBody": "Write every playlist into a folder you choose, one file each, as M3U8 or as JSON (JSPF). Files already there are never written over. Reading one back matches its songs against your library.",
+    "exportM3u8": "Export every playlist as M3U8…",
+    "exportJspf": "Export every playlist as JSON…",
+    "importPlaylist": "Import a playlist file…",
+    "archive": "Everything",
+    "archiveBody": "One file with your settings (app settings too), themes and library: playlists, ratings and listening history. Not in it: your music files, covers, download tools, and passwords or tokens. Restoring one replaces all of that, asks first and restarts {{app}}; what it replaced is kept aside.",
+    "exportArchive": "Back up everything…",
+    "restoreArchive": "Restore from a backup…",
+    "restoreConfirm": "Restore the backup from {{date}}?",
+    "restoreDetail": "It replaces your settings, including integrations, download tools and network options, your themes, and your library: {{tracks, number}} songs and {{playlists, number}} playlists with their listening history, saved by {{app}} {{version}}. Your music files aren’t touched, and no passwords or tokens are in a backup. What is replaced is kept aside. Restore only a backup you made. {{app}} restarts.",
+    "restoreYes": "Restore and restart",
+    "settingsFilter": "Settings file",
+    "archiveFilter": "{{app}} backup"
+  },
+  "privacy": {
+    "title": "Privacy and network",
+    "body": "What {{app}} shares, with whom, and when. Everything that leaves this device is off until you turn it on, and offline mode stops it all.",
+    "integrations": "Integrations",
+    "neverUsed": "Never used",
+    "lastUsed": "Last used {{date}}",
+    "unavailable": "Not available",
+    "on": "On",
+    "off": "Off",
+    "change": "Settings",
+    "localSources": {
+      "switch": "Allow local network sources",
+      "confirm": "Let import links reach your local network?",
+      "detail": "Links to this computer or other devices on your network can then be downloaded from. A link you paste or open could make {{app}} contact devices on your network, such as your router. Allow it only while you import from a server of your own.",
+      "yes": "Allow"
+    },
+    "services": "Services contacted",
+    "servicesBody": "Every host {{app}} has reached, by purpose, from Network Activity.",
+    "none": "Nothing has been contacted yet.",
+    "activity": "Network Activity",
+    "activityBody": "The newest exchanges, live: the host and purpose only, never the address or what was asked. Download runs (yt-dlp) and Discord’s local connection are listed too.",
+    "host": "Host",
+    "last": "Last",
+    "count": "Times",
+    "sent": "Sent",
+    "received": "Received",
+    "time": "Time",
+    "status": "Status",
+    "purpose": {
+      "label": "Purpose",
+      "thumbnail": "Thumbnails",
+      "spotify": "Spotify",
+      "musicbrainz": "MusicBrainz tags",
+      "cover-art": "Covers",
+      "lyrics": "Lyrics",
+      "acoustid": "Fingerprint lookup",
+      "listenbrainz": "ListenBrainz",
+      "lastfm": "Last.fm",
+      "deezer": "Deezer",
+      "tool-download": "Tool download",
+      "update-check": "Update check",
+      "yt-dlp": "Download (yt-dlp)",
+      "discord": "Discord Rich Presence"
+    }
   }
 }

@@ -23,6 +23,7 @@ import {
   APP_ID,
   APP_NAME,
   APP_SLUG,
+  BACKUP_EXT,
   DISCORD_APP_ID,
   DEFAULT_MANAGED_DIR_NAME,
   READY_SENTINEL,
@@ -37,11 +38,13 @@ import { t } from '../shared/i18n';
 import { ALBUM_SORTS } from '../shared/library';
 import { IMPORT_EXTENSIONS } from '../shared/playlist-import';
 import {
+  ACTIVITY_SHOWN,
   EVENT_CHANNEL,
   NoticesSchema,
   PORT_CHANNEL,
   type EventPayload,
 } from '../shared/ipc/contract';
+import { integrationStates, LastUsedSchema, type IntegrationId } from '../shared/integrations';
 import { LOCK_BEAT_MS, LOCK_STALE_MS, MANIFEST_EXT } from '../shared/portability';
 import { DEFAULT_PROFILE, profileLabel, type ProfilesView } from '../shared/profile';
 import { err, ok, type Result } from '../shared/result';
@@ -51,6 +54,8 @@ import { DEFAULT_THEME } from '../shared/theme/theme';
 import type { UserCss } from '../shared/theme/css';
 import type { Chrome, WindowKind } from '../shared/windows';
 import { analyzeFile } from './analysis/analyze';
+import { applyRestore, PREVIOUS_DIR } from './backup/archive';
+import { createBackups } from './backup/service';
 import { resolveMode, trackGainDb } from './analysis/gain';
 import { createAnalysis, type AnalysisQueue } from './analysis/service';
 import {
@@ -116,7 +121,7 @@ import {
   type Playing,
 } from './integrations/integrations';
 import { nowPlayingWriter } from './integrations/now-playing-file';
-import { netLogWriter } from './net/net-log';
+import { netActivity, netLogWriter } from './net/net-log';
 import { screenUrl } from './net/screen';
 import { createAppProtocolHandler } from './security/app-protocol';
 import { cspFor, kindForPath } from './security/csp';
@@ -146,6 +151,7 @@ import {
 import { STATUS_FILE, StatusFileSchema, statusLine, statusWriter } from './status';
 import { linuxPasswordStore, SecretStore } from './secrets';
 import { createDownloads } from './downloads/service';
+import { diagnosticsReport } from './downloads/report';
 import { createMusicBrainz } from './downloads/musicbrainz';
 import { registerUndo, UndoLog } from './library/undo';
 import { createRemoval, type Question } from './library/removal';
@@ -173,7 +179,8 @@ import { createUserCss, NO_USER_CSS, type WatchedFile } from './themes/watched';
 import { createTools } from './tools/app';
 import type { ToolManager } from './tools/manager';
 import { rotatingFileSink } from './util/log-file';
-import { addLogSink, logger } from './util/logger';
+import { addLogSink, logger, recentProblems } from './util/logger';
+import { createUpdates, installKind, UpdatesFileSchema } from './updates';
 import { isInside } from './util/paths';
 import { backdropsHere, chromeOf } from './windows/chrome';
 import {
@@ -458,6 +465,18 @@ async function start(): Promise<void> {
     return;
   }
   const { dbFile, backupsDir, portable } = place;
+  // A full restore the user agreed to (phase-5 §5.7): swapped in before anything is opened.
+  const restored = portable ? null : await applyRestore(userData, dbFile);
+  if (restored && !restored.ok) notify({ level: 'error', messageKey: restored.error.messageKey });
+  else if (restored?.value)
+    notify({
+      level: 'warning',
+      messageKey: 'notice.backup.restored',
+      params: {
+        date: new Date(restored.value).toISOString().slice(0, 10),
+        folder: displayPath(join(userData, PREVIOUS_DIR)),
+      },
+    });
   const opened = openDatabase({
     file: dbFile,
     migrationsDir: app.isPackaged
@@ -855,22 +874,33 @@ async function start(): Promise<void> {
     return { yes: r.response === 0, checked: r.checkboxChecked };
   };
   const confirm = async (q: Omit<Question, 'checkbox'>): Promise<boolean> => (await ask(q)).yes;
+  const pickFolder = async (): Promise<string | null> => {
+    const ui = getWindow('ui');
+    const opts = { properties: ['openDirectory' as const, 'createDirectory' as const] };
+    const r = ui ? await dialog.showOpenDialog(ui, opts) : await dialog.showOpenDialog(opts);
+    return r.canceled ? null : (r.filePaths[0] ?? null);
+  };
   seedBuiltins(sqlite);
   const playlists = createPlaylists({
     sqlite,
     upNext: () => player.upNextTracks(),
     confirm,
-    saveFile: async (name) => {
+    saveFile: async (name, format) => {
       const ui = getWindow('ui');
       const opts = {
         defaultPath: join(app.getPath('music'), name),
-        filters: [{ name: t('playlist.m3u8'), extensions: ['m3u8', 'm3u'] }],
+        filters: [
+          format === 'm3u8'
+            ? { name: t('playlist.m3u8'), extensions: ['m3u8', 'm3u'] }
+            : { name: t('playlist.jspf'), extensions: ['jspf', 'json'] },
+        ],
         // Linux leaves the overwrite question off by default.
         properties: ['showOverwriteConfirmation' as const, 'createDirectory' as const],
       };
       const r = ui ? await dialog.showSaveDialog(ui, opts) : await dialog.showSaveDialog(opts);
       return r.canceled || !r.filePath ? null : r.filePath;
     },
+    pickFolder,
     notify,
     onChanged: () => {
       emit('library.changed', { kinds: ['playlists'] });
@@ -1308,12 +1338,6 @@ async function start(): Promise<void> {
   const portabilityChanged = (): void => {
     if (ready.has('ui')) emit('portability.changed', {});
   };
-  const pickFolder = async (): Promise<string | null> => {
-    const ui = getWindow('ui');
-    const opts = { properties: ['openDirectory' as const, 'createDirectory' as const] };
-    const r = ui ? await dialog.showOpenDialog(ui, opts) : await dialog.showOpenDialog(opts);
-    return r.canceled ? null : (r.filePaths[0] ?? null);
-  };
   const templates = () => ({
     album: settings.get('library.namingTemplate'),
     singles: settings.get('library.singlesTemplate'),
@@ -1398,6 +1422,122 @@ async function start(): Promise<void> {
     manifestState.filled(kind, sourceId, trackId);
   };
 
+  // When each integration last connected or sent anything, for the privacy view (§5.7, ADR-377).
+  const usedFile = jsonFile(join(userData, 'privacy.json'), LastUsedSchema);
+  const lastUsed = (await usedFile.read()) ?? {};
+  let usedSaved = 0;
+  const used = (id: IntegrationId): void => {
+    lastUsed[id] = Date.now();
+    // The now-playing file and Discord can change every few seconds: saved at most once a minute.
+    if (Date.now() - usedSaved < 60_000) return;
+    usedSaved = Date.now();
+    usedFile.write(lastUsed);
+  };
+  // App updates (§5.7, ADR-375): checked daily from a minute after launch; notify only.
+  const updates = createUpdates({
+    http,
+    kind: installKind({
+      packaged: app.isPackaged,
+      flavor: FLAVOR,
+      platform: process.platform,
+      env: process.env,
+    }),
+    version: APP_VERSION,
+    enabled: () => settings.get('updates.check'),
+    isOffline: () => settings.get('network.offline'),
+    file: jsonFile(join(userData, 'updates.json'), UpdatesFileSchema),
+    notify,
+  });
+  const updateTick = (): void => void updates.check(false);
+  const updateTimers = [setTimeout(updateTick, 60_000), setInterval(updateTick, 60 * 60_000)];
+  for (const timer of updateTimers) timer.unref();
+  app.on('will-quit', () => {
+    for (const timer of updateTimers) clearTimeout(timer);
+  });
+  onMainCommand('app.checkForUpdates', async () => {
+    const r = await updates.check(true);
+    if (!r.ok) notify({ level: 'warning', messageKey: r.error.messageKey });
+    else if ((await updates.view()).latest === null)
+      notify({ level: 'info', messageKey: 'notice.updates.current' });
+    return r;
+  });
+  onMainCommand('app.openReleasePage', async () => {
+    const page = await updates.releasePage();
+    return page !== null && openExternalSafe(page)
+      ? ok({})
+      : err('UPDATES_NONE', 'error.updates.none');
+  });
+  // Local sources (security.md threat 9): turning them on asks natively, so no page can (ADR-327).
+  onMainCommand('network.setLocalSources', async ({ on }) => {
+    if (
+      on &&
+      !(await confirm({
+        message: t('privacy.localSources.confirm'),
+        detail: t('privacy.localSources.detail'),
+        yes: t('privacy.localSources.yes'),
+      }))
+    )
+      return ok({});
+    return settings.set('network.allowLocalSources', on);
+  });
+  /** What Diagnostics shows, and its report's facts. */
+  const diagnostics = () => {
+    const count = (table: string): number =>
+      sqlite.prepare(`SELECT count(*) FROM ${table}`).pluck().get() as number;
+    return {
+      versions: appInfo(),
+      secrets: { backend: secrets.backend, weak: secrets.weak },
+      db: {
+        schemaVersion: APP_SCHEMA_VERSION,
+        minAppVersion: MIN_APP_VERSION,
+        tracks: count('tracks'),
+        albums: count('albums'),
+        artists: count('artists'),
+        sizeBytes: statSync(dbFile).size,
+        journalMode: String(sqlite.pragma('journal_mode', { simple: true })),
+        backups: listBackups(backupsDir).length,
+      },
+      library: lib.diagnostics(),
+      analysis: analysisQueue.status(),
+      errors: recentProblems().map((line) => (line.split('\n')[0] ?? '').slice(0, 500)),
+    };
+  };
+  onMainCommand('diagnostics.copyReport', async () => {
+    const d = diagnostics();
+    const a = d.analysis;
+    const c = d.library.covers;
+    const text = diagnosticsReport({
+      app: { ...appInfo(), arch: process.arch },
+      tools: (await tools.status()).tools,
+      facts: [
+        ['Safe mode', String(safeMode)],
+        ['Secret storage', `${d.secrets.backend}${d.secrets.weak ? ' (weak)' : ''}`],
+        ['Database schema', d.db.schemaVersion],
+        ['Database size (bytes)', d.db.sizeBytes],
+        ['Journal mode', d.db.journalMode],
+        ['Database backups kept', d.db.backups],
+        [
+          'Tracks, albums, artists',
+          `${String(d.db.tracks)}, ${String(d.db.albums)}, ${String(d.db.artists)}`,
+        ],
+        ['Library folders (watched)', `${String(d.library.roots)} (${String(d.library.watched)})`],
+        ['Folders rescanned on a timer', d.library.periodic.length],
+        [
+          'Covers ready, waiting, failed',
+          `${String(c.ready)}, ${String(c.pending)}, ${String(c.failed)}`,
+        ],
+        [
+          'Analysis',
+          `${a.state}: ${String(a.done)} done, ${String(a.pending)} waiting, ${String(a.failed)} failed`,
+        ],
+      ],
+      errors: recentProblems(),
+      now: Date.now(),
+    });
+    await clipboard.writeText(text);
+    notify({ level: 'info', messageKey: 'notice.diagnostics.reportCopied' });
+  });
+
   registerIpc({
     'portability.state': () =>
       ok({
@@ -1458,26 +1598,21 @@ async function start(): Promise<void> {
         return err('LICENSES_MISSING', 'error.about.licensesMissing');
       }
     },
-    'diagnostics.get': () => {
-      const count = (table: string): number =>
-        sqlite.prepare(`SELECT count(*) FROM ${table}`).pluck().get() as number;
-      return ok({
-        versions: appInfo(),
-        secrets: { backend: secrets.backend, weak: secrets.weak },
-        db: {
-          schemaVersion: APP_SCHEMA_VERSION,
-          minAppVersion: MIN_APP_VERSION,
-          tracks: count('tracks'),
-          albums: count('albums'),
-          artists: count('artists'),
-          sizeBytes: statSync(dbFile).size,
-          journalMode: String(sqlite.pragma('journal_mode', { simple: true })),
-          backups: listBackups(backupsDir).length,
-        },
-        library: lib.diagnostics(),
-        analysis: analysisQueue.status(),
-      });
-    },
+    'diagnostics.get': () => ok(diagnostics()),
+    'privacy.get': () =>
+      ok({
+        integrations: integrationStates((id) => settings.get(id)).map((i) => ({
+          id: i.id,
+          nameKey: i.nameKey,
+          sendsKey: i.sendsKey,
+          available: i.available,
+          on: i.on,
+          lastUsed: lastUsed[i.id] ?? null,
+        })),
+        localSources: settings.get('network.allowLocalSources'),
+        ...netActivity(sqlite, ACTIVITY_SHOWN),
+      }),
+    'updates.get': async () => ok(await updates.view()),
     'output.devices': async ({ devices }) => {
       await output.reported(devices);
       return ok({});
@@ -1572,6 +1707,42 @@ async function start(): Promise<void> {
   );
   registerThemeCommands(userThemes, confirm);
   registerProfileCommands(profileList, confirm);
+  // Backups (phase-5 §5.7): settings, profile and the full archive, through native dialogs.
+  const backupFilter = (kind: 'settings' | 'archive') =>
+    kind === 'settings'
+      ? { name: t('backup.settingsFilter'), extensions: ['json'] }
+      : { name: t('backup.archiveFilter'), extensions: [BACKUP_EXT.slice(1)] };
+  createBackups({
+    sqlite,
+    settings,
+    userData,
+    appVersion: APP_VERSION,
+    schemaVersion: APP_SCHEMA_VERSION,
+    themes: () => userThemes.list().map((x) => x.id),
+    exportTheme: (id, dest) => userThemes.exportPack(id, dest),
+    portable: portable !== null,
+    saveFile: async (name, kind) => {
+      const ui = getWindow('ui');
+      const opts = {
+        defaultPath: join(app.getPath('documents'), name),
+        filters: [backupFilter(kind)],
+        properties: ['showOverwriteConfirmation' as const, 'createDirectory' as const],
+      };
+      const r = ui ? await dialog.showSaveDialog(ui, opts) : await dialog.showSaveDialog(opts);
+      return r.canceled || !r.filePath ? null : r.filePath;
+    },
+    openFile: async (kind) => {
+      const ui = getWindow('ui');
+      const opts = { properties: ['openFile' as const], filters: [backupFilter(kind)] };
+      const r = ui ? await dialog.showOpenDialog(ui, opts) : await dialog.showOpenDialog(opts);
+      return r.canceled ? null : (r.filePaths[0] ?? null);
+    },
+    confirm,
+    notify,
+    restart: () => {
+      restart(safeMode);
+    },
+  });
   onMainCommand('window.minimize', () => getWindow('ui')?.minimize());
   onMainCommand('window.toggleMaximize', () => {
     const ui = getWindow('ui');
@@ -1636,6 +1807,18 @@ async function start(): Promise<void> {
     DISCORD_APP_ID,
     ipcPaths(process.platform, process.env),
     logger('discord'),
+    // Discord's local IPC skips the net client, but what it gets reaches Discord's servers.
+    (bytes) => {
+      recordNet({
+        at: Date.now(),
+        host: 'discord-ipc',
+        purpose: 'discord',
+        bytesOut: bytes,
+        bytesIn: 0,
+        status: null,
+      });
+      used('discord');
+    },
   );
   const nowPlayingFile = nowPlayingWriter({
     folder: () => settings.get('integrations.nowPlayingFolder'),
@@ -1648,23 +1831,37 @@ async function start(): Promise<void> {
     },
     log,
   });
+  const notifier = systemNotifier({
+    platform: process.platform,
+    appName: APP_NAME,
+    desktopEntry: APP_SLUG,
+    artUrl: notificationArt(join(userData, 'cache', 'notify'), async (hash) => {
+      const r = await squareArt(await readFile(join(coversDir, `${hash}.256.webp`)));
+      return r.ok ? r.bytes : null;
+    }),
+    current: () => player.currentTrack,
+    open: () => void dispatch('window.show', {}, 'tray'),
+    busNotify: (n) => desktopNotify(sessionBusPath(process.env), process.getuid?.() ?? 0, n),
+  });
   const integrations = createIntegrations({
     on: (id) => settings.get(id),
     presence,
-    notify: systemNotifier({
-      platform: process.platform,
-      appName: APP_NAME,
-      desktopEntry: APP_SLUG,
-      artUrl: notificationArt(join(userData, 'cache', 'notify'), async (hash) => {
-        const r = await squareArt(await readFile(join(coversDir, `${hash}.256.webp`)));
-        return r.ok ? r.bytes : null;
+    notify:
+      notifier &&
+      ((n) => {
+        used('notifications');
+        notifier(n);
       }),
-      current: () => player.currentTrack,
-      open: () => void dispatch('window.show', {}, 'tray'),
-      busNotify: (n) => desktopNotify(sessionBusPath(process.env), process.getuid?.() ?? 0, n),
-    }),
     focused: () => BrowserWindow.getFocusedWindow() !== null,
-    file: nowPlayingFile,
+    file: {
+      write: (content, art) => {
+        used('nowPlayingFile');
+        nowPlayingFile.write(content, art);
+      },
+      reset: () => {
+        nowPlayingFile.reset();
+      },
+    },
     now: Date.now,
   });
   integrationsSetting = (id) => {

@@ -95,6 +95,8 @@ export function Sidebar(): React.JSX.Element {
             if (key === 'customCss') runCommand('theme.chooseCustomCss', {});
             if (key === 'stopCustomCss') runCommand('theme.stopCustomCss', {});
             if (key === 'palette') runCommand('palette.open', {});
+            if (key === 'backups') runCommand('nav.go', { view: 'backups' });
+            if (key === 'privacy') runCommand('nav.go', { view: 'privacy' });
             if (key === 'diagnostics') runCommand('nav.go', { view: 'diagnostics' });
             if (key === 'about') runCommand('nav.go', { view: 'about' });
             if (key === 'quit') runCommand('app.quit', {});
@@ -110,6 +112,8 @@ export function Sidebar(): React.JSX.Element {
           <MenuItem id="settings">{t('nav.settings')}</MenuItem>
           <MenuItem id="shortcuts">{t('nav.shortcuts')}</MenuItem>
           <MenuItem id="palette">{t('cmd.palette.open')}</MenuItem>
+          <MenuItem id="backups">{t('nav.backups')}</MenuItem>
+          <MenuItem id="privacy">{t('nav.privacy')}</MenuItem>
           <MenuItem id="diagnostics">{t('nav.diagnostics')}</MenuItem>
           <MenuItem id="about">{t('nav.about')}</MenuItem>
           <Submenu label={t('nav.theme')} selected={theme}>

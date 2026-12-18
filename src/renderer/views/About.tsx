@@ -1,12 +1,76 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { APP_NAME, REPO_URL, TAGLINE } from '../../shared/constants';
 import { t } from '../../shared/i18n';
 import type { RequestOutput } from '../../shared/ipc/contract';
-import { Dialog, List, ListItem } from '../ui/controls';
+import { useSetting } from '../stores/settings';
+import { Button, Dialog, List, ListItem } from '../ui/controls';
 import styles from './About.module.css';
 
 type Info = RequestOutput<'app.info'>;
 type Notices = RequestOutput<'about.licenses'>;
+type Updates = RequestOutput<'updates.get'>;
+
+/** Whether a newer version exists (phase-5 §5.7): checked daily, or now; never for packages. */
+function UpdateStatus(): React.JSX.Element | null {
+  const [view, setView] = useState<Updates | null>(null);
+  const [checking, setChecking] = useState(false);
+  const offline = useSetting('network.offline');
+  const load = useCallback(() => {
+    void window.nusic.updates.get({}).then((r) => {
+      if (r.ok) setView(r.value);
+    });
+  }, []);
+  useEffect(load, [load]);
+  if (!view) return null;
+  const run = (id: 'app.checkForUpdates' | 'app.openReleasePage'): void => {
+    setChecking(id === 'app.checkForUpdates');
+    void window.nusic.commands.dispatch({ id, args: {}, origin: 'menu' }).then(() => {
+      setChecking(false);
+      load();
+    });
+  };
+  const fixed = view.kind === 'package' || view.kind === 'dev';
+  const status = fixed
+    ? t(`about.updates.${view.kind}`)
+    : view.latest !== null
+      ? t('about.updates.available', { version: view.latest })
+      : view.lastCheck !== null
+        ? t('about.updates.current', {
+            date: new Date(view.lastCheck).toLocaleDateString(undefined, { dateStyle: 'medium' }),
+          })
+        : t('about.updates.never');
+  return (
+    <div
+      className={styles.updates}
+      data-ui="update-status"
+      data-state={fixed ? view.kind : view.latest !== null ? 'available' : 'current'}
+    >
+      <p className={styles.meta}>{status}</p>
+      {!fixed && (
+        <div className={styles.actions}>
+          {view.latest !== null && (
+            <Button
+              variant="primary"
+              onPress={() => {
+                run('app.openReleasePage');
+              }}
+            >
+              {t('about.updates.open')}
+            </Button>
+          )}
+          <Button
+            isDisabled={offline || checking}
+            onPress={() => {
+              run('app.checkForUpdates');
+            }}
+          >
+            {t(checking ? 'about.updates.checking' : 'about.updates.check')}
+          </Button>
+        </div>
+      )}
+    </div>
+  );
+}
 
 export function About(): React.JSX.Element {
   const [info, setInfo] = useState<Info | null>(null);
@@ -32,6 +96,7 @@ export function About(): React.JSX.Element {
             {t('about.runtime', { electron: info.electron, chrome: info.chrome })}
           </p>
         )}
+        <UpdateStatus />
         {/* Opens in the browser through the window-open handler (openExternalSafe). */}
         <a className={styles.link} href={REPO_URL} target="_blank" rel="noreferrer">
           {t('about.source')}

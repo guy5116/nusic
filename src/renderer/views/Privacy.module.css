@@ -1,0 +1,37 @@
+/* The privacy view's tables; the page and its sections use Portability.module.css. */
+.state {
+  color: var(--text-1);
+  font-size: var(--font-size-sm);
+}
+
+.table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--font-size-sm);
+  font-variant-numeric: var(--numerals);
+  user-select: text;
+}
+
+.table th {
+  padding: calc(var(--space-unit) * 2) calc(var(--space-unit) * 2) calc(var(--space-unit) * 2) 0;
+  color: var(--text-2);
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-strong);
+  text-align: left;
+  border-bottom: 1px solid var(--surface-2);
+}
+
+.table td {
+  padding: calc(var(--space-unit) * 1.5) calc(var(--space-unit) * 2) calc(var(--space-unit) * 1.5) 0;
+  color: var(--text-0);
+  border-bottom: 1px solid var(--surface-2);
+}
+
+.table .num {
+  text-align: right;
+}
+
+.host {
+  font-family: var(--font-mono);
+  font-size: var(--font-size-xs);
+}

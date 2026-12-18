@@ -31,6 +31,16 @@
   line-height: 1.7;
 }
 
+.updates {
+  margin: 0 0 calc(var(--space-unit) * 6);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: calc(var(--space-unit) * 2);
+}
+
 .link {
   color: var(--accent);
   text-underline-offset: 3px;

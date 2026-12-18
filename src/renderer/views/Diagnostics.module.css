@@ -4,8 +4,16 @@
   user-select: text;
 }
 
-.title {
+.top {
+  display: flex;
+  gap: calc(var(--space-unit) * 4);
+  align-items: baseline;
+  justify-content: space-between;
   margin: 0 0 calc(var(--space-unit) * 6);
+}
+
+.title {
+  margin: 0;
   font-family: var(--font-display);
   font-weight: var(--font-weight-medium);
 }
@@ -49,4 +57,23 @@
   margin: 0;
   font-family: var(--font-mono);
   font-variant-numeric: var(--numerals);
+}
+
+.errors {
+  max-height: 320px;
+  margin: 0;
+  padding: calc(var(--space-unit) * 3);
+  overflow: auto;
+  border-radius: var(--radius-1);
+  background: var(--surface-2);
+  color: var(--text-1);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-xs);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.none {
+  margin: 0;
+  color: var(--text-2);
 }

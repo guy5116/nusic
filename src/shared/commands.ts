@@ -6,7 +6,7 @@ import { QUERY_MAX, VIDEO_ID } from './find';
 import { ChosenOptionsSchema, MAX_ENTRIES, URL_MAX } from './import';
 import { LinkOptionsSchema } from './linked';
 import { LyricsSchema } from './lyrics';
-import { ItemTargetSchema, PlaylistNameSchema } from './library';
+import { ItemTargetSchema, PLAYLIST_FORMATS, PlaylistNameSchema } from './library';
 import {
   CONTEXT_MAX,
   ContextSourceSchema,
@@ -370,10 +370,10 @@ const playlists = [
     needsVisibleUi: false,
   }),
   defineCommand({
-    // M3U8 with paths relative to the file, saved where the user picks (ADR-078).
+    // M3U8 (or JSPF) with paths relative to the file, saved where the user picks (ADR-078, ADR-374).
     id: 'playlist.export',
     titleKey: 'cmd.playlist.export',
-    args: z.object({ id: playlistId }),
+    args: z.object({ id: playlistId, format: z.enum(PLAYLIST_FORMATS).optional() }),
     target: 'main',
     when: 'always',
     needsVisibleUi: false,
@@ -1152,9 +1152,82 @@ const portability = [
   }),
 ] as const;
 
+/**
+ * Backups, updates and privacy (phase-5 §5.7). Files come from main's own dialogs; a full restore
+ * and allowing local sources ask natively first (ADR-370–377).
+ */
+const backups = [
+  defineCommand({
+    id: 'backup.exportSettings',
+    titleKey: 'cmd.backup.exportSettings',
+    args: none,
+    ...inMain,
+  }),
+  defineCommand({
+    id: 'backup.exportProfile',
+    titleKey: 'cmd.backup.exportProfile',
+    args: none,
+    ...inMain,
+  }),
+  defineCommand({
+    // A settings or profile file: profile and library settings only, never app settings.
+    id: 'backup.importSettings',
+    titleKey: 'cmd.backup.importSettings',
+    args: none,
+    ...inMain,
+  }),
+  defineCommand({
+    id: 'backup.exportArchive',
+    titleKey: 'cmd.backup.exportArchive',
+    args: none,
+    ...inMain,
+  }),
+  defineCommand({
+    // Checks the archive, asks natively, then restarts into it.
+    id: 'backup.restoreArchive',
+    titleKey: 'cmd.backup.restoreArchive',
+    args: none,
+    ...inMain,
+  }),
+  defineCommand({
+    // Every playlist as its own file, in a folder from main's dialog.
+    id: 'playlist.exportAll',
+    titleKey: 'cmd.playlist.exportAll',
+    args: z.object({ format: z.enum(PLAYLIST_FORMATS) }),
+    ...inMain,
+  }),
+  defineCommand({
+    id: 'diagnostics.copyReport',
+    titleKey: 'cmd.diagnostics.copyReport',
+    args: none,
+    ...inMain,
+  }),
+  defineCommand({
+    id: 'app.checkForUpdates',
+    titleKey: 'cmd.app.checkForUpdates',
+    args: none,
+    ...inMain,
+  }),
+  defineCommand({
+    // The newest release's page on GitHub, when a check found one.
+    id: 'app.openReleasePage',
+    titleKey: 'cmd.app.openReleasePage',
+    args: none,
+    ...inMain,
+  }),
+  defineCommand({
+    // Turning it on asks natively (security.md §7, threat 9; ADR-327).
+    id: 'network.setLocalSources',
+    titleKey: 'cmd.network.setLocalSources',
+    args: z.object({ on: z.union([z.literal(true), z.literal(false)]) }),
+    ...inMain,
+  }),
+] as const;
+
 export const commandList = [
   ...player,
   ...portability,
+  ...backups,
   ...playlists,
   ...tools,
   ...list,
