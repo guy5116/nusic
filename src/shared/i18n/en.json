@@ -3223,7 +3223,7 @@
     },
     "lastfm": {
       "read": "Import Last.fm scrobbles",
-      "sends": "Asks ws.audioscrobbler.com for your scrobbles, 200 a second, signed with the key you connected on the Scrobbling page. After the first import, only newer scrobbles are read."
+      "sends": "Asks ws.audioscrobbler.com for your scrobbles 200 at a time, a second apart, signed with the key you connected on the Scrobbling page. After the first import, only newer scrobbles are read."
     },
     "source": {
       "spotify": "Spotify",
