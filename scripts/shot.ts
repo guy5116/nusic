@@ -1,6 +1,6 @@
 // npm run shot -- <view>... [--theme <id>] [--scheme light|dark] [--size 1440x900]
 //   [--library <dir> | --no-library]
-//   [--play <trackId>|art] [--search <query>] [--playlists <n>] [--find <query>] [--palette <query>]
+//   [--play <trackId>|art|bare] [--search <query>] [--playlists <n>] [--find <query>] [--palette <query>]
 //   [--playlist-file [--start]] [--edit <n>] [--mini strip,art,text] [--smart] [--review <n>]
 //   [--theme-editor <token>] [--lyrics panel|edit] [--art-color accent|surfaces]
 //   [--desktop-palette <file>] [--desktop-palette-dialog] [--custom-css <file>|hostile]
@@ -475,17 +475,19 @@ try {
   if (values.spotify !== undefined) await installFakeSpotify(app);
   if (values.sources) await installFakeSources(app);
   if (values.play) {
-    // `art`: the first song with a cover, so art-led looks have something to show.
+    // `art`: the first song with a cover, so art-led looks have something to show; `bare`: the
+    // first without one.
     const trackId =
-      values.play === 'art'
-        ? await page.evaluate(async () => {
+      values.play === 'art' || values.play === 'bare'
+        ? await page.evaluate(async (art) => {
             const list = await window.nusic.library.list({
               source: { kind: 'all', sort: { by: 'album', desc: false } },
             });
             const ids = list.ok ? list.value.ids.slice(0, 500) : [];
             const rows = await window.nusic.library.rows({ ids });
-            return (rows.ok ? rows.value.rows.find((r) => r.art !== null)?.id : undefined) ?? 1;
-          })
+            const row = rows.ok ? rows.value.rows.find((r) => (r.art !== null) === art) : undefined;
+            return row?.id ?? 1;
+          }, values.play === 'art')
         : Number(values.play);
     await page.evaluate(
       (id) =>
