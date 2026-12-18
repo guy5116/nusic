@@ -800,6 +800,18 @@ export const settingList = [
     hidden: true,
   }),
   defineSetting({
+    // Once a day, asks GitHub Releases whether a newer Nusic exists, and says so (phase-5 §5.7,
+    // ADR-375). On, as §5.7 asks: it sends nothing but the request itself. Package installs and
+    // offline mode never check.
+    id: 'updates.check',
+    schema: z.boolean(),
+    default: true,
+    scope: 'app',
+    category: 'network',
+    labelKey: 'set.updatesCheck.label',
+    descriptionKey: 'set.updatesCheck.desc',
+  }),
+  defineSetting({
     // yt-dlp's release channel (phase-2 §2.1).
     id: 'tools.ytdlpChannel',
     schema: z.enum(['stable', 'nightly']),
