@@ -175,6 +175,10 @@ export const PlaylistNameSchema = z
   .max(PLAYLIST_NAME_MAX)
   .regex(/^[^\p{Cc}]*$/u);
 
+/** Playlist files Nusic writes: M3U8, or JSPF (XSPF as JSON) for the JSON backup (ADR-374). */
+export const PLAYLIST_FORMATS = ['m3u8', 'jspf'] as const;
+export type PlaylistFormat = (typeof PLAYLIST_FORMATS)[number];
+
 export const PlaylistKindSchema = z.enum(['manual', 'smart', 'linked']);
 export type PlaylistKind = z.output<typeof PlaylistKindSchema>;
 

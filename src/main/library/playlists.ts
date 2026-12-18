@@ -44,6 +44,8 @@ export interface ExportRow {
   relPath: string | null;
   title: string | null;
   artist: string | null;
+  /** JSPF only; M3U has no place for it. */
+  album?: string | null;
   durationMs: number | null;
 }
 
@@ -394,14 +396,14 @@ export class PlaylistRepo {
     if (smart !== null)
       return this.st(
         `SELECT r.path AS root, t.rel_path AS relPath, t.title, ${CREDITS} AS artist,
-           t.duration_ms AS durationMs
+           (SELECT title FROM albums WHERE id = t.album_id) AS album, t.duration_ms AS durationMs
          FROM json_each(?) j JOIN tracks t ON t.id = j.value
            JOIN library_roots r ON r.id = t.root_id
          ORDER BY j.key`,
       ).all(JSON.stringify(smart)) as ExportRow[];
     return this.st(
       `SELECT r.path AS root, t.rel_path AS relPath, t.title, ${CREDITS} AS artist,
-         t.duration_ms AS durationMs
+         (SELECT title FROM albums WHERE id = t.album_id) AS album, t.duration_ms AS durationMs
        FROM playlist_items i
          LEFT JOIN tracks t ON t.id = i.track_id
          LEFT JOIN library_roots r ON r.id = t.root_id

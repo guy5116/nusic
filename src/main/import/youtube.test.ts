@@ -54,6 +54,7 @@ function setup(list: Song[], o: { deno?: boolean } = {}) {
     upNext: () => [],
     confirm: () => Promise.resolve(true),
     saveFile: () => Promise.resolve(null),
+    pickFolder: () => Promise.resolve(null),
     notify: (x) => notices.push(x),
     onChanged: () => undefined,
     open: () => undefined,

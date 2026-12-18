@@ -333,6 +333,13 @@ export function playlistMenu(p: Pick<PlaylistRow, 'id' | 'name' | 'kind'>): Menu
         runCommand('playlist.export', { id });
       },
     },
+    {
+      id: 'exportJspf',
+      label: t('playlist.exportJspf'),
+      run: () => {
+        runCommand('playlist.export', { id, format: 'jspf' });
+      },
+    },
     // Pinned to the sidebar (phase-6 §6.5).
     useSettings.getState()['layout.pinnedPlaylists'].includes(id)
       ? {

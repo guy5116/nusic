@@ -1,17 +1,22 @@
 // Playlist commands and reads in main (phase-1 §1.6). Electron specifics (native dialogs, the
 // UI's route) are injected by src/main/index.ts, as for the library (service.ts).
-import { realpath } from 'node:fs/promises';
-import { basename, dirname } from 'node:path';
+import { realpath, writeFile } from 'node:fs/promises';
+import { basename, dirname, join } from 'node:path';
 import type Database from 'better-sqlite3';
 import { i18n, t } from '../../shared/i18n';
 import type { EventPayload } from '../../shared/ipc/contract';
-import { PLAYLIST_NAME_MAX, type PlaylistDetail, type PlaylistRow } from '../../shared/library';
+import {
+  PLAYLIST_NAME_MAX,
+  type PlaylistDetail,
+  type PlaylistFormat,
+  type PlaylistRow,
+} from '../../shared/library';
 import { err, ok, type Result } from '../../shared/result';
 import { BUILTIN_SMART, type SmartRules } from '../../shared/smart';
 import { onMainCommand } from '../commands/dispatcher';
 import { writeFileAtomic } from '../util/atomic';
 import { logger } from '../util/logger';
-import { exportFileName, m3u8 } from './m3u';
+import { exportFileName, jspf, m3u8 } from './m3u';
 import { PlaylistRepo } from './playlists';
 import { smartQuery } from './smart';
 import type { UndoEntry } from './undo';
@@ -24,8 +29,10 @@ export interface PlaylistDeps {
   upNext: () => number[];
   /** A native yes/no question (security.md §7: themes can't hide it); true for yes. */
   confirm: (q: { message: string; detail: string; yes: string }) => Promise<boolean>;
-  /** A native save dialog; the path the user chose, or null. */
-  saveFile: (defaultName: string) => Promise<string | null>;
+  /** A native save dialog for that format; the path the user chose, or null. */
+  saveFile: (defaultName: string, format: PlaylistFormat) => Promise<string | null>;
+  /** A native folder dialog; the folder the user chose, or null. */
+  pickFolder: () => Promise<string | null>;
   notify: (n: EventPayload<'app.notice'>) => void;
   onChanged: () => void;
   /** Shows a view in the UI (`nav.go`). */
@@ -52,6 +59,9 @@ export interface Playlists {
 }
 
 const unknown = (): Result<never> => err('PLAYLIST_UNKNOWN', 'error.playlist.unknown');
+const WRITE = { m3u8, jspf } as const;
+/** The extensions each format's file may have. */
+const FILE_NAME: Record<PlaylistFormat, RegExp> = { m3u8: /\.m3u8?$/i, jspf: /\.(jspf|json)$/i };
 
 /**
  * The built-in smart playlists, once per library and in its language; then they are the user's
@@ -172,17 +182,20 @@ export function createPlaylists(deps: PlaylistDeps): Playlists {
   onMainCommand('playlist.reorder', ({ id, target }) => {
     if (repo.reorder(id, target)) deps.onChanged();
   });
-  onMainCommand('playlist.export', async ({ id }) => {
+  onMainCommand('playlist.export', async ({ id, format = 'm3u8' }) => {
     const name = repo.name(id);
     if (name === null) return unknown();
-    const file = await deps.saveFile(exportFileName(name));
+    const file = await deps.saveFile(exportFileName(name, format), format);
     if (file === null) return ok({});
     // Only a playlist file: a mistyped name must never replace a song (ADR-078).
-    if (!/\.m3u8?$/i.test(file)) return fail('EXPORT_NOT_M3U', 'error.playlist.exportNotM3u');
+    if (!FILE_NAME[format].test(file))
+      return format === 'm3u8'
+        ? fail('EXPORT_NOT_M3U', 'error.playlist.exportNotM3u')
+        : fail('EXPORT_NOT_JSPF', 'error.playlist.exportNotJspf');
     // Relative to the folder's real path, as roots are stored: a symlinked or 8.3-named folder
     // would otherwise give paths that detour through its ancestors.
     const dir = await realpath(dirname(file)).catch(() => dirname(file));
-    const out = m3u8(name, repo.exportRows(id), dir);
+    const out = WRITE[format](name, repo.exportRows(id), dir);
     try {
       await writeFileAtomic(file, out.text, 0o644);
     } catch (e) {
@@ -197,6 +210,44 @@ export function createPlaylists(deps: PlaylistDeps): Playlists {
     });
     return ok({});
   });
+  // Every playlist into a folder the user chose (phase-5 §5.7): new files only, so a playlist
+  // file already there, or another playlist of the same name, is never written over.
+  onMainCommand('playlist.exportAll', async ({ format }) => {
+    const folder = await deps.pickFolder();
+    if (folder === null) return ok({});
+    const dir = await realpath(folder).catch(() => folder);
+    let count = 0;
+    let skipped = 0;
+    try {
+      for (const p of repo.list()) {
+        const base = exportFileName(p.name, format).slice(0, -(format.length + 1));
+        const out = WRITE[format](p.name, repo.exportRows(p.id), dir);
+        skipped += out.skipped;
+        for (let n = 1; n < 1000; n++) {
+          const file = join(dir, n === 1 ? `${base}.${format}` : `${base} ${String(n)}.${format}`);
+          const written = await writeFile(file, out.text, { flag: 'wx', mode: 0o644 }).then(
+            () => true,
+            (e: unknown) => {
+              if ((e as NodeJS.ErrnoException).code === 'EEXIST') return false;
+              throw e;
+            },
+          );
+          if (written) break;
+        }
+        count++;
+      }
+    } catch (e) {
+      log.warn('export failed', e);
+      return fail('EXPORT_FAILED', 'error.playlist.exportFailed');
+    }
+    info(skipped > 0 ? 'notice.playlist.exportedAllSome' : 'notice.playlist.exportedAll', {
+      count,
+      folder: basename(dir),
+      skipped,
+    });
+    return ok({});
+  });
+
   return {
     undo(e) {
       const id = repo.undo(e);

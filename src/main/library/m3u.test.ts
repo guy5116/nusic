@@ -8,6 +8,7 @@ const row = (root: string | null, relPath: string | null, extra: Partial<ExportR
   relPath,
   title: 'Song',
   artist: 'Band',
+  album: 'Album',
   durationMs: 61_400,
   ...extra,
 });

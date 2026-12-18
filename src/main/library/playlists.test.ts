@@ -1,6 +1,6 @@
 // Playlists on real SQLite (testing.md §2): fractional positions and rebalancing (property tests,
 // testing.md §2 "position rebalancing"), snapshots and the undo log, and the commands.
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type Database from 'better-sqlite3';
@@ -10,6 +10,7 @@ import { planLibrary, planRecords } from '../../../scripts/lib/library-plan';
 import type { EventPayload } from '../../shared/ipc/contract';
 import type { SmartRules } from '../../shared/smart';
 import { dispatch } from '../commands/dispatcher';
+import { jspfList } from '../import/formats';
 import { openDatabase } from '../db/database';
 import { Browse } from './browse';
 import { createPlaylists, seedBuiltins, type PlaylistDeps } from './playlist-service';
@@ -301,6 +302,7 @@ describe('playlist commands', () => {
       upNext: () => upNext,
       confirm: () => Promise.resolve(answer),
       saveFile: () => Promise.resolve(saveTo),
+      pickFolder: () => Promise.resolve(saveTo),
       notify: (n) => notices.push(n),
       onChanged: () => {
         changes++;
@@ -512,5 +514,40 @@ describe('playlist commands', () => {
       messageKey: 'notice.playlist.exported',
       params: { file: 'trip.m3u8', count: 2, skipped: 0 },
     });
+  });
+
+  it('exports JSPF that Import playlists reads back', async () => {
+    await run('playlist.create', { name: 'Trip', trackIds: tracks.slice(0, 2) });
+    const id = service.list()[0]?.id ?? 0;
+    saveTo = join(mkdtempSync(join(tmpdir(), 'nusic-jspf-')), 'trip.m3u8');
+    expect(await run('playlist.export', { id, format: 'jspf' })).toMatchObject({ ok: false });
+    expect(notices.at(-1)).toMatchObject({ messageKey: 'error.playlist.exportNotJspf' });
+    saveTo = saveTo.replace(/m3u8$/, 'jspf');
+    await run('playlist.export', { id, format: 'jspf' });
+    const read = jspfList(JSON.parse(readFileSync(saveTo, 'utf8')));
+    const rels = db
+      .prepare('SELECT rel_path FROM tracks WHERE id IN (?, ?) ORDER BY id')
+      .pluck()
+      .all(tracks[0], tracks[1]) as string[];
+    expect(read?.name).toBe('Trip');
+    expect(read?.items).toHaveLength(2);
+    for (const [i, item] of (read?.items ?? []).entries())
+      expect(item.location?.endsWith(rels[i] ?? '-')).toBe(true);
+    expect(read?.items.every((i) => i.title !== '' && i.durationMs !== null)).toBe(true);
+  });
+
+  it('exports every playlist into a folder without writing over a file', async () => {
+    await run('playlist.create', { name: 'A', trackIds: tracks.slice(0, 1) });
+    await run('playlist.create', { name: 'B', trackIds: tracks.slice(1, 2) });
+    const dir = mkdtempSync(join(tmpdir(), 'nusic-all-'));
+    writeFileSync(join(dir, 'A.m3u8'), 'mine');
+    saveTo = dir;
+    await run('playlist.exportAll', { format: 'm3u8' });
+    expect(readFileSync(join(dir, 'A.m3u8'), 'utf8')).toBe('mine');
+    expect(readFileSync(join(dir, 'A 2.m3u8'), 'utf8')).toContain('#PLAYLIST:A');
+    expect(readFileSync(join(dir, 'B.m3u8'), 'utf8')).toContain('#PLAYLIST:B');
+    const count = service.list().length; // the built-in smart playlists too
+    expect(readdirSync(dir)).toHaveLength(count + 1);
+    expect(notices.at(-1)).toMatchObject({ params: { count } });
   });
 });

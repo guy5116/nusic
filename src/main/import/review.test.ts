@@ -87,6 +87,7 @@ async function setup(more: Partial<ReviewDeps> = {}) {
     upNext: () => [],
     confirm: () => Promise.resolve(true),
     saveFile: () => Promise.resolve(null),
+    pickFolder: () => Promise.resolve(null),
     notify,
     onChanged: () => undefined,
     open: () => undefined,
