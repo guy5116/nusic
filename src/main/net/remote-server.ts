@@ -72,6 +72,10 @@ export const LIMITS = {
   /** Unauthenticated requests per address, refusals included: the page, then little else. */
   anonymous: { capacity: 20, perSecond: 0.5 },
   heartbeatMs: 15_000,
+  /** What an event stream may hold unread before it's dropped. */
+  streamBuffer: 256 * 1024,
+  /** Refusals logged: bursts of 20, then one every 10 s. */
+  logs: { capacity: 20, perSecond: 0.1 },
 } as const;
 
 /** Token buckets by key; the least recently used keys go past `keysMax`. */
@@ -181,12 +185,15 @@ export function startRemoteServer(opts: {
 
   // Only the app's own route names are logged: any other path is the client's text.
   const known = new Set<string>([...page.keys(), ...Object.values(API)]);
+  // Refusals come before any budget is charged, so their log lines have one of their own.
+  const logs = new Buckets(LIMITS.logs.capacity, LIMITS.logs.perSecond);
   const refuse = (res: ServerResponse, status: number, path: string): void => {
-    log.warn(
-      'remote refused',
-      status,
-      known.has(path) ? path : path.startsWith(API.art) ? API.art : 'other',
-    );
+    if (logs.take('', now()))
+      log.warn(
+        'remote refused',
+        status,
+        known.has(path) ? path : path.startsWith(API.art) ? API.art : 'other',
+      );
     send(res, status, String(status), 'text/plain; charset=utf-8', {
       ...(status === 401 ? { 'WWW-Authenticate': 'Bearer' } : {}),
       ...(status === 429 ? { 'Retry-After': '10' } : {}),
@@ -195,6 +202,11 @@ export function startRemoteServer(opts: {
   };
 
   const event = (device: RemoteDevice, res: ServerResponse): void => {
+    // A client that stops reading is let go, not buffered for.
+    if (res.writableLength > LIMITS.streamBuffer) {
+      res.destroy();
+      return;
+    }
     res.write(`event: state\ndata: ${JSON.stringify(handlers.state(device))}\n\n`);
   };
 
@@ -208,7 +220,11 @@ export function startRemoteServer(opts: {
       refuse(res, 414, '-');
       return;
     }
-    const url = new URL(raw, 'http://remote.invalid');
+    const url = URL.parse(raw, 'http://remote.invalid');
+    if (!url) {
+      refuse(res, 400, '-');
+      return;
+    }
     const path = url.pathname;
     const ip = req.socket.remoteAddress ?? '';
     const file = page.get(path);

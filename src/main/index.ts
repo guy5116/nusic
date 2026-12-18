@@ -1963,12 +1963,18 @@ async function start(): Promise<void> {
       voting: () => settings.get('remote.partyVoting'),
     },
     interfaces: () => ipv4Interfaces(networkInterfaces()),
-    page: () => (page ??= loadPage(join(import.meta.dirname, '../renderer'))),
+    page: () =>
+      (page ??= loadPage(join(import.meta.dirname, '../renderer')).catch((e: unknown) => {
+        page = null; // try again next time
+        throw e;
+      })),
     // The raw strings, plural forms included; the page fills in {{count}} itself.
     strings: () =>
       Object.fromEntries(
         Object.entries(
-          (i18n.getResource('en', 'translation', STRINGS_NS) ?? {}) as Record<string, unknown>,
+          (i18n.getResource(i18n.language, 'translation', STRINGS_NS) ??
+            i18n.getResource('en', 'translation', STRINGS_NS) ??
+            {}) as Record<string, unknown>,
         ).map(([k, v]) => [k, String(v).replaceAll('{{app}}', APP_NAME)]),
       ),
     tracks: (ids) =>
@@ -1980,7 +1986,7 @@ async function start(): Promise<void> {
         art,
         durationMs,
       })),
-    search: (q) => reader.search(q).tracks,
+    search: (q) => reader.search(q, true).tracks,
     art: async (hash, size) => {
       const target = lib.resolveArt(`${hash}/${String(size)}`);
       return target ? readFile(target.path).catch(() => null) : null;

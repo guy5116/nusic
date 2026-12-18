@@ -1,6 +1,6 @@
 // The LAN remote's server (security.md §6) over real loopback sockets: the Host check, tokens,
 // rate limits, size caps, what is and isn't served, and that tokens never reach the log.
-import { request } from 'node:http';
+import { request, type IncomingMessage } from 'node:http';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { WireCommand, WireState } from '../../remote-web/api';
 import {
@@ -184,6 +184,13 @@ describe('the remote server', () => {
     }
   });
 
+  it('logs a bounded number of refusals, and refuses a target it can’t parse', async () => {
+    const { port, logged } = await start();
+    expect((await call(port, { path: '//[' })).status).toBe(400);
+    for (let i = 0; i < 40; i++) await call(port, { path: '/favicon.ico' });
+    expect(logged.length).toBe(LIMITS.logs.capacity);
+  });
+
   it('rate limits each device, and refusals by address', async () => {
     let clock = 1_000_000;
     const { port } = await start(() => clock);
@@ -283,6 +290,36 @@ describe('the remote server', () => {
     await expect.poll(() => events.join('').split('event: state').length - 1).toBe(2);
     s.drop('owner');
     await ended;
+  });
+
+  it('drops a stream its client stopped reading', async () => {
+    const { s, port } = await start();
+    const open = (onResponse: (res: IncomingMessage) => void = () => undefined) =>
+      new Promise<number>((resolve) => {
+        request(
+          {
+            host: '127.0.0.1',
+            port,
+            path: '/api/events',
+            headers: { Host: `127.0.0.1:${String(port)}`, ...bearer(OWNER) },
+          },
+          (res) => {
+            onResponse(res);
+            resolve(res.statusCode ?? 0);
+          },
+        ).end();
+      });
+    // Two streams that never read: the device has no stream left.
+    expect(await open((res) => res.pause())).toBe(200);
+    expect(await open((res) => res.pause())).toBe(200);
+    expect(await open()).toBe(429);
+    // Each push is small: push past the socket's buffers and the stream's cap.
+    for (let i = 0; i < 60_000; i++) {
+      s.push();
+      if (i % 1000 === 0) await new Promise((r) => setImmediate(r));
+    }
+    // Both were let go, so the device may open its streams again.
+    await expect.poll(() => open()).toBe(200);
   });
 
   it('allows two streams per device', async () => {

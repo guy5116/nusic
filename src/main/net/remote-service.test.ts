@@ -44,7 +44,7 @@ function setup(opts: { answer?: boolean; autoApprove?: boolean; voting?: boolean
   const pairings: RemotePairing[] = [];
   const enqueued: number[][] = [];
   const notices: string[] = [];
-  const timers: (() => void)[] = [];
+  const timers: { ms: number; fn: () => void }[] = [];
   const settings = { voting: opts.voting ?? false, autoApprove: opts.autoApprove ?? false };
   let clock = 1_000_000;
   const remote = createRemote({
@@ -81,8 +81,8 @@ function setup(opts: { answer?: boolean; autoApprove?: boolean; voting?: boolean
     notify: (n) => notices.push(n.messageKey),
     log: { warn: () => undefined, info: () => undefined },
     now: () => clock,
-    schedule: (_ms, fn) => {
-      timers.push(fn);
+    schedule: (ms, fn) => {
+      timers.push({ ms, fn });
       return () => undefined;
     },
   });
@@ -214,6 +214,24 @@ describe('the LAN remote', () => {
     expect(s.secrets.get(DEVICES_SECRET)).toBe('[]');
   });
 
+  it('pairs no more than 200 devices', async () => {
+    const s = setup();
+    const many = Array.from({ length: 200 }, (_, i) => ({
+      id: i.toString(16).padStart(32, '0'),
+      role: 'guest',
+      n: i + 1,
+      hash: hashToken(String(i)),
+      createdAt: 1,
+      lastSeenAt: null,
+    }));
+    s.secrets.set(DEVICES_SECRET, JSON.stringify(many));
+    expect(await dispatch('remote.pair', { role: 'owner' }, 'menu')).toMatchObject({
+      ok: false,
+      error: { code: 'REMOTE_TOO_MANY' },
+    });
+    expect((await s.remote.status()).devices).toHaveLength(200);
+  });
+
   it('remembers devices across restarts, and stops when turned off', async () => {
     const s = setup();
     const { url, token } = await paired(s, 'owner');
@@ -229,7 +247,13 @@ describe('the LAN remote', () => {
     const s = setup();
     const { url, token } = await paired(s, 'owner');
     expect((await s.remote.status()).running?.until).toBe(1_000_000 + 8 * 3_600_000);
-    s.timers[0]?.();
+    // It looks at the clock every minute, so a computer that slept past the time stops at once.
+    expect(s.timers.map((t) => t.ms)).toEqual([60_000]);
+    s.tick(60_000);
+    s.timers.at(-1)?.fn();
+    expect((await s.remote.status()).running).not.toBeNull();
+    s.tick(10 * 3_600_000); // asleep
+    s.timers.at(-1)?.fn();
     await expect.poll(async () => (await s.remote.status()).running).toBeNull();
     await expect(call(url, token, '/api/state')).rejects.toThrow();
     expect(s.notices).toContain('notice.remote.autoOff');
@@ -317,6 +341,24 @@ describe('the LAN remote', () => {
       ]);
       expect(await run(b.url, b.token, 'party.request', { trackId: 3 })).toMatchObject({
         code: 'PARTY_ALREADY',
+      });
+    });
+
+    it('takes a removed guest’s votes away, and keeps what others asked for', async () => {
+      const s = setup({ voting: true });
+      const a = await paired(s, 'guest');
+      const b = await paired(s, 'guest');
+      await run(a.url, a.token, 'party.request', { trackId: 1 });
+      await run(b.url, b.token, 'party.request', { trackId: 1 });
+      await run(a.url, a.token, 'party.request', { trackId: 2 });
+      const aId = (await s.remote.status()).devices.find((d) => d.n === 1)?.id ?? '';
+      expect((await dispatch('remote.revoke', { id: aId }, 'menu')).ok).toBe(true);
+      expect((await s.remote.status()).requests).toMatchObject([
+        { trackId: 1, guest: 2, votes: 1 },
+      ]);
+      // Song 2 can be asked for again.
+      expect(await run(b.url, b.token, 'party.request', { trackId: 2 })).toMatchObject({
+        ok: true,
       });
     });
 

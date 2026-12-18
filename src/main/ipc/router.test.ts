@@ -65,6 +65,21 @@ describe('portability.state (5.4)', () => {
   });
 });
 
+describe('remote.status (5.5)', () => {
+  it('answers the UI only, and takes nothing from it', () => {
+    const ui = { isMainFrame: true, origin: 'nusic-app://nusic', kind: 'ui' as const };
+    expect(checkSender(ui, 'remote.status', allowed).ok).toBe(true);
+    for (const kind of ['engine', 'mini', 'tasks'] as const)
+      expect(checkSender({ ...ui, kind }, 'remote.status', allowed).ok).toBe(false);
+    expect(checkSender({ ...ui, isMainFrame: false }, 'remote.status', allowed).ok).toBe(false);
+    expect(
+      checkSender({ ...ui, origin: 'http://127.0.0.1:47620' }, 'remote.status', allowed).ok,
+    ).toBe(false);
+    expect(parseInput('remote.status', {}).ok).toBe(true);
+    expect(parseInput('remote.status', 'x').ok).toBe(false);
+  });
+});
+
 describe('the tasks window', () => {
   const tasks = { isMainFrame: true, origin: 'nusic-app://nusic', kind: 'tasks' as const };
   it('may only report cover results, and nothing else may', () => {

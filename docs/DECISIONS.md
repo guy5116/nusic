@@ -2923,6 +2923,12 @@ A `REACHED_BY` entry is either a per-item palette entry (`palette: …`), or the
 **Decision.** `src/shared/qr.ts` encodes byte mode at level M, versions 1–6 (106 bytes, more than the longest IPv4 link), checked module for module against libqrencode and decoded with zbar. The code shows in an app dialog, black on white in system colors so no theme can make it unreadable, after the native question that gates it; the warning that matters is in that question. The milestone uses only what is built (commands, settings, secret store, notices, player).
 **Consequences.** For the maintainer: confirm the reordering, and the `[manual]` check with a real phone on a home network. A theme can restyle the pairing dialog but can't skip the native question before it.
 
+## ADR-359 — The QR code is ours; the code shows in the app; 5.5 was built ahead of order
+
+**Context.** A pairing link needs a QR code, and no QR library is approved. A native message box can't show an image. 5.5 was assigned while earlier milestones are open.
+**Decision.** `src/shared/qr.ts` encodes byte mode at level M, versions 1–6 (106 bytes, more than the longest IPv4 link), checked module for module against libqrencode and decoded with zbar. The code shows in an app dialog, black on white in system colors so no theme can make it unreadable, after the native question that gates it; the warning that matters is in that question. The milestone uses only what is built (commands, settings, secret store, notices, player).
+**Consequences.** For the maintainer: confirm the reordering, and the `[manual]` check with a real phone on a home network. A theme can restyle the pairing dialog but can't skip the native question before it.
+
 ## ADR-360 — Discord's application ID is empty until the maintainer creates the app
 
 **Context.** §5.6 Rich Presence needs a public application ID (services.md: the maintainer creates it; public identifiers may ship in constants). None exists yet, and a borrowed ID would show another app's name.
@@ -3562,11 +3568,19 @@ Short ADRs: context → decision → consequences. Add new ones at the bottom. W
 - Caps: 300,000 plays a file, 500,000 an import (the newest are kept and the rest counted). A file over 32 MiB gets its own warning: old single-file exports can be that large.
 **Consequences.** `[manual]`: import the maintainer's own Spotify extended history, basic history and ListenBrainz export once, and confirm the field names. Fetching newer ListenBrainz listens with `min_ts` after an export ("incremental updates", which its docs allow) is a follow-up.
 
+**Context.** architecture.md §5 lists `library.search` for origin `remote`, but commands return no data: a search command could only drive the host's own UI.
+**Decision.** Reads are endpoints that return only what the page shows: `GET /api/state` (now playing, the next 30 in Up Next, requests), `GET /api/search?q=` (50 tracks), `GET /api/art/<hash>/<64|256>` (WebP thumbnails) and `GET /api/events` (state as server-sent events). Each track is ID, title, artist, album, duration and an art hash: never a path or audio (an untagged song's title is its file name's stem, as in the app). Searches skip the album, artist and lyrics groups. Every change is `POST /api/command` through the dispatcher with origin `remote` (owners) or `guest`. The remote's list is `playback.*` and `queue.add/next/previous`; `library.search` is gone from it.
+**Consequences.** A remote can never reach `queue.clear`, playlists, files, tools, its own pairing or the party's answers (tested). architecture.md §5 is updated.
+
 ## ADR-452 — A play already in the history is left out (3.7)
 
 **Context.** The same listen can arrive twice: a song played in Nusic and scrobbled, then imported back from Last.fm; Spotify's basic history repeating its extended one, to the minute; Spotify scrobbling to Last.fm; the same file chosen or imported twice.
 **Decision.** An imported play is left out when a play of the same title (ASCII case ignored), or of the same library song, started within 60 s of it, unless that play came in with the same import. The song catches a scrobble whose title Last.fm corrected. Within one import, only exact repeats are left out (the same start and title, from a file chosen twice). Spotify's extended history is saved before its basic one, each as its own import, so the basic one's minute-rounded plays meet the extended ones. An import that adds nothing isn't kept, and the notice says every play is already in the history. Last.fm reads start after the account's newest imported scrobble (ADR-454).
 **Consequences.** Two real plays of one song less than a minute apart in different sources count once: a song under a minute on repeat. The count left out is shown with the import ("already in your history").
+
+**Context.** security.md §6 asks for 128-bit tokens in the fragment, stored hashed, listed and revocable. data-model.md had a `remote_devices` table; the brief puts pairing secrets in the secret store.
+**Decision.** A token is 16 random bytes, base64url (22 characters), shown once in the pairing link `http://<address>:<port>/#t=<token>` and its QR code. Only its SHA-256 is kept, with the device's ID, role, number, creation and last-seen times, as one JSON value `remote.devices` in the secret store. No `remote_devices` table: removing a device deletes its entry (no `revoked_at`), its token gets 401 at once, and its open streams end. Logs carry only the status and a known route name: never a header, a query or an unknown path.
+**Consequences.** A database backup or a copied profile carries no pairing. Devices are named "Phone 1", "Guest 2" by role and number; renaming is left for later. At most 200 devices (`REMOTE_TOO_MANY` past that). The page keeps the token in memory only, as §6 says, so reloading it on the phone (or the browser discarding the tab) forgets the pairing: the page says to pair again, and the old entry stays listed until removed. For the maintainer: keeping it in `sessionStorage` would survive reloads, at the cost of the token resting in the phone's browser profile. data-model.md is updated.
 
 ## ADR-453 — Matching imported plays, now and later, and a listen's length (3.7)
 
@@ -3596,6 +3610,10 @@ Short ADRs: context → decision → consequences. Add new ones at the bottom. W
 **Decision.** Each import adds a `history_import` undo entry. Its notice has Undo, and Ctrl+Z removes the import's plays. Later, the Stats page lists the imports, each with Remove. Remove asks natively first (Cancel is the default; the detail says how many plays leave the stats and that the history can be imported again). A removal is final.
 **Consequences.** Undoing a removal would mean copying up to 500,000 plays into the undo log. Instead the history can be imported again from the same files or account. Undo itself (Ctrl+Z right after an import) asks nothing and has no redo, as for other undo entries. Both depart from "batch operations… can be undone" for the maintainer to confirm. If removals should be undoable, the safer design is a removed flag that the stats skip.
 
+**Context.** security.md §6 asks for off by default, auto-off, a banner, and a plain-HTTP warning in the enable dialog, "and warn when the OS reports a public network". platform-notes.md: explain the firewall prompt. §7: remote pairing prompts are immune to styling.
+**Decision.** No setting keeps it on: it starts off at every launch, and `remote.enable` and `remote.pair` (which turns it on first) each ask with `dialog.showMessageBox`, Cancel the default. The enable question names the address, interface and port, says the traffic is plain HTTP that anyone on the network can read, says to use it only on a trusted home network and never on public Wi-Fi, explains the firewall prompt, and gives the auto-off time (`remote.autoOffHours`, 1–24, default 8). The pairing question repeats the plain-HTTP warning. Nusic doesn't ask the OS whether the network is public (that takes a PowerShell or NetworkManager call per platform); it warns every time instead. The auto-off compares the wall clock each minute, since timers stand still while the computer sleeps: a laptop that slept past the time stops within a minute of waking. A bar on every view shows the address and when it turns off, with Turn off. It also stops on quit.
+**Consequences.** For the maintainer: confirm warning every time in place of detecting public networks. The firewall prompt itself is unverified on Windows.
+
 ## ADR-456 — History import's commands, page and hooks (3.7)
 
 **Context.** Every action is a command reachable from the palette (ADR-328); every structural element has `data-ui`.
@@ -3617,8 +3635,16 @@ Short ADRs: context → decision → consequences. Add new ones at the bottom. W
 **Decision.** It uses only what is built: 3.1's parser utility and library check, 3.5's paced reads, 4.9's Last.fm client and Stats page. Migration 0024 stands alone.
 **Consequences.** For the maintainer: confirm the reordering, and the `[manual]` check of real exports (ADR-451).
 
+**Context.** security.md §6: rate limits and request-size caps per device.
+**Decision.** Token buckets: each device gets 60 requests, then 2 a second; unauthenticated requests (the page, its strings, bad tokens) get 20 per address, then one every two seconds, so guessing tokens runs out at once. URLs over 2 KB get 414, headers over 8 KB are refused by Node, command bodies over 4 KB get 413, only JSON is taken (415), and search queries are 200 characters at most. 64 connections, 2 event streams per device and 32 in all, 10 s per request, a full state every 15 s on each stream; a stream holding more than 256 KB its client hasn't read is dropped. Refusals are logged 20 at once, then one every 10 s, since they come before any budget is charged.
+**Consequences.** A search of 50 songs with new covers can use most of a device's burst; past it, covers show their placeholder until the budget refills.
+
 ## ADR-460 — A database from elsewhere runs no schema code
 
 **Context.** 5.7's review: a restored backup's database is checked with `trusted_schema = OFF`, but Nusic then opened it, and a portable library's database from another computer (5.4), with SQLite's default `ON`. A crafted file could carry triggers or views that run on Nusic's own reads and writes.
 **Decision.** Every open of the library database sets `trusted_schema = OFF`, so schema code can't call side-effecting functions or virtual tables. Nusic's migrations create no triggers or views, so a backup whose database holds any is refused at the restore check.
 **Consequences.** A future migration that adds a trigger or view must allow its own names in the restore check, and keep to innocuous functions.
+
+**Context.** §5.5: guests only request; the host approves or auto-approves; per-guest rate limits; optional voting.
+**Decision.** Requests live in memory and go when the remote stops. Each guest may ask `remote.partyRequestsPerHour` times an hour (default 6). A request for a song already waiting is refused, unless voting (`remote.partyVoting`) is on and it's another guest's: then it counts as a vote, and requests are listed by votes. Without voting a guest sees only its own requests. Removing a guest removes its votes; a request others voted for stays, theirs now. A guest can search the whole library, as an owner can: that is what it chooses from. With `remote.partyAutoApprove` a request goes straight to the end of Up Next; otherwise the host gets a notice and answers on the Remote page or in the palette.
+**Consequences.** No request survives a restart. Votes order the request list only, not Up Next.

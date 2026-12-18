@@ -1,7 +1,8 @@
 // Milestone 5.5 (phase-5 §5.5, security.md §6): the LAN remote over loopback. Pairing asks
 // natively, shows the link as a QR code, and the page (in a window of its own, as a phone's
 // browser would load it) controls playback on the host. A guest only requests songs, which wait
-// for the host. The token stays out of the URL and the logs; the server stops when turned off.
+// for the host. The token stays out of the URL and the logs; the server stops when turned off
+// and on quit.
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { createServer, request } from 'node:http';
 import { tmpdir } from 'node:os';
@@ -162,8 +163,9 @@ test.beforeAll(async () => {
     .toBe(3);
 });
 
+let closed = false;
 test.afterAll(async () => {
-  await app.close();
+  if (!closed) await app.close();
 });
 
 test('pairs a phone after asking natively, and the phone controls playback', async () => {
@@ -299,4 +301,20 @@ test('stops when turned off, and no token reached the log', async () => {
   expect(text).toContain('remote refused');
   expect(tokens).toHaveLength(2);
   for (const token of tokens) expect(text).not.toContain(token);
+});
+
+test('stops on quit', async () => {
+  const r = await ui.evaluate(() =>
+    window.nusic.commands.dispatch({ id: 'remote.enable', args: {}, origin: 'menu' }),
+  );
+  expect(r.ok).toBe(true);
+  await expect.poll(async () => (await call('/')).status).toBe(200);
+  closed = true;
+  await app.close();
+  await expect(call('/')).rejects.toThrow();
+  const logs = join(userData, 'logs');
+  const lines = readdirSync(logs)
+    .flatMap((f) => readFileSync(join(logs, f), 'utf8').split('\n'))
+    .filter((l) => /remote (on|off)/.test(l));
+  expect(lines.at(-1)).toContain('remote off');
 });

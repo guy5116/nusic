@@ -1221,6 +1221,7 @@
       "portInUse": "Another program uses the remote’s port. Choose another port in Settings.",
       "listenFailed": "The remote couldn’t listen on that network.",
       "noInterface": "The network chosen for the remote isn’t there. Choose one on the Remote page.",
+      "tooMany": "That’s 200 paired devices. Remove some on the Remote page first.",
       "off": "The LAN remote is off."
     },
     "party": {
@@ -3386,7 +3387,7 @@
     "votes_other": "{{count}} votes",
     "guest": "You’re a party guest: find a song and request it.",
     "plainHttp": "This connection isn’t encrypted. Use the remote only on a network you trust.",
-    "noToken": "Scan the pairing code shown in {{app}} on the computer to use this remote.",
+    "noToken": "This page isn’t paired. Reloading it forgets the pairing: in {{app}} on the computer, pair this phone again on the Remote page and scan the new code.",
     "revoked": "This device isn’t paired any more. Ask for a new code.",
     "offline": "Can’t reach {{app}}. Trying again…",
     "slowDown": "Too many taps. Wait a moment.",

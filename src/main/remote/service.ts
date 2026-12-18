@@ -42,6 +42,9 @@ import {
 
 export const DEVICES_SECRET = 'remote.devices';
 const HOUR = 3_600_000;
+const MINUTE = 60_000;
+/** More would outgrow the secret store's schema; remove some first. */
+const DEVICES_MAX = 200;
 
 const StoredSchema = z
   .array(
@@ -54,7 +57,7 @@ const StoredSchema = z
       lastSeenAt: z.number().int().nullable(),
     }),
   )
-  .max(200);
+  .max(DEVICES_MAX);
 type Device = z.output<typeof StoredSchema>[number];
 
 export const hashToken = (token: string): string =>
@@ -294,15 +297,25 @@ export function createRemote(deps: RemoteDeps) {
     if (!r.ok) return r;
     server = r.value;
     const until = deps.now() + hours * HOUR;
-    running = {
+    const on: { address: string; until: number; cancel: () => void } = {
       address: iface.address,
       until,
-      cancel: deps.schedule(hours * HOUR, () => {
-        void stop().then(() => {
-          deps.notify({ level: 'info', messageKey: 'notice.remote.autoOff', params: { hours } });
-        });
-      }),
+      cancel: () => undefined,
     };
+    running = on;
+    // Timers stand still while the computer sleeps, so the clock decides, checked each minute.
+    const tick = (): void => {
+      if (running !== on) return;
+      const left = until - deps.now();
+      if (left > 0) {
+        on.cancel = deps.schedule(Math.min(left, MINUTE), tick);
+        return;
+      }
+      void stop().then(() => {
+        deps.notify({ level: 'info', messageKey: 'notice.remote.autoOff', params: { hours } });
+      });
+    };
+    tick();
     deps.log.info('remote on', iface.address, server.port);
     deps.changed();
     return ok({});
@@ -397,6 +410,7 @@ export function createRemote(deps: RemoteDeps) {
       const url = server?.url;
       if (!url) return err('REMOTE_OFF', 'error.remote.off');
       const all = await list();
+      if (all.length >= DEVICES_MAX) return err('REMOTE_TOO_MANY', 'error.remote.tooMany');
       const token = randomBytes(16).toString('base64url');
       const n = Math.max(0, ...all.filter((d) => d.role === role).map((d) => d.n)) + 1;
       const device: Device = {
@@ -422,6 +436,13 @@ export function createRemote(deps: RemoteDeps) {
       const all = await list();
       devices = all.filter((d) => d.id !== id);
       server?.drop(id);
+      // Its votes go with it; a request others voted for stays, theirs now.
+      requests = requests.flatMap((r) => {
+        const voters = r.voters.filter((v) => v !== id);
+        return voters.length === 0 ? [] : [{ ...r, voters }];
+      });
+      asked.delete(id);
+      kick();
       deps.changed();
       return save();
     },

@@ -71,7 +71,8 @@ interface Clause {
 }
 
 export class Search extends Browse {
-  search(query: string): SearchResult {
+  /** `tracksOnly` skips the album, artist and lyrics groups (the LAN remote shows songs only). */
+  search(query: string, tracksOnly = false): SearchResult {
     const q = parseQuery(query);
     const filters = this.filterClauses(q);
     if (q.terms.length === 0 && filters.length === 0)
@@ -95,6 +96,7 @@ export class Search extends Browse {
       trackTotal = this.count(where);
     }
     const tracks = trackTotal === 0 ? [] : this.trackIds(where, q, trackTotal, substring);
+    if (tracksOnly) return { tracks, trackTotal, albums: [], artists: [], lyrics: [] };
     return {
       tracks,
       trackTotal,
