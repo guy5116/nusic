@@ -20,6 +20,7 @@ import { usePlayer, useTrack } from '../stores/player';
 import { useUi } from '../stores/ui';
 import { Button } from '../ui/controls';
 import { openContextMenu, pointIn } from '../ui/ContextMenu';
+import { slide } from '../ui/motion';
 import { ScrollContext, useScrollElement, useScrollMargin } from '../ui/scroll';
 import { addToQueue, parseTrackIds, TRACK_IDS_TYPE } from '../views/actions';
 import { rowHeight } from '../views/TrackTable';
@@ -36,6 +37,16 @@ type At = { key: string | null; index: number };
 const QUEUE_KEYS_TYPE = 'application/x-nusic-queue-keys';
 /** Entries fetched per request past the snapshot's first UP_NEXT_LIMIT (ADR-063). */
 const BLOCK = UP_NEXT_LIMIT;
+
+/**
+ * Rows slide to where a move the user made here put them (phase-7 §7.5, ADR-502): a drag, Alt+↑/↓,
+ * the menu or a removal. Other changes (the next song, a change from the palette) don't move them.
+ */
+let movedAt = -Infinity;
+const MOVE_WINDOW_MS = 1000;
+const expectMove = (): void => {
+  movedAt = performance.now();
+};
 
 interface DropLine {
   section: Section;
@@ -92,7 +103,9 @@ export function RightPanel(): React.JSX.Element | null {
         void item.getText(QUEUE_KEYS_TYPE).then((text) => {
           const keys = parseKeys(text);
           const { key, position } = target;
-          if (keys.length > 0) runCommand('queue.move', { keys, target: { key, position } });
+          if (keys.length === 0) return;
+          expectMove();
+          runCommand('queue.move', { keys, target: { key, position } });
         });
       } else if (item.types.has(TRACK_IDS_TYPE)) {
         void item.getText(TRACK_IDS_TYPE).then((text) => {
@@ -352,6 +365,26 @@ function QueueList({
     grid.current?.querySelector<HTMLElement>(`[data-index="${String(focus)}"]`)?.focus();
   });
 
+  // Where each entry's row stood at the last render, so a row a move put elsewhere slides from
+  // there. Positions are the virtualizer's, so nothing is measured.
+  const was = useRef(new Map<string, number>());
+  useLayoutEffect(() => {
+    const now = new Map<string, number>();
+    for (const it of items) {
+      const key = at(it.index)?.key;
+      if (key !== undefined) now.set(key, it.start);
+    }
+    if (performance.now() - movedAt < MOVE_WINDOW_MS)
+      for (const el of body.current?.children ?? []) {
+        const key = el instanceof HTMLElement ? el.dataset.key : undefined;
+        const from = key === undefined ? undefined : was.current.get(key);
+        const to = key === undefined ? undefined : now.get(key);
+        if (from !== undefined && to !== undefined && from !== to && el instanceof HTMLElement)
+          slide(el, from - to);
+      }
+    was.current = now;
+  });
+
   const keysBetween = (a: number, b: number): Set<string> => {
     const out = new Set<string>();
     for (let i = Math.min(a, b); i <= Math.max(a, b); i++) {
@@ -368,6 +401,7 @@ function QueueList({
   /** keybindings.md: Delete (or Vim's dd) removes the selection. */
   const remove = (): void => {
     if (selected.size === 0) return;
+    expectMove();
     runCommand('queue.remove', { keys: [...selected].slice(0, 1000) }, 'keybinding');
     setSelected(new Set());
   };
@@ -376,6 +410,7 @@ function QueueList({
     const keys = targets(index);
     const neighbor = at(index + by);
     if (keys.length === 0 || !neighbor || keys.includes(neighbor.key)) return;
+    expectMove();
     runCommand('queue.move', {
       keys,
       target: { key: neighbor.key, position: by < 0 ? 'before' : 'after' },
@@ -404,6 +439,7 @@ function QueueList({
         id: 'remove',
         label: t('cmd.queue.remove'),
         run: () => {
+          expectMove();
           runCommand('queue.remove', { keys: targets(index) });
           setSelected(new Set());
         },
@@ -420,6 +456,7 @@ function QueueList({
     const key = i === null ? undefined : at(i)?.key;
     if (i === null || key === undefined) return;
     if (e.target instanceof Element && e.target.closest('[data-remove]')) {
+      expectMove();
       runCommand('queue.remove', { keys: [key] });
       return;
     }
