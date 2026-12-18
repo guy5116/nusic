@@ -11,6 +11,7 @@
 //   npx tsx scripts/perf-browse.ts analysis <userData>       loudness analysis: rate, CPU per process
 //   npx tsx scripts/perf-browse.ts stage  <userData> [WxH]   Stage view while playing: frames, CPU
 //   npx tsx scripts/perf-browse.ts stage-viz <userData> [WxH] [kind,…]  the same with visualizers
+//   npx tsx scripts/perf-browse.ts waveform <userData>       the waveform seek bar while playing, on and off
 //
 // Frame work is main-thread time per frame: from the rAF timestamp to a MessageChannel task
 // that runs after the paint. Every userData is a scratch profile; never point it at your own.
@@ -22,10 +23,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { _electron as electron, type ElectronApplication, type Page } from '@playwright/test';
 import { fixtureDir, launch, uiWindow } from '../tests/e2e/launch';
+import { WAVE_TITLE, waveformSong } from '../tests/fixtures/waveform';
 
 const [mode, userData, arg] = process.argv.slice(2);
 if (!mode || !userData)
-  throw new Error('usage: perf-browse.ts scan|cold|memory|bare|scroll|keys|analysis <userData> …');
+  throw new Error(
+    'usage: perf-browse.ts scan|cold|memory|bare|scroll|keys|analysis|stage|waveform <userData> …',
+  );
 
 /**
  * Proportional set size in MB (RSS would count shared pages once per process), split into
@@ -492,11 +496,37 @@ async function analysis(): Promise<void> {
   }
 }
 
+/** Dispatches a command from the UI window. */
+const sender =
+  (ui: Page) =>
+  (id: string, args: object = {}): Promise<unknown> =>
+    ui.evaluate(([i, a]) => window.nusic.commands.dispatch({ id: i, args: a, origin: 'menu' }), [
+      id,
+      args,
+    ] as const);
+
 /**
- * Measures 10 s of frames in the UI: intervals (the display rate is their median; a dropped frame
- * is an interval over 1.5 times it), main-thread work per frame, and CPU per process.
+ * 10 s of frames in the UI window: intervals (the display rate shows as their median; a dropped
+ * frame is an interval over 1.5 times it), main-thread work per frame, and CPU per process. `busy`
+ * is the renderer main thread's whole task time over those 10 s, in ms per second, from
+ * Chromium's own counters (CDP Performance.getMetrics): it counts the work between frames too.
  */
-function frameMeter(app: ElectronApplication, ui: Page) {
+function meter(app: ElectronApplication, ui: Page) {
+  const tasks = async () => {
+    const cdp = await ui.context().newCDPSession(ui);
+    await cdp.send('Performance.enable');
+    return async (): Promise<Record<string, number>> => {
+      const { metrics } = await cdp.send('Performance.getMetrics');
+      const m = new Map(metrics.map((x) => [x.name, x.value]));
+      return Object.fromEntries(
+        ['TaskDuration', 'ScriptDuration', 'RecalcStyleDuration', 'LayoutDuration'].map((k) => [
+          k,
+          m.get(k) ?? 0,
+        ]),
+      );
+    };
+  };
+  const counters = tasks();
   const cpu = (): Promise<Record<string, number>> =>
     app.evaluate(({ app: a, webContents }) => {
       const pages = new Map(
@@ -513,8 +543,9 @@ function frameMeter(app: ElectronApplication, ui: Page) {
       }
       return out;
     });
-  /** 10 s of frames, and the CPU over them. */
-  const measure = async () => {
+  return async () => {
+    const read = await counters;
+    const before = await read();
     await cpu(); // starts the CPU window
     const frames = await ui.evaluate(
       () =>
@@ -550,9 +581,14 @@ function frameMeter(app: ElectronApplication, ui: Page) {
       interval,
       work: stats(frames.work),
       cpu: await cpu(),
+      busy: Object.fromEntries(
+        Object.entries(await read()).map(([k, v]) => [
+          k,
+          +(((v - (before[k] ?? 0)) * 1000) / 10).toFixed(1),
+        ]),
+      ),
     };
   };
-  return measure;
 }
 
 /**
@@ -571,12 +607,8 @@ async function stage(size: string): Promise<void> {
       window.nusic.library.list({ source: { kind: 'all', sort: { by: 'title', desc: false } } }),
     );
     if (!all.ok) throw new Error(all.error.code);
-    const send = (id: string, args: object = {}) =>
-      ui.evaluate(([i, a]) => window.nusic.commands.dispatch({ id: i, args: a, origin: 'menu' }), [
-        id,
-        args,
-      ] as const);
-    const measure = frameMeter(app, ui);
+    const send = sender(ui);
+    const measure = meter(app, ui);
     const first = all.value.ids[0] ?? 0;
     const words = 'Amazing grace how sweet the sound that saved a wretch like me'.split(' ');
     const lines = Array.from({ length: 6 }, (_, i) => ({
@@ -636,11 +668,7 @@ async function stageViz(size: string, kinds: string[]): Promise<void> {
   const { app, ui } = await open();
   try {
     await ui.setViewportSize({ width, height });
-    const send = (id: string, args: object = {}) =>
-      ui.evaluate(([i, a]) => window.nusic.commands.dispatch({ id: i, args: a, origin: 'menu' }), [
-        id,
-        args,
-      ] as const);
+    const send = sender(ui);
     await app.evaluate(({ dialog }, folder) => {
       dialog.showOpenDialog = () => Promise.resolve({ canceled: false, filePaths: [folder] });
     }, music);
@@ -662,7 +690,7 @@ async function stageViz(size: string, kinds: string[]): Promise<void> {
     await send('playback.playTrack', { trackId: id });
     await send('view.toggleStage');
     await ui.locator('[data-ui="stage-lyrics"]').waitFor();
-    const measure = frameMeter(app, ui);
+    const measure = meter(app, ui);
     const out: Record<string, unknown> = { size: `${String(width)}x${String(height)}` };
     for (const kind of ['none', ...kinds]) {
       await ui.evaluate(
@@ -687,7 +715,56 @@ async function stageViz(size: string, kinds: string[]): Promise<void> {
   }
 }
 
+/**
+ * The waveform seek bar (phase-7 §7.3, ADR-486) while a song plays, in the bar and in Stage view,
+ * each against the same 10 s with `layout.waveform` off: frames, main-thread work and CPU. Adds a
+ * generated 90 s song with chapters (tests/fixtures/waveform.ts) and waits for its analysis.
+ */
+async function waveform(): Promise<void> {
+  const { app, ui } = await open();
+  try {
+    const dir = mkdtempSync(join(tmpdir(), 'nusic-perf-wave-'));
+    waveformSong(dir);
+    await app.evaluate(({ dialog }, folder) => {
+      dialog.showOpenDialog = () => Promise.resolve({ canceled: false, filePaths: [folder] });
+    }, dir);
+    const send = sender(ui);
+    const measure = meter(app, ui);
+    await send('library.addFolder', { mode: 'watched' });
+    let id: number | undefined;
+    for (let i = 0; i < 120 && id === undefined; i++) {
+      await ui.waitForTimeout(500);
+      const r = await ui.evaluate((q) => window.nusic.library.search({ query: q }), WAVE_TITLE);
+      id = r.ok ? r.value.tracks[0] : undefined;
+    }
+    if (id === undefined) throw new Error(`${WAVE_TITLE} was not indexed`);
+    const set = (on: boolean) =>
+      ui.evaluate((v) => window.nusic.settings.set({ id: 'layout.waveform', value: v }), on);
+    await set(true);
+    await send('player.repeat', { mode: 'one' });
+    await send('playback.playTrack', { trackId: id });
+    const drawn = ui.locator('[data-ui="now-playing-waveform"]').first();
+    await drawn.waitFor({ timeout: 120_000 });
+    await ui.waitForTimeout(1000);
+    const out: Record<string, unknown> = {};
+    for (const where of ['bar', 'stage'] as const) {
+      if (where === 'stage') await send('view.toggleStage');
+      await set(false);
+      await ui.waitForTimeout(1000);
+      out[`${where}Off`] = await measure();
+      await set(true);
+      await drawn.waitFor();
+      await ui.waitForTimeout(1000);
+      out[`${where}On`] = await measure();
+    }
+    console.log(JSON.stringify(out, null, 1));
+  } finally {
+    await app.close();
+  }
+}
+
 if (mode === 'scan') await scan(arg ?? '');
+else if (mode === 'waveform') await waveform();
 else if (mode === 'stage') await stage(arg ?? '1440x900');
 else if (mode === 'stage-viz')
   await stageViz(arg ?? '2560x1440', (process.argv[5] ?? 'bars,spectrogram,particles').split(','));
