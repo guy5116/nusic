@@ -190,8 +190,13 @@ test.describe('the mini player and close to tray, with a tray host', () => {
       .toBe(true);
     await expect(root).toHaveAttribute('data-state', 'playing', { timeout: 10_000 });
 
-    // The mini closes itself.
-    await mini.getByRole('button', { name: 'Close the mini player' }).click();
+    // The mini closes itself: its page can be gone before the click returns.
+    await mini
+      .getByRole('button', { name: 'Close the mini player' })
+      .click()
+      .catch((e: unknown) => {
+        if (!mini.isClosed()) throw e;
+      });
     await expect.poll(() => app.windows().some((w) => w.url().includes('/mini/'))).toBe(false);
   });
 
