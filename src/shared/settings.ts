@@ -34,6 +34,7 @@ import {
   PINNED_MAX,
   DEFAULT_SIDEBAR,
   SidebarItemsSchema,
+  SKINS,
 } from './layout';
 import {
   BASE_FONT_SIZE,
@@ -875,6 +876,17 @@ export const settingList = [
     category: 'appearance',
     labelKey: 'set.iconWeight.label',
     descriptionKey: 'set.iconWeight.desc',
+    offInSafeMode: true,
+  }),
+  defineSetting({
+    // Now-playing skins (phase-7 §7.4, ADR-490): Stage view's and the bar's.
+    id: 'appearance.skin',
+    schema: z.enum(SKINS),
+    default: 'cover',
+    scope: 'profile',
+    category: 'appearance',
+    labelKey: 'set.skin.label',
+    descriptionKey: 'set.skin.desc',
     offInSafeMode: true,
   }),
   defineSetting({

@@ -50,4 +50,5 @@ export function registerLayoutCommands(
     const at = VISUALIZERS.indexOf(settings.stored('visualizer.stage'));
     return settings.set('visualizer.stage', VISUALIZERS[(at + 1) % VISUALIZERS.length] ?? 'none');
   });
+  onMainCommand('view.setSkin', ({ skin }) => settings.set('appearance.skin', skin));
 }

@@ -92,7 +92,7 @@ describe('SettingsStore', () => {
   it('turns safe-mode integrations off: the default of each is off or empty', () => {
     const off = settingList.filter((d) => d.offInSafeMode);
     expect(off.length).toBeGreaterThan(10);
-    // Layout, window chrome, type, icons, motion and visualizers go back to their defaults instead
+    // Layout, window chrome, type, icons, motion, visualizers and the skin go back to their defaults instead
     // (ADR-420).
     const LOOK = [
       'appearance.fontPairing',
@@ -105,6 +105,7 @@ describe('SettingsStore', () => {
       // Visualizers (ADR-473): off by default.
       'visualizer.stage',
       'visualizer.bar',
+      'appearance.skin',
     ];
     const look = (d: (typeof settingList)[number]): boolean =>
       d.category === 'layout' || d.category === 'window' || LOOK.includes(d.id);

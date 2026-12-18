@@ -26,7 +26,14 @@ import { ART_STRENGTHS } from './theme/art';
 import { ThemeFileSchema, ThemeIdSchema } from './theme/theme';
 import { EDIT_MAX, TagEditSchema } from './tag-edit';
 import { ToolBinarySchema, ToolInstallSchema } from './tools';
-import { BAR_POSITIONS, BAR_PRESETS, DENSITIES, NavItemSchema, PANEL_POSITIONS } from './layout';
+import {
+  BAR_POSITIONS,
+  BAR_PRESETS,
+  DENSITIES,
+  NavItemSchema,
+  PANEL_POSITIONS,
+  SKINS,
+} from './layout';
 import { RemoteIdSchema, RemoteRoleSchema } from './remote';
 import { MINI_LAYOUTS } from './windows';
 
@@ -1913,6 +1920,15 @@ export const commandList = [
     id: 'view.setBarPosition',
     titleKey: 'cmd.view.setBarPosition',
     args: z.object({ position: z.enum(BAR_POSITIONS) }),
+    target: 'main',
+    when: 'always',
+    needsVisibleUi: false,
+  }),
+  defineCommand({
+    // Now-playing skins (phase-7 §7.4): one palette entry each.
+    id: 'view.setSkin',
+    titleKey: 'cmd.view.setSkin',
+    args: z.object({ skin: z.enum(SKINS) }),
     target: 'main',
     when: 'always',
     needsVisibleUi: false,

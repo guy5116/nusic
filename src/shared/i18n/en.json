@@ -53,7 +53,8 @@
       "setBarPreset": "Now-playing bar layout",
       "setBarPosition": "Now-playing bar position",
       "setDensity": "Row density",
-      "nextVisualizer": "Next visualizer"
+      "nextVisualizer": "Next visualizer",
+      "setSkin": "Now-playing skin"
     },
     "player": {
       "seek": "Seek",
@@ -712,6 +713,10 @@
     "iconWeight": {
       "label": "Icon weight",
       "desc": "The stroke of the icons, from thin to duotone."
+    },
+    "skin": {
+      "label": "Now-playing skin",
+      "desc": "How the playing song shows in Stage view and the now-playing bar: its cover, a spinning record, a cassette, a CD, or the cover ringed by the song's progress."
     },
     "motion": {
       "label": "Motion",
@@ -2254,6 +2259,10 @@
       "centered": "centered",
       "minimal": "minimal",
       "artForward": "large art",
+      "cover": "album art",
+      "vinyl": "vinyl record",
+      "cassette": "cassette",
+      "cd": "CD",
       "compact": "compact",
       "comfortable": "comfortable",
       "spacious": "spacious",
@@ -2325,6 +2334,10 @@
       "centered": "Centered",
       "minimal": "Minimal",
       "artForward": "Large art",
+      "cover": "Album art",
+      "vinyl": "Vinyl record",
+      "cassette": "Cassette",
+      "cd": "CD",
       "bottom": "Bottom",
       "top": "Top",
       "compact": "Compact",
