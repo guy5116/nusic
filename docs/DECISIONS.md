@@ -3480,6 +3480,82 @@ Short ADRs: context → decision → consequences. Add new ones at the bottom. W
 **Decision.** The analysis queue gains `writing(fn)`: it cancels running analyses, waits until their ffmpeg has exited, starts nothing while `fn` runs, then carries on. Canceled tracks stay pending and run again. Main wraps the three writers of library files with it: the tag writer, the Doctor's splice (remux and its undo) and the trash.
 **Consequences.** A write can cost up to two in-flight analyses (they restart). Other programs that hold a file (an overlay, an antivirus scan) are still covered only by `renameOver`'s retry. A new writer of library files should go through `writing` too.
 
+## ADR-450 — Imported history: one row per import, plays labelled, no song counts, never scrobbled (3.7)
+
+**Context.** phase-3 §3.7: imported plays go into `plays` with their `source`, feed stats and Rewind, are labelled as imported, and can be removed as a batch. data-model.md had the `source` values but nothing that groups an import's plays. ADR-260 moves a song's play and skip counts only for local listens; ADR-302 says imported listens are never scrobbled.
+**Decision.**
+- Migration 0024: `history_imports(id, source, name, created_at, finished_at, skipped)` and `plays.history_id` (indexed, ON DELETE CASCADE; drizzle-kit leaves ON DELETE out of an added column, so the SQL adds it by hand). A local listen has none.
+- Imported plays change no song's `play_count`, `skip_count` or `last_played_at`: "Most played" and play-count rules stay what was played in Nusic. The Stats page counts them (ADR-306 already labels them), and so does the smart-playlist rule "plays in the last …", which reads `plays`.
+- Nothing imported goes through the listening recorder, so no scrobble is ever queued for it.
+- An import is saved 5,000 plays a transaction, with main answering between them, under a `history_imports` row whose `finished_at` stays NULL until the last chunk. Removing one marks it unfinished first, then deletes in chunks. A launch removes every unfinished import, so a quit or crash part-way leaves nothing behind.
+**Consequences.** Play counts don't include imported history; if the maintainer wants them to, the import would add to the counts and the removal take them off again.
+
+## ADR-451 — The history files, and how they are found (3.7)
+
+**Context.** §3.7: Spotify's extended streaming history from the account data, Last.fm scrobbles and ListenBrainz listens; check field names against a real export. No real export was available. Spotify's "Understanding your data" page (read 2026-12-17) lists the extended history's fields in prose, not their keys, and says the export's own "Read Me First" file has them. ListenBrainz's API docs (core.html, read 2026-12-17) say: "Do not scrape or paginate through the user's entire history using the listens endpoint", and point to an export. Its export code (`listenbrainz/background/export.py`) writes a zip with `listens/<year>/<month>.jsonl`, one listen a line, `listened_at` as float seconds. No zip library is approved (ADR-153).
+**Decision.**
+- Spotify's extended history (`Streaming_History_Audio_*.json`): a JSON array with `ts` (when the stream ended, UTC), `ms_played`, `master_metadata_track_name`, `master_metadata_album_artist_name`, `master_metadata_album_album_name`, `reason_end` and `skipped`. A play starts at `ts` minus `ms_played`. It counts as a play at 30 s, or when `reason_end` is `trackdone`; otherwise it is a skip when `skipped` is true or `reason_end` is `fwdbtn`.
+- Spotify's basic history in the account data (`StreamingHistory_music_*.json`, older `StreamingHistory*.json`): `endTime` ("YYYY-MM-DD HH:mm", UTC), `artistName`, `trackName`, `msPlayed`.
+- ListenBrainz: the user's export, or a JSON array of listens. Its API is not used for history: the service asks apps not to page through a whole history.
+- Rows without a track name (podcasts, audiobooks, videos), listens under 2 s (ADR-260) and rows that don't read are left out and counted. Every value is tag text (NFC, no controls, bounded).
+- The picker takes files or folders: Windows and Linux show a folder picker, macOS either. Folders are searched four levels deep. Links inside them aren't followed. Only `.json` and `.jsonl` files are read, at most 1,000. Each file is read by the parser utility (ADR-150: one process a file, 32 MiB, 30 s), and main checks its answer with zod. The first row's keys say the format, so an export's other files (`Playlist1.json`, `user.json`, `feedback.jsonl`) are passed over. The user unzips the export, as for playlists (ADR-153).
+- Caps: 300,000 plays a file, 500,000 an import (the newest are kept and the rest counted).
+**Consequences.** `[manual]`: import the maintainer's own Spotify extended history, basic history and ListenBrainz export once, and confirm the field names. Fetching newer ListenBrainz listens with `min_ts` after an export ("incremental updates", which its docs allow) is a follow-up.
+
+## ADR-452 — A play already in the history is left out (3.7)
+
+**Context.** The same listen can arrive twice: a song played in Nusic and scrobbled, then imported back from Last.fm; Spotify's basic history repeating its extended one, to the minute; Spotify scrobbling to Last.fm; the same file chosen or imported twice.
+**Decision.** An imported play is left out when a play of the same title (ASCII case ignored) started within 60 s of it, unless that play came in with the same import. Within one import, only exact repeats are left out (the same start and title, from a file chosen twice). Spotify's extended history is saved before its basic one, each as its own import, so the basic one's minute-rounded plays meet the extended ones. An import that adds nothing isn't kept, and the notice says every play is already in the history. Last.fm reads start after the newest imported scrobble (ADR-454).
+**Consequences.** Two real plays of one song less than a minute apart in different sources count once: a song under a minute on repeat. The count left out is shown with the import ("already in your history").
+
+## ADR-453 — Matching imported plays, now and later, and a listen's length (3.7)
+
+**Context.** §3.7: match by known source IDs first, then normalized artist and title; unmatched plays keep a snapshot and attach automatically when the song is added later.
+**Decision.**
+- 3.1's library check (`matchLocal`, ADR-152 with 3.2's normalization): ISRC, then MusicBrainz recording ID, then the normalized title and a shared artist. It runs once for each distinct song in an import, not once per play. Spotify's track URIs are not matched: the library keeps no Spotify IDs. The known IDs are the MBIDs and ISRCs that Last.fm and ListenBrainz give.
+- An imported play's snapshot keeps the title, artists and album, and the MBID and ISRC when known. When the library has changed and stayed quiet for 2 s, unmatched imported plays are checked against the songs added since (by track ID). At each launch they are checked against the whole library.
+- A scrobble or a listen says how long the song is, not how long it played: it counts as a play as long as the song. The length is ListenBrainz's `duration_ms` (or `duration`), else the library song's, filled in when a play attaches later; it is 0 when neither is known.
+**Consequences.** Listening time counts Last.fm and ListenBrainz plays as whole plays. A song that was missing and comes back keeps its old ID, so the plays waiting for it attach at the next launch (marked `ponytail:` in the code).
+
+## ADR-454 — Last.fm's scrobbles through 4.9's client, at 3.5's pace (3.7)
+
+**Context.** services.md lists history import for Last.fm. Last.fm's own API pages answered HTTP 402 on 2026-12-17; lastfm-docs.github.io (a community copy) gives `user.getRecentTracks` with `limit` (up to 1,000 there), `page`, `from`, `to` and `extended`. Last.fm has long answered at most 200 a page.
+**Decision.**
+- `user.getRecentTracks`, as a signed POST with the Scrobbling page's session like every call of 4.9's client, so a private profile reads too.
+- `limit` 200 and `page`. `to` is the moment the read started, so scrobbles made while reading don't shift the pages. After the first import, `from` is the newest imported Last.fm play.
+- The song playing now (no `date`) is skipped.
+- Requests go through 3.5's sources (`paced`): one read at a time across every source, a second apart. A read is at most 2,500 pages.
+- The page shows progress, and Stop cancels the read. Nothing is saved unless every page was read.
+- Errors are the loved-tracks read's (ADR-192).
+**Consequences.** 100,000 scrobbles take about 500 requests, eight to nine minutes. A stopped or failed read starts over next time. `tests/net/sources.net.test.ts` reads the maintainer's last day of scrobbles (opt-in), which checks the method, the signature and the page size.
+
+## ADR-455 — Undo, and removing an import (3.7)
+
+**Context.** The milestone asks that an import be undoable as one batch, and §3.7 that imported plays can be removed as a batch. Product principles: batch operations preview and can be undone.
+**Decision.** Each import adds a `history_import` undo entry. Its notice has Undo, and Ctrl+Z removes the import's plays. Later, the Stats page lists the imports, each with Remove. Remove asks natively first (Cancel is the default; the detail says how many plays leave the stats and that the history can be imported again). A removal is final.
+**Consequences.** Undoing a removal would mean copying up to 500,000 plays into the undo log. Instead the history can be imported again from the same files or account. If the maintainer wants removals undoable, the safer design is a removed flag that the stats skip.
+
+## ADR-456 — History import's commands, page and hooks (3.7)
+
+**Context.** Every action is a command reachable from the palette (ADR-328); every structural element has `data-ui`.
+**Decision.**
+- Commands:
+  - `history.chooseFiles` (main; opens the picker, so it needs the window);
+  - `history.lastfm`;
+  - `history.cancel`;
+  - `history.remove` (`id`; reached through `history.show`);
+  - `history.show` (UI: the Stats page, scrolled to the section, its heading focused).
+- The section "Imported listening history" is at the end of the Stats page. It says where each file comes from and what the Last.fm import sends, to which host.
+- The request `history.list` and the event `history.changed` carry the imports and the import under way. The Stats page reloads when an import ends.
+- Theming hooks: `history`, `history-files`, `history-lastfm`, `history-progress` (`data-state` step), `history-imports`, `history-import` (`data-state` source), `history-remove`.
+**Consequences.** No default keys.
+
+## ADR-457 — Milestone 3.7 was built ahead of order
+
+**Context.** Rule 2. 3.7 was built on `2aefa9e`, which has 3.1 to 3.5 and 4.9, while 3.6 and other milestones were still being built; the maintainer allowed parallel milestones.
+**Decision.** It uses only what is built: 3.1's parser utility and library check, 3.5's paced reads, 4.9's Last.fm client and Stats page. Migration 0024 stands alone.
+**Consequences.** For the maintainer: confirm the reordering, and the `[manual]` check of real exports (ADR-451).
+
 ## ADR-460 — A database from elsewhere runs no schema code
 
 **Context.** 5.7's review: a restored backup's database is checked with `trusted_schema = OFF`, but Nusic then opened it, and a portable library's database from another computer (5.4), with SQLite's default `ON`. A crafted file could carry triggers or views that run on Nusic's own reads and writes.
