@@ -195,6 +195,28 @@ describe('the archive', () => {
     expect(existsSync(dir)).toBe(false);
   });
 
+  it('puts back what it replaced when a step fails part-way', async () => {
+    const { file } = await backup({ 'network.offline': true });
+    const userData = temp();
+    const dbFile = join(userData, 'library.sqlite');
+    database(dbFile).close();
+    const appFile = join(userData, 'settings.json');
+    await jsonFileBackend(appFile).save({ 'network.offline': false });
+    const before = readFileSync(appFile, 'utf8');
+    // A file where the profile's folder should be: writing the profile fails after the swap.
+    writeFileSync(join(userData, 'profiles'), '');
+    const dir = join(userData, RESTORE_DIR);
+    expect((await stageRestore(file, dir, APP)).ok).toBe(true);
+    await markReady(dir);
+    const r = await applyRestore(userData, dbFile);
+    expect(r.ok ? null : r.error.code).toBe('RESTORE_FAILED');
+    const db = database(dbFile);
+    expect(new PlaylistRepo(db).list().map((p) => p.name)).not.toContain('Road trip');
+    db.close();
+    expect(readFileSync(appFile, 'utf8')).toBe(before);
+    expect(existsSync(dir)).toBe(false);
+  });
+
   it('refuses what isn’t a whole backup from this or an older version', async () => {
     const { dir, file } = await backup();
     const zip = (name: string, files: { name: string; data: string | Buffer }[]): string => {
@@ -238,7 +260,8 @@ describe('the archive', () => {
         { name: 'settings.json', data: settings },
         { name: 'library.db', data: db },
       ]),
-      escape: zip('e', [
+      // Names outside the allowlist are never extracted (the zip reader also refuses `..`).
+      outside: zip('e', [
         { name: 'backup.json', data: meta() },
         { name: '../settings.json', data: settings },
         { name: 'library.db', data: db },
@@ -256,7 +279,7 @@ describe('the archive', () => {
       badDb: 'BACKUP_INVALID',
       newer: 'BACKUP_TOO_NEW',
       badMeta: 'BACKUP_INVALID',
-      escape: 'BACKUP_INVALID',
+      outside: 'BACKUP_INVALID',
       missing: 'BACKUP_UNREADABLE',
     });
     expect(existsSync(join(dir, 'settings.json'))).toBe(false);

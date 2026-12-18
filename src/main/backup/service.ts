@@ -52,6 +52,13 @@ const EXT: Record<BackupFile, string> = { settings: '.json', archive: BACKUP_EXT
 
 export function createBackups(deps: BackupDeps): void {
   const now = deps.now ?? Date.now;
+  // Exports and restores share their scratch folders: one at a time (a double click waits).
+  let queue: Promise<unknown> = Promise.resolve();
+  const serial = <T>(run: () => Promise<T>): Promise<T> => {
+    const next = queue.then(run, run);
+    queue = next.catch(() => undefined);
+    return next;
+  };
   const day = (): string => new Date(now()).toISOString().slice(0, 10);
   const info = (messageKey: string, params: Record<string, string | number> = {}): void => {
     deps.notify({ level: 'info', messageKey, params });
@@ -99,7 +106,9 @@ export function createBackups(deps: BackupDeps): void {
     if (!file.ok) return fail(file);
     let count = 0;
     let left = 0;
-    for (const scope of FILE_SCOPES) {
+    // A profile carries the profile's settings only (phase-6 §6.6), whatever else it holds.
+    const scopes = file.value.kind === 'profile' ? (['profile'] as const) : FILE_SCOPES;
+    for (const scope of scopes) {
       const values = checkedValues(file.value.values[scope], scope);
       if (scope === 'app') {
         left = Object.keys(values).length;
@@ -115,7 +124,10 @@ export function createBackups(deps: BackupDeps): void {
     return ok({});
   });
 
-  onMainCommand('backup.exportArchive', async () => {
+  onMainCommand('backup.exportArchive', () => serial(exportArchive));
+  onMainCommand('backup.restoreArchive', () => serial(restoreArchive));
+
+  async function exportArchive(): Promise<Result<unknown>> {
     const chosen = await saveAs(`${APP_SLUG}-backup-${day()}${BACKUP_EXT}`, 'archive');
     if (!chosen.ok || chosen.value === null) return chosen;
     const file = chosen.value;
@@ -136,9 +148,9 @@ export function createBackups(deps: BackupDeps): void {
     if (!r.ok) return fail(r);
     info('notice.backup.archived', { file: basename(file) });
     return ok({});
-  });
+  }
 
-  onMainCommand('backup.restoreArchive', async () => {
+  async function restoreArchive(): Promise<Result<unknown>> {
     if (deps.portable) return fail(err('BACKUP_PORTABLE', 'error.backup.portable'));
     const path = await deps.openFile('archive');
     if (path === null) return ok({});
@@ -172,5 +184,5 @@ export function createBackups(deps: BackupDeps): void {
     await markReady(dir);
     deps.restart();
     return ok({});
-  });
+  }
 }

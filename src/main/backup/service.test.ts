@@ -97,6 +97,29 @@ describe('backup commands', () => {
     });
   });
 
+  it('take only profile settings from a profile file', async () => {
+    const s = setup();
+    const path = join(s.userData, 'profile.json');
+    writeFileSync(
+      path,
+      JSON.stringify({
+        format: SETTINGS_FORMAT,
+        version: 1,
+        kind: 'profile',
+        exportedAt: 1,
+        appVersion: '0.0.1',
+        values: {
+          profile: { 'playback.crossfadeSeconds': 2 },
+          library: { 'lyrics.writeLrc': 'all' },
+        },
+      }),
+    );
+    s.pick(path);
+    await dispatch('backup.importSettings', {}, 'menu');
+    expect(s.values.get('playback.crossfadeSeconds')).toBe(2);
+    expect(s.values.has('lyrics.writeLrc')).toBe(false);
+  });
+
   it('export settings without secrets, and refuse a name without .json', async () => {
     const s = setup();
     s.pick(join(s.userData, 'out.txt'));

@@ -271,26 +271,39 @@ export async function applyRestore(
     return ok(null);
   }
   const prev = join(userData, PREVIOUS_DIR);
+  // Each step that replaced something, undone in reverse if a later one fails.
+  const undo: (() => Promise<void>)[] = [];
   try {
     const meta = BackupMetaSchema.parse(JSON.parse(await readFile(join(dir, META), 'utf8')));
     const file = SettingsFileSchema.parse(JSON.parse(await readFile(join(dir, SETTINGS), 'utf8')));
     await rm(prev, { recursive: true, force: true });
     await mkdir(prev, { recursive: true });
     const aside = async (from: string, name = basename(from)): Promise<void> => {
-      if (existsSync(from)) await rename(from, join(prev, name));
+      if (!existsSync(from)) return;
+      await rename(from, join(prev, name));
+      undo.push(async () => {
+        await rm(from, { recursive: true, force: true });
+        await rename(join(prev, name), from);
+      });
+    };
+    /** Keeps a copy of a settings file that is about to be rewritten. */
+    const keep = async (from: string, name: string): Promise<void> => {
+      const had = existsSync(from);
+      if (had) await copyFile(from, join(prev, name));
+      undo.push(() => (had ? copyFile(join(prev, name), from) : rm(from, { force: true })));
     };
     for (const ext of ['', '-wal', '-shm']) await aside(dbFile + ext);
     await rename(join(dir, DB), dbFile);
 
     const appFile = join(userData, 'settings.json');
-    if (existsSync(appFile)) await copyFile(appFile, join(prev, 'settings.json'));
+    await keep(appFile, 'settings.json');
     const app = jsonFileBackend(appFile);
     const kept = Object.fromEntries(
       Object.entries(await app.load()).filter(([id]) => settingById.get(id)?.hidden === true),
     );
     await app.save({ ...checkedValues(file.values.app, 'app'), ...kept });
     const profileFile = join(userData, 'profiles', 'Default.json');
-    if (existsSync(profileFile)) await copyFile(profileFile, join(prev, 'profile.json'));
+    await keep(profileFile, 'profile.json');
     await jsonFileBackend(profileFile).save(checkedValues(file.values.profile, 'profile'));
     // Library settings travel inside the database.
 
@@ -303,7 +316,11 @@ export async function applyRestore(
     log.info('restored a backup from', new Date(meta.createdAt).toISOString());
     return ok(meta.createdAt);
   } catch (e) {
-    log.error('restore failed', e);
+    log.error('restore failed; putting back what it replaced', e);
+    for (const step of undo.reverse())
+      await step().catch((u: unknown) => {
+        log.error('could not put back a file the restore replaced', u);
+      });
     await rm(dir, { recursive: true, force: true });
     return err('RESTORE_FAILED', 'error.backup.restoreFailed');
   }
