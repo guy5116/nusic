@@ -46,6 +46,7 @@ const OWN_VIEWS: Readonly<Record<string, readonly [string, string]>> = {
   'output.device': ['/sound', 'settings.openSound'],
   'device.eqPreset': ['/sound', 'settings.openSound'],
   'sync.playlists': ['/sync', 'settings.openSync'],
+  'remote.address': ['/remote', 'settings.openRemote'],
 };
 
 /** Switches this build can't offer, and why: Discord until it has an application ID (ADR-360). */

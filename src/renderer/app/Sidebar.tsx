@@ -88,6 +88,7 @@ export function Sidebar(): React.JSX.Element {
             if (key === 'doctor') runCommand('nav.go', { view: 'doctor' });
             if (key === 'sound') runCommand('nav.go', { view: 'sound' });
             if (key === 'scrobbling') runCommand('nav.go', { view: 'scrobbling' });
+            if (key === 'remote') runCommand('nav.go', { view: 'remote' });
             if (key === 'settings') runCommand('nav.go', { view: 'settings' });
             if (key === 'shortcuts') runCommand('nav.go', { view: 'shortcuts' });
             if (key === 'themeEditor') runCommand('theme.edit', {});
@@ -109,6 +110,7 @@ export function Sidebar(): React.JSX.Element {
           <MenuItem id="doctor">{t('nav.doctor')}</MenuItem>
           <MenuItem id="sound">{t('nav.sound')}</MenuItem>
           <MenuItem id="scrobbling">{t('nav.scrobbling')}</MenuItem>
+          <MenuItem id="remote">{t('nav.remote')}</MenuItem>
           <MenuItem id="settings">{t('nav.settings')}</MenuItem>
           <MenuItem id="shortcuts">{t('nav.shortcuts')}</MenuItem>
           <MenuItem id="palette">{t('cmd.palette.open')}</MenuItem>

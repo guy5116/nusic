@@ -21,6 +21,7 @@ export const VIEWS: readonly [path: string, titleKey: string][] = [
   ['diagnostics', 'nav.diagnostics'],
   ['sound', 'nav.sound'],
   ['scrobbling', 'nav.scrobbling'],
+  ['remote', 'nav.remote'],
   ['settings', 'nav.settings'],
   ['shortcuts', 'nav.shortcuts'],
   ['about', 'nav.about'],

@@ -43,6 +43,7 @@ import { LibraryFolders } from '../views/LibraryFolders';
 import { SyncView } from '../views/Portability';
 import { Privacy } from '../views/Privacy';
 import { PlaylistPage } from '../views/Playlist';
+import { Remote, RemoteBar, RemotePairingDialog } from '../views/Remote';
 import { Search } from '../views/Search';
 import { Settings } from '../views/Settings';
 import { Shortcuts } from '../views/Shortcuts';
@@ -349,6 +350,7 @@ export function App(): React.JSX.Element {
         <SmartEditor />
         <SourceDialog />
         <DesktopPaletteDialog />
+        <RemotePairingDialog />
         <Palette />
         <Notices />
         <ContextMenuHost />
@@ -386,6 +388,7 @@ function Content(): React.JSX.Element {
   return (
     <main ref={setMain} className={styles.main} data-ui="content">
       <SafeModeBar />
+      <RemoteBar />
       <ScrollContext value={main}>
         <Switch>
           <Route path="/songs" component={Songs} />
@@ -426,6 +429,7 @@ function Content(): React.JSX.Element {
           <Route path="/sound" component={Sound} />
           <Route path="/stats" component={Stats} />
           <Route path="/scrobbling" component={Scrobbling} />
+          <Route path="/remote" component={Remote} />
           {__NUSIC_FLAVOR__ !== 'release' && <Route path="/gallery" component={Gallery} />}
           <Route>
             <Redirect to="/songs" replace />

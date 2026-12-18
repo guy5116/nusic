@@ -2,6 +2,7 @@
 // settings, playlists and the library. Commands come from the registry as it is, so commands
 // added anywhere appear here without changes. The results are a virtualized listbox driven from
 // the input (the combobox pattern), so focus never leaves the field.
+import type { RemoteStatus } from '../../shared/remote';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import {
   Fragment,
@@ -121,8 +122,29 @@ export function staticEntries(
   roots: readonly RootName[] = [],
   matched: readonly MatchedImport[] = [],
   watched: readonly WatchName[] = [],
+  remote: RemoteStatus | null = null,
 ): Entry[] {
   const out: Entry[] = [];
+  // The LAN remote's paired devices and guests' requests (phase-5 §5.5).
+  for (const d of remote?.devices ?? [])
+    out.push({
+      key: `remote-revoke:${d.id}`,
+      kind: 'command',
+      title: `${t('cmd.remote.revoke')}: ${t(`remote.${d.role}`, { n: d.n })}`,
+      run: () => {
+        dispatch('remote.revoke', { id: d.id });
+      },
+    });
+  for (const r of remote?.requests ?? [])
+    for (const id of ['party.approve', 'party.decline'] as const)
+      out.push({
+        key: `${id}:${String(r.id)}`,
+        kind: 'command',
+        title: `${t(`cmd.${id}`)}: ${r.title}`,
+        run: () => {
+          dispatch(id, { id: r.id });
+        },
+      });
   for (const def of commandList) {
     if (def.id === 'palette.open' || !whenHolds(def.when, opener.ctx)) continue;
     const choices = paletteArgs(def);
@@ -583,9 +605,19 @@ function PaletteBody({ opener, close }: { opener: Opener; close: () => void }): 
       live = false;
     };
   }, []);
+  const [remote, setRemote] = useState<RemoteStatus | null>(null);
+  useEffect(() => {
+    let live = true;
+    void window.nusic.remote.status({}).then((r) => {
+      if (live && r.ok) setRemote(r.value);
+    });
+    return () => {
+      live = false;
+    };
+  }, []);
   const base = useMemo(
-    () => staticEntries(opener, keymap, roots, matched, watched),
-    [opener, keymap, roots, matched, watched],
+    () => staticEntries(opener, keymap, roots, matched, watched, remote),
+    [opener, keymap, roots, matched, watched, remote],
   );
   const q = query.trim();
   useEffect(() => {

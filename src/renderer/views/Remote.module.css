@@ -1,0 +1,126 @@
+/* The LAN remote (Remote.tsx): the Remote page, its bar on every view, and the pairing code. */
+.view {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--space-unit) * 5);
+  max-width: 760px;
+  padding: calc(var(--space-unit) * 8) calc(var(--space-unit) * 10);
+}
+
+.heading {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: var(--font-size-3xl);
+  font-weight: var(--font-weight-regular);
+}
+
+.intro {
+  margin: 0;
+  color: var(--text-1);
+}
+
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--space-unit) * 3);
+  padding: calc(var(--space-unit) * 5);
+  border-radius: var(--radius-2);
+  background: var(--surface-1);
+}
+
+.name {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: var(--font-size-xl);
+  font-weight: var(--font-weight-medium);
+}
+
+.state {
+  margin: 0;
+  font-weight: var(--font-weight-medium);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: calc(var(--space-unit) * 2);
+}
+
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--space-unit) * 2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.row {
+  display: flex;
+  gap: calc(var(--space-unit) * 2);
+  align-items: center;
+}
+
+.words {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.note {
+  margin: 0;
+  color: var(--text-2);
+  font-size: var(--font-size-sm);
+}
+
+/* Stays at the top of the content sheet while views scroll under it, like safe mode's. */
+.bar {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  gap: calc(var(--space-unit) * 3);
+  align-items: center;
+  padding: calc(var(--space-unit) * 2) calc(var(--space-unit) * 5);
+  background: var(--surface-2);
+  border-bottom: 2px solid var(--warning);
+}
+
+.icon {
+  flex: none;
+  color: var(--warning);
+  font-size: var(--icon-size-md);
+}
+
+.barText {
+  flex: 1;
+  margin: 0;
+  color: var(--text-1);
+}
+
+.pairing {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--space-unit) * 3);
+  align-items: center;
+  max-width: 420px;
+}
+
+/* Cameras read dark modules on a light ground. The system's light colors, not tokens: no theme
+   may make the code unreadable. */
+.qr {
+  width: 280px;
+  height: 280px;
+  color-scheme: light;
+  background: Canvas;
+  fill: CanvasText;
+}
+
+.link {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: var(--font-size-sm);
+  user-select: all;
+  overflow-wrap: anywhere;
+}
