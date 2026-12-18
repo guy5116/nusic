@@ -40,8 +40,11 @@ export interface Playlists {
   get(id: number): PlaylistDetail | null;
   /** Whether an import can add to playlist `id`: it exists and isn't smart (ADR-264). */
   exists(id: number): boolean;
-  /** For an import (phase-2 §2.5): a new empty playlist named `name`, or "name 2"…; its ID. */
-  create(name: string): number;
+  /**
+   * For an import (phase-2 §2.5): a new empty playlist named `name`, or "name 2"…; its ID.
+   * `origin`: the playlist link it came from, kept so it can be linked (phase-3 §3.6).
+   */
+  create(name: string, origin?: string): number;
   /** For an import: finished tracks go at the end. */
   append(id: number, trackIds: number[]): void;
   /** How many songs `rules` match now: the rule editor's live count. */
@@ -207,8 +210,12 @@ export function createPlaylists(deps: PlaylistDeps): Playlists {
     list: () => repo.list(),
     get: (id) => repo.get(id),
     exists: (id) => (repo.kind(id) ?? 'smart') !== 'smart',
-    create(name) {
+    create(name, origin) {
       const id = repo.create(freshName(name));
+      if (origin !== undefined)
+        deps.sqlite
+          .prepare('UPDATE playlists SET link_json = ? WHERE id = ?')
+          .run(JSON.stringify({ source: origin }), id);
       deps.onChanged();
       return id;
     },

@@ -570,6 +570,57 @@ describe.skipIf(!ffmpegDir)('imports', () => {
     expect(s.jobs().map((j) => j.url)).toEqual(urls);
   });
 
+  // A linked playlist is read again the way a look-up reads it (phase-3 §3.6): one yt-dlp run
+  // under the budget, in Network Activity; none offline. The playlist it made knows its origin.
+  it('reads a linked playlist again, one run each time; a channel with -I; none offline', async () => {
+    const s = setup({ deno: true });
+    const url = 'https://music.youtube.com/playlist?list=nusic-linked';
+    const first = await s.service.listEntries(url);
+    expect(first.ok && first.value.entries.map((e) => [e.kind, e.id, e.durationS])).toEqual([
+      ['youtube', 'nusicLnk001', 201],
+      ['youtube', 'nusicLnk002', 187],
+      ['youtube', 'nusicLnk003', 240],
+    ]);
+    const again = await s.service.listEntries(url);
+    expect(again.ok && again.value.entries.map((e) => e.id)).toEqual([
+      'nusicLnk002',
+      'nusicLnk004',
+      'nusicLnk001',
+      'nusicLnk005',
+    ]);
+    await s.service.listEntries('https://www.youtube.com/@nusic-linked/videos', 50);
+    expect(runs(s.userData).map((l) => l.split(' ')[1])).toEqual(['resolve', 'resolve', 'resolve']);
+    expect(runs(s.userData)[2]).toContain(' -I :50 -J ');
+    expect(s.rows.map((r) => [r.host, r.purpose])).toEqual([
+      ['music.youtube.com', 'yt-dlp'],
+      ['music.youtube.com', 'yt-dlp'],
+      ['www.youtube.com', 'yt-dlp'],
+    ]);
+    // Only a list on a site Nusic can re-check; a single video is not one.
+    const other = await s.service.listEntries('https://archive.org/details/nusic-ia-chopin');
+    expect(other.ok || other.error.code).toBe('LINK_UNKNOWN_SITE');
+    const single = await s.service.listEntries('https://www.youtube.com/watch?v=nusic-song');
+    expect(single.ok || single.error.code).toBe('LINK_NOT_LIST');
+    s.settings.set('network.offline', true);
+    const offline = await s.service.listEntries(url);
+    expect(offline.ok || offline.error.code).toBe('NET_OFFLINE');
+    expect(runs(s.userData)).toHaveLength(4);
+
+    // A playlist the import sheet makes from such a link records where it came from.
+    s.settings.set('network.offline', false);
+    await s.start(url, { playlist: { name: 'Late Night Drive' } }, [
+      'https://www.youtube.com/watch?v=nusicLnk001',
+    ]);
+    expect(s.lists).toEqual([{ name: 'Late Night Drive', tracks: [], origin: url }]);
+  });
+
+  it('queues a linked playlist’s songs quietly, never before the legal notice was accepted', async () => {
+    const s = setup({ accept: false, deno: true });
+    const r = await s.service.queueMatched(['https://www.youtube.com/watch?v=nusicLnk005'], true);
+    expect(r.ok || r.error.code).toBe('NOTICE_PENDING');
+    expect([s.asked, s.jobs(), s.views]).toEqual([[], [], []]);
+  });
+
   it('a bot check during a look-up pauses the site; look-ups wait for it no longer', async () => {
     const s = setup();
     const r = await s.lookUp(link('busy'));

@@ -23,6 +23,7 @@ import { SCHEME_MEDIA } from '../../shared/constants';
 import { COVER_MAX_BYTES, imageMime, type ArtResult } from '../../shared/covers';
 import { CANDIDATES_MAX, watchUrl, type Candidate, type FindResults } from '../../shared/find';
 import { t } from '../../shared/i18n';
+import { linkSite } from '../../shared/linked';
 import {
   MAX_LINKS,
   siteOf,
@@ -107,8 +108,11 @@ export interface DownloadsDeps {
   /** Where a finished import's tracks go when it names a playlist. */
   playlists: {
     exists(id: number): boolean;
-    /** A new playlist with this name (or "name 2"…); its ID. */
-    create(name: string): number;
+    /**
+     * A new playlist with this name (or "name 2"…); its ID. `origin`: the playlist link it came
+     * from, which it can be linked to later (phase-3 §3.6).
+     */
+    create(name: string, origin?: string): number;
     append(id: number, trackIds: number[]): void;
   };
   settings: {
@@ -163,6 +167,24 @@ export interface DownloadsDeps {
   spacing?: { minMs: number; maxMs: number };
 }
 
+/** One entry of a list read for a linked playlist: its source as `track_sources` keys it. */
+export interface ListedEntry {
+  kind: string;
+  id: string;
+  url: string;
+  title: string;
+  /** The uploader or channel, when the site says. */
+  artist: string | null;
+  durationS: number | null;
+}
+
+/** A playlist or a channel's uploads as a linked playlist's re-check reads it. */
+export interface Listed {
+  title: string;
+  uploader: string | null;
+  entries: ListedEntry[];
+}
+
 /** What a failed look-up left for its card's "Details" and debug report (ADR-148). */
 interface Trace extends JobLog {
   code: string | null;
@@ -190,8 +212,17 @@ export interface Downloads {
    * else one yt-dlp search under the rate budget. Never opens a view.
    */
   search: (query: string, signal: AbortSignal) => Promise<Result<Found[]>>;
-  /** Queues YouTube links an import matched, each its own song (3.2). */
-  queueMatched: (urls: string[]) => Promise<Result<void>>;
+  /**
+   * Queues links an import matched, each its own song (3.2). `quiet`: a linked playlist's
+   * re-check asked, so nothing opens a dialog or a view (phase-3 §3.6).
+   */
+  queueMatched: (urls: string[], quiet?: boolean) => Promise<Result<void>>;
+  /**
+   * A playlist's or channel's entries, for a linked playlist's re-check (phase-3 §3.6): one
+   * resolve under the site's budget, in Network Activity; never a dialog or a view. `items`: only
+   * the first entries (a channel's newest uploads).
+   */
+  listEntries: (url: string, items?: number) => Promise<Result<Listed>>;
   /** A remote thumbnail through the image cache (ADR-138): its `nusic-media://thumb/…` URL. */
   thumbnail: (url: string) => Promise<string | null>;
   /**
@@ -647,6 +678,78 @@ export function createDownloads(deps: DownloadsDeps): Downloads {
     }
   }
 
+  /**
+   * A linked playlist's list, read again (phase-3 §3.6): the checks of a look-up without its
+   * questions, one token from the site's budget and one Network Activity row. Entries are
+   * screened as a preview's are, and keyed as `track_sources` keys their downloads.
+   */
+  async function listEntries(raw: string, items?: number): Promise<Result<Listed>> {
+    const screened = screenUrl(raw, allowLocal());
+    if (!screened.ok) return screened;
+    const { href, host, source } = screened.value;
+    if (settings.get('network.offline')) return err('NET_OFFLINE', 'error.net.offline');
+    // Only the sites a link can follow (phase-3 §3.6); Spotify is read through its own client.
+    const site = linkSite(href);
+    if (site === null || site === 'spotify') return err('LINK_UNKNOWN_SITE', 'error.linked.site');
+    const tools = await findTools(youtube(source), false);
+    if (!tools.ok) return tools;
+    const checked = await dnsScreen(href);
+    if (!checked.ok) return checked;
+    const abort = new AbortController();
+    looking.add(abort);
+    const dir = join(stagingRoot, `list-${ulid()}`);
+    try {
+      const allowed = await contact(source, host, 1, abort.signal);
+      if (!allowed.ok) return allowed;
+      await cleaned;
+      await mkdir(dir, { recursive: true });
+      const r = await resolveUrl(
+        tools.value.ytdlp,
+        resolveArgs(
+          { deno: tools.value.deno, cacheDir: join(userData, 'cache', 'yt-dlp') },
+          href,
+          items,
+        ),
+        {
+          cwd: dir,
+          env: toolEnv({ userData, tmpDir: dir, toolDirs: [] }),
+          signal: abort.signal,
+          onLog: () => undefined,
+        },
+        timeouts,
+      );
+      if (!r.ok) {
+        slowDown(r.error, source);
+        return r;
+      }
+      budget.succeeded(bucketOf(source));
+      if (!isPlaylist(r.value)) return err('LINK_NOT_LIST', 'error.linked.notList');
+      const entries: ListedEntry[] = [];
+      for (const e of r.value.entries ?? []) {
+        const url = entryUrl(e, source);
+        const es = url === null ? null : screenUrl(url, allowLocal());
+        // As in a preview: another unknown site's entries are left out.
+        if (!es?.ok || es.value.source === 'other') continue;
+        entries.push({
+          kind: bucketOf(es.value.source),
+          id: e.id,
+          url: es.value.href,
+          title: tagText(e.track ?? e.title ?? e.id) || e.id,
+          artist: tagText(e.channel ?? e.uploader ?? '', 500) || null,
+          durationS: e.duration ?? null,
+        });
+      }
+      return ok({
+        title: tagText(r.value.title ?? r.value.id) || r.value.id,
+        uploader: tagText(r.value.uploader ?? r.value.channel ?? '', 500) || null,
+        entries,
+      });
+    } finally {
+      looking.delete(abort);
+      await rm(dir, { recursive: true, force: true }).catch(() => undefined);
+    }
+  }
+
   /** A search's results from `match_cache`, if it ran in the last 30 days. */
   function cached(query: string): Found[] | null {
     const json = q.cached.get(normalize(query), Date.now() - CACHE_MS) as string | undefined;
@@ -911,6 +1014,8 @@ export function createDownloads(deps: DownloadsDeps): Downloads {
     chosen: ChosenOptions = {},
     /** The entries are separate songs (an import's matches), not one playlist's tracks. */
     separate = false,
+    /** Asked by a background re-check: no dialog, no view (phase-3 §3.6). */
+    quiet = false,
   ): Promise<Result<void>> {
     const link = raw.trim();
     const screened = screenUrl(link, allowLocal());
@@ -925,6 +1030,8 @@ export function createDownloads(deps: DownloadsDeps): Downloads {
       if (!sure) return ok(undefined);
       deps.outside.delete(screened.value.href);
     }
+    if (quiet && (screened.value.source === 'other' || !settings.get('downloads.noticeAccepted')))
+      return err('NOTICE_PENDING', 'error.linked.notice');
     if (!(await tryOther(screened.value))) return ok(undefined);
     // A playlist's entries on its own site or a known one; anything else was left out of the
     // preview and is left out here too.
@@ -938,12 +1045,12 @@ export function createDownloads(deps: DownloadsDeps): Downloads {
     if (!(await agreed())) return ok(undefined);
     const tools = await findTools(
       [...items.values()].some((i) => youtube(i.source)),
-      true,
+      !quiet,
     );
     if (!tools.ok) return tools;
     const rootId = chosen.rootId ?? settings.get('downloads.destination');
     if (!deps.library.managedRoot(rootId)) {
-      deps.nav('folders');
+      if (!quiet) deps.nav('folders');
       return err('NO_MANAGED_FOLDER', 'error.download.noManagedFolder');
     }
     // Resolving names is the first network I/O, after every confirmation (security.md §4): once
@@ -965,6 +1072,12 @@ export function createDownloads(deps: DownloadsDeps): Downloads {
       return refused ?? err('DOWNLOAD_PENDING', 'error.download.pending');
     }
     const asked = chosen.playlist ?? null;
+    // A new playlist made from a playlist link remembers it, to be linked later (phase-3 §3.6).
+    const site = linkSite(screened.value.href);
+    const origin =
+      entries !== undefined && !separate && site !== null && site !== 'spotify'
+        ? screened.value.href
+        : undefined;
     const playlistId =
       asked === null
         ? null
@@ -972,7 +1085,7 @@ export function createDownloads(deps: DownloadsDeps): Downloads {
           ? deps.playlists.exists(asked.id)
             ? asked.id
             : null
-          : deps.playlists.create(asked.name);
+          : deps.playlists.create(asked.name, origin);
     // Every choice is fixed now: changing a setting later doesn't change queued jobs (ADR-121).
     const choices: JobChoices = {
       rootId,
@@ -1644,11 +1757,17 @@ export function createDownloads(deps: DownloadsDeps): Downloads {
       offered.set(id, durationS);
       return preview(id);
     },
-    queueMatched: (urls) => {
+    queueMatched: (urls, quiet = false) => {
       const [first] = urls;
       if (first === undefined) return Promise.resolve(ok(undefined));
-      const next = starting.then(() => start(first, urls, {}, true));
+      const next = starting.then(() => start(first, urls, {}, true, quiet));
       starting = next.catch(() => undefined);
+      return next;
+    },
+    listEntries: (url, items) => {
+      // In the look-ups' line: each is a yt-dlp run against a site.
+      const next = lookups.then(() => listEntries(url, items));
+      lookups = next.catch(() => undefined);
       return next;
     },
   };

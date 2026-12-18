@@ -19,6 +19,7 @@
 //   sleep <s>     waits in a child process, so a cancel must kill the whole tree
 //   exit <code>
 //   once <line>   runs <line> only the first time this scenario file runs for this link
+//   later <line>  runs <line> every time but the first (a list read again, phase-3 §3.6)
 // Every run appends "<pid> <mode> <args…>" to $HOME/fake-yt-dlp.log, and each sleep "<pid> sleep",
 // so tests see what ran and that a cancel left no process behind. A search with
 // $HOME/searches.json present is answered from that file instead (see below).
@@ -76,12 +77,12 @@ async function main() {
   writeFileSync(marker, '');
 
   for (const raw of readFileSync(file, 'utf8').replaceAll('@N@', n).split(/\r?\n/)) {
-    if (raw.startsWith('once ') && !first) continue;
+    if ((raw.startsWith('once ') && !first) || (raw.startsWith('later ') && first)) continue;
     const converting = args.includes('--audio-format');
     if ((raw.startsWith('mp3 ') && !converting) || (raw.startsWith('original ') && converting))
       continue;
     if (raw.startsWith('split ') && !args.includes('--split-chapters')) continue;
-    const line = raw.replace(/^(?:once|mp3|original|split) /, '');
+    const line = raw.replace(/^(?:once|later|mp3|original|split) /, '');
     const space = line.indexOf(' ');
     const [verb, rest] = space < 0 ? [line, ''] : [line.slice(0, space), line.slice(space + 1)];
     if (verb === 'out') await write(process.stdout, rest);

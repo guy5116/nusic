@@ -42,12 +42,14 @@ const common = (o: CommonOptions): string[] => [
 
 /**
  * Resolve: what one URL is (a single item or a playlist, live or not, how long). `--no-playlist`
- * makes a watch link that also names a playlist resolve to its video (ADR-101).
+ * makes a watch link that also names a playlist resolve to its video (ADR-101). `items` reads
+ * only a list's first entries (a followed channel's newest uploads, ADR-214).
  */
-export const resolveArgs = (o: CommonOptions, url: string): string[] => [
+export const resolveArgs = (o: CommonOptions, url: string, items?: number): string[] => [
   ...common(o),
   '--no-playlist',
   '--flat-playlist',
+  ...(items ? ['-I', `:${String(items)}`] : []),
   '-J',
   '--',
   url,

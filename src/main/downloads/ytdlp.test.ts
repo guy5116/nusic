@@ -38,7 +38,14 @@ describe('yt-dlp arguments (ytdlp-runner.md §1)', () => {
     // Find music (phase-2 §2.6): the candidate search and a preview clip.
     searchArgs({ cacheDir: '/c' }, findQueries('q')),
     downloadArgs({ ...opts, format: 'original', section: clipSection(null) }, url),
+    // A followed channel's newest uploads (phase-3 §3.6, ADR-214).
+    resolveArgs(opts, url, 50),
   ];
+
+  it('read only a followed channel’s newest uploads, with -I', () => {
+    expect(lists[7]?.join(' ')).toContain('-I :50 -J -- ');
+    expect(lists[0]).not.toContain('-I');
+  });
 
   it('cut SponsorBlock segments and split by chapters only when asked (phase-2 §2.5)', () => {
     const plain = downloadArgs(opts, url);

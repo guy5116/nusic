@@ -413,6 +413,33 @@ describe('Spotify import', () => {
       expect(list?.items.map((i) => i.title)).toEqual(LIKED.map((s) => s.title));
     });
 
+    // A linked playlist's re-check (phase-3 §3.6): the same reads, by the session's reference,
+    // with no draft and no notice; the playlist's page says what went wrong.
+    it('reads a linked playlist again by its reference, quietly', async () => {
+      const [morning] = LISTS;
+      const r = await sp.readList(`spotify:playlist:${morning?.id ?? ''}`);
+      expect(r.ok && r.value.map((i) => i.title)).toEqual(
+        (morning?.songs ?? []).filter((_, i) => ![5, 6].includes(i)).map((x) => x.title),
+      );
+      expect(apiCalls().map((x) => x.url.pathname)).toEqual([
+        `/v1/playlists/${morning?.id ?? ''}/items`,
+      ]);
+      expect([drafts, notices]).toEqual([[], []]);
+      // Liked Songs need their scope, and only the account they belong to can read them.
+      expect(await sp.readList(`spotify:user:${USER.id}:collection`)).toMatchObject({
+        ok: false,
+        error: { code: 'SPOTIFY_NO_LIKED' },
+      });
+      expect(await sp.readList('spotify:user:someone.else:collection')).toMatchObject({
+        ok: false,
+        error: { code: 'SPOTIFY_OTHER_ACCOUNT' },
+      });
+      expect((await sp.readList('spotify:album:1nUsicMorningRun00000a1')).ok).toBe(false);
+      offline = true;
+      expect((await sp.readList(`spotify:playlist:${morning?.id ?? ''}`)).ok).toBe(false);
+      expect(apiCalls()).toHaveLength(1);
+    });
+
     it('refreshes an expiring token with the Client ID and no secret, keeping a rotated one', async () => {
       clock += 3_600_000; // the access token has expired
       route = (s) =>

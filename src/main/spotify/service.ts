@@ -9,7 +9,7 @@ import { randomBytes } from 'node:crypto';
 import { z } from 'zod';
 import { t } from '../../shared/i18n';
 import type { EventPayload } from '../../shared/ipc/contract';
-import { FILE_ITEMS_MAX, type ParsedList } from '../../shared/playlist-import';
+import { FILE_ITEMS_MAX, type ImportItem, type ParsedList } from '../../shared/playlist-import';
 import { err, ok, type AppError, type Result } from '../../shared/result';
 import { CLIENT_ID, type SpotifyPlaylist, type SpotifyStatus } from '../../shared/spotify';
 import type { NetClient, NetError } from '../net/client';
@@ -89,6 +89,11 @@ export interface Spotify {
   playlists(): Promise<Result<{ playlists: SpotifyPlaylist[] }>>;
   /** Reads the chosen playlists (and Liked Songs) into an import draft. */
   read(ids: readonly string[], liked: boolean): Promise<Result<Record<string, never>>>;
+  /**
+   * A linked playlist's songs read again (phase-3 §3.6), by its session's reference (ADR-183).
+   * Nothing is told: the playlist's page shows what went wrong.
+   */
+  readList(ref: string): Promise<Result<ImportItem[]>>;
   stop(): void;
 }
 
@@ -454,6 +459,25 @@ export function createSpotify(deps: SpotifyDeps): Spotify {
       } finally {
         reading = false;
       }
+    },
+    async readList(ref) {
+      const s = saved;
+      if (!connected() || !s) return err('SPOTIFY_NOT_CONNECTED', 'error.spotify.notConnected');
+      const id = /^spotify:playlist:([A-Za-z0-9]{1,64})$/u.exec(ref)?.[1];
+      const owner = /^spotify:user:([^:\s]{1,200}):collection$/u.exec(ref)?.[1];
+      // Liked Songs are the account's own: another account's sign-in can't read them.
+      if (owner !== undefined && owner !== s.user?.id)
+        return err('SPOTIFY_OTHER_ACCOUNT', 'error.linked.otherAccount');
+      if (owner !== undefined && !s.scopes.includes(LIKED_SCOPE))
+        return err('SPOTIFY_NO_LIKED', 'error.spotify.noLiked');
+      if (owner === undefined && id === undefined)
+        return err('SPOTIFY_UNREADABLE', 'error.spotify.unreadable');
+      const r = id === undefined ? await likedSongs(get) : await playlistSongs(get, id);
+      if (!r.ok) return err(r.error.code, r.error.messageKey);
+      // No more than an import holds (ADR-150): cutting it would read as songs removed.
+      if (r.value.items.length > FILE_ITEMS_MAX)
+        return err('LINK_TOO_LONG', 'error.linked.tooLong');
+      return ok(r.value.items);
     },
     stop() {
       cancelSignIn();

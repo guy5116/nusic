@@ -108,7 +108,7 @@ export function setupDownloads(
   const found: FindResults[] = [];
   const clips: (string | null)[] = [];
   /** Playlists created for imports, and the tracks appended to each (the next ID is 7). */
-  const lists: { name: string; tracks: number[] }[] = [];
+  const lists: { name: string; tracks: number[]; origin?: string }[] = [];
   const rootsAsked: (number | null)[] = [];
   /** Debug reports put on the clipboard. */
   const copied: string[] = [];
@@ -152,7 +152,8 @@ export function setupDownloads(
     http: createNetClient({ transport, isOffline: () => false, sleep: () => Promise.resolve() }),
     playlists: {
       exists: (id) => lists[id - 7] !== undefined,
-      create: (name) => lists.push({ name, tracks: [] }) + 6,
+      create: (name, origin) =>
+        lists.push({ name, tracks: [], ...(origin === undefined ? {} : { origin }) }) + 6,
       append: (id, tracks) => lists[id - 7]?.tracks.push(...tracks),
     },
     previewed: (p) => previews.push(p),
