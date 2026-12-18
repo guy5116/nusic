@@ -680,28 +680,36 @@ export type ParseJob = { path: string } | { text: string };
 
 const CHUNK = 1 << 20;
 
-/** The parser utility's work: read the file (at most FILE_MAX_BYTES), decode it, parse it. */
-export async function runParseJob(job: ParseJob): Promise<ParseResult> {
-  if ('text' in job) return parsePlaylist({ text: job.text.slice(0, PASTE_MAX), name: '' });
+/** A regular file's text, read to the end or one chunk past FILE_MAX_BYTES, then decoded. */
+export async function readText(path: string): Promise<{ text: string } | { error: ParseError }> {
   const chunks: Buffer[] = [];
   let size = 0;
   try {
-    const f = await open(job.path, 'r');
+    const f = await open(path, 'r');
     try {
-      if (!(await f.stat()).isFile()) return { ok: false, error: 'IMPORT_FILE_UNREADABLE' };
+      if (!(await f.stat()).isFile()) return { error: 'IMPORT_FILE_UNREADABLE' };
       // Read to the end, or one chunk past the cap: a file may grow after main checked it.
       for (;;) {
         const { bytesRead, buffer } = await f.read(Buffer.alloc(CHUNK), 0, CHUNK, null);
         if (bytesRead === 0) break;
         chunks.push(buffer.subarray(0, bytesRead));
         size += bytesRead;
-        if (size > FILE_MAX_BYTES) return { ok: false, error: 'IMPORT_FILE_TOO_LARGE' };
+        if (size > FILE_MAX_BYTES) return { error: 'IMPORT_FILE_TOO_LARGE' };
       }
     } finally {
       await f.close();
     }
   } catch {
-    return { ok: false, error: 'IMPORT_FILE_UNREADABLE' };
+    return { error: 'IMPORT_FILE_UNREADABLE' };
   }
-  return parsePlaylist({ text: decodeText(Buffer.concat(chunks)), name: basename(job.path) });
+  return { text: decodeText(Buffer.concat(chunks)) };
+}
+
+/** The parser utility's work: read the file (at most FILE_MAX_BYTES), decode it, parse it. */
+export async function runParseJob(job: ParseJob): Promise<ParseResult> {
+  if ('text' in job) return parsePlaylist({ text: job.text.slice(0, PASTE_MAX), name: '' });
+  const r = await readText(job.path);
+  return 'error' in r
+    ? { ok: false, error: r.error }
+    : parsePlaylist({ text: r.text, name: basename(job.path) });
 }
