@@ -51,7 +51,7 @@ for (const flavor of ['release', 'e2e'] as const) {
         ? join(dir, unpacked, `${APP_NAME}.app`, 'Contents', 'Resources', 'app.asar')
         : join(dir, unpacked, 'resources', 'app.asar'),
     );
-    for (const marker of ['nusicEngineDebug', '"/gallery"']) {
+    for (const marker of ['nusicEngineDebug', 'nusicVizDebug', '"/gallery"']) {
       const present = asar.includes(marker);
       if (present !== (flavor === 'e2e')) {
         failures++;

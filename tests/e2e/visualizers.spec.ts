@@ -157,6 +157,10 @@ test('the frame-rate cap limits how often a visualizer draws', async () => {
   await set('visualizer.maxFps', 15);
   await ui.waitForTimeout(200);
   expect(await rate()).toBeLessThanOrEqual(16);
+  // Just under the display's rate: still at most the cap, not every display frame.
+  await set('visualizer.maxFps', 55);
+  await ui.waitForTimeout(200);
+  expect(await rate()).toBeLessThanOrEqual(56);
   await set('visualizer.maxFps', 144);
   await ui.waitForTimeout(200);
   // At least the display's 60 Hz, or near it on a loaded machine.
@@ -173,8 +177,23 @@ test('the spectrogram draws with WebGL2, and with Canvas2D where WebGL2 is unava
   const webgl2 = await ui.evaluate(
     () => document.createElement('canvas').getContext('webgl2') !== null,
   );
+  test.info().annotations.push({
+    type: 'spectrogram',
+    description: webgl2 ? 'webgl2' : 'canvas2d only: no WebGL2 on this machine',
+  });
   await expect(viz('stage')).toHaveAttribute('data-state', webgl2 ? 'webgl2' : 'canvas2d');
   await expect.poll(() => still(() => frames('stage'))).toBe(false);
+  if (webgl2) {
+    // A lost context (a GPU reset) gives way to Canvas2D.
+    await viz('stage').evaluate((c) => {
+      (c as HTMLCanvasElement)
+        .getContext('webgl2')
+        ?.getExtension('WEBGL_lose_context')
+        ?.loseContext();
+    });
+    await expect(viz('stage')).toHaveAttribute('data-state', 'canvas2d');
+    await expect.poll(() => still(() => frames('stage'))).toBe(false);
+  }
   await stage(false);
 
   // A system without WebGL2: the context can't be had.
@@ -226,16 +245,20 @@ test('reduced motion turns the visualizers off', async () => {
   await set('visualizer.bar', 'none');
 });
 
-/** Each visualizer under each worst case: a 10 Hz strobe, lows and highs in turn, and chaos. */
+/**
+ * Each visualizer under each worst case: a strobe at 10 Hz and at 4 Hz (just over the limit, where
+ * smoothing holds back least), lows and highs in turn, and chaos.
+ */
 const signals: [VizSignal, number][] = [
   ['gated', 10],
+  ['gated', 4],
   ['alternate', 6],
   ['random', 10],
 ];
 const kinds = VISUALIZERS.filter((k): k is VisualizerKind => k !== 'none');
 
 test('no visualizer changes the light of any part of the screen faster than 3 Hz', async () => {
-  test.setTimeout(180_000);
+  test.setTimeout(300_000);
   await dispatch('playback.pause');
   const failures: string[] = [];
   const check = async (place: 'stage' | 'bar', label: string): Promise<void> => {
@@ -252,7 +275,9 @@ test('no visualizer changes the light of any part of the screen faster than 3 Hz
       for (const [k, lum] of tiles.entries()) {
         const flashes = maxFlashesPerSecond(t, lum);
         if (flashes > 3)
-          failures.push(`${label} ${signal}: tile ${String(k)}, ${String(flashes)}/s`);
+          failures.push(
+            `${label} ${signal} ${String(hz)} Hz: area ${String(k)}, ${String(flashes)}/s`,
+          );
       }
     }
   };
@@ -264,8 +289,14 @@ test('no visualizer changes the light of any part of the screen faster than 3 Hz
   }
   await stage(false);
   await set('visualizer.stage', 'none');
-  await set('visualizer.bar', 'bars');
-  await check('bar', 'bars in the bar');
+  for (const kind of kinds) {
+    await set('visualizer.bar', kind);
+    await expect(viz('bar')).toHaveAttribute('data-kind', kind);
+    await check(
+      'bar',
+      `${kind} in the bar (${(await viz('bar').getAttribute('data-state')) ?? ''})`,
+    );
+  }
   await set('visualizer.bar', 'none');
   await ui.evaluate(() => {
     window.nusicVizDebug.drive(null);
