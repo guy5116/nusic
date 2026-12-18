@@ -183,6 +183,26 @@ export const SLEEP_FADE_SECONDS = 15;
 /** Seconds for Seek −/+ (keybindings.md); OS seek forward/backward carry no offset and use it. */
 export const SEEK_STEP_SECONDS = 5;
 
+/** A file's chapters past this many are left out; titles are cut to CHAPTER_TITLE_MAX code points. */
+export const CHAPTERS_MAX = 500;
+export const CHAPTER_TITLE_MAX = 200;
+/** Where a chapter starts, and its title ('' when the file gives none). */
+export const ChapterSchema = z.object({
+  ms: z.number().int().min(0),
+  title: z.string().max(CHAPTER_TITLE_MAX * 2), // UTF-16 units
+});
+export type Chapter = z.output<typeof ChapterSchema>;
+
+/**
+ * The waveform seek bar's data (phase-7 §7.3, ADR-480): the analyzer's peaks, one byte per 100 ms
+ * (ADR-235), null until the track is analyzed; and the chapters its file holds (ADR-481).
+ */
+export const WaveformSchema = z.object({
+  peaks: z.custom<Uint8Array>((b) => b instanceof Uint8Array).nullable(),
+  chapters: z.array(ChapterSchema).max(CHAPTERS_MAX),
+});
+export type Waveform = z.output<typeof WaveformSchema>;
+
 /** Perceptual volume curve (architecture.md §7). */
 export function volumeGain(v: number): number {
   return v ** 3;

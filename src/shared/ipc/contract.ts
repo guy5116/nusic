@@ -44,6 +44,7 @@ import {
   PlayItemSchema,
   TrackMetaSchema,
   TrackSummarySchema,
+  WaveformSchema,
 } from '../player';
 import type { Result } from '../result';
 import { IssueReasonSchema } from '../scanner-protocol';
@@ -459,6 +460,12 @@ export const requests = {
     output: LyricsViewSchema,
     windows: ['ui'],
   },
+  /** The seek bar's peaks and chapters for a track (phase-7 §7.3); `waveform.changed` follows. */
+  'waveform.get': {
+    input: z.object({ trackId: dbId }),
+    output: WaveformSchema,
+    windows: ['ui'],
+  },
   /** The listening dashboard for a period, from local history only (phase-4 §4.9). */
   'stats.get': {
     input: z.object({ period: StatsPeriodSchema }),
@@ -701,6 +708,11 @@ export const events = {
   'doctor.changed': { payload: empty, windows: ['ui'] },
   /** A song's lyrics changed (found, saved or looked for); `lyrics.get` it again. */
   'lyrics.changed': {
+    payload: z.object({ trackId: z.number().int().positive() }),
+    windows: ['ui'],
+  },
+  /** The playing song was just analyzed: `waveform.get` it again for its peaks. */
+  'waveform.changed': {
     payload: z.object({ trackId: z.number().int().positive() }),
     windows: ['ui'],
   },

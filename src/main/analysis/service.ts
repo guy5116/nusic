@@ -24,6 +24,8 @@ export interface AnalysisDeps {
   workers: () => number;
   /** Why nothing new may start: on battery, or the tool manager hasn't looked for ffmpeg yet. */
   paused: () => 'battery' | 'tool' | null;
+  /** A track's results, its peaks among them, were just saved. */
+  saved?: (trackId: number) => void;
 }
 
 export interface AnalysisQueue {
@@ -103,6 +105,7 @@ export function createAnalysis(deps: AnalysisDeps): AnalysisQueue {
     if (stopped) return; // the database may already be closed
     if (r.ok) {
       save(t, r.value);
+      deps.saved?.(t.id);
       return;
     }
     const { code } = r.error;

@@ -55,10 +55,12 @@ import { DEFAULT_THEME } from '../shared/theme/theme';
 import type { UserCss } from '../shared/theme/css';
 import type { Chrome, WindowKind } from '../shared/windows';
 import { analyzeFile } from './analysis/analyze';
+import { readChapters } from './analysis/chapters';
 import { applyRestore, PREVIOUS_DIR } from './backup/archive';
 import { createBackups } from './backup/service';
 import { resolveMode, trackGainDb } from './analysis/gain';
 import { createAnalysis, type AnalysisQueue } from './analysis/service';
+import { createWaveforms } from './analysis/waveform';
 import {
   clipboardLink,
   parseArgv,
@@ -852,8 +854,17 @@ async function start(): Promise<void> {
         : settings.get('analysis.pauseOnBattery') && powerMonitor.isOnBatteryPower()
           ? 'battery'
           : null,
+    // The playing song's peaks just arrived: its seek bar becomes a waveform (phase-7 §7.3).
+    saved: (id) => {
+      if (id === player.currentTrack) emit('waveform.changed', { trackId: id });
+    },
   });
   analysis = analysisQueue;
+  const waveforms = createWaveforms({
+    sqlite,
+    resolveTrack: (id) => lib.resolveTrack(id),
+    chapters: (target, durationMs) => readChapters(target, { tools, userData }, durationMs),
+  });
   powerMonitor.on('on-ac', () => {
     analysisQueue.kick();
   });
@@ -1720,6 +1731,7 @@ async function start(): Promise<void> {
     'doctor.findings': ({ check }) => doctor.findings(check),
     'doctor.spectrum': async ({ trackId }) => ok(await doctor.spectrum(trackId)),
     'lyrics.get': ({ trackId }) => ok(lyrics.get(trackId)),
+    'waveform.get': async ({ trackId }) => ok(await waveforms.get(trackId)),
     'stats.get': ({ period }) => ok(stats.get(period, Date.now())),
     'history.list': () => ok(historyService.state()),
     'scrobble.status': () => ok(scrobbles.status()),

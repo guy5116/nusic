@@ -85,7 +85,11 @@ const row = (sqlite: Database.Database, id: number) =>
 it('takes the playing track and Up Next first, then the newest additions, with N workers', async () => {
   const sqlite = db();
   const upNext = [2, 3];
-  const { queue, started, finish } = setup(sqlite, { priority: () => upNext });
+  const saved: number[] = [];
+  const { queue, started, finish } = setup(sqlite, {
+    priority: () => upNext,
+    saved: (id) => saved.push(id),
+  });
   queue.kick();
   expect(started).toEqual([2, 3]); // two workers
   await finish(2);
@@ -98,6 +102,7 @@ it('takes the playing track and Up Next first, then the newest additions, with N
   await finish(1);
   expect(started).toEqual([2, 3, 6, 5, 4, 1]); // the missing track 7 never runs
   expect(queue.status()).toMatchObject({ done: 6, pending: 0, failed: 0, state: 'idle' });
+  expect(saved).toEqual(started); // each, once its peaks are in (the waveform's cue, 7.3)
 
   expect(row(sqlite, 2)).toEqual({
     lufs: -9.5,
@@ -118,9 +123,14 @@ it('takes the playing track and Up Next first, then the newest additions, with N
 
 it('marks a file that fails and runs it again only once the file changed', async () => {
   const sqlite = db();
-  const { queue, started, finish } = setup(sqlite, { workers: () => 1 });
+  const saved: number[] = [];
+  const { queue, started, finish } = setup(sqlite, {
+    workers: () => 1,
+    saved: (id) => saved.push(id),
+  });
   queue.kick();
   await finish(6, { ok: false, error: { code: 'ANALYSIS_FAILED', messageKey: '' } });
+  expect(saved).toEqual([]);
   expect(row(sqlite, 6)).toMatchObject({ analyzedMtime: 100, analysisError: 'ANALYSIS_FAILED' });
   expect(queue.status()).toMatchObject({ failed: 1, pending: 5 });
   expect(started).toEqual([6, 5]);
