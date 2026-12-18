@@ -20,7 +20,7 @@ Every host Nusic or its tools contact is listed here, in the net client's allowl
 | Deezer | `api.deezer.com` | Public playlist metadata: title, owner, songs with ISRC (ADR-191) | None; sends only the playlist's number | One read at a time, ≤ 1 request/s, pages of 1,000 songs; no response cache, since every read is a click (ADR-191, ADR-194) | When the user pastes a link on Import playlists |
 | GitHub | `github.com`, `api.github.com`, `release-assets.githubusercontent.com` (where release downloads redirect, ADR-090) | Tool downloads and tool update checks (see Tools in phase-2-downloads.md §2.1), app update checks | None | At most daily | Tools: on consent. Updates: notify only |
 | gyan.dev ffmpeg builds (Windows, alternative) | `www.gyan.dev` | ffmpeg download and its version check, when chosen in Tools | None | On install or update, at most daily | On consent |
-| Discord | Local IPC only | Rich Presence | Public application ID (empty until the maintainer creates it, ADR-360) | — | Off |
+| Discord | Local IPC only (Network Activity names it discord-ipc, ADR-377) | Rich Presence | Public application ID (empty until the maintainer creates it, ADR-360) | — | Off |
 
 Confirm exact hostnames when implementing each integration; tools may contact additional CDN hosts of the same service.
 

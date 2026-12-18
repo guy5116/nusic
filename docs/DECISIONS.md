@@ -2911,6 +2911,66 @@ A `REACHED_BY` entry is either a per-item palette entry (`palette: …`), or the
 **Decision.** Built from `04acfbb`. Nothing in 5.6 needs an open milestone. "When it last connected" is left to 5.7.
 **Consequences.** For the maintainer: confirm the reordering.
 
+## ADR-370 — Settings files: by scope, visible settings only, app scope never imported
+
+**Context.** phase-5 §5.7 asks for settings and profile export and import; the brief forbids an import from changing `app`-scope settings (integrations, tool paths, network) unless the user picks a full restore. Profiles (phase-6 §6.6) aren't built.
+**Decision.** A settings file is JSON (`nusic-settings`, version 1, `kind` `settings` or `profile`) with values by scope: app, profile and library. "Export the profile" writes the profile scope only, which stands in for a profile until 6.6. Device settings stay with the device. Hidden settings (tool paths, consent, the portable library path, `network.allowLocalSources`, folders) and secrets are never written. Reading one back: at most 1 MiB, then JSON, then a strict zod schema, then each value only if its setting exists, isn't hidden, is in the scope the file names and passes its own schema. Import applies profile and library values through the settings store and counts the app values it left alone, saying so in its notice.
+**Consequences.** A shared settings file can't move tool paths or turn integrations or local sources on. When 6.6 adds profiles, "Export the profile" becomes the profile's export.
+
+## ADR-371 — The backup archive: `.nusicbackup`, what it holds and what it leaves out
+
+**Context.** §5.7 asks for a full app-data archive. Approved dependencies have no streaming zip writer; covers can be gigabytes; secrets must never be exported.
+**Decision.** A zip (the stdlib writer from 2.1) with `backup.json` (format, version, date, app and schema versions), `settings.json` (ADR-370's file with all three scopes), `library.db` (SQLite's online backup, consistent while the app runs) and each user theme as a `.nusictheme` pack (at most 500). Not in it: music files, covers (rebuilt from the files), the tools, logs, the session (Up Next names track IDs), secrets, and hidden settings. Written 0600, at most 2 GiB, built in memory (`ponytail:` comment: stream it if libraries past a few hundred MB appear). The notice says it holds listening history. Extension constant `BACKUP_EXT`.
+**Consequences.** Restored libraries show covers again after a rescan. Scrobbling and Spotify need reconnecting after a restore on a new machine. A library database near 2 GiB cannot be archived; the zip writer has no zip64.
+
+## ADR-372 — Restoring: check everything, ask natively, swap at the next start
+
+**Context.** A restore replaces the database, settings and themes, all of which are open while Nusic runs; the archive is untrusted input (security.md threats 2, 6, 7).
+**Decision.** "Restore from a backup" extracts into `userData/restore` with an allowlist of entry names (anything else is skipped; `..` and absolute paths refused by the zip reader) and entry and size limits; checks `backup.json` and `settings.json` against their schemas; opens the database in main with `trusted_schema = OFF` and `cell_size_check = ON`, runs `quick_check`, reads `meta` and refuses a newer schema or `min_app_version`, as a portable library is opened (ADR-342); and reads each theme pack as a theme import would, leaving out any it would refuse. Then a native dialog says what will be replaced (settings including app ones, themes, and the library with its song and playlist counts) and defaults to Cancel. Yes writes a `ready` marker and restarts. At the next start, before settings, themes and the database open, the old database (with `-wal`, `-shm`), settings, profile, themes and session move to `userData/restore-previous`, and the staged ones move in. App settings come from the backup except hidden ones, which stay this computer's. A staged restore without the marker is deleted.
+**Consequences.** Nothing changes until the user says yes, and nothing half-restored is opened. The previous data is kept until the next restore; nothing removes it automatically. A failure part-way leaves the previous files in `restore-previous` and says so.
+
+## ADR-373 — No restore while a portable library is open
+
+**Context.** A portable library's database belongs to its drive, not to this profile (5.4).
+**Decision.** `backup.restoreArchive` refuses with a message while a portable library is open, and a staged restore is applied only by a start without one.
+**Consequences.** Switch back to the library on this computer to restore. Backing up a portable library works and archives its database.
+
+## ADR-374 — Playlists out as M3U8 or JSPF, one at a time or all
+
+**Context.** §5.7 asks for playlist export as M3U8 and JSON. JSPF is the JSON playlist format the importer already reads (ADR-193).
+**Decision.** `playlist.export` takes an optional `format` (`m3u8`, the default, or `jspf`); JSPF entries carry `location` (relative to the file, as in M3U8), title, creator, album and duration. `playlist.exportAll` writes every playlist into a chosen folder, one file each, never over an existing file (`name 2`, `name 3`). Import stays `import.chooseFile`, which reads both and matches against the library.
+**Consequences.** A JSPF export reads back into Nusic and into ListenBrainz-style tools. Smart playlists are exported as their current songs.
+
+## ADR-375 — App updates: check and notify only, at most daily
+
+**Context.** §5.7 names electron-updater for AppImage and NSIS; it is not an approved dependency (CLAUDE.md rule 8), and the brief forbids hand-rolling a downloader or installer.
+**Decision.** Release builds that aren't pacman or deb packages (`APPIMAGE` unset on Linux) ask `api.github.com/repos/<owner>/nusic/releases/latest` through the net client (purpose `update-check`, in Network Activity) a minute after start and then at most once a day, never offline, and not while `updates.check` (app scope, default on) is off; Check now on the About page asks regardless of the switch. A strict `vX.Y.Z` tag newer than this version, not a draft, gives one notice per release with a button that opens the release page (built from the tag, opened by `openExternalSafe`). A 404 means no release yet. Package installs and development and E2E builds never ask; About says "Updates come from your package manager" for packages. State is `userData/updates.json`.
+**Consequences.** Users download new versions themselves. The portable `.exe` and macOS are told too, since they can't self-update anyway.
+
+## ADR-376 — Auto-install waits for electron-updater's approval
+
+**Context.** The spec wants auto-install as an opt-in. security.md threat 20 (update tampering) requires electron-updater's verification over HTTPS.
+**Decision.** `createUpdates` takes an optional `install(tag)` that nothing fills, and no setting offers it. Whatever fills it must: be electron-updater (or another approved updater), download only over HTTPS from GitHub Releases, verify the update's signature (Windows: the publisher's Authenticode signature; AppImage: the release's checksums and signature) before running it, run only for AppImage and NSIS installs, only when the user turned auto-install on, and never in offline mode; its traffic is a child-process exchange and must be logged in Network Activity (security.md §3).
+**Consequences.** For the maintainer: approve electron-updater (and code signing, which depends on the open-source decision) to finish §5.7's auto-install.
+
+## ADR-377 — Privacy and Network Activity page; Discord and integration use in it
+
+**Context.** §5.7: each integration's state, what it sends and when it last connected, plus the live `net_log`, including tool invocations. 5.6 left Discord's local connection and "last connected" out (ADR-367).
+**Decision.** A Privacy and network page (`#/privacy`) lists `INTEGRATIONS` with their state, what each sends and when each last did something (kept in `userData/privacy.json`: Discord's last frame, the last notification, the last now-playing file write); the offline switch; the local-sources switch (ADR-378); each host and purpose summed from `net_log`; and the newest 200 rows, refreshed every 2 s. Every Discord frame but pongs is a `net_log` row (host `discord-ipc`, purpose `discord`, bytes sent). yt-dlp runs were already logged (ADR-109). Rows show the host and purpose, never URLs.
+**Consequences.** Discord's presence updates add rows to the 5,000-row ring; they come at most every few seconds while playing.
+
+## ADR-378 — Diagnostics' report and recent errors; local sources get their native question
+
+**Context.** §5.7's diagnostics asks for recent errors and a redacted "Copy debug report". ADR-327 kept `network.allowLocalSources` hidden until a native confirmation could turn it on.
+**Decision.** The logger keeps the newest 50 warning and error lines, already redacted; Diagnostics shows them. "Copy debug report" (`diagnostics.copyReport`) builds the text in main from the page's facts, tool versions and managed-install health and the recent lines, runs the downloads report's `redact` over it whole, and writes it to the clipboard; the renderer never holds it. `network.setLocalSources` turns local sources on only after a native dialog that explains the risk and defaults to Cancel; turning them off asks nothing. The setting stays hidden (not in settings files or backups).
+**Consequences.** Closes ADR-327's open item for local sources.
+
+## ADR-379 — Milestone 5.7 was built ahead of open earlier milestones
+
+**Context.** CLAUDE.md rule 2; the maintainer allowed parallel milestones.
+**Decision.** Built from `8e0a441`, rebased onto `2aefa9e`. Profile export stands in for 6.6's profiles (ADR-370).
+**Consequences.** For the maintainer: confirm the reordering, approve or decline electron-updater (ADR-376).
+
 ## ADR-380 — Themes override tokens; tokens.css stays Nightshift
 
 **Context.** phase-6 §6.1 asks for tokens in every category (color, typography, shape, space, depth, motion, art), built-in themes and live switching. Nightshift, the default, must not change.
