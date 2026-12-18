@@ -23,8 +23,8 @@ _Last updated: 2026-12-18_
 - **Phase 4:** 4.1–4.9 are built (ADR-220–306). Its whole-phase review is next.
 - **Phase 5:** 5.1–5.7 are built (ADR-310–379).
 - **Phase 6:** 6.1–6.6 are built (ADR-380–436).
-- **Phase 7:** 7.1 (Stage view) is built; 7.2 (visualizers) is built except Milkdrop, which waits for butterchurn (decision #13); 7.3 (waveform seek bar) is built.
-- **Parallel tracks:** the maintainer allowed anything that speeds things up. 7.4 is being merged; Phase 4's review fixes are next; each merges only on green CI.
+- **Phase 7:** 7.1 (Stage view) is built; 7.2 (visualizers) is built except Milkdrop, which waits for butterchurn (decision #13); 7.3 (waveform seek bar) and 7.4 (now-playing skins) are built.
+- **Parallel tracks:** the maintainer allowed anything that speeds things up. Phase 4's review fixes are being made; each merges only on green CI.
 
 ## Decisions for the maintainer
 
@@ -45,6 +45,7 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
 | 11  | App updates: add `electron-updater` (not in the approved stack) so Nusic can install updates from GitHub Releases                                | Not added. 5.7 checks for a new version and links to the release page            | **5.7 auto-install**           |
 | 12  | Update check on by default (§5.7) or off until onboarding discloses it (security.md §9)                                                          | Off until 7.6's onboarding (ADR-375)                                             | 7.6                            |
 | 13  | Add `butterchurn` and a Milkdrop preset pack (not in the approved stack) for 7.2's Milkdrop visualizer, run only in its own `nusic-viz://` frame | Not added; the other seven visualizers ship (ADR-475)                            |
+| 14  | Add Webamp (MIT) for classic Winamp `.wsz` skins, 7.4's stretch goal                                                                             | Not added; the four built-in skins ship (ADR-492)                                |
 
 ## Done this session
 
@@ -273,6 +274,13 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
   - **Fixed on the way:** type-to-find swallowed a Space pressed within 800 ms of a letter; it now ends at any other key or a click.
   - **Verified:** check passes (792 tests after the rebase), and the full E2E passes (82, 3 skipped), including the `[local]` keyboard walkthrough in `tests/e2e/keys.spec.ts`.
   - **Not verified:** Windows key handling (Meta counted as Ctrl, AltGr).
+- **7.4, now-playing skins** (ADR-490–493), ahead of order (ADR-493).
+  - **Skins:** Cover (default), Vinyl (the cover is the label and turns; the tonearm's angle is progress), Cassette (the cover is the label; reels turn, the tape moves from reel to reel, a counter shows seconds played), CD (the cover printed on a turning disc) and Minimal (the cover ringed by progress, ADR-490). CSS only, colors from tokens; new themeable `--skin-vinyl`, `--skin-shine`, `--dur-spin`.
+  - **Where:** Stage view and the now-playing bar, with art from `nusic-media://`. Setting `appearance.skin` (profile scope; the default in safe mode) and `view.setSkin`, one palette entry per skin.
+  - **Motion (ADR-491):** turns only while playing and shown; not in the bar while Stage is open; nothing turns with reduced motion. One turn takes at least 1.8–3 s whatever a theme sets, and sheens never move; a frame-difference test finds no flash.
+  - **Webamp (ADR-492):** classic `.wsz` skins would need the Webamp package; not added.
+  - **Verified:** 1,650 unit tests on top of 7.3; E2E for skins, Stage, now-playing, layout, visualizers and waveform (30); before the rebase, 201 E2E. Vinyl and Cassette in Stage read here; every skin in dark and Paper, without a cover, in the bar and with reduced motion read by the agent.
+  - **Not verified:** Windows; real minimize, tray-hide and occlusion (the test fakes visibility; Linux reports no occlusion, so a covered window keeps turning); a 60 Hz display.
 - **7.3, waveform seek bar** (ADR-480–487), ahead of order (ADR-487).
   - **Peaks:** 4.2's stored peaks over `waveform.get`; `waveform.changed` when the playing song's analysis is saved or its chapters are read. The slider stays the same control (1 s steps, value text, keys); it goes bare over an SVG waveform once peaks arrive, a plain bar until then. Setting `layout.waveform`, on by default (ADR-485). Stage shows it too.
   - **Chapters (ADR-481–483):** read on demand with the managed ffprobe after the threat-5 check, with the protocol whitelist and a forced demuxer; ffprobe has no `-nostdin`, so it runs with stdin closed (security.md threat 5 reworded, ADR-482). Each chapter is a gap in the bar, and hovering shows its title. Downloads now pass `--embed-chapters` unless split or a preview clip, and the tagger keeps chapters in MP3, M4A and Opus.
@@ -567,11 +575,11 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
 
 ## In progress (exact next step)
 
-- On main (47687b6, green on Ubuntu and Windows): everything through 7.1 and 6.6. Next: `m3.6-linked` → `m5.7-backups` → `m3.7-history` → `m5.5-remote` → `m7.2-visualizers` → `m7.3-waveform`; main fast-forwards to the newest green tip (3.6's own run failed at GitHub's checkout step).
+- On main (47687b6, green on Ubuntu and Windows): everything through 7.1 and 6.6. Next: `m3.6-linked` → `m5.7-backups` → `m3.7-history` → `m5.5-remote` → `m7.2-visualizers` → `m7.3-waveform` → `m7.4-skins`; main fast-forwards to the newest green tip (3.6's own run failed at GitHub's checkout step).
 
 ## Next up
 
-- 7.4–7.6; 7.2's Milkdrop presets once butterchurn is approved; the Phase 3 and Phase 4 whole-phase reviews.
+- 7.5 and 7.6; 7.2's Milkdrop presets once butterchurn is approved; the Phase 3 and Phase 4 whole-phase reviews.
 - Phase 1's open items are your decisions, not gates (rule 3).
 
 ## Awaiting maintainer (`[manual]` checks)
@@ -589,6 +597,7 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
 | 4.2       | Normalization by ear: a quiet and a loud track play at about the same level, with no clipping, in track and album mode                                                                                                                                                                                                       | Play two tracks of different loudness; switch the normalization setting                            |
 | 2.6       | `[local]` Are the five live queries' results sensible? (listed under 2.6 above)                                                                                                                                                                                                                                              | Search them in Find music                                                                          |
 | 3.7       | Import a real Spotify extended history, basic history and ListenBrainz export, to confirm their field names (ADR-451); `[local]` the Last.fm net test with your credentials; `[local]` time the Stats page with 500,000 imported plays (ADR-450)                                                                             | Stats › Imported listening history                                                                 |
+| 7.4       | Sign off on the skins: each in a dark and a light theme, in Stage (F11) and the bar (classic and large art), with and without a cover, with reduced motion (Ctrl+K, "skin"). Confirm Minimal as a progress ring, the seconds counter, Webamp deferred (ADR-490, 492)                                                         |
 | 7.3       | The waveform seek bar's look in the bar and Stage, with and without chapters; confirm ADR-482 (ffprobe's stdin), 484 (scrubbing snaps to 1 s), 485 (on by default) and 486 (its cost)                                                                                                                                        |
 | 7.2       | The look of each visualizer, in Stage and the now-playing bar; confirm they stay off by default and that reduced motion stands in for security.md's calm-visuals option (ADR-473)                                                                                                                                            |
 | 5.5       | Pair a phone and run party mode with a guest on your home network; on Windows, the firewall prompt when the remote turns on (ADR-355)                                                                                                                                                                                        |
@@ -736,6 +745,7 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
 
 ## Measurements
 
+- Skins (7.4, ADR-491, 240 Hz, % of one core): a turning skin in the bar costs about 1% renderer and 2% GPU while playing, 0 when paused.
 - Waveform seek bar (7.3, ADR-486): perf-browse medians of main-thread `busy`, off → on: bar 41.1 → 42.9 ms/s, Stage 41.6 → 41.8 ms/s, on a loaded machine. A separate Chromium trace (5 s each) showed about 1 ms/s more. `[local]`: re-run `perf-browse waveform` on an idle machine.
 - Visualizers at 1440p (7.2, ADR-476, `[local]`): 238 fps median on the 240 Hz display with every visualizer, each drawing 144 a second; 99th-percentile work ≤ 2.7 ms.
 - Performance budgets (docs/spec/testing.md §8):
