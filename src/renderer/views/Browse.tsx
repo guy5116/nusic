@@ -11,6 +11,7 @@ import { useLibraryData } from '../stores/library';
 import { setSetting, useSetting } from '../stores/settings';
 import { Art } from '../ui/Art';
 import { Button, Slider } from '../ui/controls';
+import { Skeleton } from '../ui/Skeleton';
 import { collectionMenu, context, decodeName, encodeName, goTo, playList } from './actions';
 import { EmptyLibrary } from './Library';
 import { TileGrid, type Tile } from './TileGrid';
@@ -64,7 +65,9 @@ function TrackView({
           </>
         )}
       </header>
-      {ids === undefined ? null : ids.length === 0 ? (
+      {ids === undefined ? (
+        <Skeleton kind="rows" />
+      ) : ids.length === 0 ? (
         empty
       ) : (
         <TrackTable
@@ -172,7 +175,9 @@ export function Albums(): React.JSX.Element {
           </>
         )}
       </header>
-      {albums === undefined ? null : albums.length === 0 ? (
+      {albums === undefined ? (
+        <Skeleton kind="tiles" size={size} />
+      ) : albums.length === 0 ? (
         <EmptyLibrary />
       ) : (
         <TileGrid
@@ -192,7 +197,7 @@ export const minutes = (ms: number): string =>
 
 export function AlbumPage({ id }: { id: number }): React.JSX.Element | null {
   const data = useLibraryData(`album:${String(id)}`, () => window.nusic.library.album({ id }));
-  if (data === undefined) return null;
+  if (data === undefined) return <LoadingPage />;
   const album = data.album;
   if (album === null) return <Missing />;
   const source = context('album', album.title);
@@ -246,7 +251,9 @@ export function Artists(): React.JSX.Element {
           <span className={styles.count}>{t('browse.artists', { count: artists.length })}</span>
         )}
       </header>
-      {artists === undefined ? null : artists.length === 0 ? (
+      {artists === undefined ? (
+        <Skeleton kind="tiles" size={size} />
+      ) : artists.length === 0 ? (
         <EmptyLibrary />
       ) : (
         <TileGrid
@@ -273,7 +280,7 @@ export function ArtistPage({ id }: { id: number }): React.JSX.Element | null {
   const size = useSetting('layout.albumArtSize');
   const data = useLibraryData(`artist:${String(id)}`, () => window.nusic.library.artist({ id }));
   const all = useLibraryData(`artist-all:${String(id)}`, () => listIds({ kind: 'artist', id }));
-  if (data === undefined) return null;
+  if (data === undefined) return <LoadingPage />;
   const artist = data.artist;
   if (artist === null) return <Missing />;
   const source = context('artist', artist.name);
@@ -330,7 +337,9 @@ export function Genres(): React.JSX.Element {
       <header className={styles.head}>
         <h1 className={styles.heading}>{t('nav.genres')}</h1>
       </header>
-      {genres === undefined ? null : genres.length === 0 ? (
+      {genres === undefined ? (
+        <Skeleton kind="tiles" size={size} />
+      ) : genres.length === 0 ? (
         <p className={styles.hint}>{t('browse.noGenres')}</p>
       ) : (
         <TileGrid
@@ -364,6 +373,15 @@ export function GenrePage({ code }: { code: string }): React.JSX.Element {
       source={context('genre', name)}
       empty={<p className={styles.hint}>{t('browse.missing')}</p>}
     />
+  );
+}
+
+/** An album, artist or playlist page while it loads. */
+export function LoadingPage(): React.JSX.Element {
+  return (
+    <div className={styles.view}>
+      <Skeleton kind="page" />
+    </div>
   );
 }
 

@@ -12,7 +12,7 @@ import { Art } from '../ui/Art';
 import { Button } from '../ui/controls';
 import { openContextMenu, pointIn } from '../ui/ContextMenu';
 import { addToPlaylist, context, parseTrackIds, playlistMenu, TRACK_IDS_TYPE } from './actions';
-import { minutes, Missing, PlayButton } from './Browse';
+import { LoadingPage, minutes, Missing, PlayButton } from './Browse';
 import { LinkBar } from './LinkBar';
 import { TrackTable, type TableEdit } from './TrackTable';
 import styles from './Browse.module.css';
@@ -38,7 +38,7 @@ export function PlaylistPage({ id }: { id: number }): React.JSX.Element | null {
     }),
     [id],
   );
-  if (p === undefined) return null;
+  if (p === undefined) return <LoadingPage />;
   if (p === null) return <Missing />;
   const source = context('playlist', p.name);
   const missing = ids.filter((track) => track === 0).length;

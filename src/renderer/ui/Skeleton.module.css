@@ -1,0 +1,103 @@
+/* Skeletons (7.5, ADR-503): blocks in a surface color where art, titles and songs will be. Each
+   waits --dur-med, then fades in, so a quick load never shows one. */
+.skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--space-unit) * 6);
+  animation: appear var(--dur-med) var(--ease-out) var(--dur-med) backwards;
+}
+
+@keyframes appear {
+  from {
+    opacity: 0;
+  }
+}
+
+.art,
+.kicker,
+.title,
+.meta,
+.row::before {
+  border-radius: var(--radius-1);
+  background: var(--surface-2);
+}
+
+.art {
+  flex: none;
+  aspect-ratio: 1;
+  border-radius: var(--radius-art);
+}
+
+.hero {
+  display: flex;
+  gap: calc(var(--space-unit) * 8);
+  align-items: flex-end;
+}
+
+.hero > .art {
+  width: 200px;
+}
+
+.lines {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: calc(var(--space-unit) * 3);
+}
+
+.kicker {
+  width: 8ch;
+  height: var(--font-size-xs);
+}
+
+.title {
+  width: 55%;
+  height: var(--font-size-hero);
+}
+
+.meta {
+  width: 35%;
+  height: var(--font-size-sm);
+}
+
+.rows {
+  display: flex;
+  flex-direction: column;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  height: var(--row-height);
+  padding: 0 calc(var(--space-unit) * 3);
+}
+
+.row::before {
+  width: 40%;
+  height: var(--font-size-sm);
+  content: '';
+}
+
+.row:nth-child(3n + 2)::before {
+  width: 55%;
+}
+
+.row:nth-child(3n)::before {
+  width: 30%;
+}
+
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(var(--tile), 1fr));
+  gap: 24px;
+}
+
+.tile {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--space-unit) * 2);
+}
+
+.tile > .meta {
+  width: 70%;
+}

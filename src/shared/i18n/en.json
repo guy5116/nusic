@@ -1913,6 +1913,7 @@
     "tracks_other": "{{count, number}} songs"
   },
   "browse": {
+    "loading": "Loading",
     "songs_one": "{{count, number}} song",
     "songs_other": "{{count, number}} songs",
     "albums_one": "{{count, number}} album",
