@@ -4,8 +4,9 @@
 // main-only switches) and secrets never leave. Reading one back takes each value only if its
 // setting exists, isn't hidden, sits in the scope the file says and passes its own schema.
 //
-// The archive is a zip: backup.json, settings.json, the library database (SQLite's online backup)
-// and each user theme as a `.nusictheme` pack. Restoring checks all of it into
+// The archive is a zip: backup.json, settings.json, the library database (SQLite's online backup),
+// every profile as `profiles/<n>.json` (its name, and its profile settings in the settings
+// store's format; 6.6) and each user theme as a `.nusictheme` pack. Restoring checks all of it into
 // userData/restore first (zip limits, schemas, the database's integrity and version, every pack
 // as a theme import would), asks, then swaps it in at the next start, before anything is opened.
 // What it replaced goes to userData/restore-previous.
@@ -13,6 +14,7 @@ import { existsSync } from 'node:fs';
 import { copyFile, mkdir, readdir, readFile, rename, rm, stat } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import Database from 'better-sqlite3';
+import { z } from 'zod';
 import {
   BACKUP_ARCHIVE_MAX,
   BACKUP_THEMES_MAX,
@@ -26,11 +28,12 @@ import {
   type SettingsFile,
 } from '../../shared/backup';
 import { THEME_PACK_EXT } from '../../shared/constants';
+import { PROFILE_FILE_MAX, PROFILES_MAX, ProfileNameSchema } from '../../shared/profile';
 import { err, ok, type Result } from '../../shared/result';
 import { settingById, settingList, type SettingId } from '../../shared/settings';
 import { BUILTIN_THEMES, ThemeIdSchema } from '../../shared/theme/theme';
 import { compareVersions } from '../db/database';
-import { jsonFileBackend } from '../settings/store';
+import { jsonFileBackend, SETTINGS_SCHEMA_VERSION } from '../settings/store';
 import { readPack } from '../themes/pack';
 import { readCapped } from '../themes/watched';
 import { extractZip, writeZip } from '../tools/zip';
@@ -47,6 +50,17 @@ const DB = 'library.db';
 /** Written once the user agreed; the next start applies the restore. */
 const READY = 'ready';
 const THEME_ENTRY = /^themes\/([a-z0-9][a-z0-9-]{0,63})\.nusictheme$/;
+const PROFILES = 'profiles';
+/** Profile entries are numbered: the zip reader takes ASCII names only, profile names aren't. */
+const PROFILE_ENTRY = /^profiles\/(\d{1,3})\.json$/;
+/** Where profile entries are extracted, before each is checked into `profiles/<name>.json`. */
+const PROFILES_IN = 'profiles-in';
+/** A profile entry: its name, then its file as the settings store writes it. */
+const ProfileEntrySchema = z.object({
+  name: ProfileNameSchema,
+  schemaVersion: z.number().int().min(1).max(SETTINGS_SCHEMA_VERSION),
+  values: z.record(z.string(), z.unknown()),
+});
 
 const invalid = (why: string): Result<never> => err('BACKUP_INVALID', 'error.backup.invalid', why);
 
@@ -65,20 +79,22 @@ export function checkedValues(
   return out;
 }
 
-/** Every visible setting of the file's scopes, as stored (safe mode doesn't change what's saved). */
+/**
+ * Every visible setting of the file's scopes, as stored (safe mode doesn't change what's saved).
+ * Its profile values are the profile in use.
+ */
 export function settingsFile(
-  kind: SettingsFile['kind'],
   stored: (id: SettingId) => unknown,
   now: number,
   appVersion: string,
 ): SettingsFile {
-  const scopes: readonly string[] = kind === 'profile' ? ['profile'] : FILE_SCOPES;
+  const scopes: readonly string[] = FILE_SCOPES;
   const values: Partial<Record<FileScope, Record<string, unknown>>> = {};
   for (const s of settingList) {
     if (s.hidden === true || !scopes.includes(s.scope)) continue;
     (values[s.scope as FileScope] ??= {})[s.id] = stored(s.id);
   }
-  return { format: SETTINGS_FORMAT, version: 1, kind, exportedAt: now, appVersion, values };
+  return { format: SETTINGS_FORMAT, version: 1, exportedAt: now, appVersion, values };
 }
 
 /** A settings file from disk: a file, at most 1 MiB, JSON, the schema. */
@@ -107,6 +123,8 @@ export interface ArchiveInput {
   themes: readonly string[];
   /** Writes user theme `id` as a pack to `dest` (the theme store's export). */
   exportTheme: (id: string, dest: string) => Promise<Result<unknown>>;
+  /** Every profile with its settings (6.6); the one in use as it is now. */
+  profiles: readonly { name: string; values: Record<string, unknown> }[];
 }
 
 /** Writes the archive to `dest`, private to the user: it holds the listening history. */
@@ -121,6 +139,17 @@ export async function writeArchive(dest: string, a: ArchiveInput): Promise<Resul
       { name: SETTINGS, data: Buffer.from(JSON.stringify(a.settings, null, 2)) },
       { name: DB, data: await readFile(db) },
     ];
+    for (const [i, p] of a.profiles.slice(0, PROFILES_MAX).entries()) {
+      const entry = {
+        name: p.name,
+        schemaVersion: SETTINGS_SCHEMA_VERSION,
+        values: checkedValues(p.values, 'profile'),
+      };
+      files.push({
+        name: `${PROFILES}/${String(i)}.json`,
+        data: Buffer.from(JSON.stringify(entry)),
+      });
+    }
     for (const id of a.themes.slice(0, BACKUP_THEMES_MAX)) {
       const pack = join(a.work, `${id}${THEME_PACK_EXT}`);
       if ((await a.exportTheme(id, pack)).ok)
@@ -148,6 +177,9 @@ export interface Staged {
   themes: number;
   /** Packs that failed a theme import's checks; left out. */
   skippedThemes: number;
+  /** Profiles kept, and those whose file wasn't one; an archive without any restores Default. */
+  profiles: number;
+  skippedProfiles: number;
 }
 
 /**
@@ -209,10 +241,13 @@ export async function stageRestore(
   }
   await rm(dir, { recursive: true, force: true });
   await mkdir(dir, { recursive: true });
-  const wanted = (p: string): string | null =>
-    p === META || p === SETTINGS || p === DB || THEME_ENTRY.test(p) ? p : null;
+  const wanted = (p: string): string | null => {
+    if (p === META || p === SETTINGS || p === DB || THEME_ENTRY.test(p)) return p;
+    const n = PROFILE_ENTRY.exec(p)?.[1];
+    return n !== undefined && Number(n) < PROFILES_MAX ? `${PROFILES_IN}/${n}.json` : null;
+  };
   const limits = {
-    entries: BACKUP_THEMES_MAX + 3,
+    entries: BACKUP_THEMES_MAX + PROFILES_MAX + 3,
     totalBytes: BACKUP_ARCHIVE_MAX,
     fileBytes: BACKUP_ARCHIVE_MAX,
   };
@@ -253,7 +288,48 @@ export async function stageRestore(
     }
     await rm(pack, { force: true });
   }
-  return ok({ meta, settings: settings.value, ...db.value, themes, skippedThemes });
+
+  // Each profile: at most 1 MiB, the entry's format, a profile's name (a file name too; once,
+  // case aside), then only the profile settings it may set.
+  let profiles = 0;
+  let skippedProfiles = 0;
+  const incoming = join(dir, PROFILES_IN);
+  const entries = existsSync(incoming) ? await readdir(incoming) : [];
+  const taken = new Set<string>();
+  for (const name of entries.toSorted((a, b) => parseInt(a) - parseInt(b))) {
+    let entry: z.output<typeof ProfileEntrySchema> | null = null;
+    try {
+      const text = await readCapped(join(incoming, name), PROFILE_FILE_MAX);
+      const parsed = ProfileEntrySchema.safeParse(JSON.parse(text ?? ''));
+      if (parsed.success && !taken.has(parsed.data.name.toLowerCase())) entry = parsed.data;
+    } catch {
+      entry = null;
+    }
+    if (!entry) {
+      skippedProfiles++;
+      continue;
+    }
+    taken.add(entry.name.toLowerCase());
+    const file = join(dir, PROFILES, `${entry.name}.json`);
+    await mkdir(join(dir, PROFILES), { recursive: true });
+    await writeFileAtomic(
+      file,
+      JSON.stringify({ schemaVersion: entry.schemaVersion, values: entry.values }),
+    );
+    const backend = jsonFileBackend(file); // migrates an older file as the store would
+    await backend.save(checkedValues(await backend.load(), 'profile'));
+    profiles++;
+  }
+  await rm(incoming, { recursive: true, force: true });
+  return ok({
+    meta,
+    settings: settings.value,
+    ...db.value,
+    themes,
+    skippedThemes,
+    profiles,
+    skippedProfiles,
+  });
 }
 
 /** The user agreed: the next start applies the staged restore. */
@@ -308,9 +384,17 @@ export async function applyRestore(
       Object.entries(await app.load()).filter(([id]) => settingById.get(id)?.hidden === true),
     );
     await app.save({ ...checkedValues(file.values.app, 'app'), ...kept });
-    const profileFile = join(userData, 'profiles', 'Default.json');
-    await keep(profileFile, 'profile.json');
-    await jsonFileBackend(profileFile).save(checkedValues(file.values.profile, 'profile'));
+    if (existsSync(join(dir, PROFILES))) {
+      // Every profile, in place of this computer's. `profiles.active` is hidden, so it stays; a
+      // profile it names that the backup lacks gives way to Default at launch (6.6).
+      await aside(join(userData, PROFILES));
+      await rename(join(dir, PROFILES), join(userData, PROFILES));
+    } else {
+      // A backup without profiles: its profile settings become Default's.
+      const profileFile = join(userData, PROFILES, 'Default.json');
+      await keep(profileFile, 'profile.json');
+      await jsonFileBackend(profileFile).save(checkedValues(file.values.profile, 'profile'));
+    }
     // Library settings travel inside the database.
 
     await aside(join(userData, 'themes'));

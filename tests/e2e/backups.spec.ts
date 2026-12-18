@@ -1,5 +1,5 @@
 // Milestone 5.7: backups, update status, the privacy page and Diagnostics' report.
-import { mkdtempSync, readFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test, type ElectronApplication, type Page } from '@playwright/test';
@@ -78,6 +78,15 @@ const setting = async (ui: Page, id: string): Promise<unknown> => {
   const r = await ui.evaluate(() => window.nusic.settings.getAll({}));
   return r.ok ? r.value[id] : undefined;
 };
+const run = (ui: Page, id: string, args: object) =>
+  ui.evaluate(([i, a]) => window.nusic.commands.dispatch({ id: i, args: a, origin: 'menu' }), [
+    id,
+    args,
+  ] as const);
+const profiles = async (ui: Page) => {
+  const r = await ui.evaluate(() => window.nusic.profiles.get({}));
+  return r.ok ? r.value : null;
+};
 const go = (ui: Page, view: string) =>
   ui.evaluate((v) => {
     window.location.hash = `#/${v}`;
@@ -112,6 +121,15 @@ test('settings import leaves app settings alone; a full restore asks, restarts a
     expect(exported).not.toContain('tools.paths');
     expect(exported).not.toContain('allowLocalSources');
 
+    // A profile travels as 6.6's .nusicprofile, from here too.
+    const profileOut = join(out, 'mine.nusicprofile');
+    await answer(app, profileOut);
+    await page.getByRole('button', { name: t('backup.exportProfile') }).click();
+    await expect.poll(() => existsSync(profileOut)).toBe(true);
+    expect(readFileSync(profileOut, 'utf8')).toContain('"kind": "nusic-profile"');
+    await page.getByRole('button', { name: t('backup.importProfile') }).click();
+    await expect.poll(async () => (await profiles(ui))?.names).toContain('Default 2');
+
     // The archive: a playlist and offline mode in it; both changed afterwards.
     await ui.evaluate(() => window.nusic.settings.set({ id: 'network.offline', value: false }));
     await ui.evaluate(() =>
@@ -121,6 +139,8 @@ test('settings import leaves app settings alone; a full restore asks, restarts a
         origin: 'menu',
       }),
     );
+    // A profile whose name a zip entry couldn't carry, in use when the backup is made.
+    await run(ui, 'profile.create', { name: 'Café ☕' });
     await go(ui, 'backups'); // a new playlist opens its page
     const archive = join(out, 'all.nusicbackup');
     await answer(app, archive);
@@ -134,6 +154,8 @@ test('settings import leaves app settings alone; a full restore asks, restarts a
         origin: 'menu',
       }),
     );
+    await run(ui, 'profile.create', { name: 'Later' });
+    await expect.poll(async () => (await profiles(ui))?.active).toBe('Later');
     await go(ui, 'backups');
 
     // Cancel at the native question: nothing changes, no restart.
@@ -159,6 +181,11 @@ test('settings import leaves app settings alone; a full restore asks, restarts a
     const names = lists.ok ? lists.value.playlists.map((p) => p.name) : [];
     expect(names).toContain('Kept in the backup');
     expect(names).not.toContain('Made after the backup');
+    // Every profile came back; the one in use, made later, isn't in it, so Default is (6.6).
+    const after = await profiles(ui);
+    expect(after?.names).toEqual(expect.arrayContaining(['Default', 'Default 2', 'Café ☕']));
+    expect(after?.names).not.toContain('Later');
+    expect(after?.active).toBe('Default');
   } finally {
     await app.close();
   }

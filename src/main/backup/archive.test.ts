@@ -1,4 +1,11 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import Database from 'better-sqlite3';
@@ -8,6 +15,7 @@ import { settingById, type SettingId } from '../../shared/settings';
 import { BUILTIN_THEMES, DEFAULT_THEME, type ThemeFile } from '../../shared/theme/theme';
 import { APP_SCHEMA_VERSION, openDatabase } from '../db/database';
 import { PlaylistRepo } from '../library/playlists';
+import { launchProfile } from '../settings/profiles';
 import { jsonFileBackend } from '../settings/store';
 import { createThemes } from '../themes/store';
 import { writeZip } from '../tools/zip';
@@ -39,8 +47,13 @@ function database(file: string): Database.Database {
 
 const defaults = (id: SettingId): unknown => settingById.get(id)?.default;
 
-/** A database with one playlist, a user theme, and an archive of both. */
-async function backup(over: Partial<Record<string, unknown>> = {}) {
+const PROFILES = [
+  { name: 'Default', values: { 'playback.crossfadeSeconds': 1 } },
+  { name: 'Night', values: { 'playback.crossfadeSeconds': 7 } },
+];
+
+/** A database with one playlist, a user theme, profiles, and an archive of them. */
+async function backup(over: Partial<Record<string, unknown>> = {}, profiles = PROFILES) {
   const dir = temp();
   const db = database(join(dir, 'library.sqlite'));
   new PlaylistRepo(db).create('Road trip');
@@ -64,9 +77,10 @@ async function backup(over: Partial<Record<string, unknown>> = {}) {
       appVersion: '0.0.1',
       schemaVersion: APP_SCHEMA_VERSION,
     },
-    settings: settingsFile('settings', stored, 1, '0.0.1'),
+    settings: settingsFile(stored, 1, '0.0.1'),
     themes: themes.list().map((x) => x.id),
     exportTheme: (id, dest) => themes.exportPack(id, dest),
+    profiles,
   });
   db.close();
   expect(r.ok).toBe(true);
@@ -76,16 +90,14 @@ async function backup(over: Partial<Record<string, unknown>> = {}) {
 
 describe('settings files', () => {
   it('hold every visible setting by scope, never hidden ones or the device’s', () => {
-    const all = settingsFile('settings', defaults, 5, '1.0.0');
-    expect(all).toMatchObject({ format: SETTINGS_FORMAT, kind: 'settings', exportedAt: 5 });
+    const all = settingsFile(defaults, 5, '1.0.0');
+    expect(all).toMatchObject({ format: SETTINGS_FORMAT, exportedAt: 5 });
     expect(all.values.app).toHaveProperty(['network.offline']);
     expect(all.values.profile).toHaveProperty(['appearance.theme']);
     expect(all.values.library).toHaveProperty(['library.namingTemplate']);
     expect(all.values.app).not.toHaveProperty(['tools.paths']);
     expect(all.values.app).not.toHaveProperty(['network.allowLocalSources']);
     expect(Object.keys(all.values).sort()).toEqual(['app', 'library', 'profile']);
-    const profile = settingsFile('profile', defaults, 5, '1.0.0');
-    expect(Object.keys(profile.values)).toEqual(['profile']);
   });
 
   it('take back only known, visible values of their scope that pass the setting’s schema', () => {
@@ -108,15 +120,17 @@ describe('settings files', () => {
   it('are read back capped, as JSON, against the schema', async () => {
     const dir = temp();
     const good = join(dir, 'good.json');
-    writeFileSync(good, JSON.stringify(settingsFile('profile', defaults, 1, '1.0.0')));
+    writeFileSync(good, JSON.stringify(settingsFile(defaults, 1, '1.0.0')));
     expect((await readSettingsFile(good)).ok).toBe(true);
     const cases: [string, string][] = [
       ['big.json', 'x'.repeat(SETTINGS_FILE_MAX + 1)],
       ['text.json', 'not json'],
       ['other.json', JSON.stringify({ format: 'something-else', version: 1 })],
+      // 6.6's profile file is not a settings file.
+      ['profile.json', JSON.stringify({ ...settingsFile(defaults, 1, '1'), kind: 'profile' })],
       [
         'extra.json',
-        JSON.stringify({ ...settingsFile('profile', defaults, 1, '1'), secrets: { token: 'x' } }),
+        JSON.stringify({ ...settingsFile(defaults, 1, '1'), secrets: { token: 'x' } }),
       ],
     ];
     const codes: string[] = [];
@@ -130,6 +144,7 @@ describe('settings files', () => {
       'BACKUP_INVALID',
       'BACKUP_INVALID',
       'BACKUP_INVALID',
+      'BACKUP_INVALID',
     ]);
     const missing = await readSettingsFile(join(dir, 'none.json'));
     expect(missing.ok ? null : missing.error.code).toBe('BACKUP_UNREADABLE');
@@ -137,7 +152,7 @@ describe('settings files', () => {
 });
 
 describe('the archive', () => {
-  it('restores the library, settings and themes at the next start, keeping what it replaced', async () => {
+  it('restores the library, settings, profiles and themes at the next start, keeping what it replaced', async () => {
     const { file, themeId } = await backup({ 'network.offline': true });
 
     // The profile being replaced: its own library, settings, theme and session.
@@ -149,17 +164,25 @@ describe('the archive', () => {
       'network.offline': false,
       'integrations.discord': true,
       'tools.paths': { ytDlp: '/opt/yt-dlp' },
+      'profiles.active': 'Work',
     });
     await jsonFileBackend(join(userData, 'profiles', 'Default.json')).save({
       'playback.crossfadeSeconds': 3,
     });
+    await jsonFileBackend(join(userData, 'profiles', 'Work.json')).save({});
     mkdirSync(join(userData, 'themes', 'old'), { recursive: true });
     mkdirSync(join(userData, 'session'), { recursive: true });
 
     const dir = join(userData, RESTORE_DIR);
     const staged = await stageRestore(file, dir, APP);
     if (!staged.ok) throw new Error(staged.error.code);
-    expect(staged.value).toMatchObject({ playlists: 1, themes: 1, skippedThemes: 0 });
+    expect(staged.value).toMatchObject({
+      playlists: 1,
+      themes: 1,
+      skippedThemes: 0,
+      profiles: 2,
+      skippedProfiles: 0,
+    });
 
     // Not agreed to: the next start throws it away.
     expect(await applyRestore(userData, dbFile)).toEqual({ ok: true, value: null });
@@ -172,16 +195,25 @@ describe('the archive', () => {
     const db = database(dbFile);
     expect(new PlaylistRepo(db).list().map((p) => p.name)).toContain('Road trip');
     db.close();
-    // App settings come from the backup, but hidden ones (tool paths) stay this computer's.
+    // App settings come from the backup, but hidden ones (tool paths, the profile in use) stay
+    // this computer's.
     expect(await jsonFileBackend(appFile).load()).toMatchObject({
       'network.offline': true,
       'integrations.discord': false,
       'tools.paths': { ytDlp: '/opt/yt-dlp' },
+      'profiles.active': 'Work',
     });
-    // The profile's values come from the backup too.
-    expect(await jsonFileBackend(join(userData, 'profiles', 'Default.json')).load()).toMatchObject({
-      'playback.crossfadeSeconds': 0,
+    // Every profile comes from the backup; one in use that it lacks gives way to Default (6.6).
+    const profiles = join(userData, 'profiles');
+    expect(await jsonFileBackend(join(profiles, 'Default.json')).load()).toEqual({
+      'playback.crossfadeSeconds': 1,
     });
+    expect(await jsonFileBackend(join(profiles, 'Night.json')).load()).toEqual({
+      'playback.crossfadeSeconds': 7,
+    });
+    expect(existsSync(join(profiles, 'Work.json'))).toBe(false);
+    expect(await launchProfile(profiles, 'Work')).toBe('Default');
+    expect(await launchProfile(profiles, 'Night')).toBe('Night');
     expect(existsSync(join(userData, 'themes', themeId, 'theme.json'))).toBe(true);
     expect(existsSync(join(userData, 'themes', 'old'))).toBe(false);
     // What it replaced is kept aside.
@@ -189,14 +221,35 @@ describe('the archive', () => {
     expect(existsSync(join(prev, 'library.sqlite'))).toBe(true);
     expect(existsSync(join(prev, 'themes', 'old'))).toBe(true);
     expect(existsSync(join(prev, 'session'))).toBe(true);
+    expect(existsSync(join(prev, 'profiles', 'Work.json'))).toBe(true);
     expect(JSON.parse(readFileSync(join(prev, 'settings.json'), 'utf8'))).toMatchObject({
       values: { 'integrations.discord': true },
     });
     expect(existsSync(dir)).toBe(false);
   });
 
+  it('restores an archive without profiles into Default, leaving the others', async () => {
+    const { file } = await backup({ 'playback.crossfadeSeconds': 4 }, []);
+    const userData = temp();
+    const dbFile = join(userData, 'library.sqlite');
+    database(dbFile).close();
+    const profiles = join(userData, 'profiles');
+    await jsonFileBackend(join(profiles, 'Work.json')).save({ 'playback.crossfadeSeconds': 9 });
+    const dir = join(userData, RESTORE_DIR);
+    const staged = await stageRestore(file, dir, APP);
+    expect(staged.ok && staged.value).toMatchObject({ profiles: 0 });
+    await markReady(dir);
+    expect((await applyRestore(userData, dbFile)).ok).toBe(true);
+    expect(await jsonFileBackend(join(profiles, 'Default.json')).load()).toMatchObject({
+      'playback.crossfadeSeconds': 4,
+    });
+    expect(await jsonFileBackend(join(profiles, 'Work.json')).load()).toEqual({
+      'playback.crossfadeSeconds': 9,
+    });
+  });
+
   it('puts back what it replaced when a step fails part-way', async () => {
-    const { file } = await backup({ 'network.offline': true });
+    const { file } = await backup({ 'network.offline': true }, []);
     const userData = temp();
     const dbFile = join(userData, 'library.sqlite');
     database(dbFile).close();
@@ -236,7 +289,7 @@ describe('the archive', () => {
         schemaVersion: APP_SCHEMA_VERSION,
         ...o,
       });
-    const settings = JSON.stringify(settingsFile('settings', defaults, 1, '0.0.1'));
+    const settings = JSON.stringify(settingsFile(defaults, 1, '0.0.1'));
     const db = readFileSync(join(dir, 'library.sqlite'));
     // The same database with a trigger planted in it (ADR-460).
     const planted = join(dir, 'planted.sqlite');
@@ -320,5 +373,45 @@ describe('the archive', () => {
     const r = await stageRestore(path, join(dir, 'restore2'), APP);
     expect(r.ok && r.value).toMatchObject({ themes: 0, skippedThemes: 1 });
     expect(existsSync(join(dir, 'restore2', 'themes', 'evil'))).toBe(false);
+  });
+
+  it('keeps only profiles with a good name, in the store’s format, and only their profile settings', async () => {
+    const { dir, file } = await backup();
+    const restore = join(dir, 'restore');
+    expect((await stageRestore(file, restore, APP)).ok).toBe(true);
+    const entry = (n: number, name: string, values: object, schemaVersion = 1) => ({
+      name: `profiles/${String(n)}.json`,
+      data: Buffer.from(JSON.stringify({ name, schemaVersion, values })),
+    });
+    const entries = [
+      { name: 'backup.json', data: readFileSync(join(restore, 'backup.json')) },
+      { name: 'settings.json', data: readFileSync(join(restore, 'settings.json')) },
+      { name: 'library.db', data: readFileSync(join(restore, 'library.db')) },
+      entry(0, 'Planted', {
+        'playback.crossfadeSeconds': 2,
+        'network.offline': true, // app scope
+        'tools.paths': { ytDlp: '/tmp/evil' }, // hidden
+        'no.such': 1,
+      }),
+      // The same name again, case aside: one file on Windows and macOS, so only the first.
+      entry(1, 'planted', {}),
+      entry(2, '.hidden', {}), // names fail the profile name schema
+      entry(3, 'CON', {}),
+      entry(4, '../Default', {}),
+      entry(5, 'Newer', {}, 99),
+      { name: 'profiles/6.json', data: Buffer.from('not json') },
+      // A name the zip's ASCII-only entry names couldn't carry.
+      entry(7, 'Café ☕', { 'playback.crossfadeSeconds': 5 }),
+    ];
+    const path = join(dir, 'planted.nusicbackup');
+    writeFileSync(path, writeZip(entries));
+    const out = join(dir, 'restore2');
+    const r = await stageRestore(path, out, APP);
+    expect(r.ok ? r.value : r.error).toMatchObject({ profiles: 2, skippedProfiles: 6 });
+    expect(readdirSync(join(out, 'profiles')).sort()).toEqual(['Café ☕.json', 'Planted.json']);
+    expect(existsSync(join(out, 'profiles-in'))).toBe(false);
+    expect(await jsonFileBackend(join(out, 'profiles', 'Planted.json')).load()).toEqual({
+      'playback.crossfadeSeconds': 2,
+    });
   });
 });

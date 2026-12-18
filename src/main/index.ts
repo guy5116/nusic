@@ -1721,6 +1721,19 @@ async function start(): Promise<void> {
     schemaVersion: APP_SCHEMA_VERSION,
     themes: () => userThemes.list().map((x) => x.id),
     exportTheme: (id, dest) => userThemes.exportPack(id, dest),
+    // Every profile (6.6): the one in use from memory, the others from their files.
+    profiles: async () => {
+      const { active, names } = await profileList.view();
+      return Promise.all(
+        names.map(async (name) => ({
+          name,
+          values:
+            name === active
+              ? settings.snapshot('profile')
+              : await jsonFileBackend(profileFile(profilesDir, name)).load(),
+        })),
+      );
+    },
     portable: portable !== null,
     saveFile: async (name, kind) => {
       const ui = getWindow('ui');
