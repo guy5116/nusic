@@ -1746,8 +1746,8 @@ Variant markers (Live, Acoustic, Part 2…) stay in the title, so a live version
 **Context.** §3.6 names Spotify, YouTube Music and SoundCloud. 3.5 added Deezer, Last.fm loved tracks and ListenBrainz playlists, and 2.5 imports YouTube, Bandcamp and Internet Archive lists. Spotify's playlist `snapshot_id` would save re-reading an unchanged list. It is in the reference, but it is unverified on the Personal tier, and Nusic has no contract test for it.
 **Decision.**
 - Linkable: a Spotify import session (a playlist or Liked Songs, by `spotify:playlist:<id>` or `spotify:user:<id>:collection`), and a playlist, channel or artist page on YouTube Music, YouTube or SoundCloud (`linkSite`). Nothing else is offered. Deezer, ListenBrainz and Last.fm stay one-time imports until asked for; Bandcamp and the Internet Archive don't change often enough to need it.
-- Spotify lists are read again with `spotify.readList`: the same paged reads as an import, through the net client, with nothing told. Liked Songs need `user-library-read` and the same account. A list past 5,000 songs is refused, because cutting it would read as songs removed.
-- yt-dlp lists are read again with `downloads.listEntries`: one `-J` resolve under the source's rate budget, a Network Activity row, the same entry screening as a look-up. It is refused offline and for any site but the three.
+- Spotify lists are read again with `spotify.readList`: the same paged reads as an import, through the net client, with nothing told. Liked Songs need `user-library-read` and the same account. A list longer than an import reads (10,000 songs, `ITEMS_MAX`) is refused, because the cut would read as its oldest songs removed.
+- yt-dlp lists are read again with `downloads.listEntries`: one `-J` resolve under the source's rate budget, a Network Activity row, the same entry screening as a look-up. It is refused offline and for any site but the three. A list past 5,000 entries (`MAX_ENTRIES`, as a look-up keeps) is refused for the same reason.
 - The whole list is read each time; no `snapshot_id`.
 **Consequences.** A daily check of a 500-song Spotify playlist is 5 requests. When `snapshot_id` is verified it can skip unchanged lists.
 
@@ -1758,7 +1758,7 @@ Variant markers (Live, Acoustic, Part 2…) stay in the title, so a live version
 - **Keys.** A Spotify entry is known by its normalized title and artists (as matching reads it, ADR-151). A yt-dlp entry is known by `kind:id`. The last list is the session's live items (Spotify) or `link.keys` (yt-dlp).
 - **Rows.** A row stands for an entry through its import item (`$.item` in its ghost, or its track's item), its ghost's `$.source`, or its track's `track_sources`. Removal ghosts keep both (`LibraryRepo.removeTracks`), so a song the user deleted still stands for its entry.
 - **The plan** (`plan()` in `src/main/import/linked.ts`):
-  - Each new entry takes the first unused row with its key.
+  - Each entry takes the first unused row with its key. Only an entry new since the last list is added when no row stands for it: an entry the user left out at import, or a row the user took out of the playlist, stays out.
   - Rows whose entries upstream dropped go, never more of a key than upstream dropped.
   - Every other row (added by hand, or unknown) stays right after the row it followed.
   - Counts: added, removed, and moved (kept entries outside their longest increasing run).
@@ -1766,15 +1766,16 @@ Variant markers (Live, Acoustic, Part 2…) stay in the title, so a live version
 - **Undo** puts the playlist back but keeps the new last list, so the next check applies only later upstream changes; the user's undo sticks.
 - **The first look.** Linking a Spotify list applies what changed since its import. Linking a yt-dlp list only records its entries: songs the user left out at import stay out.
 - **New yt-dlp entries** become the library's track when a `track_sources` row has their ID. Otherwise they become a ghost with `$.source`, filled when that source is downloaded (manifest.ts `filled`). An excluded source becomes an `excluded` ghost.
-**Consequences.** A song upstream renamed reads as one removed and one added. Two rows with the same key, one added by hand, are told apart by order only.
+**Consequences.** A song upstream renamed reads as one removed and one added. Two rows with the same key, one added by hand, are told apart by order only. After an undone Spotify sync, a restored row of an item marked `removed` has no key; if upstream adds that song back, it shows twice.
 
 ## ADR-213 — Re-checks: while the app runs, jittered, one at a time, never offline (3.6)
 
 **Context.** §3.6 and the brief: re-checks only while Nusic runs, on a jittered schedule (daily by default, at least 6 hours), through `src/main/net` or the yt-dlp runner, within each service's limits, in Network Activity, stopped by offline mode.
 **Decision.**
-- A one-minute timer (unref'd) starts after the UI is ready and stops at quit. Each tick first downloads what matched (ADR-216), then runs the most overdue check, one at a time.
+- A one-minute timer (unref'd) starts after the UI is ready and stops at quit. Each tick first looks at what matched (ADR-215), then runs the most overdue check, one at a time.
 - Intervals: every 6 or 12 hours, daily (the default) or weekly. `LinkSchema` refuses less than 6 hours and more than 168, so a hand-edited value can't go lower either.
-- The next check is the interval ±10% after this one. A failed check tries again in an hour and its error shows on the page. Changing the interval counts from the last check.
+- The next check is the interval ±10% after this one. Before it reads anything, a check moves the next one an hour on, so a check that breaks can't repeat every minute. A failed check is tried once more an hour later, then at the playlist's interval, and its error shows on the page. Changing the interval counts from the last check.
+- Check now says why it can't run (offline, unlinked) in a notice.
 - Offline: ticks do nothing and Check now is refused; a due check runs once offline mode is off.
 - Every read is the Spotify client or a yt-dlp resolve under the rate budget (ADR-211), so each is a Network Activity row and counts against its site.
 - Check now is `playlist.checkLink`; a notice says when nothing changed.
@@ -1787,8 +1788,8 @@ Variant markers (Live, Acoustic, Part 2…) stay in the title, so a live version
 - **Opt-in only.** `import.follow` from a channel's import card ("Follow new uploads"), or linking a playlist made from a channel's page. Nothing is followed otherwise.
 - **The source.** A YouTube channel is read from its Videos tab (`/@name/videos`, `/channel/…/videos`), and a SoundCloud artist from `/<user>/tracks` (`uploadsOf`). Each check lists only the newest 50 (`-I :50`, as ytdlp-runner.md prescribes).
 - **What joins.** Only uploads not seen before, oldest first, at the end. What the channel had when followed is "seen" (up to 5,000 keys); an upload that disappears leaves its song alone.
-- **The length filter.** Songs of 1 to 15 minutes by default; also 2 to 8 minutes, or any length. An entry whose length yt-dlp doesn't list passes.
-- The playlist is named after the uploader.
+- **The length filter.** Songs of 1 to 15 minutes by default; also 2 to 8 minutes, or any length. An entry whose length yt-dlp doesn't list passes. A shortest length above the longest is refused.
+- The playlist is named after the uploader. Following a channel already followed opens its playlist.
 **Consequences.** A channel that posts more than 50 videos between checks loses the oldest of them. A shorter interval helps there.
 
 ## ADR-215 — Auto-download: off by default, quiet, and never an excluded source (3.6)
@@ -1796,9 +1797,10 @@ Variant markers (Live, Acoustic, Part 2…) stay in the title, so a live version
 **Context.** §3.6 downloads what a linked playlist adds. A download nobody pressed must not open dialogs or views, must respect the first-run notice and "Other (experimental)" (ADR-133), and must never fetch a source the user excluded (ADR-202).
 **Decision.**
 - **Off by default.** It is one switch per playlist, "Download new songs by themselves".
-- **Quiet.** Downloads are queued with `queueMatched(urls, quiet)`: no question, no navigation, no tool prompt. A quiet queue is refused while the legal notice hasn't been accepted, and for any "other" site.
+- **Quiet.** Downloads are queued with `queueMatched(urls, quiet)`: no question, no navigation, no tool prompt. A quiet queue is refused while the legal notice hasn't been accepted, for any "other" site, and for a link that came from outside (which must be asked about).
+- **Refused.** When the queue refuses (the notice, no download folder, a missing tool), the links wait in the link (`urls`) and its page shows why. They are queued with the next check that goes through.
 - **yt-dlp lists and follows** queue the new entries' links after the sync.
-- **Spotify lists** queue an added item only once its session has finished matching and searching, and only an `auto` match. Items waiting for review wait in the review queue as usual.
+- **Spotify lists.** Once its session has finished matching and searching, each added item is looked at. This happens with auto-download off too. An `auto` match of an excluded source turns its row into an `excluded` ghost; with auto-download on, the other `auto` matches are queued. Items waiting for review stay in the review queue as usual.
 - **Exclusions.** An excluded source is never queued: its row becomes an `excluded` ghost. The duplicate guard still checks `excluded_sources` for anything queued another way.
 **Consequences.** A Spotify addition that needs review is downloaded only when the user downloads the import.
 
@@ -1807,9 +1809,10 @@ Variant markers (Live, Acoustic, Part 2…) stay in the title, so a live version
 **Context.** §3.6: a provenance panel on a downloaded track with its source URL, originating import, match score, tool version and date, and Find better source, Re-download and Open source (through `openExternalSafe`). An in-place replacement of a file (a better source) would replace a library file (ADR-449's `writing` lane) and needs its own design.
 **Decision.**
 - **Opening it.** "Where it came from…" in a single song's menu, or `track.showSource` (without a track: the song playing) opens a dialog. It shows each `track_sources` row with its import session's name and the match's score. A song not downloaded says so.
-- **Open source.** `track.openSource` opens the first source URL through `openExternalSafe` (https, http or mailto only).
-- **Find a better source** opens Find music with the song's artists and title.
-- **Download again** puts the source link in the import sheet, to be looked up. The duplicate guard then says the song is in the library, and the Downloads view's "Download anyway" fetches a second copy.
+- **Open source.** `track.openSource` opens the first source URL through `openExternalSafe` (https, http or mailto only), and says so when there is none it may open.
+- **Find a better source** opens Find music with the song's artists and title (`find.open`).
+- **Download again** (`track.downloadAgain`, a UI command) puts the source link in the import sheet, to be looked up. The duplicate guard then says the song is in the library, and the Downloads view's "Download anyway" fetches a second copy.
+- A song downloaded from a link, or from a playlist link in the import sheet, has no originating import: the dialog says "Downloaded from a link".
 - **Replacing a file in place is not built.** It is a maintainer choice, and it would go through `analysisQueue.writing` (ADR-449).
 **Consequences.** "Download again" leaves the old file. An excluded source can be fetched again through it ("Download anyway"), which is the only way back for a single song. ADR-202's page listing excluded sources is not built.
 
