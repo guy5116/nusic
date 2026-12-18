@@ -3876,31 +3876,34 @@ Short ADRs: context → decision → consequences. Add new ones at the bottom. W
 
 ## ADR-472 — Photosensitivity: every visualizer's light changes slower than 3 Hz, tested on its output
 
-**Context.** security.md §8: "nothing flashes faster than 3 Hz"; the exit criterion: "No visualizer … changes luminance faster than 3 Hz (frame-difference test on recorded output)". Bars that follow a strobing kick drum, or a scope following noise, light and darken large areas at the music's rate. WCAG 2.3.1 counts a flash as a pair of opposing changes of at least 0.1 relative luminance where the darker side is under 0.8; more than three a second fails.
+**Context.** security.md §8: "nothing flashes faster than 3 Hz"; the exit criterion: "No visualizer … changes luminance faster than 3 Hz (frame-difference test on recorded output)". Bars that follow a strobing kick drum, or a scope following noise, light and darken large areas at the music's rate. WCAG 2.3.1 counts a flash as a pair of opposing changes of at least 0.1 relative luminance where the darker side is under 0.8; more than three a second fails. The criterion names no area; WCAG's flash is about an area, not a pixel.
 **Decision.**
+- **The area:** the guarantee is for any ninth of a visualizer's canvas, anywhere on it. In Stage that is about WCAG's flash area at a desk; in the bar the whole canvas is far smaller.
 - **Bars, mirrored, radial:** each group of four bars has its mean held on a two-pole envelope (two stages, τ = 0.15 s each); a bar shows that mean plus 0.45 of its own departure from it. The area a group lights moves only as fast as the envelope; the detail inside it stays lively.
 - **Particles** spawn from the same guarded level and fade in over 0.4 s and out over their last 40%.
-- **Oscilloscope, Lissajous:** traces fade like phosphor (τ = 0.14 s), and a trace longer than three canvas lengths (noise) is drawn fainter in proportion, so the ink on screen is bounded whatever the signal.
-- **Spectrogram:** a scrolling history is an average over time; a column is one frame's slice.
-- **The test:** non-release builds expose `window.nusicVizDebug`. It drives the visualizers with synthetic frames (`gated` on/off, `alternate` lows/highs, `random`, `tone`, `music`) and records the canvas, composited over `--surface-0`, as mean luminance on a 3×3 grid. `visualizers.spec.ts` runs every kind under a 10 Hz gate, a 6 Hz alternation and 10 Hz noise for 2 s each (and bars in the bar) and asserts at most 3 WCAG flashes a second per tile. Unit tests check the guard analytically at 3.5–20 Hz and 16–96 bars.
-- Checked that the test bites: with the envelope at 5 ms, the depth at 1 and the trace at 5 ms, it fails with 6–10 flashes a second on bars, mirrored, both scopes and the bar's visualizer.
-**Consequences.** Visualizers are calmer than the music's transients by design. A new visualizer must pass the same E2E. A beat effect (7.5) should reuse `Analysis.level`.
+- **Oscilloscope, Lissajous:** a trace never puts more than three canvas lengths of line on screen (a longer one, such as noise, is drawn fainter in proportion), which bounds any area's change below 0.1; traces also fade like phosphor (τ = 0.14 s).
+- **Spectrogram:** each row's bands sit on the same two-pole envelope, so every pixel the history scrolls past changes below 3 Hz too, and a strobe makes no moving stripes (the safer reading of the criterion, per pixel; a reviewer's finding).
+- **The test:** non-release builds expose `window.nusicVizDebug` (absent from release builds; `fuses:check` scans for it). It drives the visualizers with synthetic frames (`gated` on/off, `alternate` lows/highs, `random`, `tone`, `music`) and records the canvas, composited over `--surface-0`, sampled by nearest neighbour (no averaging in gamma-encoded sRGB) as linear luminance on a 6×6 grid; each 2×2 window, 25 in all, is one area. `visualizers.spec.ts` runs every kind, in Stage and in the bar, under a 10 Hz and a 4 Hz gate, a 6 Hz alternation and 10 Hz noise, 2 s each, and asserts at most 3 WCAG flashes a second per area. Unit tests check the bars' guard analytically (3.5–20 Hz, 16–96 bars) and the spectrogram's envelope (4–20 Hz, under 0.1).
+- Checked that the test bites: with the envelope at 5 ms, the depth at 1 and the release at 10 ms, bars, mirrored, radial and the bar's visualizer fail, in up to all 25 areas. The scopes pass even without the phosphor (their ink bound does it).
+**Consequences.**
+- Visualizers are calmer than the music's transients by design. A new visualizer must pass the same E2E. A beat effect (7.5) should reuse `Analysis.level`.
+- Not covered: light and high-contrast themes (the test runs the default dark theme), and a GPU-less CI runs only the Canvas2D spectrogram (the test records which ran).
 
 ## ADR-473 — Visualizer settings: off by default, reduced motion turns them off
 
 **Context.** §7.2 asks for a frame-rate cap ("default: display rate up to 144"); the exit criterion says reduced motion disables visualizers; security.md §8 asks for "a calm-visuals option".
 **Decision.**
 - `visualizer.stage` and `visualizer.bar` (profile scope, appearance): `none` or a kind, default `none`. Safe mode resets them, like the other look settings (ADR-420).
-- `visualizer.maxFps` (app scope: it is about the machine, not the taste): 15–144, default 144, so the display's rate up to 144. A frame is drawn once at least `1000 / cap − 2` ms have passed, so a 240 Hz display draws at 120.
-- `appearance.motion` `reduced` or `none`, or `auto` with `prefers-reduced-motion`, unmounts every visualizer, which unsubscribes from the engine. That, with `none` as the default, is the calm-visuals option; no separate setting.
+- `visualizer.maxFps` (app scope: it is about the machine, not the taste): 15–144, default 144, so the display's rate up to 144. A due time paces the frames (`pace()` in analysis.ts): one per interval on average on any display, every frame on a display at or under the cap, and a frame up to 1 ms early is on time. Unit-tested on 60–240 Hz displays.
+- `appearance.motion` `reduced` or `none`, or `auto` with `prefers-reduced-motion`, unmounts every visualizer, which unsubscribes from the engine. That, with `none` as the default, is the calm-visuals option; no separate setting. This is a reading of security.md §8: flagged for the maintainer.
 - No battery pause: §7.2 doesn't ask for one. The engine posts nothing without a subscriber or while paused and silent, and the UI draws nothing hidden.
-**Consequences.** A first run shows no visualizer until the user picks one (Settings, or `V` in Stage). The maintainer may prefer a visualizer on by default in Stage.
+**Consequences.** A first run shows no visualizer until the user picks one (Settings, or `V` in Stage). The maintainer may prefer a visualizer on by default in Stage, or a separate calm-visuals switch.
 
 ## ADR-474 — WebGL2 only for the spectrogram, Canvas2D otherwise and as its fallback
 
 **Context.** §7.2: "Canvas2D and WebGL2"; the exit criterion: fall back to Canvas2D when WebGL2 is unavailable. Bars, scopes and particles are a few hundred primitives a frame: Canvas2D draws them in about 1 ms at 1440p (ADR-476). The spectrogram repaints a 512-row history.
-**Decision.** The spectrogram uses WebGL2: an R8 ring texture of 512 rows, one row uploaded per engine frame, and a shader that maps rows to colors and scrolls smoothly between frames. If `getContext('webgl2')` returns null, the shaders fail to link, or the context is lost, the component remounts with a fresh canvas and the Canvas2D spectrogram (a row drawn with `putImageData`, the image shifted down). Every other kind is Canvas2D.
-**Consequences.** One shader to maintain. The E2E checks both paths by patching `getContext`.
+**Decision.** The spectrogram uses WebGL2: an R8 ring texture of 512 rows, one row uploaded per engine frame, and a shader that maps rows to colors and slides the newest row in between engine frames, at the display's rate. If `getContext('webgl2')` returns null, the shaders fail to link, or the context is lost, the component remounts with a fresh canvas and the Canvas2D spectrogram (a row drawn with `putImageData`, the image shifted down). Every other kind is Canvas2D.
+**Consequences.** One shader to maintain. The E2E checks no WebGL2 (patched `getContext`) and a lost context (`WEBGL_lose_context`). The Canvas2D spectrogram moves a row per engine frame (60 Hz), not at the display's rate; a fallback, so left so.
 
 ## ADR-475 — Milkdrop through Butterchurn is not built: it is not an approved dependency
 
@@ -3911,21 +3914,21 @@ Short ADRs: context → decision → consequences. Add new ones at the bottom. W
 ## ADR-476 — Stage with a visualizer holds the display's 240 Hz at 1440p (7.1, 7.2)
 
 **Context.** The `[local]` criterion: "Stage view with a visualizer sustains at least 60 fps at 1440p"; ADR-445 asked for real-paced lyrics too.
-**Decision.** `npx tsx scripts/perf-browse.ts stage-viz <userData> 2560x1440 <kinds>`: the generated 180 s seek fixture (changing tones) on repeat, with synced lyrics at a singer's pace (a line every 3 s, a word every 300 ms), Stage open, 10 s per kind after 1.5 s to settle, `visualizer.maxFps` 144. The machine: 240 Hz display, AMD GPU, other agents running (load average 4–8). Ranges are over two or three runs.
+**Decision.** `npx tsx scripts/perf-browse.ts stage-viz <userData> 2560x1440 <kinds>`: the generated 180 s seek fixture (changing tones) on repeat, with synced lyrics at a singer's pace (a line every 3 s, a word every 300 ms), Stage open, 10 s per kind after 1.5 s to settle, `visualizer.maxFps` 144. The machine: 240 Hz display, AMD GPU, other agents running (load average 3–6). The final code:
 
 | Visualizer | Backend | Display fps (median) | Visualizer draws / s | Late frames / 10 s | Work p50 / p99 / max | CPU renderer / GPU process |
 |---|---|---|---|---|---|---|
-| none | — | 238 | 0 | 1–3 | 0.4–0.5 / 1.8–3.0 / 6–10 ms | 1.0–1.2 / 0.2–0.3 % |
-| bars | canvas2d | 238 | 120 | 1–3 | 0.5 / 1.7–1.9 / 25–51 ms | 1.8–2.0 / 1.6–1.8 % |
-| mirrored | canvas2d | 238 | 118 | 3–10 | 0.5 / 1.9–2.3 / 27–55 ms | 2.0 / 2.0 % |
-| radial | canvas2d | 238 | 120 | 1–6 | 0.5–0.6 / 2.0–2.4 / 26–51 ms | 2.0–2.2 / 1.9–2.2 % |
-| oscilloscope | canvas2d | 238 | 119–120 | 4–17 | 0.9–1.0 / 3.0–4.9 / 34–39 ms | 2.7–3.0 / 2.7–3.2 % |
-| lissajous | canvas2d | 238 | 120 | 2–11 | 0.8–0.9 / 3.0–3.6 / 23–33 ms | 2.6–2.8 / 2.5–2.6 % |
-| spectrogram | webgl2 | 238 | 120 | 2–14 | 0.5–0.6 / 1.8–4.8 / 26–39 ms | 2.1–2.4 / 2.0–2.4 % |
-| particles | canvas2d | 238 | 120 | 1–8 | 0.5 / 1.7–3.1 / 24–28 ms | 1.9–2.1 / 1.8–2.0 % |
+| none | — | 238 | 0 | 0 | 0.4 / 1.7 / 4.5 ms | 1.0 / 0.3 % |
+| bars | canvas2d | 238 | 144 | 2 | 0.5 / 1.6 / 22.8 ms | 2.0 / 1.9 % |
+| mirrored | canvas2d | 238 | 144 | 5 | 0.5 / 2.1 / 35.4 ms | 2.1 / 2.1 % |
+| radial | canvas2d | 238 | 144 | 1 | 0.4 / 1.5 / 29.7 ms | 1.7 / 1.8 % |
+| oscilloscope | canvas2d | 238 | 144 | 8 | 0.9 / 2.7 / 23.5 ms | 2.8 / 2.9 % |
+| lissajous | canvas2d | 238 | 144 | 4 | 0.9 / 2.6 / 29.3 ms | 3.0 / 2.9 % |
+| spectrogram | webgl2 | 238 | 144 | 3 | 0.5 / 1.8 / 27.3 ms | 2.2 / 2.1 % |
+| particles | canvas2d | 238 | 144 | 1 | 0.4 / 1.3 / 18.1 ms | 1.6 / 1.6 % |
 
-One more run at load average 8 had Lissajous and the spectrogram at 100 draws a second with about 200 late frames each; they are left out of the ranges.
+Three earlier runs, before the pacing fix (120 draws a second), at load average 4–8, gave the same picture: 1–17 late frames, p99 work 1.7–4.9 ms. One of them, at load 8, had Lissajous and the spectrogram at 100 draws a second with about 200 late frames each.
 **Consequences.**
-- Met with room: the UI keeps 238 fps and every visualizer draws 120 a second (the 144 cap on a 240 Hz display), with 5 ms of work or less at p99. A visualizer costs 1–2% of a core in the renderer and 1.5–3% in the GPU process.
-- Each visualizer had one or two frames of 25–55 ms per 10 s, which Stage without one doesn't; the cause is not investigated.
+- Met with room: the UI keeps 238 fps and every visualizer draws 144 a second (the cap), with under 3 ms of work at p99. A visualizer costs about 1–2% of a core in the renderer and 1.5–2.5% in the GPU process.
+- Each visualizer had one or two frames of 18–35 ms per 10 s, which Stage without one doesn't; the cause is not investigated.
 - Not measured on Windows, on a 60 Hz display or on an idle machine.
