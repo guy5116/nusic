@@ -346,6 +346,21 @@ export const undoLog = sqliteTable('undo_log', {
   expiresAt: integer('expires_at').notNull(),
 });
 
+/**
+ * Listening history imported from a service (phase-3 §3.7, ADR-450): one row per import, so its
+ * plays can be undone or removed together. `finished_at` is NULL while it is being saved or
+ * removed; a launch finds such a row unfinished and removes it whole.
+ */
+export const historyImports = sqliteTable('history_imports', {
+  id: integer('id').primaryKey(),
+  source: text('source', { enum: ['spotify', 'lastfm', 'listenbrainz'] }).notNull(),
+  name: text('name').notNull(),
+  createdAt: integer('created_at').notNull(),
+  finishedAt: integer('finished_at'),
+  /** Plays left out: already in the history, too short, or past the cap. */
+  skipped: integer('skipped').notNull().default(0),
+});
+
 export const plays = sqliteTable(
   'plays',
   {
@@ -362,8 +377,14 @@ export const plays = sqliteTable(
     })
       .notNull()
       .default('local'),
+    /** The import an imported play came with (ADR-450); NULL for a local listen. */
+    historyId: integer('history_id').references(() => historyImports.id, { onDelete: 'cascade' }),
   },
-  (t) => [index('plays_track_idx').on(t.trackId), index('plays_started_idx').on(t.startedAt)],
+  (t) => [
+    index('plays_track_idx').on(t.trackId),
+    index('plays_started_idx').on(t.startedAt),
+    index('plays_history_idx').on(t.historyId),
+  ],
 );
 
 /**

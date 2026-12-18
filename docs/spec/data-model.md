@@ -123,14 +123,21 @@ playlist_snapshots(id, playlist_id → playlists ON DELETE CASCADE, items_json, 
 ```
 plays(id, track_id → tracks ON DELETE SET NULL, track_snapshot_json,
       started_at, ms_listened, completed, skipped, output_device,
-      source 'local'|'import:spotify'|'import:lastfm'|'import:listenbrainz')
+      source 'local'|'import:spotify'|'import:lastfm'|'import:listenbrainz',
+      history_id → history_imports ON DELETE CASCADE)           -- NULL for a local listen
+
+history_imports(id, source 'spotify'|'lastfm'|'listenbrainz', name, created_at,
+                finished_at,        -- NULL while being saved or removed (ADR-450)
+                skipped)            -- plays left out: already in the history, too short, not music
 
 scrobble_queue(id, service 'listenbrainz'|'lastfm', payload_json, attempts, next_attempt_at, created_at)
 ```
 
 A local `plays` row is one listen of at least 2 s, or a play of a shorter track; `completed` means it counted as a play, `skipped` that it was a skip. `play_count`, `skip_count` and `last_played_at` (the play's `started_at`) change only for plays and skips (ADR-260).
 
-`track_snapshot_json` (title, artists, album) keeps stats meaningful after a track is removed, and lets imported history attach to a track that arrives later.
+`track_snapshot_json` (title, artists, album) keeps stats meaningful after a track is removed, and lets imported history attach to a track that arrives later. An imported play's snapshot also keeps the MusicBrainz recording ID and ISRC its service gave, for that later match.
+
+An imported play (3.7) belongs to one `history_imports` row, so the import is undone or removed whole. It changes no track's `play_count`, `skip_count` or `last_played_at`, and is never scrobbled (ADR-302, ADR-450). An import is saved in chunks with `finished_at` NULL; a launch removes any import still unfinished, so a quit part-way leaves nothing.
 
 A `scrobble_queue` row is one listen for one service, written in the transaction that records the play; `payload_json` (`ScrobbleSchema` in `src/shared/scrobble.ts`) is fixed then. It is deleted once the service has taken it. `attempts` counts the times the service refused it as part of a batch (it is then sent alone), and `next_attempt_at` holds it back, for Last.fm's daily limit (ADR-302, ADR-303).
 
@@ -202,6 +209,7 @@ doctor_ignored(check, key, at, PRIMARY KEY(check, key))  -- findings set aside (
 | `trash` | the `library_remove` payload, whose track rows say where each file was (ADR-295) | Puts the rows back as missing songs and drops the songs' `excluded_sources` with reason `deleted` (ADR-202); the files stay in the OS trash, and the notice says to restore them from there |
 | `doctor_ignore` | the (check, key) pairs set aside (ADR-296) | Shows them again |
 | `remux` | per track, the SHA-256 of the seek-header frame the Doctor inserted (ADR-293) | Cuts that frame out again when the file still starts with it |
+| `history_import` | the `history_imports` ID (ADR-455) | Removes the import's plays |
 
 Entries persist across restarts and expire after 30 days or 500 entries, whichever comes first.
 
