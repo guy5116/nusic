@@ -23,29 +23,29 @@ _Last updated: 2026-12-18_
 - **Phase 4:** 4.1–4.9 are built (ADR-220–306). Its whole-phase review is next.
 - **Phase 5:** 5.1–5.7 are built (ADR-310–379).
 - **Phase 6:** 6.1–6.6 are built (ADR-380–436).
-- **Phase 7:** 7.1 (Stage view) is built; 7.2 (visualizers) is built except Milkdrop, which waits for butterchurn (decision #13); 7.3 (waveform seek bar) and 7.4 (now-playing skins) are built.
+- **Phase 7:** 7.1 (Stage view) is built; 7.2 (visualizers) is built; its Milkdrop presets are being built now that butterchurn is approved; 7.3 (waveform seek bar) and 7.4 (now-playing skins) are built.
 - **Parallel tracks:** the maintainer allowed anything that speeds things up. Phase 4's review fixes are being made; each merges only on green CI.
 
 ## Decisions for the maintainer
 
 The spec assumes the default in each row until told otherwise. Items marked **blocking** must be answered before the milestone named.
 
-| #   | Decision                                                                                                                                         | Default assumed                                                                  | Blocking                       |
-| --- | ------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------- | ------------------------------ |
-| 1   | `APP_ID` owner (`io.github.<owner>.nusic`) and repository URL (used in the User-Agent)                                                           | `guy5116`, taken from the git remote (`src/shared/constants.ts`). Please confirm | **0.5 packaging**              |
-| 2   | Scope: personal and non-commercial, possibly open-sourced later                                                                                  | Yes                                                                              | —                              |
-| 3   | Repository license                                                                                                                               | None yet; add before publishing                                                  | Before any public release      |
-| 4   | Default download format                                                                                                                          | MP3 V0 (Original available)                                                      | —                              |
-| 5   | SponsorBlock trimming                                                                                                                            | Asked in onboarding, off until answered                                          | —                              |
-| 6   | Windows code signing                                                                                                                             | None (SmartScreen will warn)                                                     | Before distributing installers |
-| 7   | Final tagline wording                                                                                                                            | "The new way to listen to music"                                                 | —                              |
-| 8   | Who labels the matcher golden set (150+ items)                                                                                                   | The maintainer, in milestone 3.2                                                 | **3.2 gate**                   |
-| 9   | Last.fm scrobbling with user-supplied key, or ListenBrainz only                                                                                  | Both offered                                                                     | —                              |
-| 10  | Should F11 also make the window full screen, besides opening Stage view (ADR-440)?                                                               | No: Stage fills the window; the window manager's own full screen still works     | —                              |
-| 11  | App updates: add `electron-updater` (not in the approved stack) so Nusic can install updates from GitHub Releases                                | Not added. 5.7 checks for a new version and links to the release page            | **5.7 auto-install**           |
-| 12  | Update check on by default (§5.7) or off until onboarding discloses it (security.md §9)                                                          | Off until 7.6's onboarding (ADR-375)                                             | 7.6                            |
-| 13  | Add `butterchurn` and a Milkdrop preset pack (not in the approved stack) for 7.2's Milkdrop visualizer, run only in its own `nusic-viz://` frame | Not added; the other seven visualizers ship (ADR-475)                            |
-| 14  | Add Webamp (MIT) for classic Winamp `.wsz` skins, 7.4's stretch goal                                                                             | Not added; the four built-in skins ship (ADR-492)                                |
+| #   | Decision                                                                                | Default assumed                                                                  | Blocking                       |
+| --- | --------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- | ------------------------------ |
+| 1   | `APP_ID` owner (`io.github.<owner>.nusic`) and repository URL (used in the User-Agent)  | `guy5116`, taken from the git remote (`src/shared/constants.ts`). Please confirm | **0.5 packaging**              |
+| 2   | Scope: personal and non-commercial, possibly open-sourced later                         | Yes                                                                              | —                              |
+| 3   | Repository license                                                                      | None yet; add before publishing                                                  | Before any public release      |
+| 4   | Default download format                                                                 | MP3 V0 (Original available)                                                      | —                              |
+| 5   | SponsorBlock trimming                                                                   | Asked in onboarding, off until answered                                          | —                              |
+| 6   | Windows code signing                                                                    | None (SmartScreen will warn)                                                     | Before distributing installers |
+| 7   | Final tagline wording                                                                   | "The new way to listen to music"                                                 | —                              |
+| 8   | Who labels the matcher golden set (150+ items)                                          | The maintainer, in milestone 3.2                                                 | **3.2 gate**                   |
+| 9   | Last.fm scrobbling with user-supplied key, or ListenBrainz only                         | Both offered                                                                     | —                              |
+| 10  | Should F11 also make the window full screen, besides opening Stage view (ADR-440)?      | No: Stage fills the window; the window manager's own full screen still works     | —                              |
+| 11  | App updates: add `electron-updater`                                                     | **Answered 2026-12-18: yes** (ADR-520); auto-install is being built              |
+| 12  | Update check on by default (§5.7) or off until onboarding discloses it (security.md §9) | Off until 7.6's onboarding (ADR-375)                                             | 7.6                            |
+| 13  | Add `butterchurn` and a Milkdrop preset pack for 7.2's Milkdrop visualizer              | **Answered 2026-12-18: yes** (ADR-520); being built                              |
+| 14  | Add Webamp for classic `.wsz` skins                                                     | **Answered 2026-12-18: yes** (ADR-520)                                           |
 
 ## Done this session
 
@@ -287,7 +287,7 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
   - **Cost (ADR-486):** about 1 ms of main-thread work a second more while drawing; frame times unchanged.
   - **Verified:** 1,650 unit tests on top of 7.2; E2E for waveform, Stage, visualizers and downloads (35); before the rebase, 195 E2E. Stage with the waveform and a chapter's hover read. Also fixed: Stage's Up Next showed its label over an empty title while the song loaded.
   - **Not verified:** Windows (`ffprobe.exe`); a 60 Hz display; real yt-dlp chapter embedding, with SponsorBlock too.
-- **7.2, visualizers** (ADR-470–476), ahead of order. **Not done:** the Milkdrop presets wait for the butterchurn dependency (Blockers).
+- **7.2, visualizers** (ADR-470–476), ahead of order. **Not done:** the Milkdrop presets, now approved (ADR-520) and being built.
   - **Kinds:** bars, mirrored, radial, oscilloscope, Lissajous, spectrogram (WebGL2, falling back to Canvas2D) and particles, behind Stage view (over the art, under the scrim) and in the now-playing bar. Colors from the new `--viz-low`, `--viz-high` and `--viz-peak` tokens.
   - **Frames (ADR-471):** the engine sends up to 60 a second only while a visualizer subscribes over its port, and none while paused and silent. Drawing stops when hidden, covered or off screen.
   - **Photosensitivity (ADR-472, 473):** an E2E test records every kind, in both places, under four worst-case signals and measures luminance changes in linear light over 25 overlapping areas; it fails with the guards removed. Reduced motion turns visualizers off, and they are **off by default**.
@@ -579,7 +579,8 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
 
 ## Next up
 
-- 7.5 and 7.6; 7.2's Milkdrop presets once butterchurn is approved; the Phase 3 and Phase 4 whole-phase reviews.
+- 7.6; then the Phase 5, 6 and 7 whole-phase reviews. Being built: 7.5, the Phase 4 review fixes, 7.2's Milkdrop presets, update auto-install (electron-updater) and Webamp skins.
+- Phase 3 closes once the golden set is recorded and labeled (Blockers).
 - Phase 1's open items are your decisions, not gates (rule 3).
 
 ## Awaiting maintainer (`[manual]` checks)
@@ -639,7 +640,6 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
 ## Blockers and questions
 
 - **Golden set (3.2, Phase 3's last open criteria):** `golden:record` needs your sample playlists (CSV, M3U or a Spotify export, 150+ songs in all), and records about 2.5 hours of YouTube searches at the default rate. Send them or say where they are, and I'll record the drafts for you to label.
-- **butterchurn (7.2, ADR-475):** Milkdrop presets need the `butterchurn` package and a preset pack, which aren't in the approved stack (rule 8). Until you approve them, the `nusic-viz://` frame isn't built and Phase 7's first exit criterion stays open. Everything else in 7.2 works without it.
 - ADR-010 / testing.md §8, scrolling at 144 Hz. In the real Songs view at 50k rows, wheel, fling and slow scroll stay under 6.9 ms at the 99th percentile, with a few isolated 20–32 ms frames. Scrollbar jumps (median 9.4 ms) and 25-rows-per-frame sweeps (median 7.3 ms) miss. The budget is unchanged; relaxing it to a 99th-percentile target is your call.
 - testing.md §8, memory (ADR-050, ADR-051): all processes, 20k tracks, playing.
   - Steady (60 s): 359 MB PSS. Settled (~10 s): 478–482 MB, against 450 MB.

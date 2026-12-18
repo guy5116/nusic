@@ -106,6 +106,8 @@ Create these scripts in milestone 0.1 and keep this table true.
 | Files | chokidar |
 | Tests | Vitest, React Testing Library, fast-check, Playwright (`_electron`) |
 | Packaging | electron-builder: AppImage, pacman, deb; NSIS and portable for Windows |
+| Updates | electron-updater, from GitHub Releases (ADR-520) |
+| Visualizers / skins | butterchurn + butterchurn-presets, only in the `nusic-viz://` frame; webamp for classic `.wsz` skins (ADR-520) |
 | External tools | yt-dlp, ffmpeg + ffprobe, Deno; managed, never bundled |
 
 Package manager: npm with a committed lockfile.

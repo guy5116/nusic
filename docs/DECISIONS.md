@@ -3828,3 +3828,14 @@ Three earlier runs, before the pacing fix (120 draws a second), at load average 
 **Context.** Rule 2. 7.4 was assigned on a branch from `99b49d1` while milestones in Phases 2–6 are open, alongside 7.2 and 7.3; the maintainer allowed parallel milestones.
 **Decision.** It uses only what is built: covers (1.2), the bar (1.5), Stage (7.1), tokens and motion (6.1, 6.5), the palette (5.2) and the settings page (6.6). Its changes to Stage and the bar are one component each, in its own files, so 7.2's and 7.3's can merge beside them.
 **Consequences.** For the maintainer: confirm the reordering.
+
+## ADR-520 — Three dependencies the maintainer approved
+
+**Context.** Rule 8: any runtime dependency outside the approved stack needs the maintainer's yes and a one-line justification. Three were asked for: STATUS decisions #11 (ADR-375), #13 (ADR-475) and #14 (ADR-492). The maintainer answered yes to each on 2026-12-18.
+**Decision.** Pinned exactly, with lifecycle scripts off (ADR-022):
+- `electron-updater` 6.8.11 (MIT), in main: *installs Nusic's own updates from GitHub Releases, checking each download's SHA-512 against the release's manifest; nothing else in the stack does that.*
+- `butterchurn` 2.6.7 and `butterchurn-presets` 2.4.7 (MIT), bundled into the `nusic-viz://` page only: *the maintained WebGL port of Milkdrop and its preset pack; presets compile equations at runtime, so they run only in that frame under its own CSP (phase-7 §7.2).*
+- `webamp` 2.3.1 (MIT), bundled for classic skins: *the maintained reimplementation of Winamp 2's skin rendering; it reads `.wsz` files, so it runs where an untrusted skin can't reach Nusic's IPC.*
+
+The three renderer packages are devDependencies, since electron-vite bundles them, as with React. `electron-updater` is a dependency, externalized for main.
+**Consequences.** The update check stays off until onboarding discloses it (decision #12, ADR-375): approving the package doesn't turn checking on. `butterchurn-presets` pulls in `babel-runtime` 6 and core-js 2, which are deprecated; they stay inside the viz frame's bundle. CLAUDE.md's stack table lists all three.
