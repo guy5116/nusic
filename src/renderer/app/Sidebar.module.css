@@ -44,7 +44,12 @@
   text-decoration: none;
   transition:
     background var(--dur-fast) var(--ease-out),
-    color var(--dur-fast) var(--ease-out);
+    color var(--dur-fast) var(--ease-out),
+    scale var(--dur-fast) var(--ease-out);
+}
+
+.item:active {
+  scale: 0.98;
 }
 
 .item:hover {

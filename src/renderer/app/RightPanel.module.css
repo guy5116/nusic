@@ -190,6 +190,13 @@
   background: none;
   color: var(--text-2);
   opacity: 0;
+  transition:
+    opacity var(--dur-fast) var(--ease-out),
+    scale var(--dur-fast) var(--ease-out);
+}
+
+.remove:active {
+  scale: 0.88;
 }
 
 .remove:hover {

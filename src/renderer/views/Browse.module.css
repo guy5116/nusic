@@ -169,6 +169,11 @@
   transform: translateY(-2px);
 }
 
+/* Pressed, the art gives a little under the pointer (7.5). */
+.tile:active > :first-child {
+  transform: translateY(-1px) scale(0.98);
+}
+
 /* Album art in a grid: its shape (layout.artShape) and the play button on hover. */
 .tileArt {
   position: relative;
@@ -201,7 +206,16 @@
   transform: translateY(4px);
   transition:
     opacity var(--dur-fast) var(--ease-out),
-    transform var(--dur-fast) var(--ease-out);
+    transform var(--dur-fast) var(--ease-out),
+    scale var(--dur-fast) var(--ease-out);
+}
+
+.tilePlay:hover {
+  scale: 1.06;
+}
+
+.tilePlay:active {
+  scale: 0.94;
 }
 
 .tiles[data-art-shape='circle'] .tilePlay {
