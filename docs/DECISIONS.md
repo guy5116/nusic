@@ -3649,6 +3649,12 @@ Short ADRs: context → decision → consequences. Add new ones at the bottom. W
 **Decision.** `toolScratch(userData)` (`src/main/tools/env.ts`) makes and returns `userData/toolhome/tmp`, the folder 2.1's version checks already used. Every tool run without a job folder takes it as both `cwd` and `TMPDIR`: analysis, chapters, AcoustID (muxer check and fingerprint), device sync's transcodes and version checks. Downloads keep their staging folder; the Doctor's remux and spectrogram keep `userData/doctor`, and the fallback transcode its cache folder. security.md §3 says so.
 **Consequences.** A unit test runs analysis, chapters and AcoustID through a recording `runTool` and checks each `cwd` is under userData, exists, and isn't the music folder; it fails on the old code. Every grep of `runTool(` and `spawn(` now names a folder under userData or a job's staging.
 
+## ADR-467 — `plays.output_device` is the device's name as the listen ended
+
+**Context.** Phase 4's review: ADR-260 left `plays.output_device` NULL "until 4.3 knows devices", and 4.3 never filled it.
+**Decision.** A local listen records the output device main resolved for the engine (ADR-243), by the label the Sound page shows ("USB DAC", or the system default's name), as the listen is written, that is when it ends. NULL when no device has been named yet (the engine hadn't listed devices). Not the device id: Chromium salts it per profile, so it means nothing outside this one. Imported plays have none.
+**Consequences.** A listen that moved between devices counts for the last one. Nothing reads the column yet; per-device stats could. Labels are local and never leave the device (scrobbles don't carry them).
+
 ## ADR-470 — Built-in visualizers: seven kinds, behind Stage and in the bar (7.2)
 
 **Context.** §7.2 asks for bars, mirrored, radial, oscilloscope, Lissajous, a spectrogram and particles, in theme colors, behind Stage view or small in the now-playing bar, stopping when hidden. 7.1 left Stage a seam for them (ADR-444). Milestones in Phases 2–6 are still open; the maintainer allowed parallel milestones (rule 2).

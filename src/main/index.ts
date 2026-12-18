@@ -777,6 +777,11 @@ async function start(): Promise<void> {
     recorded: (l) => {
       scrobbler?.recorded(l);
     },
+    // Where it played as the listen ended; unnamed (no device listed yet) is NULL (ADR-467).
+    device: () => {
+      const { label } = output.view().current;
+      return label === '' ? null : label;
+    },
   });
   player.restore(await queueFile.read(), await deckFile.read(), await resumeFile.read());
   registerPlayerCommands(player);

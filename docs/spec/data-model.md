@@ -135,7 +135,7 @@ history_imports(id, source 'spotify'|'lastfm'|'listenbrainz', name, created_at,
 scrobble_queue(id, service 'listenbrainz'|'lastfm', payload_json, attempts, next_attempt_at, created_at)
 ```
 
-A local `plays` row is one listen of at least 2 s, or a play of a shorter track; `completed` means it counted as a play, `skipped` that it was a skip. `play_count`, `skip_count` and `last_played_at` (the play's `started_at`) change only for plays and skips (ADR-260).
+A local `plays` row is one listen of at least 2 s, or a play of a shorter track; `completed` means it counted as a play, `skipped` that it was a skip. `play_count`, `skip_count` and `last_played_at` (the play's `started_at`) change only for plays and skips (ADR-260). `output_device` is the name of the output device it played on as it ended, NULL when none was named; imported plays have none (ADR-467).
 
 `track_snapshot_json` (title, artists, album) keeps stats meaningful after a track is removed, and lets imported history attach to a track that arrives later. An imported play's snapshot also keeps the MusicBrainz recording ID and ISRC its service gave, for that later match.
 

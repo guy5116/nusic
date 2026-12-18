@@ -101,6 +101,24 @@ describe('listening', () => {
     expect(db.prepare('SELECT count(*) FROM plays').pluck().get()).toBe(3);
   });
 
+  it('records the output device each listen played on (ADR-467)', () => {
+    let device: string | null = 'USB DAC';
+    const withDevice = createListening({
+      sqlite: db,
+      current: () => current,
+      changed: () => undefined,
+      device: () => device,
+    });
+    const base = { trackId: ids[1] ?? 0, startedAt: 1, msListened: 40_000 };
+    withDevice.record({ ...base, completed: true, skipped: false });
+    device = null;
+    withDevice.record({ ...base, completed: true, skipped: false });
+    expect(db.prepare('SELECT output_device FROM plays ORDER BY id').pluck().all()).toEqual([
+      'USB DAC',
+      null,
+    ]);
+  });
+
   it("runs `recorded` inside the listen's transaction: it lands with the listen or neither does", () => {
     const seen: number[] = [];
     const failing = createListening({

@@ -16,6 +16,8 @@ export interface ListeningDeps {
    * ADR-302) lands with the listen or not at all.
    */
   recorded?: (l: Listen) => void;
+  /** The output device's name as the Sound page shows it, for `plays.output_device` (ADR-467). */
+  device?: () => string | null;
 }
 
 export interface Listening {
@@ -27,10 +29,10 @@ export function createListening(deps: ListeningDeps): Listening {
   const db = deps.sqlite;
   const insert = db.prepare(
     `INSERT INTO plays (track_id, track_snapshot_json, started_at, ms_listened, completed, skipped,
-       source)
+       output_device, source)
      SELECT @trackId, json_object('title', t.title, 'artists', ${CREDITS},
          'album', (SELECT title FROM albums WHERE id = t.album_id)),
-       @startedAt, @msListened, @completed, @skipped, 'local'
+       @startedAt, @msListened, @completed, @skipped, @device, 'local'
      FROM tracks t WHERE t.id = @trackId`,
   );
   const count = db.prepare(
@@ -40,7 +42,12 @@ export function createListening(deps: ListeningDeps): Listening {
      WHERE id = @trackId`,
   );
   const record = db.transaction((l: Listen) => {
-    const row = { ...l, completed: l.completed ? 1 : 0, skipped: l.skipped ? 1 : 0 };
+    const row = {
+      ...l,
+      completed: l.completed ? 1 : 0,
+      skipped: l.skipped ? 1 : 0,
+      device: deps.device?.() ?? null,
+    };
     if (insert.run(row).changes === 0) return;
     if (l.completed || l.skipped) count.run(row);
     deps.recorded?.(l);
