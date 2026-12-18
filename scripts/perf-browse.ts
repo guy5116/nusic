@@ -10,17 +10,18 @@
 //   npx tsx scripts/perf-browse.ts keys   <userData>         keydown → paint per list key
 //   npx tsx scripts/perf-browse.ts analysis <userData>       loudness analysis: rate, CPU per process
 //   npx tsx scripts/perf-browse.ts stage  <userData> [WxH]   Stage view while playing: frames, CPU
+//   npx tsx scripts/perf-browse.ts stage-viz <userData> [WxH] [kind,…]  the same with visualizers
 //
 // Frame work is main-thread time per frame: from the rAF timestamp to a MessageChannel task
 // that runs after the paint. Every userData is a scratch profile; never point it at your own.
 // Memory: file-backed PSS is split with every process mapping the same Electron binary, so run
 // it with no other Electron app open; `anonMb` does not depend on that.
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { _electron as electron, type ElectronApplication, type Page } from '@playwright/test';
-import { launch, uiWindow } from '../tests/e2e/launch';
+import { fixtureDir, launch, uiWindow } from '../tests/e2e/launch';
 
 const [mode, userData, arg] = process.argv.slice(2);
 if (!mode || !userData)
@@ -492,6 +493,69 @@ async function analysis(): Promise<void> {
 }
 
 /**
+ * Measures 10 s of frames in the UI: intervals (the display rate is their median; a dropped frame
+ * is an interval over 1.5 times it), main-thread work per frame, and CPU per process.
+ */
+function frameMeter(app: ElectronApplication, ui: Page) {
+  const cpu = (): Promise<Record<string, number>> =>
+    app.evaluate(({ app: a, webContents }) => {
+      const pages = new Map(
+        webContents
+          .getAllWebContents()
+          .map(
+            (w) => [w.getOSProcessId(), new URL(w.getURL()).pathname.split('/')[1] ?? ''] as const,
+          ),
+      );
+      const out: Record<string, number> = {};
+      for (const m of a.getAppMetrics()) {
+        const kind = m.type === 'Browser' ? 'main' : (pages.get(m.pid) ?? m.type);
+        out[kind] = +((out[kind] ?? 0) + m.cpu.percentCPUUsage).toFixed(1);
+      }
+      return out;
+    });
+  /** 10 s of frames, and the CPU over them. */
+  const measure = async () => {
+    await cpu(); // starts the CPU window
+    const frames = await ui.evaluate(
+      () =>
+        new Promise<{ interval: number[]; work: number[] }>((resolve) => {
+          const interval: number[] = [];
+          const work: number[] = [];
+          let last = 0;
+          const end = performance.now() + 10_000;
+          const frame = (ts: number): void => {
+            if (last) interval.push(ts - last);
+            last = ts;
+            const ch = new MessageChannel();
+            ch.port1.onmessage = () => {
+              work.push(performance.now() - ts);
+              if (performance.now() < end) requestAnimationFrame(frame);
+              else resolve({ interval, work });
+            };
+            ch.port2.postMessage(0);
+          };
+          requestAnimationFrame(frame);
+        }),
+    );
+    const stats = (xs: number[]) => {
+      const s = [...xs].sort((a, b) => a - b);
+      const p = (q: number) =>
+        +(s[Math.min(s.length - 1, Math.floor(q * s.length))] ?? 0).toFixed(2);
+      return { n: s.length, p50: p(0.5), p95: p(0.95), p99: p(0.99), max: p(1) };
+    };
+    const interval = stats(frames.interval);
+    return {
+      fps: +(1000 / interval.p50).toFixed(1),
+      dropped: frames.interval.filter((x) => x > interval.p50 * 1.5).length,
+      interval,
+      work: stats(frames.work),
+      cpu: await cpu(),
+    };
+  };
+  return measure;
+}
+
+/**
  * Stage view (phase-7 §7.1, ADR-445) at a window size, while playing: frame intervals (the display
  * rate shows as their median; a dropped frame is an interval over 1.5 times it), main-thread work
  * per frame, and CPU per process, each against the same 10 s with Stage closed. Two runs: one
@@ -512,62 +576,7 @@ async function stage(size: string): Promise<void> {
         id,
         args,
       ] as const);
-    const cpu = (): Promise<Record<string, number>> =>
-      app.evaluate(({ app: a, webContents }) => {
-        const pages = new Map(
-          webContents
-            .getAllWebContents()
-            .map(
-              (w) =>
-                [w.getOSProcessId(), new URL(w.getURL()).pathname.split('/')[1] ?? ''] as const,
-            ),
-        );
-        const out: Record<string, number> = {};
-        for (const m of a.getAppMetrics()) {
-          const kind = m.type === 'Browser' ? 'main' : (pages.get(m.pid) ?? m.type);
-          out[kind] = +((out[kind] ?? 0) + m.cpu.percentCPUUsage).toFixed(1);
-        }
-        return out;
-      });
-    /** 10 s of frames, and the CPU over them. */
-    const measure = async () => {
-      await cpu(); // starts the CPU window
-      const frames = await ui.evaluate(
-        () =>
-          new Promise<{ interval: number[]; work: number[] }>((resolve) => {
-            const interval: number[] = [];
-            const work: number[] = [];
-            let last = 0;
-            const end = performance.now() + 10_000;
-            const frame = (ts: number): void => {
-              if (last) interval.push(ts - last);
-              last = ts;
-              const ch = new MessageChannel();
-              ch.port1.onmessage = () => {
-                work.push(performance.now() - ts);
-                if (performance.now() < end) requestAnimationFrame(frame);
-                else resolve({ interval, work });
-              };
-              ch.port2.postMessage(0);
-            };
-            requestAnimationFrame(frame);
-          }),
-      );
-      const stats = (xs: number[]) => {
-        const s = [...xs].sort((a, b) => a - b);
-        const p = (q: number) =>
-          +(s[Math.min(s.length - 1, Math.floor(q * s.length))] ?? 0).toFixed(2);
-        return { n: s.length, p50: p(0.5), p95: p(0.95), p99: p(0.99), max: p(1) };
-      };
-      const interval = stats(frames.interval);
-      return {
-        fps: +(1000 / interval.p50).toFixed(1),
-        dropped: frames.interval.filter((x) => x > interval.p50 * 1.5).length,
-        interval,
-        work: stats(frames.work),
-        cpu: await cpu(),
-      };
-    };
+    const measure = frameMeter(app, ui);
     const first = all.value.ids[0] ?? 0;
     const words = 'Amazing grace how sweet the sound that saved a wretch like me'.split(' ');
     const lines = Array.from({ length: 6 }, (_, i) => ({
@@ -614,8 +623,74 @@ async function stage(size: string): Promise<void> {
   }
 }
 
+/**
+ * Stage view with each visualizer (phase-7 §7.2, `[local]`): a 180 s song of changing tones (the
+ * seek fixture) with synced lyrics at a singer's pace (a line every 3 s, a word every 300 ms),
+ * Stage open, measured as `stage` does, first without a visualizer, then with each in `kinds`.
+ */
+async function stageViz(size: string, kinds: string[]): Promise<void> {
+  const [width = 2560, height = 1440] = size.split('x').map(Number);
+  const music = join(mkdtempSync(join(tmpdir(), 'nusic-perf-viz-')), 'Music');
+  mkdirSync(music, { recursive: true });
+  copyFileSync(join(fixtureDir, 'seek.flac'), join(music, 'Tones.flac'));
+  const { app, ui } = await open();
+  try {
+    await ui.setViewportSize({ width, height });
+    const send = (id: string, args: object = {}) =>
+      ui.evaluate(([i, a]) => window.nusic.commands.dispatch({ id: i, args: a, origin: 'menu' }), [
+        id,
+        args,
+      ] as const);
+    await app.evaluate(({ dialog }, folder) => {
+      dialog.showOpenDialog = () => Promise.resolve({ canceled: false, filePaths: [folder] });
+    }, music);
+    await send('library.addFolder', { mode: 'watched' });
+    let id: number | undefined;
+    while (id === undefined) {
+      await new Promise((r) => setTimeout(r, 500));
+      const r = await ui.evaluate(() => window.nusic.library.search({ query: 'Tones' }));
+      id = r.ok ? r.value.tracks[0] : undefined;
+    }
+    const words = 'Amazing grace how sweet the sound that saved a wretch like me'.split(' ');
+    const lines = Array.from({ length: 60 }, (_, i) => ({
+      ms: i * 3000,
+      text: words.slice(0, 9).join(' '),
+      words: words.slice(0, 9).map((w, j) => ({ ms: i * 3000 + j * 300, text: `${w} ` })),
+    }));
+    await send('lyrics.save', { trackId: id, lyrics: { synced: true, lines } });
+    await send('player.repeat', { mode: 'one' });
+    await send('playback.playTrack', { trackId: id });
+    await send('view.toggleStage');
+    await ui.locator('[data-ui="stage-lyrics"]').waitFor();
+    const measure = frameMeter(app, ui);
+    const out: Record<string, unknown> = { size: `${String(width)}x${String(height)}` };
+    for (const kind of ['none', ...kinds]) {
+      await ui.evaluate(
+        (k) => window.nusic.settings.set({ id: 'visualizer.stage', value: k }),
+        kind,
+      );
+      await ui.waitForTimeout(1500);
+      const backend = await ui
+        .locator('[data-ui="visualizer"]')
+        .getAttribute('data-state', { timeout: 1000 })
+        .catch(() => null);
+      const drawn = () => ui.evaluate(() => window.nusicVizDebug.frames('stage'));
+      const before = await drawn();
+      const m = await measure();
+      // The visualizer's own frames a second over the 10 s.
+      out[kind] = { backend, vizFps: ((await drawn()) - before) / 10, ...m };
+    }
+    await ui.evaluate(() => window.nusic.settings.set({ id: 'visualizer.stage', value: 'none' }));
+    console.log(JSON.stringify(out, null, 1));
+  } finally {
+    await app.close();
+  }
+}
+
 if (mode === 'scan') await scan(arg ?? '');
 else if (mode === 'stage') await stage(arg ?? '1440x900');
+else if (mode === 'stage-viz')
+  await stageViz(arg ?? '2560x1440', (process.argv[5] ?? 'bars,spectrogram,particles').split(','));
 else if (mode === 'analysis') await analysis();
 else if (mode === 'cold') await cold(Number(arg ?? 5));
 else if (mode === 'memory') await memory();

@@ -8,6 +8,7 @@
 //   [--watch] [--manifest] [--spotify off|waiting|connected] [--sources] [--set <id>=<json>]...
 //   [--panel queue|lyrics] [--song-menu] [--stage on|idle] [--stage-lyrics <seconds>]
 //   [--reduced-motion] [--follow] [--source] [--remote on|pair|phone]
+//   [--viz gated|alternate|random|tone|music]
 // Launches the app with the generated library (testing.md §7), opens each view and writes PNGs to
 // .artifacts/shots/. The library defaults to tests/fixtures/generated/library-2000 when present.
 import {
@@ -23,6 +24,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import type { ElectronApplication, Page } from '@playwright/test';
+import type { VizSignal } from '../src/shared/engine-protocol';
 import { MINI_LAYOUTS, MINI_SIZES, type MiniLayout } from '../src/shared/windows';
 import { launch, uiWindow, windowByUrl } from '../tests/e2e/launch';
 import { reviewPages } from '../tests/fixtures/candidates';
@@ -169,6 +171,8 @@ const { values, positionals } = parseArgs({
      * phone loads, at 390x844, playing --play's track.
      */
     remote: { type: 'string' },
+    /** Drives the visualizers with a made-up signal (7.2); choose one with --set visualizer.*. */
+    viz: { type: 'string' },
   },
 });
 const sets = values.set.map((s) => {
@@ -395,6 +399,10 @@ try {
   if (values.scheme === 'light' || values.scheme === 'dark')
     await page.emulateMedia({ colorScheme: values.scheme });
   if (values['reduced-motion']) await page.emulateMedia({ reducedMotion: 'reduce' });
+  if (values.viz)
+    await page.evaluate((s) => {
+      window.nusicVizDebug.drive(s as VizSignal);
+    }, values.viz);
   if (values.theme) {
     await page.evaluate(
       (id) => window.nusic.commands.dispatch({ id: 'view.setTheme', args: { id }, origin: 'menu' }),
