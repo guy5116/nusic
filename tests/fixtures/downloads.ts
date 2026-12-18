@@ -239,6 +239,12 @@ export function setupDownloads(
     await waitFor(() => {
       expect(readdirSync(join(userData, 'staging'))).toEqual([]);
     });
+    // And the scheduler has let go of every job: a job's status ends before its cleanup does,
+    // and until then Retry refuses and Cancel aborts it (slow on Windows).
+    if (!until)
+      await waitFor(() => {
+        expect(queues.at(-1)?.sources.every((x) => x.running === 0) ?? true).toBe(true);
+      });
     return jobs();
   };
   const statusOf = (id: string) => jobs().find((j) => j.id === id)?.status;
