@@ -115,7 +115,8 @@ playlist_snapshots(id, playlist_id → playlists ON DELETE CASCADE, items_json, 
 - Items have their own `id`, so the same track can appear twice and each occurrence is addressable.
 - `position` is fractional. When neighbors are closer than 1e-6, rebalance the whole playlist to integers in one transaction.
 - A smart playlist (`kind 'smart'`) has no items. `rules_json` holds its rules (`SmartRulesSchema` in `src/shared/smart.ts`), compiled to parameterized SQL and evaluated on every read (ADR-261, ADR-264).
-- Tracks are deleted only through `LibraryRepo.removeTracks()` (called by `src/main/library/removal.ts`, ADR-201), which first copies display metadata into `ghost_json` (reason `removed`, or `excluded` with "don't download again") on every playlist item that points at the track. Playlists never silently shrink.
+- Tracks are deleted only through `LibraryRepo.removeTracks()` (called by `src/main/library/removal.ts`, ADR-201), which first copies display metadata into `ghost_json` (reason `removed`, or `excluded` with "don't download again") on every playlist item that points at the track. Playlists never silently shrink. The ghost also keeps the track's first source (`source: { kind, id }`) and its import item in that playlist (`item`), so a linked playlist's re-check still knows the row (ADR-212).
+- A linked playlist (`kind 'linked'`, phase-3 §3.6) keeps its link in `link_json` (`LinkSchema` in `src/shared/linked.ts`, ADR-210): `source`, `on`, `follow`, `hours`, `auto`, `minS`/`maxS`, `keys` (the last yt-dlp list), `pending` (import items to download once matched), `checkedAt`, `nextAt`, `last` (the last change) and `error`. Unlinked, the playlist is `manual` again and keeps `{ source, on: false, … }`. A playlist the import sheet made from a YouTube Music, YouTube or SoundCloud link holds `{ "source": <link> }` from the start. A ghost a re-check adds holds `source: { kind, id }`, filled when that source is downloaded.
 
 ## Listening data
 
@@ -153,8 +154,10 @@ import_sessions(id TEXT PK, source_kind, source_ref, name,
 
 import_items(id, session_id → import_sessions ON DELETE CASCADE, position, raw_json,
              norm_title, norm_artists, album, duration_ms, isrc,
-             status 'pending'|'search'|'owned'|'auto'|'review'|'not_found'|'skipped'|'done',
+             status 'pending'|'search'|'owned'|'auto'|'review'|'not_found'|'skipped'|'done'
+                    |'removed',
              chosen_candidate_id, track_id)                     -- 'search': waits for YouTube
+  -- 'removed': a linked playlist's re-check found the entry gone upstream (ADR-212)
 
 match_candidates(id, import_item_id → import_items ON DELETE CASCADE, url, title, channel,
                  album, duration_ms, result_type, score, explain_json)
@@ -166,9 +169,9 @@ channel_trust(channel_id PK, name, accepted, rejected, updated_at)
 excluded_sources(kind, source_id, reason, at, PRIMARY KEY(kind, source_id))
   -- "don't download this again": checked by the duplicate guard and by linked-playlist sync
 
-subscriptions(id, kind, source_ref, playlist_id → playlists, schedule, auto_download,
-              last_checked_at, state_json)
 ```
+
+There is no `subscriptions` table: a link or a followed channel is the playlist's `link_json` (ADR-210).
 
 An import session fills one local playlist, an item per entry at the entry's position. An entry the library lacks is a ghost row (`ghost_reason 'unmatched'`) whose `ghost_json` also holds `item`, the import item's ID (ADR-151).
 

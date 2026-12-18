@@ -24,6 +24,8 @@ Every host Nusic or its tools contact is listed here, in the net client's allowl
 
 Confirm exact hostnames when implementing each integration; tools may contact additional CDN hosts of the same service.
 
+**Linked playlists and followed uploads (phase-3 §3.6, ADR-211, ADR-213).** They add no host. A re-check reads Spotify through the Spotify row's client, or YouTube Music, YouTube or SoundCloud through one yt-dlp resolve under that site's budget (`-I :50` for a channel). Each read is a Network Activity row. Re-checks run only while Nusic runs, one at a time, at most every 6 hours per playlist (daily by default, ±10%). An hour passes before a failed one is tried again, and none run in offline mode. Nothing is checked until the user links a playlist or follows a channel.
+
 ## 2. Credentials policy
 
 - **Never shipped:** anything with a secret, any cookie, any shared Spotify client ID, the Last.fm API secret.

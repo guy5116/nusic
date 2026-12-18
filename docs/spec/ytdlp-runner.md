@@ -79,7 +79,7 @@ Notes:
 - Parse stdout and stderr line by line. Sentinel prefixes (`NUSIC_PROGRESS`, `NUSIC_PP`, `NUSIC_DONE`) are unambiguous; every other line goes to the job log, redacted. With `--no-quiet`, all three and yt-dlp's own `[download]` lines arrive on stdout, warnings and errors on stderr; nothing may rely on an order between the two pipes (ADR-101, ADR-146).
 - Do not use the YouTube Music search URL (`…/search?q=…#songs`) for candidates: yt-dlp's flat entries for it carry only `id` and `title` (ADR-012). `music.youtube.com` links are still resolved and downloaded as usual.
 - `youtubetab:skip=webpage` skips the client-config page, so a search costs one request. If searches start failing, drop it before anything else.
-- Don't use `--playlist-end`: it is a deprecated alias that is missing from `--help`. Where a limit is needed, use `-I :N`. `ytsearch10:` already caps results.
+- Don't use `--playlist-end`: it is a deprecated alias that is missing from `--help`. Where a limit is needed, use `-I :N`. `ytsearch10:` already caps results. A followed channel's re-check reads only its newest 50 uploads with `-I :50` (ADR-214).
 - yt-dlp starts Deno only to solve challenges and ignores a `deno:<path>` that doesn't exist, so `common` is safe to use before Deno is installed.
 - Contract test (`test:net`): one search returns entries with `id`, `title`, `duration` and `channel`, and the hinted query returns at least one entry whose `description` starts with `Provided to YouTube by`.
 
