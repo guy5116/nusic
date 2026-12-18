@@ -1,4 +1,4 @@
-// Linked playlists, followed uploads and provenance (phase-3 §3.6, ADR-210 to ADR-219). A
+// Linked playlists, followed uploads and provenance (phase-3 §3.6, ADR-210 to ADR-217). A
 // playlist imported from Spotify (an import session) or from a YouTube Music, YouTube or
 // SoundCloud playlist link (the import sheet) can be linked: while Nusic runs it is read again
 // on a jittered schedule and the playlist follows upstream: songs added, removed and moved.
@@ -19,7 +19,8 @@ import {
   type LinkInfo,
   type Provenance,
 } from '../../shared/linked';
-import type { ImportItem } from '../../shared/playlist-import';
+import { MAX_ENTRIES } from '../../shared/import';
+import { ITEMS_MAX, type ImportItem } from '../../shared/playlist-import';
 import { err, ok, type Result } from '../../shared/result';
 import { onMainCommand } from '../commands/dispatcher';
 import type { Listed, ListedEntry } from '../downloads/service';
@@ -49,8 +50,8 @@ export interface LinkedDeps {
   createPlaylist: (name: string, origin: string) => number;
   /** The song playing, for commands given without one. */
   current: () => number | null;
-  /** Opens a link in the user's browser (openExternalSafe). */
-  openExternal: (url: string) => void;
+  /** Opens a link in the user's browser (openExternalSafe); false when it refused it. */
+  openExternal: (url: string) => boolean;
   isOffline: () => boolean;
   notify: (n: EventPayload<'app.notice'>) => void;
   /** Playlists or a link changed: the sidebar and the playlist's page ask again. */
@@ -83,8 +84,10 @@ export interface PlanRow {
 
 /** How a re-check changes the playlist (`plan`). */
 export interface Plan {
-  /** Upstream's entries in order: the row standing for each, or null for one to add. */
+  /** Upstream's entries in order: the row standing for each, or null when none does. */
   slots: (number | null)[];
+  /** Whether each entry is new since the last list: only those are added (ADR-212). */
+  fresh: boolean[];
   /** Rows whose entries upstream removed. */
   drop: number[];
   /** Each kept row's new position. An entry added at slot i goes at i + 1. */
@@ -170,6 +173,7 @@ export function plan(
     ids.forEach((id, k) => positions.set(id, a + (k + 1) / (ids.length + 1)));
   return {
     slots,
+    fresh: from.map((i) => i < 0),
     drop,
     positions,
     added,
@@ -212,6 +216,12 @@ export function createLinked(deps: LinkedDeps): Linked {
     ),
     save: sqlite.prepare('UPDATE playlists SET kind = ?, link_json = ? WHERE id = ?'),
     linked: sqlite.prepare(`SELECT id, link_json AS link FROM playlists WHERE kind = 'linked'`),
+    following: sqlite
+      .prepare(
+        `SELECT id FROM playlists WHERE kind = 'linked'
+         AND json_extract(link_json, '$.source') = ? AND json_extract(link_json, '$.follow')`,
+      )
+      .pluck(),
     items: sqlite.prepare(
       `SELECT id, norm_title AS title, norm_artists AS artists, track_id AS trackId
        FROM import_items WHERE session_id = ? AND status != 'removed' ORDER BY position, id`,
@@ -351,7 +361,9 @@ export function createLinked(deps: LinkedDeps): Linked {
         if (fresh.length > 0) {
           const added = insertItems(sqlite, sessionId, fresh);
           st.matching.run(sessionId);
-          if (link.auto) link.pending = [...link.pending, ...added];
+          // Looked at once matched: an excluded match shows as such, and with auto-download on
+          // the rest are queued (flushPending).
+          link.pending = [...link.pending, ...added].slice(-ITEMS_MAX);
         }
         return true;
       });
@@ -359,27 +371,47 @@ export function createLinked(deps: LinkedDeps): Linked {
     },
   );
 
-  /** Downloads what checks added to Spotify lists, once their matching is done (ADR-216). */
+  /**
+   * Queues links in the background. Refused (the legal notice not accepted yet, no download
+   * folder, a tool missing), they wait in the link for its next check, and its page says why.
+   */
+  async function queueFor(id: number, urls: string[]): Promise<void> {
+    if (urls.length === 0) return;
+    const r = await deps.queue(urls);
+    if (r.ok) return;
+    log.warn('a linked playlist’s songs were not queued', r.error.code);
+    const link = stored(id)?.link;
+    if (!link?.on) return;
+    save(id, {
+      ...link,
+      urls: [...new Set([...link.urls, ...urls])].slice(-MAX_ENTRIES),
+      error: r.error.messageKey,
+    });
+    deps.changed();
+  }
+
+  /** Spotify additions once their matching is done: excluded ones marked, the rest downloaded. */
   async function flushPending(): Promise<void> {
     for (const { id } of st.linked.all() as { id: number }[]) {
-      const s = stored(id);
-      const link = s?.link;
-      if (!s || !link || link.pending.length === 0) continue;
-      if (s.session?.status !== 'done') continue; // still matching or searching
-      const picks = st.picks.all(JSON.stringify(link.pending)) as { id: number; url: string }[];
-      const urls: string[] = [];
-      for (const p of picks) {
-        const video = new URL(p.url).searchParams.get('v') ?? '';
-        // "Don't download again" holds: the row shows the song as excluded instead.
-        if (st.excluded.get('youtube', video) !== undefined) st.excludeRows.run(id, p.id);
-        else urls.push(p.url);
+      try {
+        const s = stored(id);
+        const link = s?.link;
+        if (!s || !link || link.pending.length === 0) continue;
+        if (s.session?.status !== 'done') continue; // still matching or searching
+        const picks = st.picks.all(JSON.stringify(link.pending)) as { id: number; url: string }[];
+        const urls: string[] = [];
+        for (const p of picks) {
+          const video = /[?&]v=([\w-]{11})/u.exec(p.url)?.[1] ?? '';
+          // "Don't download again" holds: the row shows the song as excluded instead.
+          if (st.excluded.get('youtube', video) !== undefined) st.excludeRows.run(id, p.id);
+          else urls.push(p.url);
+        }
+        save(id, { ...link, pending: [] });
+        deps.changed();
+        if (link.auto) await queueFor(id, urls);
+      } catch (e) {
+        log.error('a linked playlist’s additions were not looked at', e);
       }
-      save(id, { ...link, pending: [] });
-      if (urls.length > 0 && link.auto) {
-        const r = await deps.queue(urls);
-        if (!r.ok) log.warn('a linked playlist’s songs were not queued', r.error.code);
-      }
-      deps.changed();
     }
   }
 
@@ -398,7 +430,7 @@ export function createLinked(deps: LinkedDeps): Linked {
       artists: e.artist ? [e.artist] : [],
       album: null,
       durationMs: e.durationS === null ? null : Math.round(e.durationS * 1000),
-      // A download of this source fills the row (manifest.ts `filled`, ADR-215).
+      // A download of this source fills the row (manifest.ts `filled`, ADR-212).
       source: { kind: e.kind, id: e.id },
     });
     st.addRow.run(id, null, ghost, excluded ? 'excluded' : 'unmatched', position);
@@ -435,7 +467,9 @@ export function createLinked(deps: LinkedDeps): Linked {
           for (const [r, pos] of p.positions) st.moveRow.run(pos, r);
           p.slots.forEach((r, i) => {
             const e = entries[i];
-            if (r !== null || !e) return;
+            // Only what is new upstream: an entry left out at import, or a row the user took
+            // out, stays out.
+            if (r !== null || !e || p.fresh[i] !== true) return;
             const url = addEntry(id, e, i + 1);
             if (url !== null) urls.push(url);
           });
@@ -488,13 +522,20 @@ export function createLinked(deps: LinkedDeps): Linked {
 
   /** One re-check: read upstream, apply, record when the next one is due. */
   async function checkNow(id: number, manual: boolean): Promise<Result<LinkDiff | null>> {
+    const refuse = (code: string, messageKey: string): Result<never> => {
+      const r = fail(code, messageKey);
+      if (manual) told(r);
+      return r;
+    };
     const s = stored(id);
-    if (!s?.link?.on) return fail('LINK_NOT_LINKED', 'error.linked.notLinked');
-    if (deps.isOffline()) return fail('NET_OFFLINE', 'error.net.offline');
+    if (!s?.link?.on) return refuse('LINK_NOT_LINKED', 'error.linked.notLinked');
+    if (deps.isOffline()) return refuse('NET_OFFLINE', 'error.net.offline');
     const site = linkSite(s.link.source);
-    if (site === null) return fail('LINK_UNLINKABLE', 'error.linked.unlinkable');
+    if (site === null) return refuse('LINK_UNLINKABLE', 'error.linked.unlinkable');
     const session = s.session;
-    if (site === 'spotify' && !session) return fail('LINK_UNLINKABLE', 'error.linked.unlinkable');
+    if (site === 'spotify' && !session) return refuse('LINK_UNLINKABLE', 'error.linked.unlinkable');
+    // Due again in an hour whatever happens below, so nothing can make it read every minute.
+    save(id, { ...s.link, nextAt: later(RETRY_MS) });
     checking.add(id);
     deps.changed();
     let outcome: Result<LinkDiff | null>;
@@ -522,6 +563,8 @@ export function createLinked(deps: LinkedDeps): Linked {
         const link = stored(id)?.link;
         if (!r.ok) outcome = r;
         else if (!link?.on) outcome = ok(null);
+        else if (!link.follow && r.value.entries.length > MAX_ENTRIES)
+          outcome = fail('LINK_TOO_LONG', 'error.linked.tooLong');
         else {
           const next = r.value.entries.map(entryKey);
           if (link.keys === null)
@@ -534,23 +577,35 @@ export function createLinked(deps: LinkedDeps): Linked {
           // A channel's list is its newest uploads: those seen before stay seen.
           save(id, {
             ...link,
-            keys: link.follow ? [...new Set([...next, ...(link.keys ?? [])])].slice(0, 5000) : next,
+            keys: link.follow
+              ? [...new Set([...next, ...(link.keys ?? [])])].slice(0, MAX_ENTRIES)
+              : next,
           });
         }
       }
+    } catch (e) {
+      log.error('a linked playlist’s check failed', e);
+      outcome = fail('LINK_FAILED', 'error.internal');
     } finally {
       checking.delete(id);
     }
     const link = stored(id)?.link;
+    let waiting: string[] = [];
     if (link?.on) {
       const offline = !outcome.ok && outcome.error.code === 'NET_OFFLINE';
+      // Links a refused download left go with this check's, when it went through.
+      if (outcome.ok && link.auto) waiting = link.urls;
       save(id, {
         ...link,
         checkedAt: outcome.ok ? now() : link.checkedAt,
-        // Offline: checked once it is back; any other failure, in an hour.
-        nextAt: offline ? link.nextAt : later(outcome.ok ? link.hours * HOUR : RETRY_MS),
+        // Offline: the hour set above. A failure is tried again once in an hour, then at the
+        // playlist's own interval (ADR-213).
+        nextAt: offline
+          ? link.nextAt
+          : later(outcome.ok || link.error !== null ? link.hours * HOUR : RETRY_MS),
         last: outcome.ok && outcome.value ? outcome.value : link.last,
         error: outcome.ok || offline ? null : outcome.error.messageKey,
+        urls: outcome.ok ? [] : link.urls,
       });
       const d = outcome.ok ? outcome.value : null;
       if (d && d.added + d.removed + d.moved > 0) tell(s.name, d, link.follow);
@@ -565,10 +620,7 @@ export function createLinked(deps: LinkedDeps): Linked {
       if (!outcome.ok && !offline) log.warn('a linked playlist’s check failed', outcome.error.code);
     }
     deps.changed();
-    if (urls.length > 0) {
-      const r = await deps.queue(urls);
-      if (!r.ok) log.warn('a linked playlist’s songs were not queued', r.error.code);
-    }
+    await queueFor(id, [...new Set([...waiting, ...urls])]);
     return outcome;
   }
 
@@ -683,6 +735,12 @@ export function createLinked(deps: LinkedDeps): Linked {
       ...(o.minS === undefined ? {} : { minS: o.minS }),
       ...(o.maxS === undefined ? {} : { maxS: o.maxS }),
     };
+    // Lengths that leave nothing out of every upload can't be chosen.
+    if (link.minS !== null && link.maxS !== null && link.minS > link.maxS) {
+      const r = fail('LINK_LENGTHS', 'error.linked.lengths');
+      told(r);
+      return r;
+    }
     // A new interval counts from the last check.
     if (o.hours !== undefined)
       link.nextAt = Math.round((link.checkedAt ?? now()) + o.hours * HOUR * (0.9 + 0.2 * random()));
@@ -694,6 +752,12 @@ export function createLinked(deps: LinkedDeps): Linked {
     const uploads = uploadsOf(url);
     const r: Result<Record<string, never>> = await (async () => {
       if (uploads === null) return fail('LINK_NOT_CHANNEL', 'error.linked.notChannel');
+      // Followed already: its playlist opens.
+      const had = st.following.get(uploads) as number | undefined;
+      if (had !== undefined) {
+        deps.open(`playlist/${String(had)}`);
+        return ok({});
+      }
       if (deps.isOffline()) return fail('NET_OFFLINE', 'error.net.offline');
       const listed = await deps.listEntries(uploads, FOLLOW_DEPTH);
       if (!listed.ok) return listed;
@@ -725,12 +789,11 @@ export function createLinked(deps: LinkedDeps): Linked {
   }
   onMainCommand('track.openSource', ({ trackId }) => {
     const url = sourceUrl(trackId);
-    if (url === null) {
+    if (url === null || !deps.openExternal(url)) {
       const r = fail('TRACK_NO_SOURCE', 'error.linked.noSource');
       told(r);
       return r;
     }
-    deps.openExternal(url);
     return ok({});
   });
 

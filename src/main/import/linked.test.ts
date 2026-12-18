@@ -12,7 +12,7 @@ import { songs, type Song } from '../../../tests/fixtures/playlists';
 import { trackObject } from '../../../tests/fixtures/spotify';
 import type { EventPayload } from '../../shared/ipc/contract';
 import type { ImportItem } from '../../shared/playlist-import';
-import { ok, type Result } from '../../shared/result';
+import { err, ok, type Result } from '../../shared/result';
 import { dispatch } from '../commands/dispatcher';
 import { openDatabase } from '../db/database';
 import type { Listed } from '../downloads/service';
@@ -137,7 +137,7 @@ function setup(more: Partial<LinkedDeps> = {}): Setup {
     match: () => void imports.resume(),
     createPlaylist: (name, origin) => playlists.create(name, origin),
     current: () => null,
-    openExternal: (url) => views.push(url),
+    openExternal: (url) => views.push(url) > 0,
     isOffline: () => clock.offline,
     notify: (x) => notices.push(x),
     changed: () => undefined,
@@ -298,18 +298,18 @@ describe('a linked Spotify playlist', () => {
           `INSERT INTO match_candidates (import_item_id, url, title, result_type, score, explain_json)
            VALUES (?, ?, 'x', 'video', 0.95, '{}')`,
         )
-        .run(item, `https://www.youtube.com/watch?v=nusicLink00${String(i)}`).lastInsertRowid;
+        .run(item, `https://www.youtube.com/watch?v=nusicLnkA0${String(i)}`).lastInsertRowid;
       s.db
         .prepare(`UPDATE import_items SET status = 'auto', chosen_candidate_id = ? WHERE id = ?`)
         .run(c, item);
     });
     s.db
       .prepare(`INSERT INTO excluded_sources (kind, source_id, reason, at) VALUES (?, ?, ?, ?)`)
-      .run('youtube', 'nusicLink001', 'deleted', 1);
+      .run('youtube', 'nusicLnkA01', 'deleted', 1);
     // The schedule's next tick downloads them.
     s.linked.start();
     await waitFor(() => {
-      expect(s.queued).toEqual([['https://www.youtube.com/watch?v=nusicLink000']]);
+      expect(s.queued).toEqual([['https://www.youtube.com/watch?v=nusicLnkA00']]);
     });
     s.linked.stop();
     expect(shown(s, id)).toEqual([a.title, `[${x.title}]`, `[${y.title} ✗]`]);
@@ -330,9 +330,23 @@ describe('a linked Spotify playlist', () => {
       expect(s.linked.info(id)?.error).toBe('error.spotify.notConnected');
     });
     expect(s.linked.info(id)?.nextAt).toBe(s.clock.now + HOUR);
-    // Offline: nothing is read, and the next check waits until it is back on.
+    // Failing again, it waits its own interval: no hourly retries forever.
+    await s.linked.check(id);
+    expect(s.linked.info(id)?.nextAt).toBe(s.clock.now + 24 * HOUR);
+    // Offline: nothing is read, and Check now says why.
     s.clock.offline = true;
-    expect((await s.linked.check(id)).ok).toBe(false);
+    expect((await dispatch('playlist.checkLink', { id }, 'menu')).ok).toBe(false);
+    expect(s.notices.at(-1)?.messageKey).toBe('error.net.offline');
+  });
+
+  it('a check that breaks is due again in an hour, not at the next tick', async () => {
+    const s = setup({ readList: () => Promise.reject(new Error('broken')) });
+    const id = await importSpotify(s, [fromSpotify(s.library[0] as Song, 0)]);
+    await command('playlist.link', { id });
+    await waitFor(() => {
+      expect(s.linked.info(id)?.error).toBe('error.internal');
+    });
+    expect(s.linked.info(id)?.nextAt).toBe(s.clock.now + HOUR);
   });
 });
 
@@ -402,6 +416,53 @@ describe('a linked YouTube Music playlist', () => {
     await command('playlist.unlink', { id });
     expect(s.repo.get(id)?.kind).toBe('manual');
     expect(s.linked.info(id)).toMatchObject({ on: false, site: 'youtube-music' });
+  });
+
+  it('adds only what is new upstream: a song left out at import stays out', async () => {
+    const s = setup();
+    const [a] = s.library as [Song];
+    const v1 = recorded(1);
+    const id = imported(s, [v1.entries[0]?.id ?? '']); // Second Wind and Third Rail left out
+    s.upstream.entries = v1;
+    await command('playlist.link', { id });
+    await waitFor(() => {
+      expect(link(s, id).keys).toHaveLength(3);
+    });
+    const fifth = recorded(2).entries.filter((e) => e.id === 'nusicLnk005');
+    s.upstream.entries = { ...v1, entries: [...v1.entries, ...fifth] };
+    expect(await s.linked.check(id)).toEqual(
+      ok({ added: 1, removed: 0, moved: 0, at: s.clock.now }),
+    );
+    expect(shown(s, id)).toEqual([a.title, '[Fifth Avenue]']);
+  });
+
+  it('keeps what a refused download left, and queues it after the next check', async () => {
+    const queued: string[][] = [];
+    let refuse = true;
+    const s = setup({
+      queue: (urls) => {
+        if (refuse) return Promise.resolve(err('NOTICE_PENDING', 'error.linked.notice'));
+        queued.push(urls);
+        return Promise.resolve(ok(undefined));
+      },
+    });
+    const v1 = recorded(1);
+    const id = imported(s, [v1.entries[0]?.id ?? '']);
+    s.upstream.entries = v1;
+    await command('playlist.link', { id });
+    await waitFor(() => {
+      expect(link(s, id).keys).toHaveLength(3);
+    });
+    await command('playlist.linkOptions', { id, auto: true });
+    const fifth = recorded(2).entries.filter((e) => e.id === 'nusicLnk005');
+    s.upstream.entries = { ...v1, entries: [...v1.entries, ...fifth] };
+    await s.linked.check(id);
+    expect(s.linked.info(id)?.error).toBe('error.linked.notice');
+    expect(link(s, id).urls).toEqual(['https://www.youtube.com/watch?v=nusicLnk005']);
+    refuse = false;
+    await s.linked.check(id);
+    expect(queued).toEqual([['https://www.youtube.com/watch?v=nusicLnk005']]);
+    expect(link(s, id)).toMatchObject({ urls: [], error: null });
   });
 
   it('runs due checks on its jittered schedule, one at a time, and none while offline', async () => {
@@ -480,6 +541,11 @@ describe('following a channel’s uploads', () => {
     );
     expect(shown(s, id)).toEqual(['[Upload nusicUpl004]']);
     expect(s.queued).toEqual([]); // auto-download is off until the user turns it on
+    // Following it again opens the same playlist; lengths that leave nothing are refused.
+    await command('import.follow', { url: 'https://www.youtube.com/@nightowl/videos' });
+    expect(s.opened.at(-1)).toBe(`playlist/${String(id)}`);
+    expect(s.reads).toHaveLength(3);
+    expect((await dispatch('playlist.linkOptions', { id, minS: 1000 }, 'menu')).ok).toBe(false);
   });
 });
 

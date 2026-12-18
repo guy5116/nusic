@@ -9,7 +9,12 @@ import { randomBytes } from 'node:crypto';
 import { z } from 'zod';
 import { t } from '../../shared/i18n';
 import type { EventPayload } from '../../shared/ipc/contract';
-import { FILE_ITEMS_MAX, type ImportItem, type ParsedList } from '../../shared/playlist-import';
+import {
+  FILE_ITEMS_MAX,
+  ITEMS_MAX,
+  type ImportItem,
+  type ParsedList,
+} from '../../shared/playlist-import';
 import { err, ok, type AppError, type Result } from '../../shared/result';
 import { CLIENT_ID, type SpotifyPlaylist, type SpotifyStatus } from '../../shared/spotify';
 import type { NetClient, NetError } from '../net/client';
@@ -474,8 +479,8 @@ export function createSpotify(deps: SpotifyDeps): Spotify {
         return err('SPOTIFY_UNREADABLE', 'error.spotify.unreadable');
       const r = id === undefined ? await likedSongs(get) : await playlistSongs(get, id);
       if (!r.ok) return err(r.error.code, r.error.messageKey);
-      // No more than an import holds (ADR-150): cutting it would read as songs removed.
-      if (r.value.items.length > FILE_ITEMS_MAX)
+      // A list cut at ITEMS_MAX would read as its oldest songs removed (ADR-211).
+      if (r.value.items.length + r.value.skipped > ITEMS_MAX)
         return err('LINK_TOO_LONG', 'error.linked.tooLong');
       return ok(r.value.items);
     },

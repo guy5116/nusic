@@ -447,7 +447,7 @@ export class LibraryRepo {
           ORDER BY ta.position) FROM track_artists ta JOIN artists a ON a.id = ta.artist_id
           WHERE ta.track_id = t.id AND ta.role = 'primary')),
         'album', (SELECT title FROM albums WHERE id = t.album_id), 'durationMs', t.duration_ms,
-        -- What a linked playlist's re-check knows the row by (ADR-215): its source, its import.
+        -- What a linked playlist's re-check knows the row by (ADR-212): its source, its import.
         'source', json((SELECT json_object('kind', s.kind, 'id', s.source_id) FROM track_sources s
           WHERE s.track_id = t.id ORDER BY s.rowid LIMIT 1)),
         'item', (SELECT i.id FROM import_items i JOIN import_sessions ss ON ss.id = i.session_id

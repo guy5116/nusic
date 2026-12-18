@@ -1291,9 +1291,7 @@ async function start(): Promise<void> {
     match: () => void imports.resume(),
     createPlaylist: (name, origin) => playlists.create(name, origin),
     current: () => player.currentTrack,
-    openExternal: (url) => {
-      openExternalSafe(url);
-    },
+    openExternal: (url) => openExternalSafe(url),
     isOffline: () => settings.get('network.offline'),
     notify,
     changed: () => {

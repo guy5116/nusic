@@ -1,11 +1,10 @@
 // Where a downloaded song came from (phase-3 §3.6): its source link, the import that found it
 // with its match score, the tool's version and the date. Open source and Find a better source are
-// commands; Download again puts the link in the import sheet to be looked up (ADR-217).
+// commands; Download again puts the link in the import sheet to be looked up (ADR-216).
 import { useEffect, useState } from 'react';
 import { i18n, t } from '../../shared/i18n';
 import type { Provenance } from '../../shared/linked';
 import { runCommand } from '../commands';
-import { addLinks } from '../stores/imports';
 import { useUi } from '../stores/ui';
 import { Button, Dialog } from '../ui/controls';
 import styles from './SourceDialog.module.css';
@@ -79,9 +78,8 @@ function Sources({ id, close }: { id: number; close: () => void }): React.JSX.El
             </Button>
             <Button
               onPress={() => {
-                if (first.url) addLinks([first.url], 'typed');
                 close();
-                useUi.getState().openImport();
+                runCommand('track.downloadAgain', { trackId: id });
               }}
             >
               {t('provenance.again')}

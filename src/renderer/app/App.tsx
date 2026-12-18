@@ -6,6 +6,7 @@ import { chromeShown } from '../../shared/windows';
 import { onUiCommand } from '../commands';
 import { installKeymap } from '../keymap';
 import { useFind } from '../stores/find';
+import { showNotice } from '../stores/notices';
 import { useOutput } from '../stores/output';
 import { addLinks, linksIn } from '../stores/imports';
 import { useApp } from '../stores/app';
@@ -141,6 +142,20 @@ export function App(): React.JSX.Element {
       const id = trackId ?? usePlayer.getState().queue.current;
       if (id !== null) useUi.getState().showSource(id);
     });
+    // Its source link waits in the import sheet to be looked up (ADR-216).
+    const offAgain = onUiCommand('track.downloadAgain', ({ trackId }) => {
+      const id = trackId ?? usePlayer.getState().queue.current;
+      if (id === null) return;
+      void window.nusic.tracks.provenance({ id }).then((r) => {
+        const url = r.ok ? r.value.sources.find((s) => s.url !== null)?.url : undefined;
+        if (!url) {
+          showNotice({ level: 'error', messageKey: 'error.linked.noSource' });
+          return;
+        }
+        addLinks([url], 'typed');
+        openImport();
+      });
+    });
     return () => {
       offQueue();
       offLyrics();
@@ -149,8 +164,9 @@ export function App(): React.JSX.Element {
       offCloseStage();
       offEdit();
       offSource();
+      offAgain();
     };
-  }, []);
+  }, [openImport]);
   useEffect(
     () =>
       onUiCommand('playlist.newSmart', () => {

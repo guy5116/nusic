@@ -164,7 +164,8 @@
       "removeFromLibrary": "Remove songs from the library",
       "deleteFile": "Move songs’ files to the trash",
       "showSource": "Show where a song came from",
-      "openSource": "Open a song’s source in the browser"
+      "openSource": "Open a song’s source in the browser",
+      "downloadAgain": "Download a song again from its source"
     },
     "output": {
       "select": "Output device"
@@ -1128,7 +1129,8 @@
       "notList": "This link is a single song, not a playlist or a channel.",
       "notChannel": "Only a YouTube channel or a SoundCloud artist can be followed.",
       "noSource": "This song wasn’t downloaded by {{app}}, so it has no source to open.",
-      "tooLong": "This playlist has grown past 5,000 songs, more than {{app}} keeps in sync."
+      "tooLong": "This playlist has grown too long for {{app}} to keep in sync.",
+      "lengths": "Choose a shortest length below the longest."
     }
   },
   "notice": {

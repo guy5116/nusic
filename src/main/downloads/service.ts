@@ -1021,6 +1021,14 @@ export function createDownloads(deps: DownloadsDeps): Downloads {
     const screened = screenUrl(link, allowLocal());
     if (!screened.ok) return screened;
     if (settings.get('network.offline')) return err('NET_OFFLINE', 'error.net.offline');
+    // A background queue asks nothing: not the notice, not "Other", not a link from outside.
+    if (
+      quiet &&
+      (screened.value.source === 'other' ||
+        !settings.get('downloads.noticeAccepted') ||
+        deps.outside.has(screened.value.href))
+    )
+      return err('NOTICE_PENDING', 'error.linked.notice');
     if (deps.outside.has(screened.value.href)) {
       const sure = await deps.ask({
         message: t('download.outside.title'),
@@ -1030,8 +1038,6 @@ export function createDownloads(deps: DownloadsDeps): Downloads {
       if (!sure) return ok(undefined);
       deps.outside.delete(screened.value.href);
     }
-    if (quiet && (screened.value.source === 'other' || !settings.get('downloads.noticeAccepted')))
-      return err('NOTICE_PENDING', 'error.linked.notice');
     if (!(await tryOther(screened.value))) return ok(undefined);
     // A playlist's entries on its own site or a known one; anything else was left out of the
     // preview and is left out here too.

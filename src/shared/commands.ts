@@ -505,6 +505,16 @@ const playlists = [
     needsVisibleUi: false,
   }),
   defineCommand({
+    // Its source link in the import sheet, to be looked up and downloaded again (ADR-216).
+    // Without a track, the song playing.
+    id: 'track.downloadAgain',
+    titleKey: 'cmd.track.downloadAgain',
+    args: z.object({ trackId: z.number().int().positive().optional() }),
+    target: 'ui',
+    when: 'always',
+    needsVisibleUi: true,
+  }),
+  defineCommand({
     // The tag editor's Apply (phase-4 §4.6): the edits its preview showed. Files in a folder the
     // user watches are changed only after a native confirmation that lists them (ADR-272).
     id: 'tags.apply',

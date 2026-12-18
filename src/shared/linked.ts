@@ -1,8 +1,9 @@
 // Linked playlists, followed uploads and where a song came from (phase-3 §3.6, ADR-210 to
-// ADR-219). A playlist that came from Spotify, YouTube Music, YouTube or SoundCloud keeps its
+// ADR-217). A playlist that came from Spotify, YouTube Music, YouTube or SoundCloud keeps its
 // source in `link_json`; linked, it is re-checked on a jittered schedule while Nusic runs.
 import { z } from 'zod';
 import { MAX_ENTRIES, sourceOf, URL_MAX } from './import';
+import { ITEMS_MAX } from './playlist-import';
 
 /** How often a linked playlist is re-checked, in hours (phase-3 §3.6: daily, at least 6 h). */
 export const LINK_HOURS = { min: 6, default: 24, max: 168 } as const;
@@ -24,9 +25,10 @@ export const LinkDiffSchema = z.object({
 export type LinkDiff = z.output<typeof LinkDiffSchema>;
 
 /**
- * A playlist's `link_json` (ADR-211). `source` is a session's `spotify:` reference or a screened
+ * A playlist's `link_json` (ADR-210). `source` is a session's `spotify:` reference or a screened
  * https link; `on` while it is linked. `keys` is a yt-dlp list's last upstream order (a Spotify
- * list's is its import items); `pending` the import items a check added, downloaded once matched.
+ * list's is its import items); `pending` the import items a check added, looked at once matched;
+ * `urls` the links a refused download left, queued again after the next check (ADR-215).
  */
 export const LinkSchema = z.object({
   source: z.string().min(1).max(URL_MAX),
@@ -38,7 +40,8 @@ export const LinkSchema = z.object({
   minS: seconds.default(FOLLOW_SECONDS.min),
   maxS: seconds.default(FOLLOW_SECONDS.max),
   keys: z.array(z.string().max(300)).max(MAX_ENTRIES).nullable().default(null),
-  pending: z.array(z.number().int().positive()).max(MAX_ENTRIES).default([]),
+  pending: z.array(z.number().int().positive()).max(ITEMS_MAX).default([]),
+  urls: z.array(z.string().max(URL_MAX)).max(MAX_ENTRIES).default([]),
   checkedAt: at.default(null),
   nextAt: at.default(null),
   last: LinkDiffSchema.nullable().default(null),
