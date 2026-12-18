@@ -92,7 +92,8 @@ describe('SettingsStore', () => {
   it('turns safe-mode integrations off: the default of each is off or empty', () => {
     const off = settingList.filter((d) => d.offInSafeMode);
     expect(off.length).toBeGreaterThan(10);
-    // Layout, window chrome, type, icons and motion go back to their defaults instead (ADR-420).
+    // Layout, window chrome, type, icons, motion and visualizers go back to their defaults instead
+    // (ADR-420).
     const LOOK = [
       'appearance.fontPairing',
       'appearance.fontUi',
@@ -101,6 +102,9 @@ describe('SettingsStore', () => {
       'appearance.tabularNumerals',
       'appearance.iconWeight',
       'appearance.motion',
+      // Visualizers (ADR-473): off by default.
+      'visualizer.stage',
+      'visualizer.bar',
     ];
     const look = (d: (typeof settingList)[number]): boolean =>
       d.category === 'layout' || d.category === 'window' || LOOK.includes(d.id);

@@ -99,3 +99,18 @@ export const ART_SHAPES = ['rounded', 'square', 'circle'] as const;
 export const ICON_WEIGHTS = ['thin', 'light', 'regular', 'bold', 'fill', 'duotone'] as const;
 /** `auto` follows the system's reduced-motion wish. */
 export const MOTIONS = ['auto', 'full', 'reduced', 'none'] as const;
+/** The built-in visualizers (phase-7 §7.2, ADR-470), and `none`. */
+export const VISUALIZERS = [
+  'none',
+  'bars',
+  'mirrored',
+  'radial',
+  'oscilloscope',
+  'lissajous',
+  'spectrogram',
+  'particles',
+] as const;
+export type VisualizerKind = Exclude<(typeof VISUALIZERS)[number], 'none'>;
+/** The frame-rate cap's range: "display rate up to 144" is its top (phase-7 §7.2). */
+export const VIZ_FPS_MIN = 15;
+export const VIZ_FPS_MAX = 144;

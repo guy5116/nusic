@@ -42,6 +42,23 @@
   content: '';
 }
 
+/* The art's layers; the glow takes the backdrop's background. */
+.layers {
+  position: absolute;
+  inset: 0;
+  background: inherit;
+}
+
+/* A visualizer (7.2), over the art and under the scrim; bars stand in the lower half. */
+.viz {
+  position: absolute;
+  inset: 0;
+}
+
+.viz[data-kind='bars'] {
+  top: 45%;
+}
+
 .layer {
   position: absolute;
   top: -20%;

@@ -52,6 +52,18 @@
   color: var(--text-2);
 }
 
+/* The mini visualizer (7.2) at the end of the song's details; nothing when none is chosen. */
+.viz {
+  flex: none;
+  width: calc(var(--space-unit) * 24);
+  height: calc(var(--space-unit) * 8);
+  margin-inline-start: auto;
+}
+
+.viz:empty {
+  display: none;
+}
+
 .meta {
   display: flex;
   flex-direction: column;

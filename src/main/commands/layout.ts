@@ -1,6 +1,6 @@
 // Layout commands (phase-6 §6.5): each changes one layout setting. Read-modify-write uses the
 // stored value, so a change made in safe mode keeps what safe mode hides (ADR-412).
-import { moveSidebarItem, PINNED_MAX, toggleSidebarItem } from '../../shared/layout';
+import { moveSidebarItem, PINNED_MAX, toggleSidebarItem, VISUALIZERS } from '../../shared/layout';
 import { err } from '../../shared/result';
 import type { SettingsStore } from '../settings/store';
 import { onMainCommand } from './dispatcher';
@@ -46,4 +46,8 @@ export function registerLayoutCommands(
     settings.set('layout.barPosition', position),
   );
   onMainCommand('view.setDensity', ({ density }) => settings.set('layout.density', density));
+  onMainCommand('view.nextVisualizer', () => {
+    const at = VISUALIZERS.indexOf(settings.stored('visualizer.stage'));
+    return settings.set('visualizer.stage', VISUALIZERS[(at + 1) % VISUALIZERS.length] ?? 'none');
+  });
 }

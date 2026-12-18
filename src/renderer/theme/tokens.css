@@ -128,4 +128,9 @@
   --dur-drift: 40s;
   --dur-lyrics: 480ms;
   --font-size-lyrics: clamp(24px, 2.4vw, 44px);
+
+  /* Visualizers (7.2): low frequencies (and the bottom of bars) to high, and the peak caps */
+  --viz-low: var(--accent);
+  --viz-high: var(--text-1);
+  --viz-peak: var(--text-0);
 }

@@ -13,6 +13,7 @@ import { useSetting } from '../stores/settings';
 import { useUi } from '../stores/ui';
 import { Art } from '../ui/Art';
 import { Button } from '../ui/controls';
+import { Visualizer } from '../viz/Visualizer';
 import { positionMs, useLyrics } from './Lyrics';
 import { Controls } from './NowPlayingBar';
 import styles from './Stage.module.css';
@@ -193,25 +194,28 @@ function Backdrop({ hash }: { hash: string | null | undefined }): React.JSX.Elem
   }, [layers.length, top.key]);
   return (
     <div
-      ref={box}
       className={styles.backdrop}
       data-ui="stage-backdrop"
       data-state={top.hash ? 'art' : 'plain'}
       aria-hidden
     >
-      {layers.map((l) =>
-        l.hash ? (
-          <img
-            key={l.key}
-            className={styles.layer}
-            src={artUrl(l.hash, 64)}
-            alt=""
-            draggable={false}
-          />
-        ) : (
-          <div key={l.key} className={styles.glow} />
-        ),
-      )}
+      <div ref={box} className={styles.layers}>
+        {layers.map((l) =>
+          l.hash ? (
+            <img
+              key={l.key}
+              className={styles.layer}
+              src={artUrl(l.hash, 64)}
+              alt=""
+              draggable={false}
+            />
+          ) : (
+            <div key={l.key} className={styles.glow} />
+          ),
+        )}
+      </div>
+      {/* Over the art, under the scrim (ADR-444). */}
+      <Visualizer place="stage" className={styles.viz} />
     </div>
   );
 }

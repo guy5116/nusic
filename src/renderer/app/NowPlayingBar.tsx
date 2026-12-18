@@ -27,6 +27,7 @@ import { useSetting } from '../stores/settings';
 import { useUi } from '../stores/ui';
 import { Art } from '../ui/Art';
 import { Button, MenuButton, MenuItem, Slider, ToggleButton } from '../ui/controls';
+import { Visualizer } from '../viz/Visualizer';
 import styles from './NowPlayingBar.module.css';
 
 /** m:ss, or h:mm:ss from an hour. */
@@ -334,6 +335,10 @@ function TrackInfo({ id }: { id: number | null }): React.JSX.Element {
           </p>
         </div>
       )}
+      {/* A mini visualizer (phase-7 §7.2), when one is chosen. */}
+      <span className={styles.viz} data-ui="now-playing-viz">
+        <Visualizer place="bar" />
+      </span>
     </div>
   );
 }

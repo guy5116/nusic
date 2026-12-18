@@ -296,6 +296,7 @@ export const DEFAULT_KEYMAP: readonly Binding[] = [
   { key: 'ctrl+shift+l', command: 'view.toggleLyrics', when: 'always' },
   { key: 'f11', command: 'view.toggleStage', when: 'always' },
   { key: 'escape', command: 'view.closeStage', when: 'stage && !modalOpen' },
+  { key: 'v', command: 'view.nextVisualizer', when: `stage && ${typing}` },
   // In the review queue S skips (ADR-170).
   { key: 's', command: 'player.shuffle', when: `${typing} && !review` },
   { key: 'r', command: 'player.repeat', when: typing },

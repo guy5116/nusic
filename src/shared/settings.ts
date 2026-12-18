@@ -28,6 +28,9 @@ import {
   ICON_WEIGHTS,
   MOTIONS,
   PanelViewsSchema,
+  VISUALIZERS,
+  VIZ_FPS_MAX,
+  VIZ_FPS_MIN,
   PINNED_MAX,
   DEFAULT_SIDEBAR,
   SidebarItemsSchema,
@@ -415,6 +418,38 @@ export const settingList = [
     category: 'appearance',
     labelKey: 'set.stageIdle.label',
     descriptionKey: 'set.stageIdle.desc',
+  }),
+  defineSetting({
+    // phase-7 §7.2: behind Stage view, and small in the now-playing bar (ADR-470). Reduced motion
+    // turns both off; safe mode too, since they are the app's heaviest GPU work.
+    id: 'visualizer.stage',
+    schema: z.enum(VISUALIZERS),
+    default: 'none',
+    scope: 'profile',
+    category: 'appearance',
+    labelKey: 'set.vizStage.label',
+    descriptionKey: 'set.vizStage.desc',
+    offInSafeMode: true,
+  }),
+  defineSetting({
+    id: 'visualizer.bar',
+    schema: z.enum(VISUALIZERS),
+    default: 'none',
+    scope: 'profile',
+    category: 'appearance',
+    labelKey: 'set.vizBar.label',
+    descriptionKey: 'set.vizBar.desc',
+    offInSafeMode: true,
+  }),
+  defineSetting({
+    // Frames a second at most; the display's own rate caps it too (phase-7 §7.2). This machine's.
+    id: 'visualizer.maxFps',
+    schema: z.number().int().min(VIZ_FPS_MIN).max(VIZ_FPS_MAX),
+    default: VIZ_FPS_MAX,
+    scope: 'app',
+    category: 'appearance',
+    labelKey: 'set.vizMaxFps.label',
+    descriptionKey: 'set.vizMaxFps.desc',
   }),
   defineSetting({
     // naming.md §1. A track with an album; the optional segment drops a missing number (ADR-122).

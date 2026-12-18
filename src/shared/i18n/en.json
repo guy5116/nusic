@@ -52,7 +52,8 @@
       "setPanelPosition": "Put the panel",
       "setBarPreset": "Now-playing bar layout",
       "setBarPosition": "Now-playing bar position",
-      "setDensity": "Row density"
+      "setDensity": "Row density",
+      "nextVisualizer": "Next visualizer"
     },
     "player": {
       "seek": "Seek",
@@ -747,6 +748,18 @@
     "partyVoting": {
       "label": "Let guests vote",
       "desc": "Guests see the songs waiting for you and vote by requesting one too. The most wanted come first."
+    },
+    "vizStage": {
+      "label": "Stage view: visualizer",
+      "desc": "Moves to the music behind Stage view. Off when motion is reduced."
+    },
+    "vizBar": {
+      "label": "Now-playing bar: visualizer",
+      "desc": "A small visualizer beside the song in the now-playing bar. Off when motion is reduced."
+    },
+    "vizMaxFps": {
+      "label": "Visualizer frame rate limit",
+      "desc": "Visualizers draw at most this many frames a second, and never faster than the display. Lower it to leave the graphics card to other things, such as games."
     }
   },
   "titlebar": {
@@ -2330,7 +2343,14 @@
       "fill": "Fill",
       "duotone": "Duotone",
       "full": "Full",
-      "reduced": "Reduced"
+      "reduced": "Reduced",
+      "bars": "Bars",
+      "mirrored": "Mirrored bars",
+      "radial": "Radial",
+      "oscilloscope": "Oscilloscope",
+      "lissajous": "Lissajous (stereo)",
+      "spectrogram": "Spectrogram",
+      "particles": "Particles"
     },
     "openShortcuts": "Open Keyboard shortcuts",
     "ownView": "Change it where it is shown.",

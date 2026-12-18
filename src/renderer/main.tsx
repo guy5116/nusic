@@ -14,8 +14,10 @@ import { APP_NAME } from '../shared/constants';
 import { App } from './app/App';
 import { settingsLoaded } from './stores/settings';
 import { themesLoaded } from './stores/themes';
+import { installVizDebug } from './viz/debug';
 
 document.title = APP_NAME;
+if (__NUSIC_FLAVOR__ !== 'release') installVizDebug();
 
 // Render once the settings, themes and desktop palette, and so the theme, are in: the UI's first
 // frame is themed. The empty window can still show Nightshift's background for a frame before

@@ -1813,6 +1813,15 @@ export const commandList = [
     needsVisibleUi: true,
   }),
   defineCommand({
+    // Stage view's visualizer (phase-7 §7.2): the next in `visualizer.stage`, then none.
+    id: 'view.nextVisualizer',
+    titleKey: 'cmd.view.nextVisualizer',
+    args: none,
+    target: 'main',
+    when: 'always',
+    needsVisibleUi: false,
+  }),
+  defineCommand({
     // The now-playing bar's right-hand time: the track's length or the time left (ADR-074).
     id: 'view.toggleRemainingTime',
     titleKey: 'cmd.view.toggleRemainingTime',
