@@ -21,9 +21,9 @@ _Last updated: 2026-12-16_
   - 2.7 (error UX and diagnostics) is built (ADR-145–149). Phase 2's milestones are all built.
 - **Phase 3:** 3.1 (import sessions and file adapters) is built (ADR-150–153).
 - **Phase 4:** 4.1 (gapless and crossfade, ADR-220–228) and 4.2 (analysis and normalization, ADR-230–238) are built, ahead of order.
-- **Phase 5:** 5.2 (palette and keybindings) is built (ADR-320–329), ahead of order.
+- **Phase 5:** 5.2 (palette and keybindings) is built (ADR-320–329), ahead of order. 5.5 (LAN remote) is built (ADR-350–359).
 - **Phase 6:** 6.1 (theme engine) is done, and on main (ADR-380–388), ahead of order (ADR-388).
-- **Parallel tracks:** the maintainer allowed anything that speeds things up. 5.5 and 7.2 are being built; each merges only on green CI.
+- **Parallel tracks:** the maintainer allowed anything that speeds things up. 7.2 and 7.3 are being built; each merges only on green CI.
 
 ## Decisions for the maintainer
 
@@ -271,6 +271,15 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
   - **Fixed on the way:** type-to-find swallowed a Space pressed within 800 ms of a letter; it now ends at any other key or a click.
   - **Verified:** check passes (792 tests after the rebase), and the full E2E passes (82, 3 skipped), including the `[local]` keyboard walkthrough in `tests/e2e/keys.spec.ts`.
   - **Not verified:** Windows key handling (Meta counted as Ctrl, AltGr).
+- **5.5, LAN remote and party mode** (ADR-350–359, ADR-461), ahead of order (ADR-359).
+  - **Off by default:** off at every launch. Turning it on and pairing each ask natively, defaulting to Cancel, with the plain-HTTP and firewall warning shown every time (public networks aren't detected, ADR-355). It binds one IPv4 address, never a wildcard, and turns itself off after 8 h (checked each minute, so a sleep can't skip it).
+  - **Server (ADR-350, 351):** in `src/main/net`. Every request's `Host` must be the bound address and port (DNS rebinding); `/api/` needs a bearer token; no cookies, no CORS; per-device and per-address rate limits; caps on the URL, headers, body, connections and event streams. Answers carry song details and cover thumbnails only, never a path or audio. Refusals log status and route only.
+  - **Pairing (ADR-352):** 128-bit tokens in the link's `#t=` fragment, shown once as a QR code (our own encoder, ADR-359); only their SHA-256 is kept, in the secret store. No `remote_devices` table. Reloading the phone page forgets the pairing.
+  - **Commands (ADR-353):** run through the dispatcher. A phone may use playback and Up Next commands; a guest only `party.request`, and the server names the guest.
+  - **Party mode (ADR-356):** requests with a per-guest hourly limit, optional auto-approve and voting; approve or decline on the Remote page.
+  - **Secret writes (ADR-461):** found in the review: two services saving secrets at once could drop each other's value. Changes now go one at a time.
+  - **Verified:** 1,573 unit tests on top of 3.7; E2E for remote, security, desktop, backups and linked playlists (21); before the rebase, 192 E2E. Remote page and phone page (390×844) screenshots read.
+  - **Not verified:** the Windows firewall prompt; a real phone on a real network.
 - **3.7, listening-history import** (ADR-450–457), ahead of order (ADR-457).
   - **Sources (ADR-451, 454):** Spotify's extended and basic streaming history and ListenBrainz's export, picked as a folder or files and read in the parser utility (zod-checked in main; files over 32 MiB get their own warning); Last.fm scrobbles through 4.9's client, `user.getRecentTracks`, 200 at a time at the sources' pace (ADR-194), each account from its own last import on.
   - **Matching:** 3.1's library check (ISRC, MusicBrainz ID, then title and artist). Plays that match nothing keep a snapshot and attach when the song arrives later. A play within ±60 s of one already in the history is left out.
@@ -543,7 +552,7 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
 
 ## In progress (exact next step)
 
-- On main (47687b6, green on Ubuntu and Windows): everything through 7.1 and 6.6. Next: `m3.6-linked` → `m5.7-backups` → `m3.7-history`; main fast-forwards to the newest green tip (3.6's own run failed at GitHub's checkout step).
+- On main (47687b6, green on Ubuntu and Windows): everything through 7.1 and 6.6. Next: `m3.6-linked` → `m5.7-backups` → `m3.7-history` → `m5.5-remote`; main fast-forwards to the newest green tip (3.6's own run failed at GitHub's checkout step).
 
 ## Next up
 
@@ -565,6 +574,7 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
 | 4.2       | Normalization by ear: a quiet and a loud track play at about the same level, with no clipping, in track and album mode                                                                                                                           | Play two tracks of different loudness; switch the normalization setting                            |
 | 2.6       | `[local]` Are the five live queries' results sensible? (listed under 2.6 above)                                                                                                                                                                  | Search them in Find music                                                                          |
 | 3.7       | Import a real Spotify extended history, basic history and ListenBrainz export, to confirm their field names (ADR-451); `[local]` the Last.fm net test with your credentials; `[local]` time the Stats page with 500,000 imported plays (ADR-450) | Stats › Imported listening history                                                                 |
+| 5.5       | Pair a phone and run party mode with a guest on your home network; on Windows, the firewall prompt when the remote turns on (ADR-355)                                                                                                            |
 | 3.6       | `[local]` With real sites: SoundCloud entry IDs match `track_sources`; `-I :50` stops YouTube paging early; a YouTube Music artist channel follows; Spotify Liked Songs re-reads on the Personal tier                                            | Link or follow one of each, then Check now                                                         |
 | 6.6       | The look of the Settings page and its profile bar; `[local]` the tray's Profile submenu on a StatusNotifierItem host                                                                                                                             | Open Settings; right-click the tray icon                                                           |
 | 7.1       | Stage view in dark and light themes, with and without a cover, with lyrics, idle, and with reduced motion                                                                                                                                        | Play a song, press F11                                                                             |
