@@ -2386,9 +2386,9 @@ The tests need fixtures and the engine's tap.
 
 **Context.** phase-4 §4.7 makes writing `.lrc` files next to the music "a separate setting, off by default for watched roots". security.md §8 lets Nusic write in a watched folder only if the user enabled that. Nusic never changes a file without an explicit user action.
 **Decision.**
-- `lyrics.writeLrc` (library scope): `never`, `managed` (the default: only in the Nusic folder) or `all`.
+- `lyrics.writeLrc` (library scope): `never` (the default since ADR-462), `managed` (only in the Nusic folder; the default until then) or `all`.
 - Lyrics found on LRCLIB go into `<song name>.lrc` beside the song where allowed, but only when no `.lrc` (any case) is there.
-- The editor's Save is an explicit user action: where allowed, an existing sidecar goes to the OS trash and the new one takes its place. Elsewhere the lyrics are stored only in the library (`user` source).
+- The editor's Save is an explicit user action: where allowed, an existing sidecar goes to the OS trash and the new one takes its place (in that order since ADR-463). Elsewhere the lyrics are stored only in the library (`user` source).
 - Names are compared without case, since on NTFS and APFS `song.lrc` is the file `Song.lrc` would replace. A sidecar whose stem differs from the song's only in case is never trashed or written over; it stops the write.
 - The file is written through a `.nusic-tmp-` file in the same folder (the scanner skips and later removes such files), then renamed. Its signature goes to `lrc_sig`, and its lyrics to the `lrc` row, so a rescan does not read it back.
 **Consequences.** By default, the watched folders get nothing, as the spec asks. Choosing `all` is the user's enabling that security.md §8 requires. Undo for a replaced `.lrc` is the OS trash, not Nusic's undo log.
@@ -3630,6 +3630,18 @@ Short ADRs: context → decision → consequences. Add new ones at the bottom. W
 **Context.** 5.5's review: `SecretStore.set` and `delete` read the whole encrypted file, change one value and write it back, with nothing ordering two calls. The remote saves its paired devices on every stop, Spotify saves a refreshed token, and scrobbling saves sessions; two at once would each drop the other's value (a user signed out, or a phone unpaired).
 **Decision.** The store runs its changes in a queue (`serial`), as the settings store does. Reads stay concurrent.
 **Consequences.** A unit test saves several secrets at once and gets all of them back; without the queue it fails.
+
+## ADR-462 — `lyrics.writeLrc` is off by default (supersedes ADR-284's default)
+
+**Context.** Phase 4's review: ADR-284 made `managed` the default, so Nusic wrote `.lrc` files into the managed folder unasked. security.md §8 says sidecar files are written next to user files "only if the user enabled that"; phase-4 §4.7 says only "off by default for watched roots". The managed folder holds the user's files too. CLAUDE.md rule 7: take the safer reading.
+**Decision.** `lyrics.writeLrc` defaults to `never`. `managed` and `all` are the user's enabling; the rest of ADR-284 stands. phase-4 §4.7 now says "off by default".
+**Consequences.** Found and made lyrics live in the library database until the user chooses a folder kind. A library that never changed the setting writes no more `.lrc` files after the update; files already written stay. For the maintainer: confirm.
+
+## ADR-463 — Saving an `.lrc`: the new file first, the old one trashed last, a failure said
+
+**Context.** Phase 4's review: the editor's Save moved the existing `.lrc` to the trash before it wrote the new one. When the write then failed, the song had no `.lrc` at all, and the notice still said the lyrics were saved.
+**Decision.** The new lyrics go into a `.nusic-tmp-` file beside the song and are fsynced; only then does the old sidecar go to the OS trash, and the temp file is renamed into its place. A failure before the trash leaves the old file where it was; a failure after it leaves the old file in the trash. Either way the temp file is removed and the notice is an error that says which (`error.lyrics.file`, `error.lyrics.fileTrashed`), never "saved"; `lyrics.save` returns that error. The lyrics stay in the library database whatever happens to the file.
+**Consequences.** The window between trash and rename is one same-folder rename of a file just written. Tests: the new lyrics are on disk when the trash is called; a refused trash keeps the old file and says so; a rename that fails after the trash says the old file is in the trash.
 
 ## ADR-470 — Built-in visualizers: seven kinds, behind Stage and in the bar (7.2)
 

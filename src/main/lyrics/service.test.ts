@@ -6,16 +6,17 @@ import {
   readdirSync,
   readFileSync,
   realpathSync,
+  renameSync,
   statSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import type Database from 'better-sqlite3';
 import { describe, expect, it, vi } from 'vitest';
 import type { Lyrics } from '../../shared/lyrics';
 import type { ScanRecord, Tags } from '../../shared/scanner-protocol';
-import type { SettingValue } from '../../shared/settings';
+import { settingById, type SettingValue } from '../../shared/settings';
 import { openDatabase } from '../db/database';
 import { LibraryRepo } from '../library/repo';
 import { Roots, type RootMode } from '../library/roots';
@@ -114,7 +115,13 @@ async function setup(opts: { mode?: RootMode; record?: Partial<ScanRecord> } = {
   });
   const changed = vi.fn<(id: number) => void>();
   const notify = vi.fn();
-  const trash = vi.fn((_path: string) => Promise.resolve());
+  // The OS trash: a folder the trashed file moves to.
+  const bin = join(dir, 'Trash');
+  mkdirSync(bin);
+  const trash = vi.fn((path: string) => {
+    renameSync(path, join(bin, basename(path)));
+    return Promise.resolve();
+  });
   const lyrics = createLyrics({
     sqlite,
     store: new LyricsStore(sqlite),
@@ -143,6 +150,7 @@ async function setup(opts: { mode?: RootMode; record?: Partial<ScanRecord> } = {
   return {
     sqlite,
     music,
+    bin,
     trackId,
     lyrics,
     answers,
@@ -287,6 +295,7 @@ describe('lyrics', () => {
     writeFileSync(join(managed.music, 'A/Song.lrc'), 'old');
     await managed.lyrics.save(managed.trackId, synced('New'));
     expect(managed.trash).toHaveBeenCalledWith(join(managed.music, 'A/Song.lrc'));
+    expect(readFileSync(join(managed.bin, 'Song.lrc'), 'utf8')).toBe('old');
     expect(readFileSync(join(managed.music, 'A/Song.lrc'), 'utf8')).toBe('[00:01.00]New\n');
     expect(managed.notify).toHaveBeenCalledWith({
       level: 'info',
@@ -301,6 +310,71 @@ describe('lyrics', () => {
         .pluck()
         .all(),
     ).toEqual([managed.trackId]);
+  });
+
+  it('trashes the old .lrc only once the new one is on disk (ADR-463)', async () => {
+    const env = await setup({ mode: 'managed' });
+    const folder = join(env.music, 'A');
+    writeFileSync(join(folder, 'Song.lrc'), 'old');
+    const ready: string[] = [];
+    env.trash.mockImplementationOnce((path) => {
+      // The new lyrics already sit in a temp file beside the old one.
+      for (const n of readdirSync(folder))
+        if (n.startsWith('.nusic-tmp-')) ready.push(readFileSync(join(folder, n), 'utf8'));
+      renameSync(path, join(env.bin, basename(path)));
+      return Promise.resolve();
+    });
+    expect((await env.lyrics.save(env.trackId, synced('New'))).ok).toBe(true);
+    expect(ready).toEqual(['[00:01.00]New\n']);
+  });
+
+  it('keeps the old .lrc and says so when the new one can’t be put in place', async () => {
+    // The trash refuses: the old file stays where it is, and no temp file is left.
+    const refused = await setup({ mode: 'managed' });
+    const folder = join(refused.music, 'A');
+    writeFileSync(join(folder, 'Song.lrc'), 'old');
+    refused.trash.mockRejectedValueOnce(new Error('no trash here'));
+    expect(await refused.lyrics.save(refused.trackId, synced('New'))).toMatchObject({
+      ok: false,
+      error: { code: 'LYRICS_FILE', messageKey: 'error.lyrics.file' },
+    });
+    expect(readdirSync(folder).sort()).toEqual(['Song.flac', 'Song.lrc']);
+    expect(readFileSync(join(folder, 'Song.lrc'), 'utf8')).toBe('old');
+    expect(refused.notify).toHaveBeenCalledWith({
+      level: 'error',
+      messageKey: 'error.lyrics.file',
+    });
+    expect(refused.notify).not.toHaveBeenCalledWith(
+      expect.objectContaining({ messageKey: expect.stringMatching(/^notice\.lyrics\.saved/) }),
+    );
+    // The lyrics themselves are kept in the library.
+    expect(refused.lyrics.get(refused.trackId)).toMatchObject({ source: 'user' });
+
+    // The rename fails after the old one went (a folder took its name): it is in the trash.
+    const late = await setup({ mode: 'managed' });
+    const lateFolder = join(late.music, 'A');
+    writeFileSync(join(lateFolder, 'Song.lrc'), 'old');
+    late.trash.mockImplementationOnce((path) => {
+      renameSync(path, join(late.bin, basename(path)));
+      mkdirSync(join(path, 'taken'), { recursive: true });
+      return Promise.resolve();
+    });
+    expect(await late.lyrics.save(late.trackId, synced('New'))).toMatchObject({
+      ok: false,
+      error: { messageKey: 'error.lyrics.fileTrashed' },
+    });
+    expect(readFileSync(join(late.bin, 'Song.lrc'), 'utf8')).toBe('old');
+    expect(readdirSync(lateFolder).filter((n) => n.startsWith('.nusic-tmp-'))).toEqual([]);
+  });
+
+  it('writes no .lrc until the user turns it on, not even in the managed folder (ADR-462)', async () => {
+    const env = await setup({ mode: 'managed' });
+    env.settings['lyrics.writeLrc'] = settingById.get('lyrics.writeLrc')
+      ?.default as SettingValue<'lyrics.writeLrc'>;
+    env.answers.push({ status: 200, body: record() });
+    expect((await env.settled()).source).toBe('lrclib');
+    await env.lyrics.save(env.trackId, synced('Mine'));
+    expect(readdirSync(join(env.music, 'A'))).toEqual(['Song.flac']);
   });
 
   it('writes .lrc files where lyrics.writeLrc says: every folder, or none', async () => {

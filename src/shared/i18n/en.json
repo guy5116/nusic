@@ -1123,7 +1123,9 @@
     },
     "lyrics": {
       "noTrack": "That song is no longer in your library.",
-      "empty": "These lyrics have no words to save."
+      "empty": "These lyrics have no words to save.",
+      "file": "Couldn’t write the .lrc file beside the song, so the one there is unchanged. The lyrics are kept in {{app}}.",
+      "fileTrashed": "Couldn’t write the new .lrc file beside the song. The old one is in the trash, and the lyrics are kept in {{app}}."
     },
     "scrobble": {
       "badToken": "ListenBrainz doesn’t know that token. Copy it again from your ListenBrainz settings.",

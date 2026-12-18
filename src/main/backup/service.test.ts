@@ -81,7 +81,7 @@ describe('backup commands', () => {
         values: {
           app: { 'network.offline': true, 'integrations.discord': true },
           profile: { 'playback.crossfadeSeconds': 4 },
-          library: { 'lyrics.writeLrc': 'never' },
+          library: { 'lyrics.writeLrc': 'all' },
         },
       }),
     );
@@ -90,7 +90,7 @@ describe('backup commands', () => {
     expect(s.values.get('network.offline')).toBe(false);
     expect(s.values.has('integrations.discord')).toBe(false);
     expect(s.values.get('playback.crossfadeSeconds')).toBe(4);
-    expect(s.values.get('lyrics.writeLrc')).toBe('never');
+    expect(s.values.get('lyrics.writeLrc')).toBe('all');
     expect(s.notices.at(-1)).toMatchObject({
       messageKey: 'notice.backup.settingsImportedApp',
       params: { count: 2, left: 2 },

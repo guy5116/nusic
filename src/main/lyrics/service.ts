@@ -2,7 +2,8 @@
 // order, the user's own first and synced before unsynced (ADR-280); LRCLIB only when the user
 // turned it on and nothing synced is stored (ADR-283). Found and made lyrics are kept in the
 // library database; an .lrc beside the song is written only where `lyrics.writeLrc` allows,
-// never replacing one unless the editor saves, and then the old one goes to the trash (ADR-284).
+// never replacing one unless the editor saves, and then the old one goes to the trash once the new
+// one is on disk (ADR-284, ADR-463).
 import { randomUUID } from 'node:crypto';
 import { open, readdir, realpath, rename, rm, stat } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
@@ -81,45 +82,55 @@ export function createLyrics(deps: LyricsDeps) {
   /**
    * Writes the song's .lrc (`<name>.lrc` beside it) through a temp file the scanner knows to
    * skip. An existing one (any case of `.lrc`) is kept, unless `replace`: then it goes to the
-   * trash first. Returns the new file's signature, or null when nothing was written.
+   * trash, but only once the new one is on disk (ADR-463). Returns the new file's signature,
+   * null when nothing was to be written, or why the write failed.
    */
-  async function writeLrc(t: TrackRow, lyrics: Lyrics, replace: boolean): Promise<string | null> {
+  async function writeLrc(
+    t: TrackRow,
+    lyrics: Lyrics,
+    replace: boolean,
+  ): Promise<Result<string | null>> {
     const root = deps.root(t.rootId);
-    if (!root || !writable(root)) return null;
+    if (!root || !writable(root)) return ok(null);
+    let tmp: string | null = null;
+    let trashed = false;
     try {
       const rootReal = await realpath(root.path);
       const dir = await realpath(dirname(join(root.path, ...t.rel.split('/'))));
       const stem = basename(t.rel).replace(/\.[^.]*$/, '');
       const name = `${stem}.lrc`;
-      if (!isInside(join(dir, name), rootReal)) return null;
+      if (!isInside(join(dir, name), rootReal)) return ok(null);
       // Compared without case: on NTFS and APFS `song.lrc` is the file `Song.lrc` would replace.
       // Only this song's own sidecar (same stem) is ever trashed; any other stops the write.
       const existing = (await readdir(dir)).filter(
         (n) => extensionOf(n) === '.lrc' && n.slice(0, -4).toLowerCase() === stem.toLowerCase(),
       );
       if (existing.length > 0 && (!replace || existing.some((n) => n.slice(0, -4) !== stem)))
-        return null;
-      for (const n of existing) await deps.trash(join(dir, n));
+        return ok(null);
       const target = join(dir, name);
-      const tmp = join(dir, `${TEMP_FILE_PREFIX}${randomUUID()}-${name}`);
+      tmp = join(dir, `${TEMP_FILE_PREFIX}${randomUUID()}-${name}`);
+      const fh = await open(tmp, 'wx', 0o644);
       try {
-        const fh = await open(tmp, 'wx', 0o644);
-        try {
-          await fh.writeFile(toLrc(lyrics));
-          await fh.sync();
-        } finally {
-          await fh.close();
-        }
-        await rename(tmp, target);
+        await fh.writeFile(toLrc(lyrics));
+        await fh.sync();
       } finally {
-        await rm(tmp, { force: true });
+        await fh.close();
       }
+      // The new file is safe on disk: only now does the old one go.
+      for (const n of existing) {
+        await deps.trash(join(dir, n));
+        trashed = true;
+      }
+      await rename(tmp, target);
+      tmp = null;
       await fsyncFolder(dir);
       const st = await stat(target);
-      return lrcSig({ size: st.size, mtimeMs: Math.floor(st.mtimeMs) });
+      return ok(lrcSig({ size: st.size, mtimeMs: Math.floor(st.mtimeMs) }));
     } catch (e) {
       log.warn('could not write an .lrc beside a song', e);
-      return null;
+      return err('LYRICS_FILE', trashed ? 'error.lyrics.fileTrashed' : 'error.lyrics.file');
+    } finally {
+      if (tmp !== null) await rm(tmp, { force: true }).catch(() => undefined);
     }
   }
 
@@ -150,8 +161,8 @@ export function createLyrics(deps: LyricsDeps) {
       if (!trackRow.get(t.id)) return; // removed meanwhile
       deps.store.set(t.id, { lrclib: r.value }, now());
       if (r.value) {
-        const sig = await writeLrc(t, r.value, false);
-        if (sig !== null) wrote(t.id, sig, r.value);
+        const w = await writeLrc(t, r.value, false);
+        if (w.ok && w.value !== null) wrote(t.id, w.value, r.value);
       }
     } finally {
       looking.delete(t.id);
@@ -199,12 +210,17 @@ export function createLyrics(deps: LyricsDeps) {
       const lyrics = cleanLyrics(given); // the renderer is not trusted (security.md §1)
       if (!lyrics) return err('LYRICS_EMPTY', 'error.lyrics.empty');
       deps.store.set(trackId, { user: lyrics }, now());
-      const sig = await writeLrc(t, lyrics, true);
-      if (sig !== null) wrote(trackId, sig, lyrics);
+      const w = await writeLrc(t, lyrics, true);
+      if (w.ok && w.value !== null) wrote(trackId, w.value, lyrics);
       deps.changed(trackId);
+      // Renderer-run commands drop their result: a failed file is said in a notice.
+      if (!w.ok) {
+        deps.notify({ level: 'error', messageKey: w.error.messageKey });
+        return w;
+      }
       deps.notify({
         level: 'info',
-        messageKey: sig === null ? 'notice.lyrics.saved' : 'notice.lyrics.savedFile',
+        messageKey: w.value === null ? 'notice.lyrics.saved' : 'notice.lyrics.savedFile',
       });
       return ok(undefined);
     },

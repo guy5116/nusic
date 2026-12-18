@@ -540,10 +540,11 @@ export const settingList = [
   }),
   defineSetting({
     // Where lyrics found online or made in the editor also go into an .lrc beside the song:
-    // never, in managed folders only (the default), or in every folder (phase-4 §4.7, ADR-284).
+    // never (the default: security.md §8 writes sidecars only once the user enabled that), in
+    // managed folders only, or in every folder (phase-4 §4.7, ADR-284, ADR-462).
     id: 'lyrics.writeLrc',
     schema: z.enum(['never', 'managed', 'all']),
-    default: 'managed',
+    default: 'never',
     scope: 'library',
     category: 'lyrics',
     labelKey: 'set.lyricsWriteLrc.label',
