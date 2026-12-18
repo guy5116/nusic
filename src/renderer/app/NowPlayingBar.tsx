@@ -26,11 +26,11 @@ import { usePlayer, useTrack } from '../stores/player';
 import { useSetting } from '../stores/settings';
 import { useUi } from '../stores/ui';
 import { useWaveform } from '../stores/waveform';
-import { Art } from '../ui/Art';
 import { Button, MenuButton, MenuItem, Slider, ToggleButton } from '../ui/controls';
 import { Visualizer } from '../viz/Visualizer';
 import styles from './NowPlayingBar.module.css';
 import { BAR_PITCH, barPath, chapterAt } from './peaks';
+import { Skin } from './Skin';
 
 /** m:ss, or h:mm:ss from an hour. */
 export function formatTime(seconds: number): string {
@@ -302,7 +302,7 @@ function TrackInfo({ id }: { id: number | null }): React.JSX.Element {
           runCommand('view.toggleStage', {});
         }}
       >
-        <Art hash={track?.art ?? null} size={256} />
+        <Skin hash={track?.art ?? null} size={256} />
       </div>
       {id === null ? (
         <p className={styles.idle}>{t('player.nothing')}</p>

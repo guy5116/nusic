@@ -1,0 +1,365 @@
+/* Now-playing skins (phase-7 §7.4, ADR-490). Square, like the cover they replace. Every size is a
+   share of the box's width (cqi), so one skin fits Stage view and the bar. */
+.skin {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 1;
+  container-type: inline-size;
+}
+
+/* What turns (ADR-491): only while the song plays and the page shows, never with reduced motion,
+   and never faster than the floor, whatever --dur-spin a theme sets (security.md §8). Light on a
+   record or a disc stays where it is, as a lamp's would; only the cover and the hubs turn. */
+.spin {
+  animation: spin max(var(--dur-spin), 1.8s) linear infinite paused;
+  will-change: transform;
+}
+
+.skin[data-state='playing'] .spin {
+  animation-play-state: running;
+}
+
+:global(:root[data-motion='reduced']) .spin,
+:global(:root[data-motion='none']) .spin {
+  animation: none;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(1turn);
+  }
+}
+
+/* Vinyl: the record, its label (the cover) turning at 33⅓ rpm, and the tonearm, whose angle is the
+   song's progress: at the edge when it starts, by the label when it ends, off the record when
+   nothing is loaded. */
+.record {
+  position: absolute;
+  inset: 2cqi;
+  border-radius: 50%;
+  background:
+    repeating-radial-gradient(
+      circle,
+      transparent 0 max(1.5px, 0.9cqi),
+      color-mix(in oklch, var(--skin-shine) 6%, transparent) max(1.5px, 0.9cqi) max(2.5px, 1.3cqi)
+    ),
+    var(--skin-vinyl);
+  box-shadow:
+    var(--art-shadow),
+    inset 0 0 0 max(1px, 0.4cqi) color-mix(in oklch, var(--skin-shine) 12%, transparent);
+}
+
+.sheen {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: conic-gradient(
+    from -40deg,
+    transparent,
+    color-mix(in oklch, var(--skin-shine) 16%, transparent) 7%,
+    transparent 16%,
+    transparent 50%,
+    color-mix(in oklch, var(--skin-shine) 11%, transparent) 57%,
+    transparent 66%
+  );
+}
+
+.labelTurn {
+  position: absolute;
+  inset: 29cqi;
+  overflow: hidden;
+  border-radius: 50%;
+}
+
+.skin .label {
+  width: 100%;
+  height: 100%;
+  border-radius: 0;
+}
+
+.spindle {
+  position: absolute;
+  inset: 46.5cqi;
+  border-radius: 50%;
+  background: color-mix(in oklch, var(--skin-shine) 75%, var(--skin-vinyl));
+}
+
+.pivot {
+  position: absolute;
+  top: 4cqi;
+  left: 82cqi;
+  width: 12cqi;
+  height: 12cqi;
+  border-radius: 50%;
+  background: var(--surface-3);
+  box-shadow:
+    var(--shadow-1),
+    inset 0 0 0 max(1px, 0.3cqi) var(--hairline);
+}
+
+/* The pivot is the arm's origin; down the rod is no progress, 23° is the end of the song. */
+.arm {
+  position: absolute;
+  top: 10cqi;
+  left: 88cqi;
+  transform: rotate(calc(var(--progress) * 23deg));
+  transition: transform var(--dur-med) var(--ease-out);
+}
+
+.skin[data-state='idle'] .arm {
+  transform: rotate(-6deg);
+}
+
+.arm::after {
+  position: absolute;
+  top: -2.4cqi;
+  left: -2.4cqi;
+  width: 4.8cqi;
+  height: 4.8cqi;
+  border-radius: 50%;
+  background: var(--text-1);
+  content: '';
+}
+
+.rod,
+.weight,
+.head {
+  position: absolute;
+}
+
+.rod {
+  top: -11cqi;
+  left: -0.8cqi;
+  width: 1.6cqi;
+  height: 70cqi;
+  border-radius: 0.8cqi;
+  background: var(--text-1);
+}
+
+.weight {
+  top: -14cqi;
+  left: -2.8cqi;
+  width: 5.6cqi;
+  height: 7cqi;
+  border-radius: 1cqi;
+  background: var(--surface-3);
+  box-shadow: inset 0 0 0 max(1px, 0.3cqi) var(--hairline);
+}
+
+.head {
+  top: 56cqi;
+  left: -2.2cqi;
+  width: 4.4cqi;
+  height: 8cqi;
+  border-radius: 0.8cqi;
+  background: var(--accent);
+}
+
+/* Cassette: the cover as its label, the reels turning in the window, the tape moving from the left
+   reel to the right as the song plays, and the deck's counter under it. */
+.cassette {
+  position: absolute;
+  top: 15cqi;
+  left: 4cqi;
+  width: 92cqi;
+  height: 58cqi;
+  border-radius: 3cqi;
+  background: var(--surface-3);
+  box-shadow:
+    var(--art-shadow),
+    inset 0 0 0 max(1px, 0.3cqi) var(--hairline);
+}
+
+/* Four screws, and the head opening along the bottom edge. */
+.cassette::before {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background:
+    radial-gradient(circle at 3cqi 3cqi, var(--surface-1) 1cqi, transparent 1.2cqi),
+    radial-gradient(circle at 89cqi 3cqi, var(--surface-1) 1cqi, transparent 1.2cqi),
+    radial-gradient(circle at 3cqi 55cqi, var(--surface-1) 1cqi, transparent 1.2cqi),
+    radial-gradient(circle at 89cqi 55cqi, var(--surface-1) 1cqi, transparent 1.2cqi);
+  content: '';
+}
+
+.cassette::after {
+  position: absolute;
+  bottom: 0;
+  left: 18cqi;
+  width: 56cqi;
+  height: 13cqi;
+  background:
+    radial-gradient(circle at 12cqi 6.5cqi, var(--skin-vinyl) 2cqi, transparent 2.2cqi),
+    radial-gradient(circle at 44cqi 6.5cqi, var(--skin-vinyl) 2cqi, transparent 2.2cqi),
+    var(--surface-2);
+  clip-path: polygon(6% 0, 94% 0, 100% 100%, 0 100%);
+  content: '';
+}
+
+.cassette .label {
+  position: absolute;
+  top: 4cqi;
+  left: 5cqi;
+  width: 82cqi;
+  height: 34cqi;
+  aspect-ratio: auto;
+  border-radius: 1.6cqi;
+}
+
+.window {
+  position: absolute;
+  top: 13cqi;
+  left: 21cqi;
+  width: 50cqi;
+  height: 16cqi;
+  overflow: hidden;
+  border-radius: 8cqi;
+  background: color-mix(in oklch, var(--surface-1) 70%, var(--skin-shine));
+  box-shadow: inset 0 0 0 max(1px, 0.5cqi) var(--surface-3);
+}
+
+.reel {
+  position: absolute;
+  top: 8cqi;
+  left: 9cqi;
+}
+
+.reel[data-side='right'] {
+  left: 41cqi;
+}
+
+/* Tape on a reel: its area is the share of the song still to come (left) or played (right). */
+.pack,
+.hub {
+  position: absolute;
+  border-radius: 50%;
+  translate: -50% -50%;
+}
+
+.pack {
+  width: 26cqi;
+  height: 26cqi;
+  background: var(--skin-vinyl);
+  scale: sqrt(0.12 + 0.88 * (1 - var(--progress)));
+}
+
+.reel[data-side='right'] .pack {
+  scale: sqrt(0.12 + 0.88 * var(--progress));
+}
+
+/* A hub's six teeth turn at 0.4 turns a second: 2.4 Hz where they pass, under 3 Hz. */
+.hub {
+  width: 9cqi;
+  height: 9cqi;
+  background:
+    radial-gradient(circle, var(--skin-vinyl) 1.4cqi, transparent 1.5cqi),
+    repeating-conic-gradient(var(--skin-shine) 0 14deg, transparent 0 60deg);
+  box-shadow: inset 0 0 0 1.2cqi var(--skin-shine);
+  animation-direction: reverse;
+  animation-duration: max(calc(var(--dur-spin) * 1.4), 2.5s);
+}
+
+.counter {
+  position: absolute;
+  top: 79cqi;
+  left: 50%;
+  padding: 0.4cqi 1.6cqi;
+  border-radius: var(--radius-1);
+  background: var(--skin-vinyl);
+  color: var(--skin-shine);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-lg);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: calc(0.2em * var(--tracking));
+  translate: -50% 0;
+}
+
+/* CD: the cover printed on it, turning; a silver rim, the clear hub and the hole stay still. */
+.cd,
+.disc,
+.face {
+  position: absolute;
+  border-radius: 50%;
+}
+
+/* The shadow alone: the disc over it has a hole. */
+.cd {
+  inset: 3cqi;
+  box-shadow: var(--art-shadow);
+}
+
+.disc {
+  inset: 0;
+  background: radial-gradient(
+    closest-side,
+    color-mix(in oklch, var(--skin-shine) 14%, transparent) 26%,
+    color-mix(in oklch, var(--skin-shine) 45%, transparent) 26.5% 31%,
+    color-mix(in oklch, var(--skin-shine) 72%, var(--surface-2)) 31.5%
+  );
+  mask-image: radial-gradient(closest-side, transparent 12.5%, var(--text-0) 13%);
+}
+
+.face {
+  inset: 1.4cqi;
+  overflow: hidden;
+  mask-image: radial-gradient(closest-side, transparent 33%, var(--text-0) 33.5%);
+  animation-direction: reverse;
+  animation-duration: max(calc(var(--dur-spin) * 1.7), 3s);
+}
+
+.disc .sheen {
+  background: conic-gradient(
+    from 20deg,
+    transparent,
+    color-mix(in oklch, var(--accent) 22%, transparent) 6%,
+    color-mix(in oklch, var(--skin-shine) 30%, transparent) 10%,
+    transparent 17%,
+    transparent 50%,
+    color-mix(in oklch, var(--accent) 18%, transparent) 56%,
+    color-mix(in oklch, var(--skin-shine) 24%, transparent) 60%,
+    transparent 67%
+  );
+}
+
+/* Minimal: the cover in a circle, ringed by the song's progress. Nothing turns. */
+.ring {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: conic-gradient(
+    var(--accent) calc(var(--progress) * 1turn),
+    color-mix(in oklch, var(--text-0) 14%, transparent) 0
+  );
+  mask-image: radial-gradient(
+    closest-side,
+    transparent calc(100% - max(2px, 1cqi)),
+    var(--text-0) calc(100% - max(2px, 1cqi) + 0.5px)
+  );
+}
+
+.skin[data-skin='minimal'] .label {
+  position: absolute;
+  top: 5cqi;
+  left: 5cqi;
+  width: 90cqi;
+  height: 90cqi;
+  border-radius: 50%;
+}
+
+/* Small, as in the bar: no tonearm or counter, a larger label. */
+@container (width < 120px) {
+  .pivot,
+  .arm,
+  .counter {
+    display: none;
+  }
+
+  .labelTurn {
+    inset: 22cqi;
+  }
+
+  .cassette {
+    top: 21cqi;
+  }
+}

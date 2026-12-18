@@ -138,4 +138,10 @@
   /* The waveform seek bar (7.3): what has played, what hasn't */
   --waveform-played: var(--text-1);
   --waveform-unplayed: color-mix(in oklch, var(--text-2) 45%, transparent);
+
+  /* Now-playing skins (7.4): the record and the tape, the light on them, and one turn of the
+     record (never faster than 1.8 s: security.md §8) */
+  --skin-vinyl: oklch(0.13 0.005 60);
+  --skin-shine: oklch(0.97 0.005 80);
+  --dur-spin: 1.8s;
 }

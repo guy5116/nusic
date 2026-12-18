@@ -16,6 +16,7 @@ import { Button } from '../ui/controls';
 import { Visualizer } from '../viz/Visualizer';
 import { positionMs, useLyrics } from './Lyrics';
 import { Controls } from './NowPlayingBar';
+import { Skin } from './Skin';
 import styles from './Stage.module.css';
 
 /** Where focus was when Stage opened, read before the app below goes inert; it goes back there. */
@@ -72,7 +73,7 @@ export function Stage(): React.JSX.Element {
       <div className={styles.body}>
         <div className={styles.now}>
           <div className={styles.art} data-ui="stage-art" onDoubleClick={leave}>
-            <Art hash={art} size={1024} />
+            <Skin hash={art} size={1024} />
           </div>
           <div className={styles.info} data-ui="stage-info">
             {id === null ? (
