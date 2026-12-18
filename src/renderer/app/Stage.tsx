@@ -364,14 +364,15 @@ const Line = memo(function Line({
 function UpNext(): React.JSX.Element | null {
   const next = usePlayer((s) => (s.queue.manual[0] ?? s.queue.upcoming[0])?.trackId ?? null);
   const track = useTrack(next);
-  if (next === null) return null;
+  // Nothing until the song is read: no label over an empty title.
+  if (next === null || !track) return null;
   return (
     <aside className={styles.upNext} data-ui="stage-up-next" aria-label={t('stage.upNext')}>
-      <Art hash={track?.art ?? null} size={64} className={styles.upNextArt ?? ''} />
+      <Art hash={track.art} size={64} className={styles.upNextArt ?? ''} />
       <div className={styles.upNextText}>
         <span className={styles.upNextLabel}>{t('stage.upNext')}</span>
-        <span className={styles.upNextTitle}>{track?.title ?? ''}</span>
-        <span className={styles.upNextArtist}>{track?.artist ?? ''}</span>
+        <span className={styles.upNextTitle}>{track.title}</span>
+        <span className={styles.upNextArtist}>{track.artist}</span>
       </div>
     </aside>
   );
