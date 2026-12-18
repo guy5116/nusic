@@ -29,7 +29,7 @@ function db() {
   return sqlite;
 }
 
-it('returns the stored peaks, none before analysis, and reads chapters once per file version', async () => {
+it('returns the stored peaks at once; the chapters follow, read once per file version', async () => {
   const sqlite = db();
   const chapters = vi.fn((_t: unknown, durationMs: number | null) =>
     Promise.resolve(
@@ -39,46 +39,70 @@ it('returns the stored peaks, none before analysis, and reads chapters once per 
       ]),
     ),
   );
+  const changed = vi.fn();
   const w = createWaveforms({
     sqlite,
     resolveTrack: (id) => (id === '3' ? null : { path: `/m/${id}.mp3`, root: '/m' }),
     chapters,
+    changed,
   });
-  const [a, b] = await Promise.all([w.get(1), w.get(1)]); // the bar and Stage at once
-  expect(a).toEqual({
-    peaks: Uint8Array.from([0, 128, 255]),
-    chapters: [
-      { ms: 0, title: 'Intro' },
-      { ms: 60_000, title: '' },
-    ],
-  });
-  expect(b).toEqual(a);
+  // The bar and Stage at once: the peaks now, one read for both.
+  const first = [w.get(1), w.get(1)];
+  expect(first).toEqual([
+    { peaks: Uint8Array.from([0, 128, 255]), chapters: [] },
+    { peaks: Uint8Array.from([0, 128, 255]), chapters: [] },
+  ]);
+  await vi.waitFor(() => {
+    expect(changed).toHaveBeenCalledWith(1);
+  }, 20_000);
+  expect(w.get(1).chapters).toEqual([
+    { ms: 0, title: 'Intro' },
+    { ms: 60_000, title: '' },
+  ]);
   expect(chapters).toHaveBeenCalledTimes(1);
   expect(chapters).toHaveBeenCalledWith({ path: '/m/1.mp3', root: '/m' }, 60_000);
 
-  expect((await w.get(2)).peaks).toBeNull(); // not this version
-  expect(await w.get(3)).toEqual({ peaks: null, chapters: [] }); // file gone: nothing to read
-  expect(await w.get(99)).toEqual({ peaks: null, chapters: [] });
+  expect(w.get(2).peaks).toBeNull(); // not this version
+  expect(w.get(3)).toEqual({ peaks: null, chapters: [] }); // file gone: nothing to read
+  expect(w.get(99)).toEqual({ peaks: null, chapters: [] });
   expect(chapters).toHaveBeenCalledTimes(2);
 
   sqlite.prepare('UPDATE tracks SET mtime_ms = 200 WHERE id = 1').run(); // the file changed
-  await w.get(1);
+  expect(w.get(1).chapters).toEqual([]);
   expect(chapters).toHaveBeenCalledTimes(3);
   sqlite.close();
 });
 
-it('a failed read shows no markers and is not retried for that file', async () => {
+it('a file ffprobe fails on shows no markers and is not read again; no ffprobe yet is', async () => {
   const sqlite = db();
+  let code = 'ANALYSIS_FAILED';
   const chapters = vi.fn(() =>
-    Promise.resolve({ ok: false as const, error: { code: 'TOOL_MISSING', messageKey: '' } }),
+    Promise.resolve({ ok: false as const, error: { code, messageKey: '' } }),
   );
+  const changed = vi.fn();
   const w = createWaveforms({
     sqlite,
-    resolveTrack: () => ({ path: '/m/1.mp3', root: '/m' }),
+    resolveTrack: (id) => ({ path: `/m/${id}.mp3`, root: '/m' }),
     chapters,
+    changed,
   });
-  expect((await w.get(1)).chapters).toEqual([]);
-  expect((await w.get(1)).chapters).toEqual([]);
+  w.get(1);
+  await vi.waitFor(() => {
+    expect(chapters).toHaveBeenCalledTimes(1);
+  }, 20_000);
+  await new Promise((r) => setTimeout(r, 0)); // the read has settled
+  expect(w.get(1).chapters).toEqual([]);
   expect(chapters).toHaveBeenCalledTimes(1);
+
+  // At launch, before the tool manager has found ffprobe (or before it is installed).
+  code = 'TOOL_NOT_INSTALLED';
+  w.get(2);
+  await vi.waitFor(() => {
+    expect(chapters).toHaveBeenCalledTimes(2);
+  }, 20_000);
+  await new Promise((r) => setTimeout(r, 0));
+  w.get(2);
+  expect(chapters).toHaveBeenCalledTimes(3);
+  expect(changed).not.toHaveBeenCalled();
   sqlite.close();
 });

@@ -22,11 +22,11 @@ function setup() {
 describe('parseChapters', () => {
   const json = (chapters: unknown): string => JSON.stringify({ chapters });
 
-  it('keeps starts within the track, in order, one per start, titles trimmed', () => {
+  it('keeps starts within the track, in order, one per start, titles trimmed of controls', () => {
     expect(
       parseChapters(
         json([
-          { start_time: '30.5', tags: { title: ' Verse ' } },
+          { start_time: '30.5', tags: { title: ' Ver\u0007se\u009b ' } },
           { start_time: '0.000000', tags: { title: 'Intro' } },
           { start_time: '30.5', tags: { title: 'Again' } },
           { start_time: '-1', tags: { title: 'Before' } },

@@ -203,3 +203,19 @@ describe('history import (phase-3 §3.7)', () => {
     expect(parseInput('history.list', 'x').ok).toBe(false);
   });
 });
+
+describe('waveform.get (7.3)', () => {
+  it('answers the UI only, for a track ID and nothing else', () => {
+    const ui = { isMainFrame: true, origin: 'nusic-app://nusic', kind: 'ui' as const };
+    expect(checkSender(ui, 'waveform.get', allowed).ok).toBe(true);
+    for (const kind of ['engine', 'mini', 'tasks'] as const)
+      expect(checkSender({ ...ui, kind }, 'waveform.get', allowed).ok).toBe(false);
+    expect(parseInput('waveform.get', { trackId: 1 }).ok).toBe(true);
+    for (const trackId of [0, -1, 1.5, '1', null])
+      expect(parseInput('waveform.get', { trackId }).ok).toBe(false);
+    expect(parseInput('waveform.get', { trackId: 1, path: '/etc' })).toEqual({
+      ok: true,
+      value: { trackId: 1 },
+    });
+  });
+});

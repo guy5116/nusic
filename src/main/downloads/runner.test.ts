@@ -270,3 +270,20 @@ it('runs background work at the lowest CPU priority', async () => {
   expect((await run.done).code).toBe(0);
   expect(lines).toEqual([String(constants.priority.PRIORITY_LOW)]);
 });
+
+// Threat 5: ffprobe has no -nostdin, so a closed stdin is what keeps every tool from reading
+// input (ADR-482).
+it('gives a tool no stdin: its first read is the end', async () => {
+  const lines: string[] = [];
+  const script =
+    "process.stdin.on('data', () => console.log('data')).on('end', () => console.log('end'))";
+  const run = runTool(process.execPath, ['-e', script], {
+    cwd: tmpdir(),
+    env: { ...(process.env as Record<string, string>), ELECTRON_RUN_AS_NODE: '1' },
+    signal: new AbortController().signal,
+    totalMs: 20_000,
+    onLine: (l) => lines.push(l),
+  });
+  expect((await run.done).code).toBe(0);
+  expect(lines).toEqual(['end']);
+});

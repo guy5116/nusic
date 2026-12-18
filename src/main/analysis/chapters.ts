@@ -8,6 +8,7 @@ import { dirname } from 'node:path';
 import { z } from 'zod';
 import { CHAPTER_TITLE_MAX, CHAPTERS_MAX, type Chapter } from '../../shared/player';
 import { err, ok, type Result } from '../../shared/result';
+import { tagText } from '../../shared/sanitize';
 import { ENDINGS, runTool } from '../downloads/runner';
 import { toolEnv } from '../tools/env';
 import { vet, type AnalyzeDeps } from './analyze';
@@ -42,9 +43,6 @@ const ProbeSchema = z.object({
     .optional(),
 });
 
-/** The first `n` code points: a surrogate pair is never split. */
-const cut = (s: string, n: number): string => Array.from(s).slice(0, n).join('');
-
 /** ffprobe's `-show_chapters -of json` as chapters: in order, one per start, within the track. */
 export function parseChapters(json: string, durationMs: number | null): Chapter[] {
   let data: unknown;
@@ -61,7 +59,8 @@ export function parseChapters(json: string, durationMs: number | null): Chapter[
     if (!Number.isFinite(ms) || ms < 0 || (durationMs !== null && ms >= durationMs)) continue;
     const title = c.tags?.title;
     if (!byStart.has(ms))
-      byStart.set(ms, typeof title === 'string' ? cut(title.trim(), CHAPTER_TITLE_MAX) : '');
+      // Tag text: no controls, trimmed, cut by code points, never splitting a character.
+      byStart.set(ms, typeof title === 'string' ? tagText(title, CHAPTER_TITLE_MAX) : '');
   }
   return [...byStart]
     .sort(([a], [b]) => a - b)

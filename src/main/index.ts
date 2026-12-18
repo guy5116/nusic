@@ -837,6 +837,11 @@ async function start(): Promise<void> {
     },
   });
   const lib = library;
+  /** Resolved once the tool manager has looked for its tools, whatever it found. */
+  let toolsStarted = (): void => undefined;
+  const toolsReady = new Promise<void>((resolve) => {
+    toolsStarted = resolve;
+  });
   // One ffmpeg pass per track, in the background (phase-4 §4.2, ADR-230, ADR-233).
   const analysisQueue = createAnalysis({
     sqlite,
@@ -863,7 +868,14 @@ async function start(): Promise<void> {
   const waveforms = createWaveforms({
     sqlite,
     resolveTrack: (id) => lib.resolveTrack(id),
-    chapters: (target, durationMs) => readChapters(target, { tools, userData }, durationMs),
+    // At launch the restored song is asked for before the tools are found (ADR-481).
+    chapters: async (target, durationMs) => {
+      await toolsReady;
+      return readChapters(target, { tools, userData }, durationMs);
+    },
+    changed: (trackId) => {
+      emit('waveform.changed', { trackId });
+    },
   });
   powerMonitor.on('on-ac', () => {
     analysisQueue.kick();
@@ -989,7 +1001,6 @@ async function start(): Promise<void> {
   app.on('will-quit', () => {
     transcoder.stop();
   });
-  let toolsStarted = (): void => undefined;
   // taglib-wasm in the tagger utility (ADR-009, ADR-127); writes stay inside a library root or
   // a download's staging folder.
   const roots = new Roots(sqlite);
@@ -1019,9 +1030,7 @@ async function start(): Promise<void> {
   const downloads = createDownloads({
     userData,
     musicbrainz,
-    toolsReady: new Promise<void>((resolve) => {
-      toolsStarted = resolve;
-    }),
+    toolsReady,
     sqlite,
     tools,
     library: lib, // an indexed download changes tracks, which kicks the analysis (ADR-233)
@@ -1731,7 +1740,7 @@ async function start(): Promise<void> {
     'doctor.findings': ({ check }) => doctor.findings(check),
     'doctor.spectrum': async ({ trackId }) => ok(await doctor.spectrum(trackId)),
     'lyrics.get': ({ trackId }) => ok(lyrics.get(trackId)),
-    'waveform.get': async ({ trackId }) => ok(await waveforms.get(trackId)),
+    'waveform.get': ({ trackId }) => ok(waveforms.get(trackId)),
     'stats.get': ({ period }) => ok(stats.get(period, Date.now())),
     'history.list': () => ok(historyService.state()),
     'scrobble.status': () => ok(scrobbles.status()),
