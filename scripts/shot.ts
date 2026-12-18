@@ -812,10 +812,6 @@ async function sourceCards(page: Page): Promise<void> {
   });
 }
 
-/**
- * Stage view (7.1) over the view. With `at`, the playing song first gets synced lyrics (a public
- * domain hymn, lines 0.3 s apart, each timed word by word) and pauses at `at` seconds.
- */
 /** The LAN remote on loopback, paired through the real UI with the native questions answered. */
 async function remoteShot(app: ElectronApplication, page: Page, mode: string): Promise<void> {
   await app.evaluate(({ dialog }) => {
@@ -891,6 +887,10 @@ async function waveformShot(app: ElectronApplication, page: Page, at: number): P
   await send('playback.pause');
 }
 
+/**
+ * Stage view (7.1) over the view. With `at`, the playing song first gets synced lyrics (a public
+ * domain hymn, lines 0.3 s apart, each timed word by word) and pauses at `at` seconds.
+ */
 async function stageShot(page: Page, mode: string, at: string | undefined): Promise<void> {
   const send = (id: string, args: object = {}) =>
     page.evaluate(([i, a]) => window.nusic.commands.dispatch({ id: i, args: a, origin: 'menu' }), [

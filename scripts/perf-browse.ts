@@ -11,7 +11,7 @@
 //   npx tsx scripts/perf-browse.ts analysis <userData>       loudness analysis: rate, CPU per process
 //   npx tsx scripts/perf-browse.ts stage  <userData> [WxH]   Stage view while playing: frames, CPU
 //   npx tsx scripts/perf-browse.ts stage-viz <userData> [WxH] [kind,…]  the same with visualizers
-//   npx tsx scripts/perf-browse.ts waveform <userData>       the waveform seek bar while playing, on and off
+//   npx tsx scripts/perf-browse.ts waveform <userData> [rounds]  the waveform seek bar, off and on in turn
 //
 // Frame work is main-thread time per frame: from the rAF timestamp to a MessageChannel task
 // that runs after the paint. Every userData is a scratch profile; never point it at your own.
@@ -717,10 +717,11 @@ async function stageViz(size: string, kinds: string[]): Promise<void> {
 
 /**
  * The waveform seek bar (phase-7 §7.3, ADR-486) while a song plays, in the bar and in Stage view,
- * each against the same 10 s with `layout.waveform` off: frames, main-thread work and CPU. Adds a
- * generated 90 s song with chapters (tests/fixtures/waveform.ts) and waits for its analysis.
+ * 10 s with `layout.waveform` off, then on, `rounds` times: frames, main-thread work and CPU, and
+ * the median of each. Adds a generated 90 s song with chapters (tests/fixtures/waveform.ts) and
+ * waits for its analysis.
  */
-async function waveform(): Promise<void> {
+async function waveform(rounds: number): Promise<void> {
   const { app, ui } = await open();
   try {
     const dir = mkdtempSync(join(tmpdir(), 'nusic-perf-wave-'));
@@ -746,25 +747,46 @@ async function waveform(): Promise<void> {
     const drawn = ui.locator('[data-ui="now-playing-waveform"]').first();
     await drawn.waitFor({ timeout: 120_000 });
     await ui.waitForTimeout(1000);
-    const out: Record<string, unknown> = {};
+    type Reading = Awaited<ReturnType<typeof measure>>;
+    const out: Record<string, Reading[]> = {};
     for (const where of ['bar', 'stage'] as const) {
       if (where === 'stage') await send('view.toggleStage');
-      await set(false);
-      await ui.waitForTimeout(1000);
-      out[`${where}Off`] = await measure();
-      await set(true);
-      await drawn.waitFor();
-      await ui.waitForTimeout(1000);
-      out[`${where}On`] = await measure();
+      // Off and on in turn, so a load that comes and goes falls on both.
+      for (let round = 0; round < rounds; round++) {
+        await set(false);
+        await ui.waitForTimeout(1000);
+        (out[`${where}Off`] ??= []).push(await measure());
+        await set(true);
+        await drawn.waitFor();
+        await ui.waitForTimeout(1000);
+        (out[`${where}On`] ??= []).push(await measure());
+      }
     }
-    console.log(JSON.stringify(out, null, 1));
+    const median = (xs: number[]) => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)] ?? 0;
+    const summary = Object.fromEntries(
+      Object.entries(out).map(([k, rs]) => [
+        k,
+        {
+          workP50: median(rs.map((r) => r.work.p50)),
+          workP95: median(rs.map((r) => r.work.p95)),
+          workP99: median(rs.map((r) => r.work.p99)),
+          busy: median(rs.map((r) => r.busy.TaskDuration ?? 0)),
+          style: median(rs.map((r) => r.busy.RecalcStyleDuration ?? 0)),
+          layout: median(rs.map((r) => r.busy.LayoutDuration ?? 0)),
+          dropped: median(rs.map((r) => r.dropped)),
+          frames: median(rs.map((r) => r.interval.n)),
+          uiCpu: median(rs.map((r) => r.cpu.renderer ?? 0)), // the UI window: out/renderer
+        },
+      ]),
+    );
+    console.log(JSON.stringify({ rounds, summary, out }, null, 1));
   } finally {
     await app.close();
   }
 }
 
 if (mode === 'scan') await scan(arg ?? '');
-else if (mode === 'waveform') await waveform();
+else if (mode === 'waveform') await waveform(Number(arg ?? 5));
 else if (mode === 'stage') await stage(arg ?? '1440x900');
 else if (mode === 'stage-viz')
   await stageViz(arg ?? '2560x1440', (process.argv[5] ?? 'bars,spectrogram,particles').split(','));
