@@ -801,11 +801,12 @@ export const settingList = [
   }),
   defineSetting({
     // Once a day, asks GitHub Releases whether a newer Nusic exists, and says so (phase-5 §5.7,
-    // ADR-375). On, as §5.7 asks: it sends nothing but the request itself. Package installs and
-    // offline mode never check.
+    // ADR-375). Off until onboarding (7.6) can disclose it: security.md §9 wins over §5.7's "by
+    // default", as for search and lyrics (ADR-160, ADR-283). Package installs and offline mode
+    // never check; About's Check now asks once.
     id: 'updates.check',
     schema: z.boolean(),
-    default: true,
+    default: false,
     scope: 'app',
     category: 'network',
     labelKey: 'set.updatesCheck.label',

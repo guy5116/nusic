@@ -705,7 +705,7 @@
     },
     "updatesCheck": {
       "label": "Check for updates",
-      "desc": "Once a day, ask GitHub (api.github.com) whether a newer {{app}} exists, and tell you. Nothing else is sent. Installs from pacman or a .deb package never check: their updates come from the package manager."
+      "desc": "Once a day, ask GitHub (api.github.com) whether a newer {{app}} exists, and tell you. GitHub sees your IP address and {{app}}’s version; nothing else is sent. Installs from pacman or a .deb package never check: their updates come from the package manager."
     }
   },
   "titlebar": {
@@ -1159,7 +1159,7 @@
       "tooLarge": "The file is too large to be a {{app}} backup.",
       "tooNew": "This backup is from a newer {{app}}. Update {{app}} to restore it.",
       "failed": "The backup couldn’t be written. Check that there is room where you saved it.",
-      "restoreFailed": "The backup couldn’t be restored. Anything already replaced is kept in the restore-previous folder of {{app}}’s data folder.",
+      "restoreFailed": "The backup couldn’t be restored, so {{app}} put back what it had replaced. If anything is missing, it is in the restore-previous folder of {{app}}’s data folder.",
       "portable": "A portable library is open. Switch to the library on this computer to restore a backup.",
       "wrongName": {
         "settings": "Nothing was saved: the file name must end in .json.",
@@ -1631,7 +1631,7 @@
       "dev": "This build doesn’t check for updates.",
       "available": "{{app}} {{version}} is available.",
       "current": "{{app}} is up to date (checked {{date}}).",
-      "never": "Not checked for updates yet.",
+      "never": "Not checked yet. {{app}} checks once a day only when Check for updates is on in Settings.",
       "open": "Open the release page",
       "check": "Check now",
       "checking": "Checking…"

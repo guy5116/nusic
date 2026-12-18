@@ -68,20 +68,28 @@ function setup(o: { release: unknown; kind?: InstallKind; offline?: boolean; ena
 }
 
 describe('installKind', () => {
-  const kind = (platform: NodeJS.Platform, env: NodeJS.ProcessEnv = {}, flavor = 'release') =>
-    installKind({ packaged: true, flavor, platform, env });
+  const kind = (
+    platform: NodeJS.Platform,
+    env: NodeJS.ProcessEnv = {},
+    flavor = 'release',
+    execPath = '/tmp/.mount_NusicX/nusic',
+  ) => installKind({ packaged: true, flavor, platform, env, execPath });
+  const image = { APPIMAGE: '/home/u/Nusic.AppImage', APPDIR: '/tmp/.mount_NusicX' };
   it('tells AppImage from the pacman and deb packages, and NSIS from portable', () => {
-    expect(kind('linux', { APPIMAGE: '/home/u/Nusic.AppImage' })).toBe('appimage');
+    expect(kind('linux', image)).toBe('appimage');
     expect(kind('linux')).toBe('package');
+    // A package started from inside an AppImage inherits its variables, but not its mount.
+    expect(kind('linux', image, 'release', '/usr/lib/nusic/nusic')).toBe('package');
+    expect(kind('linux', { APPIMAGE: image.APPIMAGE })).toBe('package');
     expect(kind('win32')).toBe('nsis');
     expect(kind('win32', { PORTABLE_EXECUTABLE_DIR: 'C:\\x' })).toBe('portable');
     expect(kind('darwin')).toBe('mac');
   });
   it('never checks from development or test builds', () => {
     expect(kind('win32', {}, 'e2e')).toBe('dev');
-    expect(installKind({ packaged: false, flavor: 'release', platform: 'win32', env: {} })).toBe(
-      'dev',
-    );
+    expect(
+      installKind({ packaged: false, flavor: 'release', platform: 'win32', env: {}, execPath: '' }),
+    ).toBe('dev');
   });
 });
 
@@ -146,14 +154,19 @@ describe('the update check', () => {
     expect(off.calls).toHaveLength(1);
   });
 
-  it('says a failed check only when the user asked', async () => {
+  it('says a failed check only when the user asked, and waits a day after one too', async () => {
     const s = setup({ release: 'not json at all' });
     expect((await s.updates.check(false)).ok).toBe(true);
+    await s.updates.check(false);
+    expect(s.calls).toHaveLength(1);
     expect(await s.updates.check(true)).toMatchObject({
       ok: false,
       error: { messageKey: 'error.updates.failed' },
     });
-    expect(s.saved()).toBeNull();
+    expect(s.saved()).toMatchObject({ lastCheck: null });
+    s.advance(DAY_MS);
+    await s.updates.check(false);
+    expect(s.calls).toHaveLength(3);
   });
 
   it('builds the release page from the checked tag, escaped', async () => {

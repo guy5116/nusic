@@ -26,10 +26,15 @@ export function installKind(o: {
   flavor: string;
   platform: NodeJS.Platform;
   env: NodeJS.ProcessEnv;
+  execPath: string;
 }): InstallKind {
   if (!o.packaged || o.flavor !== 'release') return 'dev';
-  // electron-builder's AppImage runtime and portable launcher set these.
-  if (o.platform === 'linux') return o.env.APPIMAGE ? 'appimage' : 'package';
+  // electron-builder's AppImage runtime and portable launcher set these. Children inherit them,
+  // so an AppImage also runs from its own mount (APPDIR): a package started by one stays a package.
+  if (o.platform === 'linux')
+    return o.env.APPIMAGE && o.env.APPDIR && o.execPath.startsWith(`${o.env.APPDIR}/`)
+      ? 'appimage'
+      : 'package';
   if (o.platform === 'win32') return o.env.PORTABLE_EXECUTABLE_DIR ? 'portable' : 'nsis';
   return 'mac';
 }
@@ -46,6 +51,8 @@ export const UpdatesFileSchema = z.object({
   latest: z.string().regex(TAG).nullable(),
   /** The release the user was told about, so each is announced once. */
   told: z.string().max(50).nullable(),
+  /** The last time GitHub was asked, answered or not: a failing check waits a day too. */
+  lastTry: z.number().int().nullable().default(null),
 });
 export type UpdatesFile = z.output<typeof UpdatesFileSchema>;
 
@@ -68,7 +75,7 @@ export interface UpdatesDeps {
 
 export function createUpdates(deps: UpdatesDeps) {
   const now = deps.now ?? Date.now;
-  let state: UpdatesFile = { lastCheck: null, latest: null, told: null };
+  let state: UpdatesFile = { lastCheck: null, latest: null, told: null, lastTry: null };
   let loaded: Promise<void> | null = null;
   const load = (): Promise<void> =>
     (loaded ??= deps.file.read().then((saved) => {
@@ -92,8 +99,9 @@ export function createUpdates(deps: UpdatesDeps) {
         return force ? err('UPDATES_OFF', 'error.updates.off') : ok(undefined);
       if (deps.isOffline()) return force ? err('NET_OFFLINE', 'error.net.offline') : ok(undefined);
       if (!force && !deps.enabled()) return ok(undefined);
-      if (!force && state.lastCheck !== null && now() - state.lastCheck < DAY_MS)
-        return ok(undefined);
+      if (!force && state.lastTry !== null && now() - state.lastTry < DAY_MS) return ok(undefined);
+      state = { ...state, lastTry: now() };
+      deps.file.write(state);
       const r = await deps.http.json(
         {
           url: RELEASES_API,

@@ -1425,12 +1425,12 @@ async function start(): Promise<void> {
   // When each integration last connected or sent anything, for the privacy view (§5.7, ADR-377).
   const usedFile = jsonFile(join(userData, 'privacy.json'), LastUsedSchema);
   const lastUsed = (await usedFile.read()) ?? {};
-  let usedSaved = 0;
+  const usedSaved: Partial<Record<IntegrationId, number>> = {};
   const used = (id: IntegrationId): void => {
     lastUsed[id] = Date.now();
-    // The now-playing file and Discord can change every few seconds: saved at most once a minute.
-    if (Date.now() - usedSaved < 60_000) return;
-    usedSaved = Date.now();
+    // The now-playing file and Discord can change every few seconds: each saved once a minute.
+    if (Date.now() - (usedSaved[id] ?? 0) < 60_000) return;
+    usedSaved[id] = Date.now();
     usedFile.write(lastUsed);
   };
   // App updates (§5.7, ADR-375): checked daily from a minute after launch; notify only.
@@ -1441,6 +1441,7 @@ async function start(): Promise<void> {
       flavor: FLAVOR,
       platform: process.platform,
       env: process.env,
+      execPath: process.execPath,
     }),
     version: APP_VERSION,
     enabled: () => settings.get('updates.check'),
