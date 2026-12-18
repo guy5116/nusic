@@ -14,7 +14,7 @@ export const HISTORY_SECTION = '[data-ui="history"]';
 const day = (ms: number): string =>
   new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' }).format(ms);
 
-export function History(): React.JSX.Element {
+export function History(): React.JSX.Element | null {
   const [state, setState] = useState<HistoryState | null>(null);
   useEffect(() => {
     let live = true;
@@ -27,7 +27,9 @@ export function History(): React.JSX.Element {
       off();
     };
   }, []);
-  const busy = state?.busy ?? null;
+  // Shown once listed, whole, so history.show scrolls to where it stays.
+  if (!state) return null;
+  const busy = state.busy;
   return (
     <section className={styles.history} data-ui="history" aria-labelledby="history-title">
       <h2 id="history-title" className={styles.title} tabIndex={-1}>
@@ -79,8 +81,8 @@ export function History(): React.JSX.Element {
           )}
         </div>
       )}
-      {state && state.imports.length === 0 && <p className={styles.hint}>{t('history.none')}</p>}
-      {state && state.imports.length > 0 && (
+      {state.imports.length === 0 && <p className={styles.hint}>{t('history.none')}</p>}
+      {state.imports.length > 0 && (
         <ul className={styles.list} data-ui="history-imports">
           {state.imports.map((h) => (
             <li key={h.id} className={styles.item} data-ui="history-import" data-state={h.source}>

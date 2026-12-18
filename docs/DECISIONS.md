@@ -3553,7 +3553,7 @@ Short ADRs: context → decision → consequences. Add new ones at the bottom. W
 
 ## ADR-457 — Milestone 3.7 was built ahead of order
 
-**Context.** Rule 2. 3.7 was built on `2aefa9e`, which has 3.1 to 3.5 and 4.9, while 3.6 and other milestones were still being built; the maintainer allowed parallel milestones.
+**Context.** Rule 2. 3.7 was built on `2aefa9e`, which has 3.1 to 3.5 and 4.9 (then rebased onto `47687b6`, with 6.6), while 3.6 and other milestones were still being built; the maintainer allowed parallel milestones.
 **Decision.** It uses only what is built: 3.1's parser utility and library check, 3.5's paced reads, 4.9's Last.fm client and Stats page. Migration 0024 stands alone.
 **Consequences.** For the maintainer: confirm the reordering, and the `[manual]` check of real exports (ADR-451).
 
