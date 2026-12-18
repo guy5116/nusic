@@ -344,9 +344,7 @@ describe('lyrics', () => {
       level: 'error',
       messageKey: 'error.lyrics.file',
     });
-    expect(refused.notify).not.toHaveBeenCalledWith(
-      expect.objectContaining({ messageKey: expect.stringMatching(/^notice\.lyrics\.saved/) }),
-    );
+    expect(refused.notify).toHaveBeenCalledTimes(1); // never "saved"
     // The lyrics themselves are kept in the library.
     expect(refused.lyrics.get(refused.trackId)).toMatchObject({ source: 'user' });
 
