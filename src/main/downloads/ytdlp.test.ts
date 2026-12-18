@@ -58,6 +58,7 @@ describe('yt-dlp arguments (ytdlp-runner.md §1)', () => {
     expect(both).not.toContain('--no-sponsorblock');
     expect(both).toContain('--split-chapters');
     expect(both).not.toContain('--embed-chapters');
+    expect(lists[6]).not.toContain('--embed-chapters'); // a Find music preview clip
   });
 
   it('convert to MP3 at the chosen quality, or keep the original stream, with the thumbnail', () => {

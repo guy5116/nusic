@@ -51,7 +51,7 @@ const args = [
     ? ['--audio-format', 'mp3', '--audio-quality', opts.mp3Quality] : []), // '0' V0, '2' V2, '320K' (ADR-121)
   '--write-thumbnail', '--convert-thumbnails', 'jpg',
   ...(opts.sponsorblock ? ['--sponsorblock-remove', 'music_offtopic'] : ['--no-sponsorblock']),
-  ...(opts.splitChapters ? ['--split-chapters'] : ['--embed-chapters']), // whole: chapters stay in the file (ADR-483)
+  ...(opts.splitChapters ? ['--split-chapters'] : opts.section ? [] : ['--embed-chapters']), // whole: chapters stay in the file (ADR-483)
 
   '--match-filters', '!is_live & live_status!=?is_upcoming',      // belt and braces; `?` lets items with no live status pass (ADR-101)
   '--max-filesize', opts.maxFilesize,
