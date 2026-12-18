@@ -3,7 +3,8 @@
 // and the playlist is renumbered 1..n when neighbors get closer than MIN_GAP. Every edit to items
 // first snapshots them and logs an undo entry, in the same transaction (ADR-076). A smart playlist
 // (phase-4 §4.5) has rules and no items: its songs are what the rules match on each read, and
-// item edits leave it alone (ADR-264).
+// item edits leave it alone (ADR-264). Reads that run rules (list, get, exportRows) are made on the
+// database worker (db/reader.ts, ADR-465); main uses this repo for writes and cheap reads.
 import type Database from 'better-sqlite3';
 import {
   GhostSchema,

@@ -32,8 +32,9 @@ export default defineConfig(({ command }) => ({
           parser: r('src/utility/parser.ts'),
           // The prober utility: the Library Doctor's audio hashes, seek headers and splices (ADR-291).
           prober: r('src/utility/prober.ts'),
-          // The worker that runs the Library Doctor's checks over a read-only connection.
-          'doctor-checks': r('src/main/doctor/worker.ts'),
+          // The worker that runs slow reads (the Doctor's checks, stats, smart playlists) over a
+          // read-only connection (ADR-465).
+          'db-reader': r('src/main/db/reader.ts'),
           // The worker that verifies managed tool trees (ADR-083).
           'tool-verify': r('src/main/tools/tree.ts'),
         },

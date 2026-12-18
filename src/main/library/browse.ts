@@ -16,7 +16,6 @@ import type {
   TrackRow,
 } from '../../shared/library';
 import { TOP_TRACKS } from '../../shared/library';
-import { smartTracks } from './smart';
 import { sortKey } from './text';
 
 const ALBUM_ORDER = 'album_sort, album_id, disc_no, track_no, id';
@@ -143,14 +142,12 @@ export class Browse {
             );
       }
       case 'playlist':
-        // Played as a context: tracks that are gone or missing are left out, as elsewhere.
-        return (
-          smartTracks(this.db, source.id, Date.now()) ??
-          this.ids(
-            `SELECT i.track_id FROM playlist_items i JOIN tracks t ON t.id = i.track_id
+        // Played as a context: tracks that are gone or missing are left out, as elsewhere. A
+        // smart playlist has no items: its rules run on the database worker (ADR-465).
+        return this.ids(
+          `SELECT i.track_id FROM playlist_items i JOIN tracks t ON t.id = i.track_id
            WHERE i.playlist_id = ? AND t.missing_since IS NULL ORDER BY i.position, i.id`,
-            source.id,
-          )
+          source.id,
         );
     }
   }

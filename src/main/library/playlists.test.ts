@@ -3,7 +3,7 @@
 import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type Database from 'better-sqlite3';
+import Database from 'better-sqlite3';
 import fc from 'fast-check';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { planLibrary, planRecords } from '../../../scripts/lib/library-plan';
@@ -12,6 +12,7 @@ import type { SmartRules } from '../../shared/smart';
 import { dispatch } from '../commands/dispatcher';
 import { jspfList } from '../import/formats';
 import { openDatabase } from '../db/database';
+import { readsHere } from '../db/reader';
 import { Browse } from './browse';
 import { createPlaylists, seedBuiltins, type PlaylistDeps } from './playlist-service';
 import { MIN_GAP, PlaylistRepo, positionsBetween } from './playlists';
@@ -288,6 +289,7 @@ describe('playlist commands', () => {
   let upNext: number[];
   let changes: number;
   let service: ReturnType<typeof createPlaylists>;
+  let deps: PlaylistDeps;
 
   beforeEach(() => {
     ({ db, tracks } = open());
@@ -297,8 +299,9 @@ describe('playlist commands', () => {
     saveTo = null;
     upNext = [];
     changes = 0;
-    const deps: PlaylistDeps = {
+    deps = {
       sqlite: db,
+      reads: readsHere(db),
       upNext: () => upNext,
       confirm: () => Promise.resolve(answer),
       saveFile: () => Promise.resolve(saveTo),
@@ -328,14 +331,14 @@ describe('playlist commands', () => {
     });
   });
   const run = (id: string, args: unknown) => dispatch(id, args, 'menu');
-  const names = (): string[] => service.list().map((p) => p.name);
+  const names = async (): Promise<string[]> => (await service.list()).map((p) => p.name);
 
   it('creates with a fresh name and opens the new playlist', async () => {
     expect(await run('playlist.create', {})).toEqual({ ok: true, value: {} });
     await run('playlist.create', {});
     await run('playlist.create', { name: '  Mine  ', trackIds: tracks.slice(0, 2) });
-    expect(names()).toEqual(['New playlist', 'New playlist 2', 'Mine']);
-    expect(opened).toEqual(service.list().map((p) => `playlist/${String(p.id)}`));
+    expect(await names()).toEqual(['New playlist', 'New playlist 2', 'Mine']);
+    expect(opened).toEqual((await service.list()).map((p) => `playlist/${String(p.id)}`));
     expect(await run('playlist.create', { name: '\n' })).toMatchObject({ ok: false });
     expect(await run('playlist.rename', { id: 999, name: 'x' })).toMatchObject({
       ok: false,
@@ -348,8 +351,8 @@ describe('playlist commands', () => {
     upNext = [tracks[2] ?? 0, tracks[0] ?? 0, tracks[2] ?? 0];
     await run('queue.saveAsPlaylist', {});
     await run('queue.saveAsPlaylist', { name: 'Later' });
-    expect(names()).toEqual(['Up Next, Dec 16, 2026', 'Later']);
-    expect(service.get(service.list()[0]?.id ?? 0)?.trackIds).toEqual(upNext);
+    expect(await names()).toEqual(['Up Next, Dec 16, 2026', 'Later']);
+    expect((await service.get((await service.list())[0]?.id ?? 0))?.trackIds).toEqual(upNext);
     expect(notices.at(-1)).toMatchObject({
       messageKey: 'notice.playlist.saved',
       params: { name: 'Later', count: 3 },
@@ -358,18 +361,18 @@ describe('playlist commands', () => {
 
   it('deletes only after the native confirmation, and undoes from the notice', async () => {
     await run('playlist.create', { name: 'Gone', trackIds: tracks.slice(0, 3) });
-    const id = service.list()[0]?.id ?? 0;
+    const id = (await service.list())[0]?.id ?? 0;
     answer = false;
     await run('playlist.delete', { id });
-    expect(names()).toEqual(['Gone']);
+    expect(await names()).toEqual(['Gone']);
     answer = true;
     await run('playlist.delete', { id });
-    expect(names()).toEqual([]);
+    expect(await names()).toEqual([]);
     const deleted = notices.at(-1);
     expect(deleted).toMatchObject({ messageKey: 'notice.playlist.deleted' });
     expect(deleted?.undo).toBeGreaterThan(0);
     await run('edit.undo', { entry: deleted?.undo });
-    expect(service.get(id)?.trackIds).toEqual(tracks.slice(0, 3));
+    expect((await service.get(id))?.trackIds).toEqual(tracks.slice(0, 3));
     expect(notices.at(-1)).toMatchObject({ messageKey: 'notice.undo.done' });
     await run('edit.undo', {});
     expect(notices.at(-1)).toMatchObject({ messageKey: 'notice.undo.nothing' });
@@ -377,7 +380,7 @@ describe('playlist commands', () => {
 
   it('adds, removes, moves and duplicates, telling the UI each time', async () => {
     await run('playlist.create', { name: 'P', trackIds: tracks.slice(0, 2) });
-    const id = service.list()[0]?.id ?? 0;
+    const id = (await service.list())[0]?.id ?? 0;
     const before = changes;
     await run('playlist.add', { id, trackIds: [tracks[0] ?? 0] });
     const added = notices.at(-1);
@@ -385,16 +388,16 @@ describe('playlist commands', () => {
       messageKey: 'notice.playlist.added',
       params: { name: 'P', count: 1 },
     });
-    const [a, b, c] = service.get(id)?.itemIds ?? [];
+    const [a, b, c] = (await service.get(id))?.itemIds ?? [];
     await run('playlist.move', { id, itemIds: [c], target: { itemId: a, position: 'before' } });
     // The notice's Undo no longer applies: the move came after it.
     await run('edit.undo', { entry: added?.undo });
     expect(notices.at(-1)).toMatchObject({ messageKey: 'notice.undo.stale' });
-    expect(service.get(id)?.itemIds).toEqual([c, a, b]);
+    expect((await service.get(id))?.itemIds).toEqual([c, a, b]);
     await run('playlist.remove', { id, itemIds: [b] });
-    expect(service.get(id)?.trackIds).toEqual([tracks[0], tracks[0]]);
+    expect((await service.get(id))?.trackIds).toEqual([tracks[0], tracks[0]]);
     await run('playlist.duplicate', { id });
-    expect(names()).toEqual(['P', 'P (copy)']);
+    expect(await names()).toEqual(['P', 'P (copy)']);
     expect(changes - before).toBe(4);
   });
 
@@ -406,9 +409,9 @@ describe('playlist commands', () => {
       limit: 3,
     };
     await run('playlist.saveSmart', { name: 'Three', rules });
-    const id = service.list()[0]?.id ?? 0;
+    const id = (await service.list())[0]?.id ?? 0;
     expect(opened).toEqual([`playlist/${String(id)}`]);
-    const smart = service.get(id);
+    const smart = await service.get(id);
     expect(smart).toMatchObject({ kind: 'smart', count: 3, rules });
     expect(smart?.itemIds).toEqual(smart?.trackIds);
     // Songs can't be added, removed or moved by hand.
@@ -418,25 +421,47 @@ describe('playlist commands', () => {
     });
     expect(service.exists(id)).toBe(false); // nor by an import
     await run('playlist.remove', { id, itemIds: [smart?.itemIds[0] ?? 0] });
-    expect(service.get(id)?.trackIds).toEqual(smart?.trackIds);
+    expect((await service.get(id))?.trackIds).toEqual(smart?.trackIds);
     expect(db.prepare('SELECT count(*) FROM playlist_items').pluck().get()).toBe(0);
     // Edited in place; a duplicate keeps the rules.
     await run('playlist.saveSmart', { id, name: 'Five', rules: { ...rules, limit: 5 } });
-    expect(service.get(id)).toMatchObject({ name: 'Five', count: 5 });
+    expect(await service.get(id)).toMatchObject({ name: 'Five', count: 5 });
     await run('playlist.duplicate', { id });
-    const copy = service.list()[1];
+    const copy = (await service.list())[1];
     expect(copy).toMatchObject({ name: 'Five (copy)', kind: 'smart', count: 5 });
     // Delete and undo bring it back whole.
     await run('playlist.delete', { id });
     await run('edit.undo', {});
-    expect(service.get(id)).toMatchObject({ kind: 'smart', count: 5, rules: { limit: 5 } });
+    expect(await service.get(id)).toMatchObject({ kind: 'smart', count: 5, rules: { limit: 5 } });
     // A manual playlist is not made smart, and preview counts without saving.
     await run('playlist.create', { name: 'Plain' });
-    const plain = service.list().find((p) => p.name === 'Plain')?.id ?? 0;
+    const plain = (await service.list()).find((p) => p.name === 'Plain')?.id ?? 0;
     expect(await run('playlist.saveSmart', { id: plain, name: 'x', rules })).toMatchObject({
       ok: false,
     });
-    expect(service.preview({ ...rules, limit: null })).toBe(tracks.length);
+    expect(await service.preview({ ...rules, limit: null })).toBe(tracks.length);
+  });
+
+  it('runs smart rules on the reader’s connection, never on main’s (ADR-465)', async () => {
+    // A read-only connection stands in for the worker's.
+    const worker = new Database(db.name, { readonly: true, fileMustExist: true });
+    service = createPlaylists({ ...deps, reads: readsHere(worker) });
+    const rules: SmartRules = {
+      match: 'all',
+      rules: [{ field: 'title', op: 'contains', value: 'e' }],
+      sort: { by: 'title', desc: false },
+      limit: null,
+    };
+    await run('playlist.saveSmart', { name: 'Words', rules });
+    const id = (await service.list())[0]?.id ?? 0;
+    expect((await service.get(id))?.count).toBeGreaterThan(0);
+    expect(await service.preview(rules)).toBeGreaterThan(0);
+    saveTo = join(mkdtempSync(join(tmpdir(), 'nusic-smart-main-')), 'words.m3u8');
+    await run('playlist.export', { id });
+    expect(readFileSync(saveTo, 'utf8')).toMatch(/^#EXTINF/m);
+    await run('playlist.create', {}); // a fresh name reads every playlist's name
+    // A text rule needs `nusic_fold` on the connection that runs it: main's never had it.
+    expect(() => db.prepare('SELECT nusic_fold(1)').get()).toThrow(/no such function/);
   });
 
   it('exports a smart playlist as its songs are now', async () => {
@@ -449,13 +474,13 @@ describe('playlist commands', () => {
     };
     await run('playlist.saveSmart', { name: 'Two', rules });
     saveTo = join(dir, 'two.m3u8');
-    await run('playlist.export', { id: service.list()[0]?.id ?? 0 });
+    await run('playlist.export', { id: (await service.list())[0]?.id ?? 0 });
     expect(readFileSync(saveTo, 'utf8').match(/^#EXTINF/gm)).toHaveLength(2);
   });
 
-  it('seeds the built-in smart playlists once per library', () => {
+  it('seeds the built-in smart playlists once per library', async () => {
     seedBuiltins(db);
-    expect(service.list().map((p) => [p.name, p.kind])).toEqual([
+    expect((await service.list()).map((p) => [p.name, p.kind])).toEqual([
       ['Recently Added', 'smart'],
       ['Most Played', 'smart'],
       ['Never Played', 'smart'],
@@ -464,24 +489,24 @@ describe('playlist commands', () => {
     ]);
     db.prepare('DELETE FROM playlists').run();
     seedBuiltins(db);
-    expect(service.list()).toEqual([]);
+    expect(await service.list()).toEqual([]);
   });
 
   it('names stay within the limit, however long the original', async () => {
     await run('playlist.create', { name: 'x'.repeat(200) });
-    const id = service.list()[0]?.id ?? 0;
+    const id = (await service.list())[0]?.id ?? 0;
     await run('playlist.duplicate', { id });
     await run('playlist.duplicate', { id });
     // Each copy goes right after the original, so the newer copy comes first.
-    const [, again, copy] = names();
+    const [, again, copy] = await names();
     expect(copy).toMatch(/ \(copy\)$/);
     expect(again).toMatch(/ \(copy\) 2$/);
-    for (const n of names()) expect(n.length).toBeLessThanOrEqual(200);
+    for (const n of await names()) expect(n.length).toBeLessThanOrEqual(200);
   });
 
   it('exports only to a playlist file name, and says so when it refuses', async () => {
     await run('playlist.create', { name: 'P', trackIds: tracks.slice(0, 1) });
-    const id = service.list()[0]?.id ?? 0;
+    const id = (await service.list())[0]?.id ?? 0;
     const dir = mkdtempSync(join(tmpdir(), 'nusic-m3u-'));
     saveTo = join(dir, 'song.mp3');
     writeFileSync(saveTo, 'audio');
@@ -495,7 +520,7 @@ describe('playlist commands', () => {
 
   it('exports M3U8 next to the music with paths relative to the file', async () => {
     await run('playlist.create', { name: 'Trip/Mix', trackIds: tracks.slice(0, 2) });
-    const id = service.list()[0]?.id ?? 0;
+    const id = (await service.list())[0]?.id ?? 0;
     await run('playlist.export', { id }); // cancelled: nothing written
     saveTo = join(mkdtempSync(join(tmpdir(), 'nusic-m3u-')), 'trip.m3u8');
     await run('playlist.export', { id });
@@ -519,7 +544,7 @@ describe('playlist commands', () => {
 
   it('exports JSPF that Import playlists reads back', async () => {
     await run('playlist.create', { name: 'Trip', trackIds: tracks.slice(0, 2) });
-    const id = service.list()[0]?.id ?? 0;
+    const id = (await service.list())[0]?.id ?? 0;
     saveTo = join(mkdtempSync(join(tmpdir(), 'nusic-jspf-')), 'trip.m3u8');
     expect(await run('playlist.export', { id, format: 'jspf' })).toMatchObject({ ok: false });
     expect(notices.at(-1)).toMatchObject({ messageKey: 'error.playlist.exportNotJspf' });
@@ -547,7 +572,7 @@ describe('playlist commands', () => {
     expect(readFileSync(join(dir, 'A.m3u8'), 'utf8')).toBe('mine');
     expect(readFileSync(join(dir, 'A 2.m3u8'), 'utf8')).toContain('#PLAYLIST:A');
     expect(readFileSync(join(dir, 'B.m3u8'), 'utf8')).toContain('#PLAYLIST:B');
-    const count = service.list().length; // the built-in smart playlists too
+    const count = (await service.list()).length; // the built-in smart playlists too
     expect(readdirSync(dir)).toHaveLength(count + 1);
     expect(notices.at(-1)).toMatchObject({ params: { count } });
   });

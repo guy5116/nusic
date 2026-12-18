@@ -14,17 +14,19 @@ import {
 import { err, ok, type Result } from '../../shared/result';
 import { BUILTIN_SMART, type SmartRules } from '../../shared/smart';
 import { onMainCommand } from '../commands/dispatcher';
+import type { AsyncReads } from '../db/reader';
 import { writeFileAtomic } from '../util/atomic';
 import { logger } from '../util/logger';
 import { exportFileName, jspf, m3u8 } from './m3u';
 import { PlaylistRepo } from './playlists';
-import { smartQuery } from './smart';
 import type { UndoEntry } from './undo';
 
 const log = logger('playlists');
 
 export interface PlaylistDeps {
   sqlite: Database.Database;
+  /** Reads that run smart rules, off main's thread (db/reader.ts, ADR-465). */
+  reads: Pick<AsyncReads, 'playlists' | 'playlist' | 'exportRows' | 'smart'>;
   /** The playing track and Up Next, in order (Player.upNextTracks). */
   upNext: () => number[];
   /** A native yes/no question (security.md §7: themes can't hide it); true for yes. */
@@ -43,8 +45,10 @@ export interface PlaylistDeps {
 export interface Playlists {
   /** Reverts a playlist edit or deletion `edit.undo` took off the log (registerUndo). */
   undo(e: Extract<UndoEntry, { kind: 'playlist_edit' | 'playlist_delete' }>): void;
-  list(): PlaylistRow[];
-  get(id: number): PlaylistDetail | null;
+  list(): Promise<PlaylistRow[]>;
+  get(id: number): Promise<PlaylistDetail | null>;
+  /** Whether playlist `id` exists, of any kind. */
+  has(id: number): boolean;
   /** Whether an import can add to playlist `id`: it exists and isn't smart (ADR-264). */
   exists(id: number): boolean;
   /**
@@ -55,7 +59,7 @@ export interface Playlists {
   /** For an import: finished tracks go at the end. */
   append(id: number, trackIds: number[]): void;
   /** How many songs `rules` match now: the rule editor's live count. */
-  preview(rules: SmartRules): number;
+  preview(rules: SmartRules): Promise<number>;
 }
 
 const unknown = (): Result<never> => err('PLAYLIST_UNKNOWN', 'error.playlist.unknown');
@@ -78,7 +82,9 @@ export function seedBuiltins(sqlite: Database.Database): void {
 
 export function createPlaylists(deps: PlaylistDeps): Playlists {
   const now = deps.now ?? Date.now;
+  // Writes and cheap reads on main; anything that runs smart rules goes through `deps.reads`.
   const repo = new PlaylistRepo(deps.sqlite, now);
+  const names = deps.sqlite.prepare('SELECT name FROM playlists').pluck();
   const info = (messageKey: string, params: Record<string, string | number> = {}): void => {
     deps.notify({ level: 'info', messageKey, params });
   };
@@ -95,7 +101,7 @@ export function createPlaylists(deps: PlaylistDeps): Playlists {
   /** `base`, or "base 2", "base 3"… when a playlist already has that name. */
   const freshName = (wanted: string): string => {
     const base = wanted.slice(0, PLAYLIST_NAME_MAX - 12); // room for " 2", " 3"…
-    const taken = new Set(repo.list().map((p) => p.name));
+    const taken = new Set(names.all() as string[]);
     let name = base;
     for (let n = 2; taken.has(name); n++) name = t('playlist.numbered', { name: base, n });
     return name;
@@ -195,7 +201,7 @@ export function createPlaylists(deps: PlaylistDeps): Playlists {
     // Relative to the folder's real path, as roots are stored: a symlinked or 8.3-named folder
     // would otherwise give paths that detour through its ancestors.
     const dir = await realpath(dirname(file)).catch(() => dirname(file));
-    const out = WRITE[format](name, repo.exportRows(id), dir);
+    const out = WRITE[format](name, await deps.reads.exportRows(id, now()), dir);
     try {
       await writeFileAtomic(file, out.text, 0o644);
     } catch (e) {
@@ -219,9 +225,9 @@ export function createPlaylists(deps: PlaylistDeps): Playlists {
     let count = 0;
     let skipped = 0;
     try {
-      for (const p of repo.list()) {
+      for (const p of await deps.reads.playlists(now())) {
         const base = exportFileName(p.name, format).slice(0, -(format.length + 1));
-        const out = WRITE[format](p.name, repo.exportRows(p.id), dir);
+        const out = WRITE[format](p.name, await deps.reads.exportRows(p.id, now()), dir);
         skipped += out.skipped;
         for (let n = 1; n < 1000; n++) {
           const file = join(dir, n === 1 ? `${base}.${format}` : `${base} ${String(n)}.${format}`);
@@ -258,8 +264,9 @@ export function createPlaylists(deps: PlaylistDeps): Playlists {
       deps.onChanged();
       info('notice.undo.done', { name: repo.name(id) ?? '' });
     },
-    list: () => repo.list(),
-    get: (id) => repo.get(id),
+    list: () => deps.reads.playlists(now()),
+    get: (id) => deps.reads.playlist(id, now()),
+    has: (id) => repo.kind(id) !== null,
     exists: (id) => (repo.kind(id) ?? 'smart') !== 'smart',
     create(name, origin) {
       const id = repo.create(freshName(name));
@@ -273,6 +280,6 @@ export function createPlaylists(deps: PlaylistDeps): Playlists {
     append(id, trackIds) {
       if (repo.add(id, trackIds) > 0) deps.onChanged();
     },
-    preview: (rules) => smartQuery(deps.sqlite, rules, now()).length,
+    preview: async (rules) => (await deps.reads.smart(rules, now())).length,
   };
 }

@@ -17,6 +17,7 @@ import { dispatch } from '../commands/dispatcher';
 import { openDatabase } from '../db/database';
 import type { Listed } from '../downloads/service';
 import { ResolveSchema } from '../downloads/ytdlp';
+import { readsHere } from '../db/reader';
 import { createPlaylists } from '../library/playlist-service';
 import { PlaylistRepo } from '../library/playlists';
 import { LibraryRepo } from '../library/repo';
@@ -102,6 +103,7 @@ function setup(more: Partial<LinkedDeps> = {}): Setup {
   const reads: string[] = [];
   const playlists = createPlaylists({
     sqlite: db,
+    reads: readsHere(db),
     upNext: () => [],
     confirm: () => Promise.resolve(true),
     saveFile: () => Promise.resolve(null),

@@ -25,6 +25,7 @@ import type { Draft } from '../../shared/playlist-import';
 import { err, ok } from '../../shared/result';
 import { dispatch } from '../commands/dispatcher';
 import { openDatabase } from '../db/database';
+import { readsHere } from '../db/reader';
 import { createPlaylists } from '../library/playlist-service';
 import { PlaylistRepo } from '../library/playlists';
 import { LibraryRepo } from '../library/repo';
@@ -77,6 +78,7 @@ function setup(n = 12, more: Partial<ImportsDeps> = {}): Setup {
   let picked: string | null = null;
   const playlists = createPlaylists({
     sqlite: db,
+    reads: readsHere(db),
     upNext: () => [],
     confirm: () => Promise.resolve(true),
     saveFile: () => Promise.resolve(null),

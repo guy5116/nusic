@@ -13,6 +13,7 @@ import { err, ok } from '../../shared/result';
 import { dispatch } from '../commands/dispatcher';
 import { openDatabase } from '../db/database';
 import type { Found } from '../downloads/candidates';
+import { readsHere } from '../db/reader';
 import { createPlaylists } from '../library/playlist-service';
 import { PlaylistRepo } from '../library/playlists';
 import { LibraryRepo } from '../library/repo';
@@ -84,6 +85,7 @@ async function setup(more: Partial<ReviewDeps> = {}) {
   };
   const playlists = createPlaylists({
     sqlite: db,
+    reads: readsHere(db),
     upNext: () => [],
     confirm: () => Promise.resolve(true),
     saveFile: () => Promise.resolve(null),

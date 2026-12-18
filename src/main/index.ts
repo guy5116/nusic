@@ -81,6 +81,7 @@ import {
   openDatabase,
   type Opened,
 } from './db/database';
+import { readsOffThread } from './db/reader';
 import { playbackInfo, titleIsFileName, trackSummaries } from './db/summaries';
 import { createDesktop, launchCommandHere, type Desktop, type NowPlaying } from './desktop/shell';
 import { fakeUpdate, fixtureResolver } from './dev-fixtures';
@@ -91,7 +92,6 @@ import { createReview } from './import/review';
 import { createLinked } from './import/linked';
 import { createImports } from './import/sessions';
 import { createListening } from './library/listening';
-import { createStats } from './library/stats';
 import { createPlaylists, seedBuiltins } from './library/playlist-service';
 import { Search } from './library/search';
 import {
@@ -112,7 +112,6 @@ import { createLibrary, displayPath, type Library } from './library/service';
 import { LibraryRepo } from './library/repo';
 import { createProber } from './doctor/prober';
 import { createDoctor } from './doctor/service';
-import { checksOffThread } from './doctor/worker';
 import { createNetClient } from './net/client';
 import { electronTransport } from './net/electron-transport';
 import { desktopNotify, sessionBusPath, statusNotifierHost } from './net/dbus';
@@ -928,8 +927,15 @@ async function start(): Promise<void> {
     return r.canceled ? null : (r.filePaths[0] ?? null);
   };
   seedBuiltins(sqlite);
+  // Reads too slow for main (smart playlists, stats, the Doctor's checks) run on a worker over a
+  // read-only connection (architecture.md §3, ADR-465).
+  const reads = readsOffThread(dbFile, join(import.meta.dirname, 'db-reader.js'));
+  app.on('will-quit', () => {
+    reads.stop();
+  });
   const playlists = createPlaylists({
     sqlite,
+    reads,
     upNext: () => player.upNextTracks(),
     confirm,
     saveFile: async (name, format) => {
@@ -1144,9 +1150,9 @@ async function start(): Promise<void> {
     notify,
   });
   onMainCommand('lyrics.save', ({ trackId, lyrics: l }) => lyrics.save(trackId, l));
-  // Stats and scrobbling (phase-4 §4.9): stats from local plays only; each scrobbling service off
-  // until the user connects it with their own credentials, kept in the secret store (ADR-300).
-  const stats = createStats(sqlite);
+  // Stats and scrobbling (phase-4 §4.9): stats from local plays only, read on the worker (ADR-465);
+  // each scrobbling service off until the user connects it with their own credentials, kept in
+  // the secret store (ADR-300).
   const SCROBBLE_SETTING = {
     listenbrainz: 'scrobble.listenbrainz',
     lastfm: 'scrobble.lastfm',
@@ -1210,10 +1216,9 @@ async function start(): Promise<void> {
       serviceName: `${APP_NAME} prober`,
     }),
   );
-  const doctorChecks = checksOffThread(dbFile, join(import.meta.dirname, 'doctor-checks.js'));
   const doctor = createDoctor({
     sqlite,
-    checks: doctorChecks,
+    checks: reads,
     removal,
     prober: { ...prober, splice: (f) => analysisQueue.writing(() => prober.splice(f)) },
     undoLog,
@@ -1247,7 +1252,6 @@ async function start(): Promise<void> {
   onMainCommand('doctor.remux', ({ trackIds }) => doctor.remux(trackIds));
   app.on('will-quit', () => {
     doctor.stop();
-    doctorChecks.stop();
   });
   registerUndo(undoLog, notify, {
     history_import: (e) => history?.undo(e.payload.id),
@@ -1761,11 +1765,17 @@ async function start(): Promise<void> {
     'library.trackSummaries': (input) => ok({ tracks: trackSummaries(sqlite, input.ids) }),
     'library.roots': () => ok(lib.roots()),
     'library.issues': ({ offset, limit }) => ok(lib.issues(offset, limit)),
-    'library.list': ({ source }) =>
+    'library.list': async ({ source }) =>
       ok(
         source.kind === 'all' && source.groups && ALBUM_SORTS.has(source.sort.by)
           ? reader.songsByAlbum(source.sort)
-          : { ids: reader.list(source) },
+          : {
+              // A smart playlist's rules run on the worker (ADR-465); everything else is quick.
+              ids:
+                (source.kind === 'playlist'
+                  ? await reads.smartTracks(source.id, Date.now())
+                  : null) ?? reader.list(source),
+            },
       ),
     'library.rows': ({ ids }) => ok({ rows: reader.rows(ids) }),
     'library.find': ({ ids, by, text }) => ok({ id: reader.find(ids, by, text) }),
@@ -1777,12 +1787,12 @@ async function start(): Promise<void> {
     'library.folders': () => ok({ roots: reader.folders() }),
     'library.search': ({ query }) => ok(reader.search(query)),
     'player.upNext': ({ section, offset, limit }) => ok(player.upNext(section, offset, limit)),
-    'playlists.list': () => ok({ playlists: playlists.list() }),
-    'playlists.get': ({ id }) => ok({ playlist: playlists.get(id) }),
+    'playlists.list': async () => ok({ playlists: await playlists.list() }),
+    'playlists.get': async ({ id }) => ok({ playlist: await playlists.get(id) }),
     'playlists.link': ({ id }) => ok({ link: linked.info(id) }),
     'tracks.provenance': ({ id }) =>
       ok({ sources: linked.provenance(id), query: linked.query(id) }),
-    'playlists.preview': ({ rules }) => ok({ count: playlists.preview(rules) }),
+    'playlists.preview': async ({ rules }) => ok({ count: await playlists.preview(rules) }),
     'imports.list': () => ok({ sessions: imports.list(), draft: imports.draft() }),
     'review.list': ({ session }) => ok(review.list(session)),
     'review.item': ({ id }) => ok({ item: review.item(id) }),
@@ -1792,7 +1802,7 @@ async function start(): Promise<void> {
     'doctor.spectrum': async ({ trackId }) => ok(await doctor.spectrum(trackId)),
     'lyrics.get': ({ trackId }) => ok(lyrics.get(trackId)),
     'waveform.get': ({ trackId }) => ok(waveforms.get(trackId)),
-    'stats.get': ({ period }) => ok(stats.get(period, Date.now())),
+    'stats.get': async ({ period }) => ok(await reads.stats(period, Date.now())),
     'history.list': () => ok(historyService.state()),
     'scrobble.status': () => ok(scrobbles.status()),
     'scrobble.signIn': (input) => scrobbles.signIn(input),
@@ -1905,7 +1915,7 @@ async function start(): Promise<void> {
   onMainCommand('app.restart', () => {
     restart(safeMode);
   });
-  registerLayoutCommands(settings, (id) => playlists.get(id) !== null);
+  registerLayoutCommands(settings, (id) => playlists.has(id));
   onMainCommand('mini.toggle', () => {
     const mini = getWindow('mini');
     if (mini) mini.close();

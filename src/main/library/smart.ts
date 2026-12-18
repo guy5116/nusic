@@ -1,6 +1,7 @@
 // Smart playlists compiled to SQL (phase-4 §4.5, ADR-261). Column and operator text comes only
 // from the fixed tables below; every value the user gave is a bound parameter, never part of the
-// SQL string. Text compares case- and diacritic-folded, like search (ADR-061).
+// SQL string. Text compares case- and diacritic-folded, like search (ADR-061). Rules run on the
+// database worker, never on main: a text rule takes about 110 ms at 50k tracks (ADR-465).
 import type Database from 'better-sqlite3';
 import {
   isGroup,

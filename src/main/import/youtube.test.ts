@@ -15,6 +15,7 @@ import { watchUrl } from '../../shared/find';
 import type { EventPayload } from '../../shared/ipc/contract';
 import type { Draft } from '../../shared/playlist-import';
 import { dispatch } from '../commands/dispatcher';
+import { readsHere } from '../db/reader';
 import { createPlaylists } from '../library/playlist-service';
 import { PlaylistRepo } from '../library/playlists';
 import { LibraryRepo } from '../library/repo';
@@ -51,6 +52,7 @@ function setup(list: Song[], o: { deno?: boolean } = {}) {
   const drafts: (Draft | null)[] = [];
   const playlists = createPlaylists({
     sqlite: d.sqlite,
+    reads: readsHere(d.sqlite),
     upNext: () => [],
     confirm: () => Promise.resolve(true),
     saveFile: () => Promise.resolve(null),

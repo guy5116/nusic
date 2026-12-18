@@ -382,7 +382,7 @@ export interface DeviceSyncDeps {
   /** The library's active folders: a device folder may not overlap one. */
   libraryRoots(): string[];
   /** A playlist's name and songs, in order (null where a song is gone). */
-  playlist(id: number): { name: string; trackIds: (number | null)[] } | null;
+  playlist(id: number): Promise<{ name: string; trackIds: (number | null)[] } | null>;
   setting<Id extends 'sync.destination' | 'sync.playlists' | 'sync.format' | 'sync.id3v23'>(
     id: Id,
   ): SettingValue<Id>;
@@ -440,10 +440,11 @@ export function createDeviceSync(d: DeviceSyncDeps): DeviceSync {
       if (r.value === null) return ok({});
       dest = r.value;
     }
-    const lists = d.setting('sync.playlists').flatMap((id) => {
-      const p = d.playlist(id);
-      return p ? [{ name: p.name, ids: p.trackIds.filter((x): x is number => x !== null) }] : [];
-    });
+    const lists = (
+      await Promise.all(d.setting('sync.playlists').map((id) => d.playlist(id)))
+    ).flatMap((p) =>
+      p ? [{ name: p.name, ids: p.trackIds.filter((x): x is number => x !== null) }] : [],
+    );
     if (lists.length === 0) return err('SYNC_NO_PLAYLISTS', 'error.sync.noPlaylists');
     const byId = new Map(
       libraryTracks(d.sqlite, [...new Set(lists.flatMap((l) => l.ids))]).map((t) => [t.id, t]),

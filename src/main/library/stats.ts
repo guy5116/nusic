@@ -58,9 +58,9 @@ export function streaks(days: readonly string[], today: string): Stats['streak']
   return { current: gap === 0 || gap === 1 ? run : 0, longest };
 }
 
-// ponytail: synchronous on main; measured with 100k plays over 20k songs: all time ≈ 450 ms,
-// 30 days ≈ 85 ms (ADR-306). If imported histories grow past that, aggregate per song once (a temp
-// table) or read from a second connection off main.
+// Runs on the database worker, never on main (db/reader.ts, ADR-465).
+// ponytail: all time takes ≈ 430 ms at 100k plays and ≈ 2.2 s at 500k (50k songs), which the page
+// waits for; aggregate per song once (a table kept by main's writes) if that wait bites.
 export function createStats(db: Database.Database): {
   get(period: StatsPeriod, now: number): Stats;
 } {

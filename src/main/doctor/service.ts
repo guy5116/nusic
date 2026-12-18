@@ -13,13 +13,13 @@ import { t } from '../../shared/i18n';
 import type { EventPayload } from '../../shared/ipc/contract';
 import { err, ok, type Result } from '../../shared/result';
 import type { AnalyzeDeps } from '../analysis/analyze';
+import type { AsyncReads } from '../db/reader';
 import { listed, pathOf, trackFiles, type Removal, type TrackFile } from '../library/removal';
 import type { RemuxUndo, UndoEntry, UndoLog } from '../library/undo';
 import type { MediaTarget } from '../security/media-protocol';
 import { logger } from '../util/logger';
 import { remux, spectrogram } from './ffmpeg';
 import type { Prober } from './prober';
-import type { ChecksApi } from './worker';
 
 const log = logger('doctor');
 
@@ -30,8 +30,8 @@ const PROGRESS_MS = 1000;
 
 export interface DoctorDeps {
   sqlite: Database.Database;
-  /** The checks, off main's thread (worker.ts). */
-  checks: ChecksApi;
+  /** The checks, off main's thread (db/reader.ts). */
+  checks: Pick<AsyncReads, 'summary' | 'findings'>;
   /** Removing songs and the trash (removal.ts). */
   removal: Pick<Removal, 'remove' | 'trash'>;
   prober: Prober;
