@@ -29,6 +29,18 @@ export default {
       { 'font-size': ['/^var\\(--(font|icon)-size-/', 'inherit'] },
       { message: 'Use a --font-size-* or --icon-size-* token' },
     ],
+    // Motion comes from the --dur-* and --ease-* tokens too (phase-7 §7.5), so themes and the
+    // motion setting reach every transition and animation.
+    'declaration-property-value-disallowed-list': [
+      {
+        '/^(transition|animation)/': [
+          /(^|[\s,(])[\d.]+m?s\b/,
+          /(^|[\s,])(linear|ease|ease-in|ease-out|ease-in-out|step-start|step-end)($|[\s,])/,
+          /(cubic-bezier|steps)\(/,
+        ],
+      },
+      { message: 'Use a --dur-* or --ease-* token' },
+    ],
     'value-keyword-case': [
       'lower',
       {

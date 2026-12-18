@@ -72,7 +72,9 @@ h2 {
 
 /* Motion (ADR-426): the engine sets data-motion from appearance.motion, which by default follows
    prefers-reduced-motion. Reduced: nothing slides or loops, colors switch at once, and the quick
-   state fades stay quick. None: nothing animates at all. */
+   state fades stay quick. None: nothing animates at all. The 0.01 ms below are how CSS says
+   "at once" and still fires the end events, not a design's timing. */
+/* stylelint-disable declaration-property-value-disallowed-list */
 :root[data-motion='reduced'] {
   --dur-med: var(--dur-fast);
   --dur-art: 0ms;
@@ -97,3 +99,4 @@ h2 {
   animation-iteration-count: 1 !important;
   transition-duration: 0.01ms !important;
 }
+/* stylelint-enable declaration-property-value-disallowed-list */

@@ -55,7 +55,7 @@
 }
 
 .card[data-state='looking'] .thumb {
-  animation: pulse 1.2s var(--ease-out) infinite alternate;
+  animation: pulse var(--dur-pulse) var(--ease-out) infinite alternate;
 }
 
 @keyframes pulse {

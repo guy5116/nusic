@@ -115,13 +115,24 @@
     'JetBrains Mono Variable', 'JetBrains Mono', 'Noto Sans CJK JP', 'Noto Sans CJK KR',
     'Noto Sans CJK SC', 'Noto Sans Arabic', ui-monospace, monospace;
 
-  /* Motion */
+  /* Motion: every duration and easing is one of these (7.5) */
   --dur-fast: 120ms;
   --dur-med: 220ms;
+
+  /* One beat of a looping "busy" indicator: the sweep of an unknown progress, a pulse */
+  --dur-pulse: 1.2s;
 
   /* Album-art color moving to the next track's (6.3) */
   --dur-art: 600ms;
   --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --ease-in-out: cubic-bezier(0.42, 0, 0.58, 1);
+
+  /* Steady motion: a turning record, a level moving between two readings */
+  --ease-linear: linear;
+
+  /* The beat glow (7.5) moving to its next level; it takes a new one at most 3 times a second,
+     whatever this is (security.md §8) */
+  --dur-beat: 333ms;
 
   /* Stage view (7.1): the blurred art behind it, its veil and drift, and the lyrics */
   --stage-blur: 64px;

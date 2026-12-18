@@ -65,7 +65,7 @@
   filter: blur(var(--stage-blur)) saturate(1.4);
   animation:
     fade-in var(--dur-art) var(--ease-out),
-    drift var(--dur-drift) ease-in-out infinite alternate;
+    drift var(--dur-drift) var(--ease-in-out) infinite alternate;
   will-change: transform;
 }
 

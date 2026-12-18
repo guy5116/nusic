@@ -308,7 +308,7 @@
   width: 30%;
   height: 100%;
   background: var(--accent);
-  animation: sweep 1.2s var(--ease-out) infinite;
+  animation: sweep var(--dur-pulse) var(--ease-out) infinite;
 }
 
 :global(:root[data-motion='reduced']) .progressSweep,

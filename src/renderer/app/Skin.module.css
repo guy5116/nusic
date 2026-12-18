@@ -11,7 +11,8 @@
    and never faster than the floor, whatever --dur-spin a theme sets (security.md §8). Light on a
    record or a disc stays where it is, as a lamp's would; only the cover and the hubs turn. */
 .spin {
-  animation: spin max(var(--dur-spin), 1.8s) linear infinite paused;
+  /* stylelint-disable-next-line declaration-property-value-disallowed-list -- the safety floor */
+  animation: spin max(var(--dur-spin), 1.8s) var(--ease-linear) infinite paused;
   will-change: transform;
 }
 
@@ -262,6 +263,7 @@
     repeating-conic-gradient(var(--skin-shine) 0 14deg, transparent 0 60deg);
   box-shadow: inset 0 0 0 1.2cqi var(--skin-shine);
   animation-direction: reverse;
+  /* stylelint-disable-next-line declaration-property-value-disallowed-list -- the safety floor */
   animation-duration: max(calc(var(--dur-spin) * 1.4), 2.5s);
 }
 
@@ -310,6 +312,7 @@
   overflow: hidden;
   mask-image: radial-gradient(closest-side, transparent 33%, var(--text-0) 33.5%);
   animation-direction: reverse;
+  /* stylelint-disable-next-line declaration-property-value-disallowed-list -- the safety floor */
   animation-duration: max(calc(var(--dur-spin) * 1.7), 3s);
 }
 
