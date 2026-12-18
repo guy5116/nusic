@@ -63,17 +63,33 @@ export class SecretStore {
     return (await this.readAll())[name];
   }
 
+  private writes: Promise<unknown> = Promise.resolve();
+
+  /**
+   * Each change reads the whole file and writes it back: one at a time, or two services saving at
+   * once (a token refresh, a paired phone) would each drop the other's value.
+   */
+  private serial<T>(fn: () => Promise<T>): Promise<T> {
+    const run = this.writes.then(fn);
+    this.writes = run.catch(() => undefined);
+    return run;
+  }
+
   async set(name: string, value: string): Promise<Result<Record<string, never>>> {
     if (!(await this.enc.isAvailable()))
       return err('SECRETS_UNAVAILABLE', 'error.secrets.unavailable');
-    await this.writeAll({ ...(await this.readAll()), [name]: value });
+    await this.serial(async () => {
+      await this.writeAll({ ...(await this.readAll()), [name]: value });
+    });
     return ok({});
   }
 
   async delete(name: string): Promise<void> {
     if (!(await this.enc.isAvailable())) return;
-    const { [name]: _gone, ...rest } = await this.readAll();
-    await this.writeAll(rest);
+    await this.serial(async () => {
+      const { [name]: _gone, ...rest } = await this.readAll();
+      await this.writeAll(rest);
+    });
   }
 }
 

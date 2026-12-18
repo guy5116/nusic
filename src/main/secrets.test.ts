@@ -34,6 +34,22 @@ describe('SecretStore', () => {
     expect(await store.get('spotify.refresh')).toBeUndefined();
   });
 
+  it('keeps every value when several services save at once', async () => {
+    const file = join(mkdtempSync(join(tmpdir(), 'nusic-sec-')), 'secrets.bin');
+    const store = new SecretStore(file, fake());
+    await Promise.all([
+      store.set('spotify.refresh', 'a'),
+      store.set('remote.devices', 'b'),
+      store.set('lastfm.session', 'c'),
+      store.delete('gone'),
+    ]);
+    expect(
+      await Promise.all(
+        ['spotify.refresh', 'remote.devices', 'lastfm.session'].map((n) => store.get(n)),
+      ),
+    ).toEqual(['a', 'b', 'c']);
+  });
+
   it('re-encrypts after a key rotation', async () => {
     const file = join(mkdtempSync(join(tmpdir(), 'nusic-sec-')), 'secrets.bin');
     await new SecretStore(file, fake()).set('k', 'v');
