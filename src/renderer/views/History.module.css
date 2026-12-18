@@ -1,0 +1,91 @@
+/* Imported listening history on the Stats page (History.tsx). Every color is a token. */
+.history {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--space-unit) * 3);
+  padding-top: calc(var(--space-unit) * 4);
+  border-top: 1px solid var(--hairline);
+}
+
+.title {
+  margin: 0;
+  color: var(--text-2);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-strong);
+  letter-spacing: calc(0.04em * var(--tracking));
+  text-transform: uppercase;
+}
+
+.text,
+.hint {
+  max-width: 68ch;
+  margin: 0;
+  line-height: 1.55;
+}
+
+.text {
+  color: var(--text-1);
+}
+
+.hint {
+  color: var(--text-2);
+  font-size: var(--font-size-sm);
+}
+
+.ways {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: calc(var(--space-unit) * 6);
+}
+
+.way {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--space-unit) * 3);
+  align-items: flex-start;
+}
+
+.busy {
+  display: flex;
+  gap: calc(var(--space-unit) * 3);
+  align-items: center;
+}
+
+.status {
+  margin: 0;
+  font-weight: var(--font-weight-medium);
+}
+
+.list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.item {
+  display: flex;
+  gap: calc(var(--space-unit) * 3);
+  align-items: center;
+  justify-content: space-between;
+  padding: calc(var(--space-unit) * 2) 0;
+  border-bottom: 1px solid var(--hairline);
+}
+
+.names {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.name {
+  overflow: hidden;
+  color: var(--text-0);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sub {
+  color: var(--text-2);
+  font-size: var(--font-size-sm);
+  font-variant-numeric: var(--numerals);
+}

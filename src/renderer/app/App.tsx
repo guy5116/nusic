@@ -36,6 +36,7 @@ import { Review } from '../views/Review';
 import { firstField, Scrobbling } from '../views/Scrobbling';
 import { Doctor } from '../views/Doctor';
 import { sourceCard } from '../views/Sources';
+import { HISTORY_SECTION } from '../views/History';
 import { SPOTIFY_FIELD } from '../views/Spotify';
 import { Gallery } from '../views/Gallery';
 import { LibraryFolders } from '../views/LibraryFolders';
@@ -211,6 +212,24 @@ export function App(): React.JSX.Element {
           card?.scrollIntoView({ block: 'nearest' });
           if (field) field.focus();
           else if (!card && tries > 0)
+            requestAnimationFrame(() => {
+              focus(tries - 1);
+            });
+        };
+        focus(30);
+      }),
+    [],
+  );
+  // The Stats page, at its imported listening history (phase-3 §3.7).
+  useEffect(
+    () =>
+      onUiCommand('history.show', () => {
+        window.location.hash = '#/stats';
+        const focus = (tries: number): void => {
+          const section = document.querySelector<HTMLElement>(HISTORY_SECTION);
+          section?.scrollIntoView({ block: 'start' });
+          if (section) section.querySelector<HTMLElement>('h2')?.focus();
+          else if (tries > 0)
             requestAnimationFrame(() => {
               focus(tries - 1);
             });

@@ -15,6 +15,7 @@ import { runCommand } from '../commands';
 import { openContextMenu, pointIn } from '../ui/ContextMenu';
 import { Button, Choice } from '../ui/controls';
 import { playList, trackMenu } from './actions';
+import { History } from './History';
 import styles from './Stats.module.css';
 
 /** Rows a top list shows before "Show all". */
@@ -194,15 +195,22 @@ export function Stats(): React.JSX.Element {
     // A play is written when it ends, and counts change with it. A scan sends a change per batch:
     // ask once they settle.
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const off = window.nusic.on('library.changed', ({ kinds }) => {
-      if (!kinds.includes('tracks')) return;
+    const later = (): void => {
       clearTimeout(timer);
       timer = setTimeout(load, RELOAD_MS);
+    };
+    const off = window.nusic.on('library.changed', ({ kinds }) => {
+      if (kinds.includes('tracks')) later();
+    });
+    // Imported history came, went or found its songs; not while an import is under way.
+    const offHistory = window.nusic.on('history.changed', ({ busy }) => {
+      if (busy === null) later();
     });
     return () => {
       live = false;
       clearTimeout(timer);
       off();
+      offHistory();
     };
   }, [period]);
   const tiles: [string, string][] = data
@@ -271,6 +279,7 @@ export function Stats(): React.JSX.Element {
           )}
         </>
       )}
+      <History />
     </div>
   );
 }
