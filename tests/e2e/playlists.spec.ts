@@ -101,22 +101,39 @@ async function answer(response: number): Promise<void> {
  * test's own check decide.
  */
 async function drag(from: Locator, to: Locator, opts: { into?: boolean } = {}): Promise<void> {
-  await to.scrollIntoViewIfNeeded();
-  await from.hover();
-  await ui.mouse.down();
-  const box = await to.boundingBox();
-  if (!box) throw new Error('no drop target');
-  // Into: the middle of the row. Otherwise after it: well inside its lower half, since a point
-  // just past the middle can land in the upper half once the drop line shifts the rows.
-  const y = box.y + box.height * (opts.into ? 0.5 : 0.75);
-  await ui.mouse.move(box.x + box.width / 2, y, { steps: 8 });
-  await ui.mouse.move(box.x + box.width / 2 + 2, y + 1, { steps: 2 });
-  if (opts.into)
-    for (let i = 0; i < 30 && (await to.getAttribute('data-drop')) !== 'into'; i++) {
+  const want = opts.into ? 'into' : 'after';
+  let seen: string | null = null;
+  // On a busy machine a drag can start late or not at all: released only once the row shows the
+  // drop, else canceled with Escape and tried again.
+  for (let attempt = 0; attempt < 3; attempt++) {
+    await to.scrollIntoViewIfNeeded();
+    await from.hover();
+    await ui.mouse.down();
+    // A few pixels on the source first, so the native drag has started before the long move.
+    const start = await from.boundingBox();
+    if (start) {
+      await ui.mouse.move(start.x + start.width / 2, start.y + start.height / 2 + 6, { steps: 3 });
+      await new Promise((r) => setTimeout(r, 150));
+    }
+    const box = await to.boundingBox();
+    if (!box) throw new Error('no drop target');
+    // Into: the middle of the row. Otherwise after it: well inside its lower half, since a point
+    // just past the middle can land in the upper half once the drop line shifts the rows.
+    const y = box.y + box.height * (opts.into ? 0.5 : 0.75);
+    await ui.mouse.move(box.x + box.width / 2, y, { steps: 8 });
+    for (let i = 0; i < 20; i++) {
       await ui.mouse.move(box.x + box.width / 2 + (i % 3), y + 1);
+      seen = await to.getAttribute('data-drop');
+      if (seen === want) {
+        await ui.mouse.up();
+        return;
+      }
       await new Promise((r) => setTimeout(r, 100));
     }
-  await ui.mouse.up();
+    await ui.keyboard.press('Escape');
+    await ui.mouse.up();
+  }
+  throw new Error(`the drop never showed "${want}" (last: ${String(seen)})`);
 }
 
 const sidebar = (): Locator => ui.getByRole('listbox', { name: 'Playlists' });
