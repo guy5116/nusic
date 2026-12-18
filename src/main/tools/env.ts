@@ -1,6 +1,18 @@
 // The environment every tool runs with (ytdlp-runner.md §2). Built from scratch and never
 // inherited, so user configs, plugins and secrets in the user's environment never reach a tool.
-import { posix, win32 } from 'node:path';
+import { mkdir } from 'node:fs/promises';
+import { join as nativeJoin, posix, win32 } from 'node:path';
+
+/**
+ * The working and temp folder of a tool run that has no job staging folder of its own: app-owned
+ * and under userData, never a library folder, which a running tool would hold open (on Windows,
+ * locked) and could write into (security.md §3, ADR-464).
+ */
+export async function toolScratch(userData: string): Promise<string> {
+  const dir = nativeJoin(userData, 'toolhome', 'tmp');
+  await mkdir(dir, { recursive: true });
+  return dir;
+}
 
 export interface ToolEnvOptions {
   userData: string;

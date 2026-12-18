@@ -4,11 +4,11 @@
 // Discovery never touches the network.
 import { spawn } from 'node:child_process';
 import { constants } from 'node:fs';
-import { access, mkdir } from 'node:fs/promises';
+import { access } from 'node:fs/promises';
 import { delimiter, isAbsolute, join } from 'node:path';
 import { err, ok, type Result } from '../../shared/result';
 import type { ToolBinaryName } from '../../shared/tools';
-import { toolEnv } from './env';
+import { toolEnv, toolScratch } from './env';
 import { DETACHED, killTree } from './kill';
 import { readInstall, type InstallName } from './layout';
 import { checkSystemBinary } from './ownership';
@@ -92,8 +92,7 @@ export async function runVersion(
   userData: string,
   timeoutMs = VERSION_TIMEOUT_MS,
 ): Promise<Result<string>> {
-  const tmpDir = join(userData, 'toolhome', 'tmp');
-  await mkdir(tmpDir, { recursive: true });
+  const tmpDir = await toolScratch(userData);
   return new Promise((resolve) => {
     const fail = (): void => {
       resolve(err('TOOL_NO_VERSION', 'error.tool.verifyFailed'));

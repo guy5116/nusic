@@ -2,15 +2,13 @@
 // ffmpeg's `chromaprint` muxer, when the ffmpeg Nusic uses was built with it, and looked up at
 // api.acoustid.org. No fpcalc and no new tool. ffmpeg opens the file the way analysis does
 // (security.md threat 5); the lookup goes through the net client (services.md).
-import { tmpdir } from 'node:os';
-import { dirname } from 'node:path';
 import { z } from 'zod';
 import { ACOUSTID_KEY } from '../../shared/constants';
 import type { AcoustidState } from '../../shared/tag-edit';
 import { vet } from '../analysis/analyze';
 import { runTool } from '../downloads/runner';
 import type { NetClient } from '../net/client';
-import { toolEnv } from '../tools/env';
+import { toolEnv, toolScratch } from '../tools/env';
 import type { ToolManager } from '../tools/manager';
 
 /** AcoustID asks for at most 3 requests a second (services.md). */
@@ -76,18 +74,17 @@ export function createAcoustid(deps: {
   key?: string;
 }) {
   const key = deps.key ?? ACOUSTID_KEY;
-  const env = (): Record<string, string> =>
-    toolEnv({ userData: deps.userData, tmpDir: tmpdir(), toolDirs: [] });
   /** Whether each ffmpeg binary has the muxer, by path: a tool update re-asks. */
   const muxer = new Map<string, Promise<boolean>>();
   let next = 0;
 
   /** Runs ffmpeg; its stdout lines, or null when it failed. */
-  async function ffmpeg(exe: string, args: string[], cwd: string): Promise<string[] | null> {
+  async function ffmpeg(exe: string, args: string[]): Promise<string[] | null> {
     const out: string[] = [];
+    const scratch = await toolScratch(deps.userData);
     const run = runTool(exe, args, {
-      cwd,
-      env: env(),
+      cwd: scratch,
+      env: toolEnv({ userData: deps.userData, tmpDir: scratch, toolDirs: [] }),
       signal: new AbortController().signal,
       background: true,
       totalMs: RUN_MS,
@@ -105,7 +102,7 @@ export function createAcoustid(deps: {
     if (!exe.ok) return 'no-ffmpeg';
     let has = muxer.get(exe.value);
     if (!has) {
-      has = ffmpeg(exe.value, ['-nostdin', '-hide_banner', '-muxers'], tmpdir()).then(
+      has = ffmpeg(exe.value, ['-nostdin', '-hide_banner', '-muxers']).then(
         (lines) => lines?.some((l) => /^\s*\S+\s+chromaprint\s/.test(l)) ?? false,
       );
       muxer.set(exe.value, has);
@@ -121,11 +118,7 @@ export function createAcoustid(deps: {
     const exe = await deps.tools.resolve('ffmpeg');
     const file = await vet(target);
     if (!exe.ok || !file.ok) return null;
-    const lines = await ffmpeg(
-      exe.value,
-      fingerprintArgs(file.value.demuxer, file.value.real),
-      dirname(file.value.real),
-    );
+    const lines = await ffmpeg(exe.value, fingerprintArgs(file.value.demuxer, file.value.real));
     const fp = lines?.join('').trim() ?? '';
     if (!/^[A-Za-z0-9_-]{16,20000}$/.test(fp)) return null;
     const wait = Math.max(0, next - Date.now());

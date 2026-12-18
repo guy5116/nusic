@@ -10,13 +10,12 @@
 // ffmpeg runs. ffmpeg then gets -nostdin, -protocol_whitelist and that demuxer, so it could not
 // follow one anyway.
 import { open, realpath } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { basename, dirname } from 'node:path';
+import { basename } from 'node:path';
 import { AUDIO_MAGIC, MAGIC_WINDOW } from '../../shared/audio-magic';
 import { err, ok, type Result } from '../../shared/result';
 import { extensionOf } from '../../shared/scanner-protocol';
 import { ENDINGS, logLine, runTool } from '../downloads/runner';
-import { toolEnv } from '../tools/env';
+import { toolEnv, toolScratch } from '../tools/env';
 import type { ToolManager } from '../tools/manager';
 import { isInside } from '../util/paths';
 
@@ -320,9 +319,10 @@ export async function analyzeFile(
   if (!ffmpeg.ok) return ffmpeg;
   const parser = logParser();
   const kept: string[] = [];
+  const scratch = await toolScratch(deps.userData);
   const run = runTool(ffmpeg.value, analysisArgs(demuxer, real, o.sampleRate, o.durationMs), {
-    cwd: dirname(real),
-    env: toolEnv({ userData: deps.userData, tmpDir: tmpdir(), toolDirs: [] }),
+    cwd: scratch,
+    env: toolEnv({ userData: deps.userData, tmpDir: scratch, toolDirs: [] }),
     signal: o.signal,
     background: true,
     totalMs: Math.max(10 * 60_000, 3 * (o.durationMs ?? 3_600_000)),

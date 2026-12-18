@@ -11,7 +11,6 @@
 // folder, and a file is only ever replaced when the record says this sync wrote it.
 import { randomUUID } from 'node:crypto';
 import { copyFile, lstat, mkdir, readdir, readFile, realpath, rename, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
 import { basename, extname, join, relative, sep } from 'node:path';
 import type Database from 'better-sqlite3';
 import { z } from 'zod';
@@ -28,7 +27,7 @@ import { onMainCommand } from '../commands/dispatcher';
 import { ENDINGS, logLine, runTool } from '../downloads/runner';
 import { exportFileName, m3u8 } from '../library/m3u';
 import { displayPath } from '../library/service';
-import { toolEnv } from '../tools/env';
+import { toolEnv, toolScratch } from '../tools/env';
 import { fsyncFile, writeFileAtomic } from '../util/atomic';
 import { logger } from '../util/logger';
 import { isInside } from '../util/paths';
@@ -353,9 +352,10 @@ async function transcode(
   deps: SyncDeps,
 ): Promise<boolean> {
   const kept: string[] = [];
+  const scratch = await toolScratch(deps.userData);
   const run = runTool(ffmpeg, syncArgs(src.demuxer, src.real, out, way, id3v23, cover), {
-    cwd: tmpdir(),
-    env: toolEnv({ userData: deps.userData, tmpDir: tmpdir(), toolDirs: [] }),
+    cwd: scratch,
+    env: toolEnv({ userData: deps.userData, tmpDir: scratch, toolDirs: [] }),
     signal: deps.signal,
     totalMs: 30 * 60_000,
     onLine: (line, stream) => {

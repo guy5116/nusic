@@ -3,14 +3,12 @@
 // and main reads only that text. The file passes the analyzer's threat-5 check first (`vet`);
 // ffprobe gets the protocol whitelist and the forced demuxer. It has no -nostdin: runTool closes
 // its stdin instead.
-import { tmpdir } from 'node:os';
-import { dirname } from 'node:path';
 import { z } from 'zod';
 import { CHAPTER_TITLE_MAX, CHAPTERS_MAX, type Chapter } from '../../shared/player';
 import { err, ok, type Result } from '../../shared/result';
 import { tagText } from '../../shared/sanitize';
 import { ENDINGS, runTool } from '../downloads/runner';
-import { toolEnv } from '../tools/env';
+import { toolEnv, toolScratch } from '../tools/env';
 import { vet, type AnalyzeDeps } from './analyze';
 
 export function chapterArgs(demuxer: string, file: string): string[] {
@@ -82,9 +80,10 @@ export async function readChapters(
   const ac = new AbortController();
   const out: string[] = [];
   let size = 0;
+  const scratch = await toolScratch(deps.userData);
   const run = runTool(ffprobe.value, chapterArgs(demuxer, real), {
-    cwd: dirname(real),
-    env: toolEnv({ userData: deps.userData, tmpDir: tmpdir(), toolDirs: [] }),
+    cwd: scratch,
+    env: toolEnv({ userData: deps.userData, tmpDir: scratch, toolDirs: [] }),
     signal: ac.signal,
     totalMs: 30_000,
     onLine: (line, stream) => {
