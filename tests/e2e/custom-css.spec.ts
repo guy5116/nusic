@@ -232,6 +232,12 @@ test.describe('security prompts under a hostile theme and stylesheet', () => {
     // A song's file to the trash (phase-4 §4.9, "Delete file…").
     await run(ui, 'track.deleteFile', { trackIds: [trackId] });
     await expectNext({ message: t('library.confirm.trash', { count: 1 }) });
+    // Turning on the LAN remote, and pairing (which turns it on first): plain HTTP, trusted
+    // networks only, the firewall (phase-5 §5.5).
+    await run(ui, 'remote.enable');
+    await expectNext({ message: t('dialog.remoteEnable.message') });
+    await run(ui, 'remote.pair', { role: 'owner' });
+    await expectNext({ message: t('dialog.remoteEnable.message') });
 
     const shown = (await asked(app)).slice(before);
     shown.forEach((a, i) => {
