@@ -213,7 +213,7 @@ export const PrivacySchema = z.object({
     .max(20),
   /** Import links may reach this network (security.md threat 9). */
   localSources: z.boolean(),
-  /** Every host in Network Activity and purpose: the latest exchange, how many, bytes. */
+  /** Each host and purpose in Network Activity, newest first: the latest, how many, bytes. */
   services: z
     .array(
       z.object({
@@ -225,7 +225,7 @@ export const PrivacySchema = z.object({
         bytesIn: int,
       }),
     )
-    .max(500),
+    .max(ACTIVITY_SHOWN),
   activity: z.array(NetRowSchema).max(ACTIVITY_SHOWN),
 });
 

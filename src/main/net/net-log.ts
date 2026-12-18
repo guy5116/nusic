@@ -38,9 +38,9 @@ export function netActivity(db: Database.Database, limit: number) {
       .prepare(
         `SELECT host, purpose, max(at) AS last, count(*) AS count,
            sum(bytes_out) AS bytesOut, sum(bytes_in) AS bytesIn
-         FROM net_log GROUP BY host, purpose ORDER BY last DESC LIMIT 500`,
+         FROM net_log GROUP BY host, purpose ORDER BY last DESC LIMIT ?`,
       )
-      .all() as {
+      .all(limit) as {
       host: string;
       purpose: string;
       last: number;
