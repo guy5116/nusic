@@ -6,7 +6,7 @@
 // are lit area, so each group of neighbouring bars keeps its mean height on an envelope that
 // follows the music only below 3 Hz (two one-pole stages); the bars move about that mean freely,
 // at a reduced depth. Particles take their light from the same envelope. Lines and the
-// spectrogram light little area per frame and are drawn with persistence (draw.ts).
+// spectrogram light little area per frame and are drawn with persistence (renderers.ts).
 
 /** The bars span 30 Hz to 16 kHz, log-spaced. */
 const LOW_HZ = 30;
