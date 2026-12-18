@@ -2236,7 +2236,7 @@ The tests need fixtures and the engine's tap.
 - A rating rule's value is 0–5 in the schema, so the editor and stored rules agree.
 - Limits: 4 levels of nesting, 100 rules, a limit of at most 100 000 songs, text up to 500 characters. Ties sort by artist, album, disc, track.
 - No absolute dates ("added after 2024-03-01") yet; the schema can take a new operator without a migration.
-**Consequences.** A smart playlist is evaluated on every read, synchronously in main. Measured on 50 000 generated tracks: the five built-ins take 4–19 ms each; a text rule on artist and genre 130 ms. That's fine for opening a playlist; if it bites, cache each playlist's IDs until the next `library.changed`, or run the query off main.
+**Consequences.** A smart playlist is evaluated on every read, synchronously in main (on the database worker since ADR-465). Measured on 50 000 generated tracks: the five built-ins take 4–19 ms each; a text rule on artist and genre 130 ms. That's fine for opening a playlist; if it bites, cache each playlist's IDs until the next `library.changed`, or run the query off main.
 
 ## ADR-262 — The built-in smart playlists
 
@@ -2411,7 +2411,7 @@ The tests need fixtures and the engine's tap.
 - `doctor.fix` (UI) opens a preview of exactly what the chosen findings' fix does. Its button dispatches one main command: `doctor.remove` (missing files: remove the songs from the library), `doctor.trash` (duplicate copies, transcodes, clipped files: to the OS trash after a native confirmation that lists the files), `tags.apply` (split albums, covers, untagged songs: the 4.6 editor, with its own native confirmation for watched folders and its `tag_edit` undo) or `doctor.remux` (seek headers, ADR-293). Each pushes an undo entry, offered on its notice and by Ctrl+Z.
 - `doctor.ignore` sets the chosen findings aside (ADR-296); `doctor.unignore` lists them again. `doctor.measure` re-analyzes songs measured before 4.8 (ADR-292). `doctor.fix` and `doctor.ignore` need a new `doctor` key context (the view is open).
 - A batch is capped at `FIX_MAX` (the editor's 500).
-- **Off main:** the checks are whole-library reads (about 0.5 s for all nine over 50,000 synthetic tracks), so they run on a worker thread over a read-only connection, as architecture.md §3 says (`doctor-checks.js`, `src/main/doctor/worker.ts`). The prober pass tells the view of its progress at most once a second; the view reloads at most every 0.5 s, on `doctor.changed` or `library.changed` (a tag fix shows as the rescan's change).
+- **Off main:** the checks are whole-library reads (about 0.5 s for all nine over 50,000 synthetic tracks), so they run on a worker thread over a read-only connection, as architecture.md §3 says (`doctor-checks.js`, `src/main/doctor/worker.ts`; since ADR-465 the database reader, `db-reader.js`, `src/main/db/reader.ts`). The prober pass tells the view of its progress at most once a second; the view reloads at most every 0.5 s, on `doctor.changed` or `library.changed` (a tag fix shows as the rescan's change).
 **Consequences.** Clipping and transcodes have no repair, only trash or set aside: re-encoding can't restore what is lost. The Doctor never runs a fix on its own, and reading never writes a file.
 
 ## ADR-291 — A prober utility reads audio hashes and MP3 seek headers when the Doctor opens
@@ -2551,7 +2551,7 @@ The tests need fixtures and the engine's tap.
 - Imported plays (`source` other than `local`) are included everywhere, counted in the total ("Includes N plays from imported history") and on each top row ("N imported").
 - Streaks count local calendar days with a play, over all time: the longest run, and the run ending today or yesterday (a streak isn't broken before the day is over). The heatmap counts the period's plays by local weekday and hour, Monday first, in five levels drawn from tokens (`--accent` mixed into `--surface-2`), so themes restyle it.
 - Each top list holds at most 100 rows (`TOP_MAX`), under the 200-row line, so it is not virtualized; it shows 10 with "Show all".
-- Computed synchronously on main, per request: days and hours come from plays counted per quarter hour (every UTC offset is a whole number of quarter hours) and made local in JS, and the artist and album lists start from one row per song. Measured on 2026-12-17 with 100,000 plays over 20,000 songs: all time ≈ 450 ms, 30 days ≈ 85 ms. The page asks again 1 s after the library stops changing.
+- Computed synchronously on main, per request (on the database worker since ADR-465): days and hours come from plays counted per quarter hour (every UTC offset is a whole number of quarter hours) and made local in JS, and the artist and album lists start from one row per song. Measured on 2026-12-17 with 100,000 plays over 20,000 songs: all time ≈ 450 ms, 30 days ≈ 85 ms. The page asks again 1 s after the library stops changing.
 **Consequences.** Hours and days follow the computer's time zone now, not the one where the music was played. A play of a song whose tags changed counts under the new tags. If imported histories make all time too slow, aggregate per song once (a temporary table) or read from a second connection off main.
 
 ## ADR-307 — "Remove from library" and "Delete file" wait for 4.8's removal core (4.9)
@@ -3550,7 +3550,7 @@ Short ADRs: context → decision → consequences. Add new ones at the bottom. W
 - Imported plays change no song's `play_count`, `skip_count` or `last_played_at`: "Most played" and play-count rules stay what was played in Nusic. The Stats page counts them (ADR-306 already labels them), and so does the smart-playlist rule "plays in the last …", which reads `plays`.
 - Nothing imported goes through the listening recorder, so no scrobble is ever queued for it.
 - An import is saved 5,000 plays a transaction, with main answering between them, under a `history_imports` row whose `finished_at` stays NULL until the last chunk. Removing one marks it unfinished first, then deletes in chunks. A save that fails removes what it wrote. A launch removes every unfinished import, so a quit or crash part-way leaves nothing behind.
-**Consequences.** Play counts don't include imported history; if the maintainer wants them to, the import would add to the counts and the removal take them off again. One import can add 500,000 plays, past ADR-306's noted ceiling for the Stats page (~450 ms at 100,000 plays, all time): `[local]` measure the Stats page with 500,000 imported plays; if it is slow, its upgrade path (daily totals kept as plays are written) applies.
+**Consequences.** Play counts don't include imported history; if the maintainer wants them to, the import would add to the counts and the removal take them off again. One import can add 500,000 plays, past ADR-306's noted ceiling for the Stats page (~450 ms at 100,000 plays, all time): `[local]` measure the Stats page with 500,000 imported plays (ADR-465: 2.2 s all time, off main); if it is slow, its upgrade path (daily totals kept as plays are written) applies.
 
 ## ADR-451 — The history files, and how they are found (3.7)
 

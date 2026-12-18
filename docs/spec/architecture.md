@@ -32,7 +32,7 @@
 Rules:
 
 - Main is the only database writer. Workers return batches; main writes them in transactions.
-- better-sqlite3 is synchronous. No single query on main may exceed 16 ms at 50k tracks (assert in perf tests). Queries that can't meet that run on a read-only connection in a worker thread (WAL allows concurrent readers).
+- better-sqlite3 is synchronous. No single query on main may exceed 16 ms at 50k tracks (assert in perf tests). Queries that can't meet that run on a read-only connection in a worker thread (WAL allows concurrent readers): the database reader, `src/main/db/reader.ts` (ADR-465), answers the Doctor's checks, stats and smart playlists.
 - Renderers never receive a filesystem path they can open. They get IDs and `nusic-media://` URLs.
 
 ## 2. Origins and dev mode
