@@ -8,7 +8,7 @@
 //   [--watch] [--manifest] [--spotify off|waiting|connected] [--sources] [--set <id>=<json>]...
 //   [--panel queue|lyrics] [--song-menu] [--stage on|idle] [--stage-lyrics <seconds>]
 //   [--reduced-motion] [--follow] [--source] [--remote on|pair|phone]
-//   [--viz gated|alternate|random|tone|music]
+//   [--viz gated|alternate|random|tone|music] [--waveform <seconds> [--seek-hover <0–1>]]
 // Launches the app with the generated library (testing.md §7), opens each view and writes PNGs to
 // .artifacts/shots/. The library defaults to tests/fixtures/generated/library-2000 when present.
 import {
@@ -40,6 +40,7 @@ import { csv, songs } from '../tests/fixtures/playlists';
 import { seedPlays } from '../tests/fixtures/plays';
 import { installFakeSources, LB_LISTS, LB_TOKEN } from '../tests/fixtures/sources';
 import { answerCallback, CLIENT_ID, installFakeSpotify } from '../tests/fixtures/spotify';
+import { WAVE_TITLE, waveformSong } from '../tests/fixtures/waveform';
 
 const { values, positionals } = parseArgs({
   allowPositionals: true,
@@ -158,6 +159,12 @@ const { values, positionals } = parseArgs({
     'stage-lyrics': { type: 'string' },
     /** The system's reduced-motion preference. */
     'reduced-motion': { type: 'boolean', default: false },
+    /**
+     * Adds a generated 90 s song with chapters (tests/fixtures/waveform.ts), plays it and pauses
+     * at this second once its waveform shows (7.3); `--seek-hover <0–1>` then points at the bar.
+     */
+    waveform: { type: 'string' },
+    'seek-hover': { type: 'string' },
     /**
      * Follows a channel through the fake yt-dlp and checks it once, so its playlist
      * (`playlist/<n>`) shows its link and two new uploads (3.6).
@@ -490,6 +497,7 @@ try {
       trackId,
     );
   }
+  if (values.waveform !== undefined) await waveformShot(app, page, Number(values.waveform));
   for (let i = 1; i <= Number(values.playlists ?? 0); i++) {
     await page.evaluate(async (n) => {
       const sort = { by: 'title', desc: false } as const;
@@ -710,6 +718,15 @@ try {
     }
     if (values.stage !== undefined) await stageShot(page, values.stage, values['stage-lyrics']);
     if (values.remote !== undefined) await remoteShot(app, page, values.remote);
+    if (values['seek-hover'] !== undefined) {
+      const seek = page.locator('[data-ui="now-playing-seek"]:visible').last();
+      const box = await seek.boundingBox();
+      if (box)
+        await page.mouse.move(
+          box.x + box.width * Number(values['seek-hover']),
+          box.y + box.height / 2,
+        );
+    }
     await page.waitForTimeout(800);
     const stageName = values.stage === undefined ? '' : `-stage-${values.stage}`;
     const name = (suffix: string): string =>
@@ -853,6 +870,25 @@ async function remoteShot(app: ElectronApplication, page: Page, mode: string): P
   await phone.screenshot({ path: file });
   console.log(file);
   await phone.close();
+}
+
+/** Adds the generated song with chapters, plays it, and pauses at `at` s once its waveform shows. */
+async function waveformShot(app: ElectronApplication, page: Page, at: number): Promise<void> {
+  const dir = mkdtempSync(join(tmpdir(), 'nusic-shot-wave-'));
+  waveformSong(dir);
+  await addLibrary(app, page, dir);
+  const send = (id: string, args: object = {}) =>
+    page.evaluate(([i, a]) => window.nusic.commands.dispatch({ id: i, args: a, origin: 'menu' }), [
+      id,
+      args,
+    ] as const);
+  const found = await page.evaluate((q) => window.nusic.library.search({ query: q }), WAVE_TITLE);
+  const trackId = found.ok ? found.value.tracks[0] : undefined;
+  if (trackId === undefined) throw new Error(`${WAVE_TITLE} was not indexed`);
+  await send('playback.playTrack', { trackId });
+  await page.locator('[data-ui="now-playing-waveform"]').waitFor({ timeout: 60_000 });
+  await send('player.seek', { to: at });
+  await send('playback.pause');
 }
 
 async function stageShot(page: Page, mode: string, at: string | undefined): Promise<void> {
