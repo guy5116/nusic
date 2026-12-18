@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { Analysis, bandLevel, logBands, maxFlashesPerSecond } from './analysis';
+import { Analysis, Column, bandLevel, logBands, maxFlashesPerSecond, pace } from './analysis';
 
 const FPS = 60;
 const seconds = (s: number): number[] =>
@@ -111,4 +111,49 @@ describe('the bars light no part of the screen faster than 3 Hz', () => {
           }
           for (const series of lum) expect(maxFlashesPerSecond(t, series)).toBeLessThanOrEqual(3);
         });
+});
+
+describe('a spectrogram column', () => {
+  it('holds each band on the envelope: a 4 Hz strobe or faster moves a row by under 0.1', () => {
+    for (const hz of [4, 6, 10, 20]) {
+      const c = new Column(64);
+      const loud = new Float32Array(1024).fill(1);
+      const quiet = new Float32Array(1024);
+      const seen: number[] = [];
+      for (const ms of seconds(3)) {
+        c.update(Math.floor((ms / 1000) * hz * 2) % 2 ? quiet : loud, 48_000, 1 / FPS);
+        if (ms > 1500) seen.push(c.values[10] ?? 0);
+      }
+      expect(Math.max(...seen) - Math.min(...seen), `${String(hz)} Hz`).toBeLessThan(0.1);
+    }
+  });
+});
+
+describe('the frame-rate cap', () => {
+  /** Frames drawn in 10 s on a display at `hz`, with ±0.5 ms of jitter, under a cap. */
+  function drawn(hz: number, cap: number): number {
+    let due = 0;
+    let n = 0;
+    let seed = 1;
+    for (let k = 0; k < hz * 10; k++) {
+      seed = (seed * 16_807) % 2_147_483_647;
+      const now = (k * 1000) / hz + (seed / 2_147_483_647 - 0.5);
+      const next = pace(due, now, 1000 / cap);
+      if (next === null) continue;
+      due = next;
+      n++;
+    }
+    return n;
+  }
+
+  it('draws at most the cap, and the display rate when it is lower', () => {
+    for (const hz of [60, 75, 120, 144, 165, 240])
+      for (const cap of [15, 30, 55, 60, 100, 120, 144]) {
+        const n = drawn(hz, cap);
+        expect(n, `${String(hz)} Hz, cap ${String(cap)}`).toBeLessThanOrEqual(cap * 10 + 1);
+        expect(n, `${String(hz)} Hz, cap ${String(cap)}`).toBeGreaterThanOrEqual(
+          Math.min(hz, cap) * 10 * 0.9,
+        );
+      }
+  });
 });

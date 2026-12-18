@@ -294,10 +294,12 @@ function spectrogram2d(ctx: CanvasRenderingContext2D): Renderer {
     draw(_now, _dt, colors) {
       const f = latest();
       if (!f || f.at === seen || !rowCtx) return false;
+      const dt = seen ? Math.min(0.1, Math.max(0.005, (f.at - seen) / 1000)) : 1 / 60;
       seen = f.at;
       column.update(
         Array.from(f.frame.freq, (v) => v / 255),
         f.frame.rate,
+        dt,
       );
       for (let i = 0; i < COLUMNS; i++) {
         const v = column.values[i] ?? 0;
@@ -389,6 +391,7 @@ function spectrogramGl(gl: WebGL2RenderingContext): Renderer {
         column.update(
           Array.from(f.frame.freq, (v) => v / 255),
           f.frame.rate,
+          span / 1000,
         );
         for (let i = 0; i < COLUMNS; i++) bytes[i] = (column.values[i] ?? 0) * 255;
         head = (head + 1) % ROWS;

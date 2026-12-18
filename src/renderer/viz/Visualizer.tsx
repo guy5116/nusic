@@ -7,6 +7,8 @@ import { parseColor, toSrgb, type Rgb } from '../../shared/theme/color';
 import type { VisualizerKind } from '../../shared/layout';
 import { useSetting, useSettings } from '../stores/settings';
 import { useUi } from '../stores/ui';
+import { motion } from '../theme/engine';
+import { pace } from './analysis';
 import { subscribe } from './feed';
 import { createRenderer, type Colors, type Renderer } from './renderers';
 import styles from './Visualizer.module.css';
@@ -22,23 +24,21 @@ export const drawn: Record<
   bar: { frames: 0, hook: null },
 };
 
-const calmQuery = '(prefers-reduced-motion: reduce)';
-
-/** Whether motion is full: the setting, or the system's wish when it follows the system. */
+/** Whether motion is full (the theme engine's `motion()`), kept current as either source changes. */
 function useFullMotion(): boolean {
-  const setting = useSetting('appearance.motion');
-  const [calm, setCalm] = useState(() => matchMedia(calmQuery).matches);
+  useSetting('appearance.motion');
+  const [, changed] = useState(0);
   useEffect(() => {
-    const m = matchMedia(calmQuery);
-    const changed = (): void => {
-      setCalm(m.matches);
+    const m = matchMedia('(prefers-reduced-motion: reduce)');
+    const bump = (): void => {
+      changed((n) => n + 1);
     };
-    m.addEventListener('change', changed);
+    m.addEventListener('change', bump);
     return () => {
-      m.removeEventListener('change', changed);
+      m.removeEventListener('change', bump);
     };
   }, []);
-  return setting === 'full' || (setting === 'auto' && !calm);
+  return motion() === 'full';
 }
 
 export function Visualizer({
@@ -128,17 +128,18 @@ function Canvas({
     let colorsAt = 0;
     let raf = 0;
     let last = 0;
+    let due = 0;
     let unsubscribe: (() => void) | null = null;
     let onScreen = true;
 
     const frame = (now: number): void => {
       raf = 0;
-      // The cap: a frame within its interval waits for the next (2 ms early is on time).
-      const cap = 1000 / useSettings.getState()['visualizer.maxFps'];
-      if (last && now - last < cap - 2) {
+      const next = pace(due, now, 1000 / useSettings.getState()['visualizer.maxFps']);
+      if (next === null) {
         raf = requestAnimationFrame(frame);
         return;
       }
+      due = next;
       const dt = last ? Math.min(0.1, (now - last) / 1000) : 1 / 60;
       last = now;
       if (now - colorsAt > 500) {

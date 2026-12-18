@@ -124,26 +124,48 @@ export class Analysis {
   }
 }
 
-/** A spectrogram column: `rows` log-spaced bands, 0..1, low frequencies first. */
+/**
+ * A spectrogram column: `rows` log-spaced bands, 0..1, low frequencies first. Each band is held on
+ * the same two-pole envelope as the bars' groups, so successive columns, and so every pixel the
+ * history scrolls past, change light below 3 Hz: a strobe makes no stripes (ADR-472).
+ */
 export class Column {
   readonly values: Float32Array;
+  private readonly first: Float32Array;
   private bands: [number, number][] = [];
   private rate = 0;
 
   constructor(readonly rows: number) {
     this.values = new Float32Array(rows);
+    this.first = new Float32Array(rows);
   }
 
-  update(spectrum: ArrayLike<number>, rate: number): void {
+  /** `dt`: seconds since the last column. */
+  update(spectrum: ArrayLike<number>, rate: number, dt: number): void {
     if (rate !== this.rate) {
       this.rate = rate;
       this.bands = logBands(this.rows, rate, spectrum.length);
     }
+    const env = follow(dt, ENVELOPE_S);
     for (let i = 0; i < this.rows; i++) {
       const band = this.bands[i];
-      this.values[i] = band ? shape(bandLevel(spectrum, band)) : 0;
+      const x = band ? shape(bandLevel(spectrum, band)) : 0;
+      const e1 = (this.first[i] ?? 0) + (x - (this.first[i] ?? 0)) * env;
+      this.first[i] = e1;
+      this.values[i] = (this.values[i] ?? 0) + (e1 - (this.values[i] ?? 0)) * env;
     }
   }
+}
+
+/**
+ * The frame-rate cap: given `due` (when the next frame may draw, ms), whether a display frame at
+ * `now` draws, as the next `due`, or null to skip it. One frame per `interval` on average whatever
+ * the display's rate; a frame up to 1 ms early is on time, so a display at the cap draws every one.
+ * A late frame doesn't buy a burst: the debt is forgiven past half an interval.
+ */
+export function pace(due: number, now: number, interval: number): number | null {
+  if (now < due - 1) return null;
+  return Math.max(due + interval, now + interval / 2);
 }
 
 /** Samples of a channel as −1..1 (128 is silence). */
