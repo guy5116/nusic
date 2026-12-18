@@ -7,7 +7,7 @@
 //   [--safe-mode] [--suffix <name>] [--plays <n>] [--doctor <check>[+preview|+spectrum]]
 //   [--watch] [--manifest] [--spotify off|waiting|connected] [--sources] [--set <id>=<json>]...
 //   [--panel queue|lyrics] [--song-menu] [--stage on|idle] [--stage-lyrics <seconds>]
-//   [--reduced-motion]
+//   [--reduced-motion] [--follow] [--source]
 // Launches the app with the generated library (testing.md §7), opens each view and writes PNGs to
 // .artifacts/shots/. The library defaults to tests/fixtures/generated/library-2000 when present.
 import {
@@ -27,7 +27,11 @@ import { MINI_LAYOUTS, MINI_SIZES, type MiniLayout } from '../src/shared/windows
 import { launch, uiWindow, windowByUrl } from '../tests/e2e/launch';
 import { reviewPages } from '../tests/fixtures/candidates';
 import { doctorLibrary, GONE } from '../tests/fixtures/doctor';
-import { installFakeYtdlp } from '../tests/fixtures/fake-tools/install';
+import {
+  installFakeDeno,
+  installFakeYtdlp,
+  provideFfmpeg,
+} from '../tests/fixtures/fake-tools/install';
 import { hostileCss } from '../tests/fixtures/hostile';
 import { csv, songs } from '../tests/fixtures/playlists';
 import { seedPlays } from '../tests/fixtures/plays';
@@ -149,6 +153,13 @@ const { values, positionals } = parseArgs({
     'stage-lyrics': { type: 'string' },
     /** The system's reduced-motion preference. */
     'reduced-motion': { type: 'boolean', default: false },
+    /**
+     * Follows a channel through the fake yt-dlp and checks it once, so its playlist
+     * (`playlist/<n>`) shows its link and two new uploads (3.6).
+     */
+    follow: { type: 'boolean', default: false },
+    /** Downloads one song through the fake yt-dlp and opens where it came from (3.6). */
+    source: { type: 'boolean', default: false },
   },
 });
 const sets = values.set.map((s) => {
@@ -255,14 +266,61 @@ async function manifestShot(app: ElectronApplication, ui: Page): Promise<void> {
   );
 }
 
+/** --follow and --source: a followed channel checked once; a downloaded song's provenance. */
+async function linkedShot(app: ElectronApplication, ui: Page): Promise<void> {
+  const music = mkdtempSync(join(tmpdir(), 'nusic-shot-music-'));
+  await app.evaluate(({ app: a, dialog }, dir) => {
+    dialog.showMessageBox = () => Promise.resolve({ response: 0, checkboxChecked: false });
+    const dns = process.getBuiltinModule('node:dns/promises');
+    dns.lookup = (() =>
+      Promise.resolve([{ address: '207.241.224.2', family: 4 }])) as unknown as typeof dns.lookup;
+    process.getBuiltinModule('node:module').syncBuiltinESMExports();
+    a.setPath('music', dir);
+  }, music);
+  const run = (id: string, args: unknown) =>
+    ui.evaluate(([i, a]) => window.nusic.commands.dispatch({ id: i, args: a, origin: 'menu' }), [
+      id,
+      args,
+    ] as const);
+  if (values.follow) {
+    await run('import.follow', { url: 'https://www.youtube.com/@nusic-linked' });
+    const r = await ui.evaluate(() => window.nusic.playlists.list({}));
+    const id = r.ok ? r.value.playlists.at(-1)?.id : undefined;
+    if (id !== undefined) await run('playlist.checkLink', { id });
+  }
+  if (values.source) {
+    await run('library.addFolder', { mode: 'managed' });
+    const url = 'https://archive.org/details/musopen-chopin/Prelude+Op.+28+no.+14.mp3';
+    await run('downloads.start', { url });
+    for (const deadline = Date.now() + 60_000; ;) {
+      if (Date.now() > deadline) throw new Error('the download did not finish in 60 s');
+      await new Promise((res) => setTimeout(res, 500));
+      const r = await ui.evaluate(() => window.nusic.downloads.list({}));
+      const job = r.ok ? r.value.jobs[0] : undefined;
+      if (job?.status === 'done' && job.trackId !== null) {
+        await run('track.showSource', { trackId: job.trackId });
+        await ui.locator('[data-ui="source-facts"]').waitFor();
+        return;
+      }
+    }
+  }
+}
+
 // --find and --review install the fake yt-dlp, which would replace a real profile's managed one.
-const fake = values.find !== undefined || values.review !== undefined;
+const linked = values.follow || values.source;
+const fake = values.find !== undefined || values.review !== undefined || linked;
 if (fake && values['user-data'])
-  throw new Error('--find and --review make their own profile; leave out --user-data');
+  throw new Error(
+    '--find, --review, --follow and --source make their own profile; leave out --user-data',
+  );
 const userData =
   values['user-data'] ??
   (fake || windowSets.length > 0 ? mkdtempSync(join(tmpdir(), 'nusic-shot-')) : undefined);
 if (fake && userData) await installFakeYtdlp(userData);
+if (linked && userData) {
+  await installFakeDeno(userData);
+  await provideFfmpeg(userData);
+}
 if (windowSets.length > 0 && userData) {
   // Merged into the profile's own settings, if it has any.
   const file = join(userData, 'settings.json');
@@ -336,6 +394,7 @@ try {
       window.nusic.commands.dispatch({ id: 'theme.chooseCustomCss', args: {}, origin: 'menu' }),
     );
   }
+  if (linked) await linkedShot(app, page);
   if (values['desktop-palette-dialog']) {
     await page.evaluate(() =>
       window.nusic.commands.dispatch({ id: 'theme.desktopPalette', args: {}, origin: 'menu' }),

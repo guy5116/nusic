@@ -1,0 +1,41 @@
+.body {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--space-unit) * 6);
+  min-width: 360px;
+}
+
+.none {
+  margin: 0;
+  color: var(--text-2);
+}
+
+/* One source: its facts as label and value, side by side. */
+.facts {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: calc(var(--space-unit) * 2) calc(var(--space-unit) * 4);
+  margin: 0;
+}
+
+.facts dt {
+  color: var(--text-2);
+}
+
+.facts dd {
+  margin: 0;
+  color: var(--text-1);
+  font-variant-numeric: var(--numerals);
+}
+
+.url {
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: calc(var(--space-unit) * 2);
+  justify-content: flex-end;
+}

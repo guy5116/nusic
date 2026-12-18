@@ -13,6 +13,7 @@ import { Button } from '../ui/controls';
 import { openContextMenu, pointIn } from '../ui/ContextMenu';
 import { addToPlaylist, context, parseTrackIds, playlistMenu, TRACK_IDS_TYPE } from './actions';
 import { minutes, Missing, PlayButton } from './Browse';
+import { LinkBar } from './LinkBar';
 import { TrackTable, type TableEdit } from './TrackTable';
 import styles from './Browse.module.css';
 
@@ -48,7 +49,13 @@ export function PlaylistPage({ id }: { id: number }): React.JSX.Element | null {
         <Art hash={p.art} size={256} className={styles.heroArt ?? ''} />
         <div className={styles.heroText}>
           <span className={styles.kicker}>
-            {t(smart ? 'playlist.smartKicker' : 'playlist.kicker')}
+            {t(
+              smart
+                ? 'playlist.smartKicker'
+                : p.kind === 'linked'
+                  ? 'playlist.linkedKicker'
+                  : 'playlist.kicker',
+            )}
           </span>
           <h1 className={styles.title}>{p.name}</h1>
           <p className={styles.meta}>
@@ -70,6 +77,7 @@ export function PlaylistPage({ id }: { id: number }): React.JSX.Element | null {
           </div>
         </div>
       </header>
+      {!smart && <LinkBar id={id} />}
       {smart ? (
         ids.length === 0 ? (
           <p className={styles.dropZone} data-ui="playlist-empty">

@@ -220,6 +220,26 @@ export function staticEntries(
       on(cmd, () => {
         dispatch(cmd, { id });
       });
+    // Kept in sync with its source, or offered to be (phase-3 §3.6): main refuses a playlist
+    // with no source it can re-check, and says so.
+    if (current.kind === 'linked') {
+      for (const cmd of ['playlist.checkLink', 'playlist.unlink'])
+        on(cmd, () => {
+          dispatch(cmd, { id });
+        });
+      for (const auto of [true, false])
+        out.push({
+          key: `cur:playlist.linkOptions:${String(auto)}`,
+          kind: 'command',
+          title: `${t(auto ? 'playlist.link.autoOn' : 'playlist.link.autoOff')}: ${current.name}`,
+          run: () => {
+            dispatch('playlist.linkOptions', { id, auto });
+          },
+        });
+    } else if (current.kind === 'manual')
+      on('playlist.link', () => {
+        dispatch('playlist.link', { id });
+      });
     // The rule editor, which saves with this command (as Rename's dialog does).
     if (current.kind === 'smart')
       on('playlist.saveSmart', () => {

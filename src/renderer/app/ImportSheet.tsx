@@ -6,7 +6,9 @@ import { fromTool } from '../../shared/downloads';
 import { t } from '../../shared/i18n';
 import { MAX_LINKS, siteOf, type ChosenOptions, type Preview } from '../../shared/import';
 import { PLAYLIST_NAME_MAX } from '../../shared/library';
+import { uploadsOf } from '../../shared/linked';
 import { parseTemplate, previewPath, templateFor, type TrackInfo } from '../../shared/naming';
+import { runCommand } from '../commands';
 import { useNewestJob } from '../stores/downloads';
 import {
   addLinks,
@@ -423,6 +425,7 @@ function ImportCard({
   onAway: () => void;
 }): React.JSX.Element {
   const p = card.preview;
+  const follow = p && p.count !== null ? (uploadsOf(p.url) ?? uploadsOf(card.link)) : null;
   const meta = p
     ? [
         t(`download.site.${p.source}`),
@@ -492,6 +495,18 @@ function ImportCard({
         {card.state === 'waiting' && (
           <Button variant="primary" onPress={onLookUp}>
             {t('import.card.lookUp')}
+          </Button>
+        )}
+        {/* A channel's or an artist's uploads from now on, in a linked playlist (phase-3 §3.6). */}
+        {follow !== null && (
+          <Button
+            onPress={() => {
+              runCommand('import.follow', { url: follow });
+              removeCard(card.link);
+              onAway();
+            }}
+          >
+            {t('import.card.follow')}
           </Button>
         )}
         <Button

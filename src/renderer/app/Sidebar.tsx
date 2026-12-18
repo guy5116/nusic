@@ -5,6 +5,7 @@ import {
   DownloadSimpleIcon,
   FolderSimpleIcon,
   GlobeSimpleIcon,
+  LinkIcon,
   MagnifyingGlassIcon,
   MicrophoneStageIcon,
   MusicNotesIcon,
@@ -305,7 +306,13 @@ function Pinned({ current }: { current: number | null }): React.JSX.Element | nu
           }}
         >
           <span className={styles.icon}>
-            {p.kind === 'smart' ? <SparkleIcon /> : <PlaylistIcon />}
+            {p.kind === 'smart' ? (
+              <SparkleIcon />
+            ) : p.kind === 'linked' ? (
+              <LinkIcon />
+            ) : (
+              <PlaylistIcon />
+            )}
           </span>
           <span className={styles.label}>{p.name}</span>
         </Link>

@@ -1,7 +1,7 @@
 // The sidebar's playlists (phase-1 §1.6, ADR-075): a virtualized listbox with one tab stop.
 // Enter or a click opens a playlist; Alt+↑/↓ or a drag reorders; F2 renames; Delete deletes;
 // songs dropped on a playlist are added to it. Smart playlists (phase-4 §4.5) take no songs.
-import { PlaylistIcon, PlusIcon, SparkleIcon } from '@phosphor-icons/react';
+import { LinkIcon, PlaylistIcon, PlusIcon, SparkleIcon } from '@phosphor-icons/react';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { isTextDropItem, useDrop } from 'react-aria-components';
@@ -259,6 +259,8 @@ export function SidebarPlaylists({ current }: { current: number | null }): React
               >
                 {p.kind === 'smart' ? (
                   <SparkleIcon className={styles.icon} aria-hidden />
+                ) : p.kind === 'linked' ? (
+                  <LinkIcon className={styles.icon} aria-hidden />
                 ) : (
                   <PlaylistIcon className={styles.icon} aria-hidden />
                 )}

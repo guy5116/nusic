@@ -36,6 +36,9 @@ interface UiState {
   tagIds: number[] | null;
   editTags: (ids: number[]) => void;
   closeTags: () => void;
+  /** The song whose provenance shows (phase-3 §3.6). */
+  sourceId: number | null;
+  showSource: (id: number | null) => void;
   /** The Search view's query; the field is in the sidebar. */
   search: string;
   setSearch: (query: string) => void;
@@ -86,6 +89,10 @@ export const useUi = create<UiState>()((set) => ({
   },
   closeTags: () => {
     set({ tagIds: null });
+  },
+  sourceId: null,
+  showSource: (sourceId) => {
+    set({ sourceId });
   },
   search: '',
   setSearch: (search) => {

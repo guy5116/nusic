@@ -59,6 +59,7 @@ import { LyricsEditor } from './Lyrics';
 import { RightPanel } from './RightPanel';
 import { SafeModeBar } from './SafeMode';
 import { SmartEditor } from './SmartEditor';
+import { SourceDialog } from './SourceDialog';
 import { Sidebar } from './Sidebar';
 import { setStage, Stage } from './Stage';
 import { Titlebar } from './Titlebar';
@@ -135,6 +136,11 @@ export function App(): React.JSX.Element {
       const id = usePlayer.getState().queue.current;
       if (id !== null) useUi.getState().editLyrics(id);
     });
+    // Where a song came from (phase-3 §3.6): the one asked about, else the one playing.
+    const offSource = onUiCommand('track.showSource', ({ trackId }) => {
+      const id = trackId ?? usePlayer.getState().queue.current;
+      if (id !== null) useUi.getState().showSource(id);
+    });
     return () => {
       offQueue();
       offLyrics();
@@ -142,6 +148,7 @@ export function App(): React.JSX.Element {
       offStage();
       offCloseStage();
       offEdit();
+      offSource();
     };
   }, []);
   useEffect(
@@ -303,6 +310,7 @@ export function App(): React.JSX.Element {
         <TagEditor />
         <LyricsEditor />
         <SmartEditor />
+        <SourceDialog />
         <DesktopPaletteDialog />
         <Palette />
         <Notices />

@@ -185,6 +185,18 @@ export function trackMenu(ids: readonly number[], play: () => void, row?: TrackR
         useUi.getState().editTags([...ids]);
       },
     },
+    // Where a downloaded song came from (phase-3 §3.6).
+    ...(ids.length === 1 && ids[0] !== undefined
+      ? [
+          {
+            id: 'showSource',
+            label: t('menu.showSource'),
+            run: () => {
+              runCommand('track.showSource', { trackId: ids[0] });
+            },
+          },
+        ]
+      : []),
     'separator',
     ...rateMenu(ids, row),
   ];

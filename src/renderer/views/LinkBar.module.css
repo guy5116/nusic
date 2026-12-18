@@ -1,0 +1,44 @@
+/* A playlist's link to its source (phase-3 §3.6), between its header and its songs. */
+.bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: calc(var(--space-unit) * 3) calc(var(--space-unit) * 6);
+  align-items: center;
+  justify-content: space-between;
+  padding: calc(var(--space-unit) * 3) calc(var(--space-unit) * 4);
+  border-radius: var(--radius-2);
+  background: var(--surface-1);
+}
+
+.text {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-unit);
+  min-width: 0;
+  color: var(--text-1);
+}
+
+.hint,
+.status {
+  margin: 0;
+  color: var(--text-2);
+  font-size: var(--font-size-sm);
+  font-variant-numeric: var(--numerals);
+}
+
+.hint {
+  flex: 1;
+  min-width: 240px;
+}
+
+.error {
+  color: var(--danger);
+  font-size: var(--font-size-sm);
+}
+
+.controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: calc(var(--space-unit) * 3);
+  align-items: flex-end;
+}
