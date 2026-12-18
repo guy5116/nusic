@@ -23,7 +23,7 @@ _Last updated: 2026-12-16_
 - **Phase 4:** 4.1 (gapless and crossfade, ADR-220–228) and 4.2 (analysis and normalization, ADR-230–238) are built, ahead of order.
 - **Phase 5:** 5.2 (palette and keybindings) is built (ADR-320–329), ahead of order.
 - **Phase 6:** 6.1 (theme engine) is done, and on main (ADR-380–388), ahead of order (ADR-388).
-- **Parallel tracks:** the maintainer allowed anything that speeds things up. 3.6, 5.7 and 6.6 are being built; each merges only on green CI.
+- **Parallel tracks:** the maintainer allowed anything that speeds things up. 3.6, 5.7 and 3.7 are being built; each merges only on green CI.
 
 ## Decisions for the maintainer
 
@@ -270,6 +270,15 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
   - **Fixed on the way:** type-to-find swallowed a Space pressed within 800 ms of a letter; it now ends at any other key or a click.
   - **Verified:** check passes (792 tests after the rebase), and the full E2E passes (82, 3 skipped), including the `[local]` keyboard walkthrough in `tests/e2e/keys.spec.ts`.
   - **Not verified:** Windows key handling (Meta counted as Ctrl, AltGr).
+- **6.6, profiles and the Settings page** (ADR-430–436), ahead of order (ADR-436).
+  - **Profiles:** named sets of every profile-scope setting (theme, layout, balance and mono, playback behavior, key bindings), switched from Settings, the palette or the tray's Profile submenu, with an optional daily schedule. App, library and device settings are never in a profile.
+  - **Files (ADR-430):** one `.nusicprofile` format, `ProfileFileSchema` in `src/shared/profile.ts`, shared with 5.7's backups: at most 1 MiB, read with a cap and checked by zod. A profile's name is its file's name and must pass the path sanitizer unchanged. An import is added to the list, not switched to; it can't bind a key to a main-process command with its own arguments, and hearing settings stay at their defaults.
+  - **EQ (ADR-433):** not in a profile; it stays per output device (ADR-240).
+  - **Settings page (ADR-434):** search, "Changed from default" with Reset on each setting, and import and export.
+  - **Safe mode (ADR-435):** shows defaults and leaves saved profiles alone.
+  - **Also fixed:** the sidebar playlist drag test sometimes released before the native drag had started (on main too, under load).
+  - **Verified:** 1,482 unit tests; E2E for profiles, settings, custom CSS, themes, layout, desktop, keys, palette and playlists; the playlists spec 8 of 8 after the drag fix. Settings screenshot read.
+  - **Not verified:** Windows (the tray's radio submenu, profile names that differ only in case, the native time field), a real tray host, the schedule over real time. No rename yet.
 - **7.1, Stage view** (ADR-440–448), ahead of order (ADR-447).
   - **Stage:** F11, the palette or a double-click on the bar's art covers the window with the playing song: large art over its blurred, drifting cover (an accent glow without one), synced lyrics beside it (word by word with enhanced LRC), the bar's transport and an Up Next peek. Escape, F11 or the close button leaves. Controls and pointer hide after `stage.idleSeconds` (default 3).
   - **Access:** the rest of the app is inert while Stage is open; Stage has its own announcer, keyboard access to lyric lines, and focus goes back where it was. Reduced motion stops the drift.
@@ -509,7 +518,7 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
 
 ## In progress (exact next step)
 
-- On main (76884bd, green on Ubuntu and Windows): Phases 0–1, 2.1–2.7, 3.1–3.3, 4.1–4.7, 5.1–5.3 and 6.1–6.3. Merge `m4.9-stats` → `m4.8-doctor` → `m6.4-custom-css` → `m5.4-folders` → `m3.4-spotify` → `m5.6-integrations` → `m3.5-sources` → `m6.5-layout` → `m4.9-removal` → `m7.1-stage`: Windows CI failed on the middle tips for test-only reasons (Windows races in the crash relaunch, now-playing and Doctor undo tests, fixed at `m7.1-stage`), so main fast-forwards straight to the top tip once it is green.
+- On main (2aefa9e, green on Ubuntu and Windows): everything through 7.1. Next: `m6.6-profiles` fast-forwards main once its CI is green, then 5.7 rebases onto it.
 
 ## Next up
 
@@ -530,6 +539,7 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
 | 4.1       | By ear: no gap on a real gapless album (a live album or a DJ mix), and crossfades sound even                                                                                          | Play one with `playback.gapless`, then set a crossfade                                             |
 | 4.2       | Normalization by ear: a quiet and a loud track play at about the same level, with no clipping, in track and album mode                                                                | Play two tracks of different loudness; switch the normalization setting                            |
 | 2.6       | `[local]` Are the five live queries' results sensible? (listed under 2.6 above)                                                                                                       | Search them in Find music                                                                          |
+| 6.6       | The look of the Settings page and its profile bar; `[local]` the tray's Profile submenu on a StatusNotifierItem host                                                                  | Open Settings; right-click the tray icon                                                           |
 | 7.1       | Stage view in dark and light themes, with and without a cover, with lyrics, idle, and with reduced motion                                                                             | Play a song, press F11                                                                             |
 | 6.1       | The look of the built-in themes (Paper, Terminal, Vapor, Oxide, Follow System)                                                                                                        | Pick each from the app menu's Theme submenu                                                        |
 | 2.4       | Tags written on Windows, in the packaged build: download one song, then check its tags and cover in another player (ADR-127, ADR-129)                                                 | Download from Import; open the file in Explorer's properties or another player                     |
