@@ -12,6 +12,7 @@
 //   npx tsx scripts/perf-browse.ts stage  <userData> [WxH]   Stage view while playing: frames, CPU
 //   npx tsx scripts/perf-browse.ts stage-viz <userData> [WxH] [kind,…]  the same with visualizers
 //   npx tsx scripts/perf-browse.ts waveform <userData> [rounds]  the waveform seek bar, off and on in turn
+//   npx tsx scripts/perf-browse.ts skins  <userData>         CPU per skin: bar, Stage, paused
 //
 // Frame work is main-thread time per frame: from the rAF timestamp to a MessageChannel task
 // that runs after the paint. Every userData is a scratch profile; never point it at your own.
@@ -716,6 +717,68 @@ async function stageViz(size: string, kinds: string[]): Promise<void> {
 }
 
 /**
+ * Now-playing skins (phase-7 §7.4, ADR-491): CPU per process over 10 s for each skin, with the
+ * song playing in the bar, playing in Stage view, and paused in the bar. Nothing asks for frames
+ * meanwhile (no rAF), so what draws is the page's own animation.
+ */
+async function skins(): Promise<void> {
+  const { app, ui } = await open();
+  try {
+    const all = await ui.evaluate(() =>
+      window.nusic.library.list({ source: { kind: 'all', sort: { by: 'album', desc: false } } }),
+    );
+    if (!all.ok) throw new Error(all.error.code);
+    const rows = await ui.evaluate(
+      (ids) => window.nusic.library.rows({ ids }),
+      all.value.ids.slice(0, 200),
+    );
+    const first = (rows.ok ? rows.value.rows.find((r) => r.art !== null)?.id : undefined) ?? 1;
+    const send = sender(ui);
+    const cpu = (): Promise<Record<string, number>> =>
+      app.evaluate(({ app: a, webContents }) => {
+        const pages = new Map(
+          webContents
+            .getAllWebContents()
+            .map(
+              (w) =>
+                [w.getOSProcessId(), new URL(w.getURL()).pathname.split('/')[1] ?? ''] as const,
+            ),
+        );
+        const out: Record<string, number> = {};
+        for (const m of a.getAppMetrics()) {
+          const kind = m.type === 'Browser' ? 'main' : (pages.get(m.pid) ?? m.type);
+          out[kind] = +((out[kind] ?? 0) + m.cpu.percentCPUUsage).toFixed(1);
+        }
+        return out;
+      });
+    const measure = async (): Promise<Record<string, number>> => {
+      await cpu();
+      await ui.waitForTimeout(10_000);
+      return cpu();
+    };
+    await send('player.repeat', { mode: 'one' });
+    await send('playback.playTrack', { trackId: first });
+    const out: Record<string, unknown> = {};
+    for (const skin of ['cover', 'vinyl', 'cassette', 'cd', 'minimal']) {
+      await send('view.setSkin', { skin });
+      await send('playback.play');
+      await ui.waitForTimeout(1000);
+      const bar = await measure();
+      await send('view.toggleStage');
+      await ui.waitForTimeout(1000);
+      const stage = await measure();
+      await send('view.closeStage');
+      await send('playback.pause');
+      await ui.waitForTimeout(1000);
+      out[skin] = { bar, stage, paused: await measure() };
+    }
+    console.log(JSON.stringify(out, null, 1));
+  } finally {
+    await app.close();
+  }
+}
+
+/**
  * The waveform seek bar (phase-7 §7.3, ADR-486) while a song plays, in the bar and in Stage view,
  * 10 s with `layout.waveform` off, then on, `rounds` times: frames, main-thread work and CPU, and
  * the median of each. Adds a generated 90 s song with chapters (tests/fixtures/waveform.ts) and
@@ -786,6 +849,7 @@ async function waveform(rounds: number): Promise<void> {
 }
 
 if (mode === 'scan') await scan(arg ?? '');
+else if (mode === 'skins') await skins();
 else if (mode === 'waveform') await waveform(Number(arg ?? 5));
 else if (mode === 'stage') await stage(arg ?? '1440x900');
 else if (mode === 'stage-viz')
