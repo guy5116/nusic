@@ -72,31 +72,46 @@ test('the plain bar until the peaks arrive, then the waveform; the slider seeks 
   await expect(bar()).toHaveAttribute('data-state', 'paused');
   await expect(seek()).toHaveAttribute('data-state', 'plain');
   await expect(seek().locator('[data-ui="now-playing-waveform"]')).toHaveCount(0);
+  // The plain bar names no chapter: it marks none.
+  const plain = await seek().boundingBox();
+  if (!plain) throw new Error('no seek bar');
+  const hoverTime = seek().locator('[data-ui="now-playing-hover-time"]');
+  await ui.mouse.move(plain.x + plain.width * 0.7, plain.y + plain.height / 2);
+  await expect(hoverTime).toHaveText('1:03');
+  await ui.mouse.move(0, 0);
 
   await battery(false);
   await expect(seek()).toHaveAttribute('data-state', 'waveform', { timeout: 30_000 });
   await expect(seek().locator('[data-ui="now-playing-waveform"]')).toBeVisible();
+  // The bar keeps its height as the waveform comes in, so the transport above it doesn't move.
+  expect((await seek().boundingBox())?.height).toBe(plain.height);
 
-  // Played and unplayed: halfway through, the played copy shows the left half.
+  // Played and unplayed: halfway through, the played copy shows the left half, to the bar.
   await dispatch('player.seek', { to: 45 });
   const played = seek().locator('[data-ui="now-playing-waveform-played"]');
-  await expect
-    .poll(() =>
-      played.evaluate((el) => Number(/^translateX\((\S+)%\)$/.exec(el.style.transform)?.[1])),
-    )
-    .toBeCloseTo(-50, 0); // the song is 90 s and a few ms of encoder padding
+  /** How far the played copy is off `share` of the bar, in bars (3 px). */
+  const off = (share: number) =>
+    played.evaluate((el, s) => {
+      const width = Math.round(el.parentElement?.getBoundingClientRect().width ?? 0);
+      const x = width + Number(/^translateX\((\S+)px\)$/.exec(el.style.transform)?.[1]);
+      return Math.abs(x - s * width) / 3;
+    }, share);
+  await expect.poll(() => off(0.5)).toBeLessThanOrEqual(1);
 
   // A gap where each chapter after the first starts: one bar fewer for each.
   const path = seek().locator('[data-ui="now-playing-waveform"] svg').first().locator('path');
-  const width = await seek().evaluate((el) => el.getBoundingClientRect().width);
-  const bars = await path.evaluate((el) => el.getAttribute('d')?.match(/M/g)?.length ?? 0);
-  expect(bars).toBe(Math.floor(width / 3) - (WAVE_CHAPTERS.length - 1));
-
-  // The time under the pointer names its chapter: 70% of 90 s is 1:03, in the Chorus.
+  const missing = async (): Promise<number> => {
+    const width = Math.round((await seek().boundingBox())?.width ?? 0);
+    const bars = await path.evaluate((el) => el.getAttribute('d')?.match(/M/g)?.length ?? 0);
+    return Math.floor(width / 3) - bars;
+  };
+  await expect.poll(missing).toBe(WAVE_CHAPTERS.length - 1);
   const box = await seek().boundingBox();
   if (!box) throw new Error('no seek bar');
+
+  // The time under the pointer names its chapter: 70% of 90 s is 1:03, in the Chorus.
   await ui.mouse.move(box.x + box.width * 0.7, box.y + box.height / 2);
-  await expect(seek().locator('[data-ui="now-playing-hover-time"]')).toHaveText('1:03 · Chorus');
+  await expect(hoverTime).toHaveText('1:03 · Chorus');
   await ui.mouse.move(0, 0);
 
   // The slider is unchanged for the keyboard and screen readers.
@@ -116,6 +131,28 @@ test('the plain bar until the peaks arrive, then the waveform; the slider seeks 
     .toBeCloseTo(45, 0);
   await ui.keyboard.press('ArrowLeft');
   await expect(slider()).toHaveAttribute('aria-valuetext', '44 seconds');
+
+  // Scrubbing: the played part and the time follow the pointer; the song seeks on release.
+  const duration = await engine.evaluate(() => window.nusicEngineDebug.state().duration);
+  const y = box.y + box.height / 2;
+  await ui.mouse.move(box.x + box.width * 0.3, y);
+  await ui.mouse.down();
+  await ui.mouse.move(box.x + box.width * 0.65, y, { steps: 8 });
+  await expect(hoverTime).toHaveText('0:58 · Chorus');
+  // The slider's whole second nearest the pointer (its track's own edges decide which).
+  await expect.poll(async () => Number(await slider().inputValue())).toBeGreaterThan(55);
+  const to = Number(await slider().inputValue());
+  expect(to).toBeLessThan(60);
+  await expect.poll(() => off(to / duration)).toBeLessThanOrEqual(1);
+  expect(await engine.evaluate(() => window.nusicEngineDebug.state().currentTime)).toBeCloseTo(
+    44,
+    0,
+  );
+  await ui.mouse.up();
+  await expect
+    .poll(() => engine.evaluate(() => window.nusicEngineDebug.state().currentTime))
+    .toBeCloseTo(to, 0);
+  await ui.mouse.move(0, 0);
 });
 
 test('Stage view shows the waveform; reduced motion shows it at once; the setting turns it off', async () => {

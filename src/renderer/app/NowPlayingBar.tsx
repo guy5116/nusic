@@ -30,7 +30,7 @@ import { Art } from '../ui/Art';
 import { Button, MenuButton, MenuItem, Slider, ToggleButton } from '../ui/controls';
 import { Visualizer } from '../viz/Visualizer';
 import styles from './NowPlayingBar.module.css';
-import { barPath, chapterAt } from './peaks';
+import { BAR_PITCH, barPath, chapterAt } from './peaks';
 
 /** m:ss, or h:mm:ss from an hour. */
 export function formatTime(seconds: number): string {
@@ -360,7 +360,8 @@ function Progress(): React.JSX.Element {
   const wave = useWaveform((s) => (waveOn ? s.wave : null));
   const waveId = useWaveform((s) => s.trackId);
   const peaks = wave?.peaks?.length ? wave.peaks : null;
-  const chapters = wave?.chapters ?? [];
+  // Chapters come with the waveform: the plain bar has no marks, so it names none either.
+  const chapters = peaks ? (wave?.chapters ?? []) : [];
   const [scrub, setScrub] = useState<number | null>(null);
   const [hover, setHover] = useState<number | null>(null);
   const shown = Math.min(scrub ?? position, duration);
@@ -385,7 +386,8 @@ function Progress(): React.JSX.Element {
         {mark(formatTime(shown))}
       </span>
       <div
-        className={styles.seek}
+        // The waveform's height whenever it is on, so nothing moves when the peaks arrive.
+        className={waveOn ? `${styles.seek ?? ''} ${styles.tall ?? ''}` : styles.seek}
         data-ui="now-playing-seek"
         data-state={peaks ? 'waveform' : 'plain'}
         onPointerMove={(e) => {
@@ -452,8 +454,9 @@ function Progress(): React.JSX.Element {
 /**
  * The song's waveform under the seek slider, which keeps the pointer. Played and unplayed are two
  * copies of one path; opposite transforms reveal the played one, so playback moves it on the
- * compositor with no repaint. A gap in the bars marks where each chapter starts. It grows out of
- * the plain bar's line as the peaks arrive (at once under reduced motion, global.css).
+ * compositor with no repaint, and only when it reaches the next bar: between bars a position
+ * update changes nothing on the page. A gap in the bars marks where each chapter starts. It grows
+ * out of the plain bar's line as the peaks arrive (at once under reduced motion, global.css).
  */
 function Waveform({
   peaks,
@@ -485,25 +488,29 @@ function Waveform({
     () => barPath(peaks, width, duration > 0 ? chapters.map((c) => c.ms / (duration * 1000)) : []),
     [peaks, width, chapters, duration],
   );
-  const p = Math.min(Math.max(progress, 0), 1);
+  const played = Math.round(Math.min(Math.max(progress, 0), 1) * Math.floor(width / BAR_PITCH));
   return (
     <div ref={ref} className={styles.wave} data-ui="now-playing-waveform" aria-hidden>
       <Bars d={d} width={width} />
-      <div
-        className={styles.played}
-        data-ui="now-playing-waveform-played"
-        style={{ transform: `translateX(${String((p - 1) * 100)}%)` }}
-      >
-        <div
-          className={styles.unshift}
-          style={{ transform: `translateX(${String((1 - p) * 100)}%)` }}
-        >
-          <Bars d={d} width={width} />
-        </div>
-      </div>
+      <Played d={d} width={width} x={played * BAR_PITCH} />
     </div>
   );
 }
+
+/** The played copy, `x` px of it shown; drawn again only when that or the bars change. */
+const Played = memo(function Played({ d, width, x }: { d: string; width: number; x: number }) {
+  return (
+    <div
+      className={styles.played}
+      data-ui="now-playing-waveform-played"
+      style={{ transform: `translateX(${String(x - width)}px)` }}
+    >
+      <div className={styles.unshift} style={{ transform: `translateX(${String(width - x)}px)` }}>
+        <Bars d={d} width={width} />
+      </div>
+    </div>
+  );
+});
 
 /** One copy of the bars, drawn again only for a new song or width. */
 const Bars = memo(function Bars({ d, width }: { d: string; width: number }) {

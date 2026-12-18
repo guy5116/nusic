@@ -144,7 +144,7 @@ button.time[data-hovered] {
 
 /* The waveform seek bar (phase-7 §7.3, ADR-480): the bars lie under the bare slider, which takes
    the pointer. The played copy is revealed by two opposite transforms (compositor only). */
-.seek[data-state='waveform'] {
+.seek.tall {
   height: var(--waveform-height);
 }
 
@@ -204,6 +204,9 @@ button.time[data-hovered] {
   font-family: var(--font-mono);
   font-size: var(--font-size-2xs);
   font-variant-numeric: var(--numerals);
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
   transform: translateX(-50%);
   pointer-events: none;
