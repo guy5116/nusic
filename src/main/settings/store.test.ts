@@ -182,4 +182,27 @@ describe('SettingsStore write ordering', () => {
     expect(store.get('playback.crossfadeSeconds')).toBe(6);
     expect(saved).toEqual({ 'playback.crossfadeSeconds': 6 });
   });
+
+  it('saves a write begun before a rebind to the old backend, never the new one', async () => {
+    let old: Record<string, unknown> = {};
+    const slow: ScopeBackend = {
+      load: () => Promise.resolve({}),
+      save: async (v) => {
+        await new Promise((r) => setTimeout(r, 20));
+        old = v;
+      },
+    };
+    const next = memoryBackend({ 'playback.crossfadeSeconds': 2 });
+    const store = new SettingsStore({
+      app: memoryBackend(),
+      profile: slow,
+      library: memoryBackend(),
+      device: memoryBackend(),
+    });
+    await store.load();
+    await Promise.all([store.set('playback.crossfadeSeconds', 8), store.rebind('profile', next)]);
+    expect(old).toEqual({ 'playback.crossfadeSeconds': 8 });
+    expect(await next.load()).toEqual({ 'playback.crossfadeSeconds': 2 });
+    expect(store.get('playback.crossfadeSeconds')).toBe(2);
+  });
 });

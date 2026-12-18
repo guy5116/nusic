@@ -1296,7 +1296,7 @@
       "gone_other": "{{count, number}} playlists are gone from ListenBrainz or private, so they weren’t read."
     },
     "profile": {
-      "imported": "Imported the profile “{{name}}”.",
+      "imported": "Imported the profile “{{name}}”. Choose it under Profile to use it.",
       "exported": "Exported the profile “{{name}}”.",
       "scheduled": "Switched to the profile “{{name}}”, as scheduled."
     }

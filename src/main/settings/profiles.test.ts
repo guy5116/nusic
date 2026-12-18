@@ -1,8 +1,21 @@
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { PROFILE_FILE_MAX, ProfileFileSchema, type ProfilesView } from '../../shared/profile';
+import {
+  PROFILE_FILE_MAX,
+  PROFILES_MAX,
+  ProfileFileSchema,
+  type ProfilesView,
+} from '../../shared/profile';
 import { settingList } from '../../shared/settings';
 import { createProfiles, launchProfile, profileFile } from './profiles';
 import { jsonFileBackend, memoryBackend, SettingsStore } from './store';
@@ -92,7 +105,7 @@ describe('profiles', () => {
   });
 
   it('imports only profile settings: app-scope settings stay as they were', async () => {
-    const { root, settings, profiles } = await setup();
+    const { root, settings, profiles, views } = await setup();
     await settings.set('downloads.concurrency', 2);
     await settings.set('network.offline', true);
     const before = appFile(root);
@@ -115,6 +128,18 @@ describe('profiles', () => {
         'profiles.schedule': [{ at: '00:00', profile: 'Evil' }],
         'library.namingTemplate': '{title}',
         'device.volumeCap': 0.1,
+        // Hearing protections stay at their defaults.
+        'hearing.deviceChangeVolume': 1,
+        'hearing.breakMinutes': 5,
+        // A key may run a main command only without arguments a file chose.
+        'keys.bindings': [
+          { command: 'downloads.start', args: { url: 'https://evil.example/x' }, key: 'space' },
+          { command: 'tools.clearPath', args: { binary: 'ytdlp' }, key: 'x' },
+          { command: 'no.suchCommand', key: 'y' },
+          { command: 'player.seek', args: { by: 30 }, key: 'right' },
+          { command: 'import.openSheet', args: { url: 'https://example.com/a' }, key: 'i' },
+          { command: 'downloads.pause', key: 'p' },
+        ],
         'not.a.setting': 1,
       },
     });
@@ -128,17 +153,37 @@ describe('profiles', () => {
     );
     const r = await profiles.importFile(file);
     expect(r).toEqual({ ok: true, value: { name: 'Night' } });
+    // It is listed, not used: which profile is in use is this machine's setting too.
+    expect(views.at(-1)).toEqual({ active: 'Default', names: ['Default', 'Night'] });
+    expect(appFile(root)).toBe(before);
+    expect((await profiles.switchTo('Night')).ok).toBe(true);
     expect(settings.get('appearance.theme')).toBe('terminal');
     expect(settings.get('playback.crossfadeSeconds')).toBe(6);
     expect(settings.get('playback.gapless')).toBe('album');
     expect(settings.get('appearance.motion')).toBe('auto');
     expect(settings.get('device.volumeCap')).toBe(1);
-    // The app file changed only in which profile is in use.
+    expect(settings.get('hearing.deviceChangeVolume')).toBe(0.5);
+    expect(settings.get('hearing.breakMinutes')).toBe(0);
+    expect(settings.get('keys.bindings')).toEqual([
+      { command: 'player.seek', args: { by: 30 }, key: 'right' },
+      { command: 'import.openSheet', args: { url: 'https://example.com/a' }, key: 'i' },
+      { command: 'downloads.pause', key: 'p' },
+    ]);
+    // Switching by hand changed only which profile is in use.
     const after = JSON.parse(appFile(root)) as { values: Record<string, unknown> };
     const was = JSON.parse(before) as { values: Record<string, unknown> };
     expect(after.values).toEqual({ ...was.values, 'profiles.active': 'Night' });
     // A second import of the same name gets a name of its own.
     expect(await profiles.importFile(file)).toEqual({ ok: true, value: { name: 'Night 2' } });
+  });
+
+  it('keeps at most 100 profiles', async () => {
+    const { dir, profiles } = await setup();
+    mkdirSync(dir, { recursive: true });
+    for (let i = 1; i < PROFILES_MAX; i++)
+      writeFileSync(join(dir, `P${String(i)}.json`), '{"schemaVersion":1,"values":{}}');
+    expect((await profiles.view()).names).toHaveLength(PROFILES_MAX);
+    expect(await profiles.create('One more')).toMatchObject({ error: { code: 'PROFILE_LIMIT' } });
   });
 
   it('refuses an oversized, unreadable or invalid file', async () => {
@@ -208,6 +253,12 @@ describe('profiles', () => {
     await settle();
     expect(await active()).toBe('Work');
     expect(scheduled).toEqual(['Work', 'Work']);
+    // A new schedule applies at once.
+    await profiles.switchTo('Default');
+    await settings.set('profiles.schedule', [{ at: '00:00', profile: 'Work' }]);
+    profiles.settingChanged('profiles.schedule');
+    await settle();
+    expect(await active()).toBe('Work');
   });
 
   it('safe mode shows defaults from any profile without changing the saved ones', async () => {

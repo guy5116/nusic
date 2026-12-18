@@ -18,7 +18,7 @@ import {
   type ProfilesView,
 } from '../../shared/profile';
 import { err, ok, type Result } from '../../shared/result';
-import { profileSettings } from '../../shared/settings';
+import { importedProfileSettings, profileSettings } from '../../shared/settings';
 import { readCapped } from '../themes/watched';
 import { writeFileAtomic } from '../util/atomic';
 import { logger } from '../util/logger';
@@ -93,7 +93,7 @@ export function createProfiles(deps: ProfilesDeps) {
     return saved;
   }
 
-  /** Saves `values` (profile settings only) as a new profile, then uses it. */
+  /** Saves `values` (profile settings only) as a new profile. */
   async function add(
     name: string,
     values: Record<string, unknown>,
@@ -104,7 +104,7 @@ export function createProfiles(deps: ProfilesDeps) {
     } catch (e) {
       return failed(e);
     }
-    return switchTo(name);
+    return ok({});
   }
 
   let due: string | null | undefined;
@@ -127,7 +127,8 @@ export function createProfiles(deps: ProfilesDeps) {
     async create(name: string): Promise<Result<Record<string, never>>> {
       if (freeName(name, await names()) !== name)
         return err('PROFILE_EXISTS', 'error.profile.exists');
-      return add(name, settings.snapshot('profile'));
+      const r = await add(name, settings.snapshot('profile'));
+      return r.ok ? switchTo(name) : r;
     },
 
     /** Moves a profile's file to the trash; Default stays. In use, Default takes over first. */
@@ -155,7 +156,8 @@ export function createProfiles(deps: ProfilesDeps) {
 
     /**
      * A `.nusicprofile` file, read bounded and checked (ADR-430), added under its name (made
-     * unique) and used. Only its profile settings are kept.
+     * unique). Only the profile settings a file may set are kept, and the profile in use stays,
+     * so an import changes no app-scope setting, not even which profile is in use.
      */
     async importFile(path: string): Promise<Result<{ name: string }>> {
       let text: string | null;
@@ -174,8 +176,10 @@ export function createProfiles(deps: ProfilesDeps) {
       const parsed = ProfileFileSchema.safeParse(json);
       if (!parsed.success) return err('PROFILE_INVALID', 'error.profile.invalid');
       const name = freeName(parsed.data.name, await names());
-      const r = await add(name, parsed.data.settings);
-      return r.ok ? ok({ name }) : r;
+      const r = await add(name, importedProfileSettings(parsed.data.settings));
+      if (!r.ok) return r;
+      await publish();
+      return ok({ name });
     },
 
     /** A profile's settings as a `.nusicprofile` file at `path` (a place the user chose). */

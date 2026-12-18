@@ -25,6 +25,11 @@ describe('profile names', () => {
     expect(freeName('Night', ['Default'])).toBe('Night');
     expect(freeName('night', ['Default', 'Night', 'Night 2'])).toBe('night 3');
     expect(freeName('x'.repeat(40), ['x'.repeat(40)])).toBe(`${'x'.repeat(38)} 2`);
+    // Never half an emoji.
+    const emoji = `${'a'.repeat(37)}🎧`;
+    expect(freeName(emoji, [emoji])).toBe(`${'a'.repeat(37)} 2`);
+    expect(ProfileNameSchema.safeParse(freeName(emoji, [emoji])).success).toBe(true);
+    expect(ProfileNameSchema.safeParse('a\ud83c').success).toBe(false);
   });
 });
 

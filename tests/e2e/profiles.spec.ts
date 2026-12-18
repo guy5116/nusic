@@ -161,6 +161,10 @@ test('a profile exports, and an import changes profile settings only', async () 
         'profiles.schedule': [{ at: '00:00', profile: 'Night' }],
         'library.namingTemplate': '{title}',
         'device.volumeCap': 0.1,
+        'hearing.deviceChangeVolume': 1,
+        'keys.bindings': [
+          { command: 'downloads.start', args: { url: 'https://evil.example/x' }, key: 'space' },
+        ],
       },
     }),
   );
@@ -169,13 +173,24 @@ test('a profile exports, and an import changes profile settings only', async () 
     dialog.showOpenDialog = () => Promise.resolve({ canceled: false, filePaths: [path] });
   }, hostile);
   expect((await run('profile.import')).ok).toBe(true);
-  await expect.poll(shown).toBe('terminal');
   await expect(ui.locator('[data-ui="notices"]')).toContainText('Imported the profile “Shared”.');
+  // Listed, not switched to: the app-scope settings are exactly as they were, the profile in
+  // use included.
+  await bar().getByRole('button', { name: 'Profile' }).click();
+  await expect(ui.getByRole('option', { name: 'Shared' })).toBeVisible();
+  await ui.keyboard.press('Escape');
+  expect(appFile()).toEqual(before);
+  expect(await shown()).toBe('paper');
+
+  // Used, it shows its theme; what a file may not choose stays as it was or at its default.
+  expect((await run('profile.switch', { name: 'Shared' })).ok).toBe(true);
+  await expect.poll(shown).toBe('terminal');
   await expect(bar()).toContainText('Shared');
-  // The app-scope settings are as they were; only the profile in use changed.
   expect(appFile()).toEqual({ ...before, 'profiles.active': 'Shared' });
   expect(await setting('device.volumeCap')).toBe(1);
   expect(await setting('library.namingTemplate')).not.toBe('{title}');
+  expect(await setting('hearing.deviceChangeVolume')).toBe(0.5);
+  expect(await setting('keys.bindings')).toEqual([]);
 
   // Importing a theme pack changes the theme, never an app-scope setting either.
   const pack = join(files, 'paper.nusictheme');

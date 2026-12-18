@@ -24,7 +24,7 @@ export const ProfileNameSchema = z
   .string()
   .min(1)
   .max(PROFILE_NAME_MAX)
-  .refine((n) => sanitizeComponent(n) === n);
+  .refine((n) => n.isWellFormed() && sanitizeComponent(n) === n);
 
 /** Local time of day, "HH:MM". */
 export const ClockTimeSchema = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
@@ -78,7 +78,10 @@ export function freeName(name: string, taken: readonly string[]): string {
   if (!used.has(name.toLowerCase())) return name;
   for (let i = 2; ; i++) {
     const suffix = ` ${String(i)}`;
-    const candidate = `${name.slice(0, PROFILE_NAME_MAX - suffix.length).trimEnd()}${suffix}`;
+    // Shortened by whole code points, so an emoji is never cut in half.
+    const stem = Array.from(name);
+    while (stem.join('').length + suffix.length > PROFILE_NAME_MAX) stem.pop();
+    const candidate = `${stem.join('').trimEnd()}${suffix}`;
     if (!used.has(candidate.toLowerCase())) return candidate;
   }
 }

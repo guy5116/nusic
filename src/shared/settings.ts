@@ -1,5 +1,6 @@
 // Settings registry (architecture.md §6). The settings UI is generated from this list.
 import { z } from 'zod';
+import { commandById } from './commands';
 import { DOWNLOAD_FORMATS, MAX_CONCURRENCY, MP3_QUALITIES } from './downloads';
 import { UserKeymapSchema } from './keymap';
 import { DEFAULT_COLUMNS, TrackColumnsSchema } from './library';
@@ -1209,6 +1210,28 @@ export function profileSettings(
     const parsed = def.schema.safeParse(value);
     if (parsed.success) out[id] = parsed.data;
   }
+  return out;
+}
+
+/**
+ * What a profile file from elsewhere may set (ADR-430): `profileSettings`, less what a file must
+ * not choose for whoever imports it. Key bindings keep arguments only for commands that run in
+ * the UI or the engine: a main command's arguments could name a link to fetch or a tool to reset,
+ * run by one key press with no question asked. Hearing protections (security.md §8) stay at their
+ * defaults.
+ */
+export function importedProfileSettings(
+  values: Readonly<Record<string, unknown>>,
+): Record<string, unknown> {
+  const out = Object.fromEntries(
+    Object.entries(profileSettings(values)).filter(([id]) => !id.startsWith('hearing.')),
+  );
+  const keys = UserKeymapSchema.safeParse(out['keys.bindings']);
+  if (keys.success)
+    out['keys.bindings'] = keys.data.filter((b) => {
+      const target = commandById.get(b.command)?.target;
+      return target !== undefined && (target !== 'main' || Object.keys(b.args ?? {}).length === 0);
+    });
   return out;
 }
 
