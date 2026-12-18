@@ -23,7 +23,7 @@ _Last updated: 2026-12-16_
 - **Phase 4:** 4.1 (gapless and crossfade, ADR-220–228) and 4.2 (analysis and normalization, ADR-230–238) are built, ahead of order.
 - **Phase 5:** 5.2 (palette and keybindings) is built (ADR-320–329), ahead of order.
 - **Phase 6:** 6.1 (theme engine) is done, and on main (ADR-380–388), ahead of order (ADR-388).
-- **Parallel tracks:** the maintainer allowed anything that speeds things up. 5.7, 3.7, 5.5 and 7.2 are being built; each merges only on green CI.
+- **Parallel tracks:** the maintainer allowed anything that speeds things up. 3.7, 5.5 and 7.2 are being built; each merges only on green CI.
 
 ## Decisions for the maintainer
 
@@ -42,6 +42,7 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
 | 9   | Last.fm scrobbling with user-supplied key, or ListenBrainz only                                                   | Both offered                                                                     | —                              |
 | 10  | Should F11 also make the window full screen, besides opening Stage view (ADR-440)?                                | No: Stage fills the window; the window manager's own full screen still works     | —                              |
 | 11  | App updates: add `electron-updater` (not in the approved stack) so Nusic can install updates from GitHub Releases | Not added. 5.7 checks for a new version and links to the release page            | **5.7 auto-install**           |
+| 12  | Update check on by default (§5.7) or off until onboarding discloses it (security.md §9)                           | Off until 7.6's onboarding (ADR-375)                                             | 7.6                            |
 
 ## Done this session
 
@@ -270,6 +271,16 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
   - **Fixed on the way:** type-to-find swallowed a Space pressed within 800 ms of a letter; it now ends at any other key or a click.
   - **Verified:** check passes (792 tests after the rebase), and the full E2E passes (82, 3 skipped), including the `[local]` keyboard walkthrough in `tests/e2e/keys.spec.ts`.
   - **Not verified:** Windows key handling (Meta counted as Ctrl, AltGr).
+- **5.7, backups, updates and privacy** (ADR-370–379, ADR-460), ahead of order (ADR-379).
+  - **Settings file:** every visible setting by scope; hidden settings and secrets never leave. Reading one back sets profile and library settings only; app settings (integrations, tools, network) change only through a full restore. A profile travels as 6.6's `.nusicprofile`.
+  - **Full backup (`.nusicbackup`, ADR-371, 372):** settings, the library database, every profile and the user's theme packs. A restore is checked whole first (zip allowlist and caps, schemas, the database's integrity and version, each pack and profile), asks natively, and swaps in at the next start; what it replaced is kept in `restore-previous`, and a restore that fails part-way puts it back. Refused while a portable library is open (ADR-373).
+  - **Databases from elsewhere (ADR-460):** every open sets `trusted_schema = OFF`, and a backup whose database holds a trigger or view is refused (Nusic's has none).
+  - **Playlists (ADR-374):** JSPF besides M3U8, one or every playlist into a folder, never overwriting.
+  - **Updates (ADR-375, 376):** a check of GitHub Releases through the net client, at most daily, never offline, with a release-page link; pacman and deb installs never check. **Off by default** until onboarding discloses it (security.md §9). Auto-install waits for electron-updater's approval.
+  - **Privacy page (ADR-377):** each integration, what it sends and when it was last used; the local-sources switch; live Network Activity, now with Discord's local connection.
+  - **Diagnostics (ADR-378):** recent warnings and errors and a redacted "Copy debug report".
+  - **Verified:** 1,523 unit tests on top of 3.6; E2E for backups, profiles, linked playlists, playlists, about, security and settings (23). Privacy and Backups screenshots read.
+  - **Not verified:** a restore on Windows with a file held open; install-kind detection in packaged builds; a real GitHub response.
 - **3.6, linked playlists, followed uploads and where a song came from** (ADR-210–217).
   - **Linking:** a playlist from Spotify, YouTube Music, YouTube or SoundCloud stays in step with its source. Re-checks run only while Nusic runs: daily by default, never under 6 hours, ±10% jitter, one at a time, none offline. Each goes through the Spotify client or one yt-dlp resolve under that site's rate budget, so it shows in Network Activity. Deezer, ListenBrainz and Last.fm can't be linked (ADR-211).
   - **Sync (ADR-212):** songs added, removed and moved upstream land as one playlist edit with Undo. No file is ever touched. Only songs new upstream are added, and a source the user excluded comes back as an `excluded` ghost, never queued.
@@ -526,7 +537,7 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
 
 ## In progress (exact next step)
 
-- On main (47687b6, green on Ubuntu and Windows): everything through 7.1 and 6.6. Next: `m3.6-linked` fast-forwards main once its CI is green; 5.7 is being unified with 6.6's profile format before it stacks.
+- On main (47687b6, green on Ubuntu and Windows): everything through 7.1 and 6.6. Next: `m3.6-linked` → `m5.7-backups`; 3.6's own CI run failed at GitHub's checkout step, so main fast-forwards to the 5.7 tip once it is green.
 
 ## Next up
 
