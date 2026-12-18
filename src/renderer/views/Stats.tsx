@@ -279,7 +279,8 @@ export function Stats(): React.JSX.Element {
           )}
         </>
       )}
-      <History />
+      {/* After the stats, so history.show scrolls to where it stays. */}
+      {data && <History />}
     </div>
   );
 }

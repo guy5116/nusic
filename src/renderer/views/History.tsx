@@ -69,6 +69,7 @@ export function History(): React.JSX.Element {
           </p>
           {busy.step !== 'saving' && (
             <Button
+              data-ui="history-cancel"
               onPress={() => {
                 runCommand('history.cancel', {});
               }}

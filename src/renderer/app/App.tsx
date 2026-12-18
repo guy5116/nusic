@@ -234,7 +234,7 @@ export function App(): React.JSX.Element {
               focus(tries - 1);
             });
         };
-        focus(30);
+        focus(120); // the Stats page shows it once its numbers are in
       }),
     [],
   );
