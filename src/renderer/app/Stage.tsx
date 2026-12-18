@@ -194,28 +194,27 @@ function Backdrop({ hash }: { hash: string | null | undefined }): React.JSX.Elem
   }, [layers.length, top.key]);
   return (
     <div
+      ref={box}
       className={styles.backdrop}
       data-ui="stage-backdrop"
       data-state={top.hash ? 'art' : 'plain'}
       aria-hidden
     >
-      <div ref={box} className={styles.layers}>
-        {layers.map((l) =>
-          l.hash ? (
-            <img
-              key={l.key}
-              className={styles.layer}
-              src={artUrl(l.hash, 64)}
-              alt=""
-              draggable={false}
-            />
-          ) : (
-            <div key={l.key} className={styles.glow} />
-          ),
-        )}
-      </div>
-      {/* Over the art, under the scrim (ADR-444). */}
+      {/* Over the art, under the scrim (ADR-444); first, so the newest layer stays the last child. */}
       <Visualizer place="stage" className={styles.viz} />
+      {layers.map((l) =>
+        l.hash ? (
+          <img
+            key={l.key}
+            className={styles.layer}
+            src={artUrl(l.hash, 64)}
+            alt=""
+            draggable={false}
+          />
+        ) : (
+          <div key={l.key} className={styles.glow} />
+        ),
+      )}
     </div>
   );
 }

@@ -21,6 +21,7 @@
   position: absolute;
   inset: 0;
   overflow: hidden;
+  isolation: isolate;
   background:
     radial-gradient(
       ellipse at 22% 28%,
@@ -38,21 +39,16 @@
 .backdrop::after {
   position: absolute;
   inset: 0;
+  z-index: 1;
   background: var(--stage-scrim);
   content: '';
-}
-
-/* The art's layers; the glow takes the backdrop's background. */
-.layers {
-  position: absolute;
-  inset: 0;
-  background: inherit;
 }
 
 /* A visualizer (7.2), over the art and under the scrim; bars stand in the lower half. */
 .viz {
   position: absolute;
   inset: 0;
+  z-index: 1;
 }
 
 .viz[data-kind='bars'] {
