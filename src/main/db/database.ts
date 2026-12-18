@@ -129,6 +129,9 @@ export function openDatabase(opts: OpenOptions): Result<Opened> {
     sqlite.pragma('foreign_keys = ON');
     sqlite.pragma('synchronous = NORMAL');
     sqlite.pragma('busy_timeout = 5000');
+    // A restored backup or a portable library's database comes from elsewhere: its schema may
+    // not call side-effecting functions (ADR-460). Nusic's own schema has no triggers or views.
+    sqlite.pragma('trusted_schema = OFF');
 
     // Refuse, never downgrade, a database written by a newer app (portable libraries).
     const meta = readMeta(sqlite);

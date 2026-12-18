@@ -3479,3 +3479,9 @@ Short ADRs: context → decision → consequences. Add new ones at the bottom. W
 **Context.** Windows CI failed "undo takes the seek header out" with "1 MP3 changed since". The Doctor's remux makes the file change, the rescan queues it for loudness analysis (4.2), and ffmpeg opens it. On Windows a file another process holds open without delete sharing can't be renamed over, moved or sent to the trash; `renameOver` retries for 2 s, and a decode can take longer. Users would hit this too: Undo right after a fix, or a tag edit or trash while the first analysis backlog runs.
 **Decision.** The analysis queue gains `writing(fn)`: it cancels running analyses, waits until their ffmpeg has exited, starts nothing while `fn` runs, then carries on. Canceled tracks stay pending and run again. Main wraps the three writers of library files with it: the tag writer, the Doctor's splice (remux and its undo) and the trash.
 **Consequences.** A write can cost up to two in-flight analyses (they restart). Other programs that hold a file (an overlay, an antivirus scan) are still covered only by `renameOver`'s retry. A new writer of library files should go through `writing` too.
+
+## ADR-460 — A database from elsewhere runs no schema code
+
+**Context.** 5.7's review: a restored backup's database is checked with `trusted_schema = OFF`, but Nusic then opened it, and a portable library's database from another computer (5.4), with SQLite's default `ON`. A crafted file could carry triggers or views that run on Nusic's own reads and writes.
+**Decision.** Every open of the library database sets `trusted_schema = OFF`, so schema code can't call side-effecting functions or virtual tables. Nusic's migrations create no triggers or views, so a backup whose database holds any is refused at the restore check.
+**Consequences.** A future migration that adds a trigger or view must allow its own names in the restore check, and keep to innocuous functions.

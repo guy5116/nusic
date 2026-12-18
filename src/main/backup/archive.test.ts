@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type Database from 'better-sqlite3';
+import Database from 'better-sqlite3';
 import { describe, expect, it } from 'vitest';
 import { BACKUP_FORMAT, SETTINGS_FILE_MAX, SETTINGS_FORMAT } from '../../shared/backup';
 import { settingById, type SettingId } from '../../shared/settings';
@@ -238,6 +238,12 @@ describe('the archive', () => {
       });
     const settings = JSON.stringify(settingsFile('settings', defaults, 1, '0.0.1'));
     const db = readFileSync(join(dir, 'library.sqlite'));
+    // The same database with a trigger planted in it (ADR-460).
+    const planted = join(dir, 'planted.sqlite');
+    writeFileSync(planted, db);
+    const p = new Database(planted);
+    p.exec(`CREATE TRIGGER t AFTER INSERT ON plays BEGIN DELETE FROM playlists; END`);
+    p.close();
     writeFileSync(join(dir, 'junk.nusicbackup'), 'not a zip');
     const cases = {
       junk: join(dir, 'junk.nusicbackup'),
@@ -266,6 +272,11 @@ describe('the archive', () => {
         { name: '../settings.json', data: settings },
         { name: 'library.db', data: db },
       ]),
+      trigger: zip('f', [
+        { name: 'backup.json', data: meta() },
+        { name: 'settings.json', data: settings },
+        { name: 'library.db', data: readFileSync(planted) },
+      ]),
       missing: join(dir, 'none.nusicbackup'),
     };
     const got: Record<string, string> = {};
@@ -280,6 +291,7 @@ describe('the archive', () => {
       newer: 'BACKUP_TOO_NEW',
       badMeta: 'BACKUP_INVALID',
       outside: 'BACKUP_INVALID',
+      trigger: 'BACKUP_INVALID',
       missing: 'BACKUP_UNREADABLE',
     });
     expect(existsSync(join(dir, 'settings.json'))).toBe(false);

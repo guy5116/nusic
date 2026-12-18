@@ -167,6 +167,12 @@ function checkDatabase(
     probe.pragma('cell_size_check = ON');
     const check = probe.pragma('quick_check') as { quick_check: string }[];
     if (check.length !== 1 || check[0]?.quick_check !== 'ok') return invalid('database');
+    // Nusic's schema has none: a trigger or view would run SQL on Nusic's own writes (ADR-460).
+    const extra = probe
+      .prepare("SELECT count(*) FROM sqlite_schema WHERE type IN ('trigger', 'view')")
+      .pluck()
+      .get() as number;
+    if (extra > 0) return invalid('database');
     const meta = new Map(
       (probe.prepare('SELECT key, value FROM meta').all() as { key: string; value: string }[]).map(
         (r) => [r.key, r.value],
