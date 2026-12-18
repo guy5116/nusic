@@ -19,6 +19,11 @@
   animation-play-state: running;
 }
 
+/* Under Stage view the app below it, the bar included, is inert and covered: still. */
+:global([inert]) .skin .spin {
+  animation-play-state: paused;
+}
+
 :global(:root[data-motion='reduced']) .spin,
 :global(:root[data-motion='none']) .spin {
   animation: none;

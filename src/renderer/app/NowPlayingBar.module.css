@@ -298,3 +298,8 @@ button.time[data-hovered] {
 :global([data-bar-preset='artForward']) .art {
   box-shadow: var(--art-shadow);
 }
+
+/* A skin (7.4) draws its own shape and shadow. */
+.art:has(> [data-ui='skin']) {
+  box-shadow: none;
+}

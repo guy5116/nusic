@@ -148,6 +148,12 @@ test('the record turns only while playing and shown; the arm follows the song', 
   await expect.poll(() => turning(skin)).toEqual(['paused']);
   await visibility(false);
   await expect.poll(() => turning(skin)).toEqual(['running']);
+  // Stage view covers the bar: Stage's record turns, the bar's waits.
+  await dispatch('view.toggleStage');
+  await expect.poll(() => turning(stageSkin())).toEqual(['running']);
+  await expect.poll(() => turning(skin)).toEqual(['paused']);
+  await dispatch('view.closeStage');
+  await expect.poll(() => turning(skin)).toEqual(['running']);
   // Reduced motion, from the system or the setting: nothing turns at all.
   await ui.emulateMedia({ reducedMotion: 'reduce' });
   await expect.poll(() => turning(skin)).toEqual([]);
@@ -267,6 +273,26 @@ test('no part of a turning skin flashes faster than 3 Hz (frame by frame)', asyn
     await setSkin(id);
     const skin = stageSkin();
     await expect(skin).toHaveAttribute('data-skin', id);
+    // One turn takes at least the floor, even when a theme asks for a faster --dur-spin.
+    const floor = { vinyl: 1800, cassette: 2500, cd: 3000 }[id] ?? Infinity;
+    const durations = () =>
+      skin.evaluate((el) =>
+        el
+          .getAnimations({ subtree: true })
+          .filter((a) => a instanceof CSSAnimation)
+          .map((a) => Number(a.effect?.getComputedTiming().duration)),
+      );
+    for (const spin of [null, '0.1s']) {
+      await ui.evaluate((v) => {
+        if (v) document.documentElement.style.setProperty('--dur-spin', v);
+        else document.documentElement.style.removeProperty('--dur-spin');
+      }, spin);
+      const ms = await durations();
+      expect(ms.length, id).toBeGreaterThan(0);
+      for (const d of ms)
+        expect(d, `${id} at --dur-spin ${String(spin)}`).toBeGreaterThanOrEqual(floor);
+    }
+    await ui.evaluate(() => document.documentElement.style.removeProperty('--dur-spin'));
     const box = await skin.boundingBox();
     if (!box) throw new Error('no skin');
     const rect = {
