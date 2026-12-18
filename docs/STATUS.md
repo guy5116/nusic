@@ -23,26 +23,27 @@ _Last updated: 2026-12-16_
 - **Phase 4:** 4.1 (gapless and crossfade, ADR-220–228) and 4.2 (analysis and normalization, ADR-230–238) are built, ahead of order.
 - **Phase 5:** 5.2 (palette and keybindings) is built (ADR-320–329), ahead of order. 5.5 (LAN remote) is built (ADR-350–359).
 - **Phase 6:** 6.1 (theme engine) is done, and on main (ADR-380–388), ahead of order (ADR-388).
-- **Parallel tracks:** the maintainer allowed anything that speeds things up. 7.2 and 7.3 are being built; each merges only on green CI.
+- **Parallel tracks:** the maintainer allowed anything that speeds things up. 7.3 and 7.4 are being built; each merges only on green CI.
 
 ## Decisions for the maintainer
 
 The spec assumes the default in each row until told otherwise. Items marked **blocking** must be answered before the milestone named.
 
-| #   | Decision                                                                                                          | Default assumed                                                                  | Blocking                       |
-| --- | ----------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- | ------------------------------ |
-| 1   | `APP_ID` owner (`io.github.<owner>.nusic`) and repository URL (used in the User-Agent)                            | `guy5116`, taken from the git remote (`src/shared/constants.ts`). Please confirm | **0.5 packaging**              |
-| 2   | Scope: personal and non-commercial, possibly open-sourced later                                                   | Yes                                                                              | —                              |
-| 3   | Repository license                                                                                                | None yet; add before publishing                                                  | Before any public release      |
-| 4   | Default download format                                                                                           | MP3 V0 (Original available)                                                      | —                              |
-| 5   | SponsorBlock trimming                                                                                             | Asked in onboarding, off until answered                                          | —                              |
-| 6   | Windows code signing                                                                                              | None (SmartScreen will warn)                                                     | Before distributing installers |
-| 7   | Final tagline wording                                                                                             | "The new way to listen to music"                                                 | —                              |
-| 8   | Who labels the matcher golden set (150+ items)                                                                    | The maintainer, in milestone 3.2                                                 | **3.2 gate**                   |
-| 9   | Last.fm scrobbling with user-supplied key, or ListenBrainz only                                                   | Both offered                                                                     | —                              |
-| 10  | Should F11 also make the window full screen, besides opening Stage view (ADR-440)?                                | No: Stage fills the window; the window manager's own full screen still works     | —                              |
-| 11  | App updates: add `electron-updater` (not in the approved stack) so Nusic can install updates from GitHub Releases | Not added. 5.7 checks for a new version and links to the release page            | **5.7 auto-install**           |
-| 12  | Update check on by default (§5.7) or off until onboarding discloses it (security.md §9)                           | Off until 7.6's onboarding (ADR-375)                                             | 7.6                            |
+| #   | Decision                                                                                                                                         | Default assumed                                                                  | Blocking                       |
+| --- | ------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------- | ------------------------------ |
+| 1   | `APP_ID` owner (`io.github.<owner>.nusic`) and repository URL (used in the User-Agent)                                                           | `guy5116`, taken from the git remote (`src/shared/constants.ts`). Please confirm | **0.5 packaging**              |
+| 2   | Scope: personal and non-commercial, possibly open-sourced later                                                                                  | Yes                                                                              | —                              |
+| 3   | Repository license                                                                                                                               | None yet; add before publishing                                                  | Before any public release      |
+| 4   | Default download format                                                                                                                          | MP3 V0 (Original available)                                                      | —                              |
+| 5   | SponsorBlock trimming                                                                                                                            | Asked in onboarding, off until answered                                          | —                              |
+| 6   | Windows code signing                                                                                                                             | None (SmartScreen will warn)                                                     | Before distributing installers |
+| 7   | Final tagline wording                                                                                                                            | "The new way to listen to music"                                                 | —                              |
+| 8   | Who labels the matcher golden set (150+ items)                                                                                                   | The maintainer, in milestone 3.2                                                 | **3.2 gate**                   |
+| 9   | Last.fm scrobbling with user-supplied key, or ListenBrainz only                                                                                  | Both offered                                                                     | —                              |
+| 10  | Should F11 also make the window full screen, besides opening Stage view (ADR-440)?                                                               | No: Stage fills the window; the window manager's own full screen still works     | —                              |
+| 11  | App updates: add `electron-updater` (not in the approved stack) so Nusic can install updates from GitHub Releases                                | Not added. 5.7 checks for a new version and links to the release page            | **5.7 auto-install**           |
+| 12  | Update check on by default (§5.7) or off until onboarding discloses it (security.md §9)                                                          | Off until 7.6's onboarding (ADR-375)                                             | 7.6                            |
+| 13  | Add `butterchurn` and a Milkdrop preset pack (not in the approved stack) for 7.2's Milkdrop visualizer, run only in its own `nusic-viz://` frame | Not added; the other seven visualizers ship (ADR-475)                            |
 
 ## Done this session
 
@@ -271,6 +272,13 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
   - **Fixed on the way:** type-to-find swallowed a Space pressed within 800 ms of a letter; it now ends at any other key or a click.
   - **Verified:** check passes (792 tests after the rebase), and the full E2E passes (82, 3 skipped), including the `[local]` keyboard walkthrough in `tests/e2e/keys.spec.ts`.
   - **Not verified:** Windows key handling (Meta counted as Ctrl, AltGr).
+- **7.2, visualizers** (ADR-470–476), ahead of order. **Not done:** the Milkdrop presets wait for the butterchurn dependency (Blockers).
+  - **Kinds:** bars, mirrored, radial, oscilloscope, Lissajous, spectrogram (WebGL2, falling back to Canvas2D) and particles, behind Stage view (over the art, under the scrim) and in the now-playing bar. Colors from the new `--viz-low`, `--viz-high` and `--viz-peak` tokens.
+  - **Frames (ADR-471):** the engine sends up to 60 a second only while a visualizer subscribes over its port, and none while paused and silent. Drawing stops when hidden, covered or off screen.
+  - **Photosensitivity (ADR-472, 473):** an E2E test records every kind, in both places, under four worst-case signals and measures luminance changes in linear light over 25 overlapping areas; it fails with the guards removed. Reduced motion turns visualizers off, and they are **off by default**.
+  - **Settings and keys:** `visualizer.stage`, `visualizer.bar`, `visualizer.maxFps` (display rate up to 144); `view.nextVisualizer` on `V` in Stage.
+  - **Verified:** 1,628 unit tests on top of 5.5; E2E for visualizers, Stage, remote, desktop and security (30); before the rebase, 195 E2E. Stage with the radial visualizer screenshot read.
+  - **Not verified:** Windows; 60 Hz displays; light themes in the flash test; whether CI has WebGL2 (the test records which backend ran).
 - **5.5, LAN remote and party mode** (ADR-350–359, ADR-461), ahead of order (ADR-359).
   - **Off by default:** off at every launch. Turning it on and pairing each ask natively, defaulting to Cancel, with the plain-HTTP and firewall warning shown every time (public networks aren't detected, ADR-355). It binds one IPv4 address, never a wildcard, and turns itself off after 8 h (checked each minute, so a sleep can't skip it).
   - **Server (ADR-350, 351):** in `src/main/net`. Every request's `Host` must be the bound address and port (DNS rebinding); `/api/` needs a bearer token; no cookies, no CORS; per-device and per-address rate limits; caps on the URL, headers, body, connections and event streams. Answers carry song details and cover thumbnails only, never a path or audio. Refusals log status and route only.
@@ -552,11 +560,11 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
 
 ## In progress (exact next step)
 
-- On main (47687b6, green on Ubuntu and Windows): everything through 7.1 and 6.6. Next: `m3.6-linked` → `m5.7-backups` → `m3.7-history` → `m5.5-remote`; main fast-forwards to the newest green tip (3.6's own run failed at GitHub's checkout step).
+- On main (47687b6, green on Ubuntu and Windows): everything through 7.1 and 6.6. Next: `m3.6-linked` → `m5.7-backups` → `m3.7-history` → `m5.5-remote` → `m7.2-visualizers`; main fast-forwards to the newest green tip (3.6's own run failed at GitHub's checkout step).
 
 ## Next up
 
-- 7.3–7.6; the Phase 3 and Phase 4 whole-phase reviews.
+- 7.3–7.6; 7.2's Milkdrop presets once butterchurn is approved; the Phase 3 and Phase 4 whole-phase reviews.
 - Phase 1's open items are your decisions, not gates (rule 3).
 
 ## Awaiting maintainer (`[manual]` checks)
@@ -574,6 +582,7 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
 | 4.2       | Normalization by ear: a quiet and a loud track play at about the same level, with no clipping, in track and album mode                                                                                                                           | Play two tracks of different loudness; switch the normalization setting                            |
 | 2.6       | `[local]` Are the five live queries' results sensible? (listed under 2.6 above)                                                                                                                                                                  | Search them in Find music                                                                          |
 | 3.7       | Import a real Spotify extended history, basic history and ListenBrainz export, to confirm their field names (ADR-451); `[local]` the Last.fm net test with your credentials; `[local]` time the Stats page with 500,000 imported plays (ADR-450) | Stats › Imported listening history                                                                 |
+| 7.2       | The look of each visualizer, in Stage and the now-playing bar; confirm they stay off by default and that reduced motion stands in for security.md's calm-visuals option (ADR-473)                                                                |
 | 5.5       | Pair a phone and run party mode with a guest on your home network; on Windows, the firewall prompt when the remote turns on (ADR-355)                                                                                                            |
 | 3.6       | `[local]` With real sites: SoundCloud entry IDs match `track_sources`; `-I :50` stops YouTube paging early; a YouTube Music artist channel follows; Spotify Liked Songs re-reads on the Personal tier                                            | Link or follow one of each, then Check now                                                         |
 | 6.6       | The look of the Settings page and its profile bar; `[local]` the tray's Profile submenu on a StatusNotifierItem host                                                                                                                             | Open Settings; right-click the tray icon                                                           |
@@ -587,6 +596,7 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
 
 ## Blockers and questions
 
+- **butterchurn (7.2, ADR-475):** Milkdrop presets need the `butterchurn` package and a preset pack, which aren't in the approved stack (rule 8). Until you approve them, the `nusic-viz://` frame isn't built and Phase 7's first exit criterion stays open. Everything else in 7.2 works without it.
 - ADR-010 / testing.md §8, scrolling at 144 Hz. In the real Songs view at 50k rows, wheel, fling and slow scroll stay under 6.9 ms at the 99th percentile, with a few isolated 20–32 ms frames. Scrollbar jumps (median 9.4 ms) and 25-rows-per-frame sweeps (median 7.3 ms) miss. The budget is unchanged; relaxing it to a 99th-percentile target is your call.
 - testing.md §8, memory (ADR-050, ADR-051): all processes, 20k tracks, playing.
   - Steady (60 s): 359 MB PSS. Settled (~10 s): 478–482 MB, against 450 MB.
@@ -716,6 +726,7 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
 
 ## Measurements
 
+- Visualizers at 1440p (7.2, ADR-476, `[local]`): 238 fps median on the 240 Hz display with every visualizer, each drawing 144 a second; 99th-percentile work ≤ 2.7 ms.
 - Performance budgets (docs/spec/testing.md §8):
   - Scan pass 1, 2,000 tracks: 0.65 s, or 0.94 s with the cover pass (budget 10 s).
   - 20,000 tracks: 3.9 s; unchanged rescan 0.42 s.
