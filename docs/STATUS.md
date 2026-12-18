@@ -23,8 +23,8 @@ _Last updated: 2026-12-18_
 - **Phase 4:** 4.1–4.9 are built (ADR-220–306). Its whole-phase review is next.
 - **Phase 5:** 5.1–5.7 are built (ADR-310–379).
 - **Phase 6:** 6.1–6.6 are built (ADR-380–436).
-- **Phase 7:** 7.1 (Stage view) is built; 7.2 (visualizers) is built except Milkdrop, which waits for butterchurn (decision #13).
-- **Parallel tracks:** the maintainer allowed anything that speeds things up. 7.3 and 7.4 are being built; each merges only on green CI.
+- **Phase 7:** 7.1 (Stage view) is built; 7.2 (visualizers) is built except Milkdrop, which waits for butterchurn (decision #13); 7.3 (waveform seek bar) is built.
+- **Parallel tracks:** the maintainer allowed anything that speeds things up. 7.4 is being merged; Phase 4's review fixes are next; each merges only on green CI.
 
 ## Decisions for the maintainer
 
@@ -273,6 +273,12 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
   - **Fixed on the way:** type-to-find swallowed a Space pressed within 800 ms of a letter; it now ends at any other key or a click.
   - **Verified:** check passes (792 tests after the rebase), and the full E2E passes (82, 3 skipped), including the `[local]` keyboard walkthrough in `tests/e2e/keys.spec.ts`.
   - **Not verified:** Windows key handling (Meta counted as Ctrl, AltGr).
+- **7.3, waveform seek bar** (ADR-480–487), ahead of order (ADR-487).
+  - **Peaks:** 4.2's stored peaks over `waveform.get`; `waveform.changed` when the playing song's analysis is saved or its chapters are read. The slider stays the same control (1 s steps, value text, keys); it goes bare over an SVG waveform once peaks arrive, a plain bar until then. Setting `layout.waveform`, on by default (ADR-485). Stage shows it too.
+  - **Chapters (ADR-481–483):** read on demand with the managed ffprobe after the threat-5 check, with the protocol whitelist and a forced demuxer; ffprobe has no `-nostdin`, so it runs with stdin closed (security.md threat 5 reworded, ADR-482). Each chapter is a gap in the bar, and hovering shows its title. Downloads now pass `--embed-chapters` unless split or a preview clip, and the tagger keeps chapters in MP3, M4A and Opus.
+  - **Cost (ADR-486):** about 1 ms of main-thread work a second more while drawing; frame times unchanged.
+  - **Verified:** 1,650 unit tests on top of 7.2; E2E for waveform, Stage, visualizers and downloads (35); before the rebase, 195 E2E. Stage with the waveform and a chapter's hover read. Also fixed: Stage's Up Next showed its label over an empty title while the song loaded.
+  - **Not verified:** Windows (`ffprobe.exe`); a 60 Hz display; real yt-dlp chapter embedding, with SponsorBlock too.
 - **7.2, visualizers** (ADR-470–476), ahead of order. **Not done:** the Milkdrop presets wait for the butterchurn dependency (Blockers).
   - **Kinds:** bars, mirrored, radial, oscilloscope, Lissajous, spectrogram (WebGL2, falling back to Canvas2D) and particles, behind Stage view (over the art, under the scrim) and in the now-playing bar. Colors from the new `--viz-low`, `--viz-high` and `--viz-peak` tokens.
   - **Frames (ADR-471):** the engine sends up to 60 a second only while a visualizer subscribes over its port, and none while paused and silent. Drawing stops when hidden, covered or off screen.
@@ -561,11 +567,11 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
 
 ## In progress (exact next step)
 
-- On main (47687b6, green on Ubuntu and Windows): everything through 7.1 and 6.6. Next: `m3.6-linked` → `m5.7-backups` → `m3.7-history` → `m5.5-remote` → `m7.2-visualizers`; main fast-forwards to the newest green tip (3.6's own run failed at GitHub's checkout step).
+- On main (47687b6, green on Ubuntu and Windows): everything through 7.1 and 6.6. Next: `m3.6-linked` → `m5.7-backups` → `m3.7-history` → `m5.5-remote` → `m7.2-visualizers` → `m7.3-waveform`; main fast-forwards to the newest green tip (3.6's own run failed at GitHub's checkout step).
 
 ## Next up
 
-- 7.3–7.6; 7.2's Milkdrop presets once butterchurn is approved; the Phase 3 and Phase 4 whole-phase reviews.
+- 7.4–7.6; 7.2's Milkdrop presets once butterchurn is approved; the Phase 3 and Phase 4 whole-phase reviews.
 - Phase 1's open items are your decisions, not gates (rule 3).
 
 ## Awaiting maintainer (`[manual]` checks)
@@ -583,6 +589,7 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
 | 4.2       | Normalization by ear: a quiet and a loud track play at about the same level, with no clipping, in track and album mode                                                                                                                                                                                                       | Play two tracks of different loudness; switch the normalization setting                            |
 | 2.6       | `[local]` Are the five live queries' results sensible? (listed under 2.6 above)                                                                                                                                                                                                                                              | Search them in Find music                                                                          |
 | 3.7       | Import a real Spotify extended history, basic history and ListenBrainz export, to confirm their field names (ADR-451); `[local]` the Last.fm net test with your credentials; `[local]` time the Stats page with 500,000 imported plays (ADR-450)                                                                             | Stats › Imported listening history                                                                 |
+| 7.3       | The waveform seek bar's look in the bar and Stage, with and without chapters; confirm ADR-482 (ffprobe's stdin), 484 (scrubbing snaps to 1 s), 485 (on by default) and 486 (its cost)                                                                                                                                        |
 | 7.2       | The look of each visualizer, in Stage and the now-playing bar; confirm they stay off by default and that reduced motion stands in for security.md's calm-visuals option (ADR-473)                                                                                                                                            |
 | 5.5       | Pair a phone and run party mode with a guest on your home network; on Windows, the firewall prompt when the remote turns on (ADR-355)                                                                                                                                                                                        |
 | 3.6       | `[local]` With real sites: SoundCloud entry IDs match `track_sources`; `-I :50` stops YouTube paging early; a YouTube Music artist channel follows; Spotify Liked Songs re-reads on the Personal tier                                                                                                                        | Link or follow one of each, then Check now                                                         |
@@ -729,6 +736,7 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
 
 ## Measurements
 
+- Waveform seek bar (7.3, ADR-486): perf-browse medians of main-thread `busy`, off → on: bar 41.1 → 42.9 ms/s, Stage 41.6 → 41.8 ms/s, on a loaded machine. A separate Chromium trace (5 s each) showed about 1 ms/s more. `[local]`: re-run `perf-browse waveform` on an idle machine.
 - Visualizers at 1440p (7.2, ADR-476, `[local]`): 238 fps median on the 240 Hz display with every visualizer, each drawing 144 a second; 99th-percentile work ≤ 2.7 ms.
 - Performance budgets (docs/spec/testing.md §8):
   - Scan pass 1, 2,000 tracks: 0.65 s, or 0.94 s with the cover pass (budget 10 s).
