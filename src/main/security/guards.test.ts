@@ -4,7 +4,7 @@ import { APP_ORIGIN } from '../../shared/constants';
 const openExternal = vi.fn(() => Promise.resolve());
 vi.mock('electron', () => ({ app: { isPackaged: true, on: vi.fn() }, shell: { openExternal } }));
 
-const { isPermissionAllowed, openExternalSafe } = await import('./guards');
+const { isPermissionAllowed, onOpenExternalFailed, openExternalSafe } = await import('./guards');
 
 describe('openExternalSafe', () => {
   it.each(['https://example.com/a?b=1', 'http://example.com', 'mailto:someone@example.com'])(
@@ -26,6 +26,25 @@ describe('openExternalSafe', () => {
     openExternal.mockClear();
     expect(openExternalSafe(url)).toBe(false);
     expect(openExternal).not.toHaveBeenCalled();
+  });
+
+  // Audit S1-2: Windows rejects when nothing opens https (no default browser), and main treats an
+  // unhandled rejection as fatal: a link click quit the app. Vitest fails a run that has one.
+  it('tells the user, and nothing else, when the system cannot open the link', async () => {
+    let told = 0;
+    onOpenExternalFailed(() => {
+      told++;
+    });
+    openExternal.mockImplementationOnce(() =>
+      Promise.reject(new Error('Failed to open: no application is associated')),
+    );
+    expect(openExternalSafe('https://example.com')).toBe(true);
+    await vi.waitFor(
+      () => {
+        expect(told).toBe(1);
+      },
+      { timeout: 20_000 },
+    );
   });
 });
 

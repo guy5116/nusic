@@ -135,15 +135,21 @@ describe('Player', () => {
 
   it('after an engine crash resumes once at the extrapolated position; a second crash stays paused', () => {
     const t = setup();
-    t.player.activate(album, [1, 2], 0);
+    t.player.activate(album, [1, 2, 3], 0);
     t.player.report({ event: 'state', seq: t.last().seq, state: t.state({ position: 10 }) });
     t.tick(4_000);
     t.player.engineGone(false);
     t.player.engineReady();
     expect(t.last()).toMatchObject({ trackId: 1, position: 14, play: true });
+    // Again with track 1 loaded: it may be what crashes the engine, so it isn't loaded again
+    // (ADR-584). Each further crash in a row skips on.
     t.player.engineGone(true);
     t.player.engineReady();
-    expect(t.last()).toMatchObject({ trackId: 1, play: false });
+    expect(t.last()).toMatchObject({ trackId: 2, position: 0, play: false });
+    expect(t.player.currentTrack).toBe(2);
+    t.player.engineGone(true);
+    t.player.engineReady();
+    expect(t.last()).toMatchObject({ trackId: 3, play: false });
   });
 
   it('restores a saved session paused', () => {

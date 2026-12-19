@@ -147,6 +147,7 @@ import { cspFor, kindForPath } from './security/csp';
 import {
   installNavigationGuards,
   installPermissionHandlers,
+  onOpenExternalFailed,
   openExternalSafe,
   refuseWindowNetwork,
 } from './security/guards';
@@ -289,6 +290,8 @@ installFatalHandlers();
 const smokeTest = process.argv.includes('--smoke-test');
 const ready = new Set<WindowKind>();
 const pending: Record<'ui' | 'engine', { id: string; args: unknown }[]> = { ui: [], engine: [] };
+/** An engine crashed and its successor is coming (ADR-584). */
+let engineDue = false;
 let settings: SettingsStore;
 let secrets: SecretStore;
 let database: Opened;
@@ -527,6 +530,9 @@ async function start(): Promise<void> {
     safeMode = await offerSafeMode(launches.crashed);
   if (safeMode) log.warn('safe mode: default theme, no stylesheets, integrations off');
   installNavigationGuards();
+  onOpenExternalFailed(() => {
+    notify({ level: 'warning', messageKey: 'notice.openLinkFailed' });
+  });
   installPermissionHandlers(session.defaultSession);
   const dev = devServerUrl();
   if (dev) installDevCsp(session.defaultSession, new URL(dev).origin);
@@ -2369,9 +2375,14 @@ async function start(): Promise<void> {
       track('engine', engine);
       return engine;
     },
-    (repeated) => {
-      player.engineGone(repeated);
-      if (repeated) notify({ level: 'error', messageKey: 'notice.engine.crashed' });
+    ({ inARow, gaveUp }) => {
+      // Until the next engine loads, its commands wait for it (S1-1); after the last, none comes.
+      ready.delete('engine');
+      engineDue = !gaveUp;
+      if (gaveUp) pending.engine.length = 0;
+      player.engineGone(inARow > 1);
+      if (gaveUp) notify({ level: 'error', messageKey: 'notice.engine.gaveUp' });
+      else if (inARow === 2) notify({ level: 'error', messageKey: 'notice.engine.crashed' });
     },
   );
   openUi(shell.startMode());
@@ -2439,6 +2450,13 @@ function openUi(mode: Parameters<typeof createUiWindow>[1] = 'normal'): BrowserW
   ui.on('closed', () => {
     if (!quitting) app.quit();
   });
+  // Windows ends a session (shut down, restart, sign out) without before-quit or will-quit, and
+  // may end the process once this returns: quitting here runs before-quit's synchronous part
+  // (the listen recorded, the deck saved) before that (ADR-585). The hidden window doesn't
+  // block it: close-to-tray only answers a close.
+  ui.on('session-end', () => {
+    app.quit();
+  });
   ui.on('focus', () => void checkClipboard());
   return ui;
 }
@@ -2504,6 +2522,9 @@ function trayHostProbe(): (() => Promise<boolean>) | null {
 
 function track(kind: 'ui' | 'engine' | 'mini', win: BrowserWindow): void {
   const wc = win.webContents;
+  // A window tracked here hasn't loaded yet, and its first did-start-navigation fired inside
+  // loadURL, before this listener: a predecessor's readiness must not pass to it (audit S1-1).
+  ready.delete(kind);
   // A new document (load, reload, crash recovery) is not ready until it finishes loading.
   // Hash routing is same-document and must not clear readiness.
   wc.on('did-start-navigation', (details) => {
@@ -2850,8 +2871,9 @@ function notify(n: EventPayload<'app.notice'>): void {
 
 function forward(target: 'engine' | 'ui', id: string, args: unknown): boolean {
   const win = getWindow(target);
-  if (!win) return false;
-  if (ready.has(target)) win.webContents.send(EVENT_CHANNEL, 'commands.run', { id, args });
+  // A crashed engine's successor may be waiting out its backoff (ADR-584): the command waits too.
+  if (!win && !(target === 'engine' && engineDue)) return false;
+  if (win && ready.has(target)) win.webContents.send(EVENT_CHANNEL, 'commands.run', { id, args });
   else pending[target].push({ id, args });
   return true;
 }

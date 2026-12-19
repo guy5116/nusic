@@ -7,6 +7,12 @@ import { allowedOrigins, originOf } from './origins';
 
 const log = logger('guards');
 
+let openFailed = (): void => undefined;
+/** What the user is told when the system can't open a link (main shows a notice). */
+export function onOpenExternalFailed(fn: () => void): void {
+  openFailed = fn;
+}
+
 /** Opens only parsed http(s) and mailto URLs in the system browser. */
 export function openExternalSafe(raw: string): boolean {
   let url: URL;
@@ -16,7 +22,12 @@ export function openExternalSafe(raw: string): boolean {
     return false;
   }
   if (!['https:', 'http:', 'mailto:'].includes(url.protocol)) return false;
-  void shell.openExternal(url.toString());
+  // Windows and macOS reject when no program opens the link (no default browser): a link that
+  // won't open is not a fault in main, whose unhandled rejections are fatal (audit S1-2).
+  shell.openExternal(url.toString()).catch((e: unknown) => {
+    log.warn('the system could not open a link', originOf(raw), e);
+    openFailed();
+  });
   return true;
 }
 

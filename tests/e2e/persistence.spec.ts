@@ -63,6 +63,40 @@ async function killRenderer(app: ElectronApplication, part: string): Promise<voi
   }, part);
 }
 
+// Audit S1-1: the dead engine stayed "ready" while its replacement loaded (did-start-navigation
+// fires inside loadURL, before main listened), so a command sent then went to a page that hadn't
+// loaded: dispatch said ok and the command was lost.
+test('a command sent while a crashed engine is replaced runs once the new one loads', async () => {
+  const app = await launch();
+  try {
+    const ui = await uiWindow(app);
+    const engine = await engineWindow(app);
+    expect(await engine.evaluate(() => window.nusicEngineDebug.state().muted)).toBe(false);
+    // As soon as the replacement window exists, before its page loads, the UI mutes.
+    await app.evaluate(({ app: a, webContents }) => {
+      a.once('browser-window-created', () => {
+        const page = webContents.getAllWebContents().find((w) => w.getURL().includes('/renderer/'));
+        void page?.executeJavaScript(
+          `window.nusic.commands.dispatch({ id: 'player.toggleMute', args: {}, origin: 'palette' })
+             .then((r) => { window.sentDuringRecovery = r; })`,
+        );
+      });
+    });
+    const replacement = app.waitForEvent('window');
+    await killRenderer(app, '/engine/');
+    const fresh = await replacement;
+    await fresh.waitForLoadState('load');
+    await expect
+      .poll(() =>
+        ui.evaluate(() => (window as { sentDuringRecovery?: unknown }).sentDuringRecovery),
+      )
+      .toEqual({ ok: true, value: {} });
+    await expect.poll(() => fresh.evaluate(() => window.nusicEngineDebug.state().muted)).toBe(true);
+  } finally {
+    await app.close();
+  }
+});
+
 test('a crashed engine is recreated and plays again; a crashed UI reloads', async () => {
   const app = await launch({ env: { NUSIC_FIXTURE_DIR: fixtureDir } });
   try {

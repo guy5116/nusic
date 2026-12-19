@@ -1327,8 +1327,10 @@
       "reset": "The library database was damaged and no backup was found. {{app}} started a new one; your files are untouched."
     },
     "engine": {
-      "crashed": "The audio engine stopped unexpectedly twice. Playback is paused."
+      "crashed": "The audio engine stopped unexpectedly twice. Playback is paused, and the song it had open was skipped in case that file is what stops it.",
+      "gaveUp": "The audio engine keeps stopping, so {{app}} stopped restarting it. Restart {{app}} to play music again."
     },
+    "openLinkFailed": "The link couldn’t be opened: no program on this computer opens web links. Set a default browser and try again.",
     "player": {
       "unplayable": "{{app}} couldn’t play a track. The file may be missing, damaged or in a format this version doesn’t support.",
       "needsFfmpeg": "This track is in a format {{app}} plays by converting it with ffmpeg, which isn’t available. Install it in Settings › Download tools.",
