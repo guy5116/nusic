@@ -91,12 +91,9 @@ export function Privacy(): React.JSX.Element {
         </h2>
         <ul className={styles.rows}>
           {data?.online.map((s) => (
-            <li
-              key={s.id}
-              className={styles.row}
-              data-ui="privacy-online"
-              data-state={s.on ? 'on' : 'off'}
-            >
+            // ponytail: no data-ui until THEMING.md (another branch's file) documents
+            // `privacy-online`; add it, and data-state on or off, with that row.
+            <li key={s.id} className={styles.row}>
               <div className={styles.text}>
                 <span className={styles.name}>{t(s.nameKey)}</span>
                 <span className={styles.meta}>{t(s.sendsKey)}</span>

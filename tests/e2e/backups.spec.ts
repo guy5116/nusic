@@ -269,7 +269,9 @@ test('privacy lists each network service: its switch, what it sends, its last re
   try {
     const ui = await uiWindow(app);
     await go(ui, 'privacy');
-    const rows = ui.locator('[data-ui="privacy-online"]');
+    const rows = ui.locator('section[aria-labelledby="privacy-online"] li');
+    const state = (row: typeof rows, on: boolean) =>
+      row.getByText(t(on ? 'privacy.on' : 'privacy.off'), { exact: true });
     // MusicBrainz, LRCLIB, SponsorBlock, search, ListenBrainz, Last.fm, Spotify, AcoustID, the
     // update check and the LAN remote: each off on a new profile, in the words onboarding uses.
     await expect(rows).toHaveCount(10);
@@ -285,7 +287,7 @@ test('privacy lists each network service: its switch, what it sends, its last re
       'set.updatesCheck.desc',
       'remote.intro',
     ])
-      await expect(rows.filter({ hasText: t(key) })).toHaveAttribute('data-state', 'off');
+      await expect(state(rows.filter({ hasText: t(key) }), false)).toBeVisible();
     await expect(rows.filter({ hasText: t('privacy.neverUsed') })).toHaveCount(10);
 
     // A lyrics lookup shows as LRCLIB's last request; turning it on shows at once.
@@ -294,7 +296,7 @@ test('privacy lists each network service: its switch, what it sends, its last re
     await expect(lrclib).toContainText(t('privacy.lastUsed', { date: '' }).trim());
     await expect(rows.filter({ hasText: t('privacy.neverUsed') })).toHaveCount(9);
     await ui.evaluate(() => window.nusic.settings.set({ id: 'lyrics.online', value: true }));
-    await expect(lrclib).toHaveAttribute('data-state', 'on');
+    await expect(state(lrclib, true)).toBeVisible();
     // Its button opens its setting.
     await lrclib.getByRole('button', { name: t('privacy.change') }).click();
     await expect

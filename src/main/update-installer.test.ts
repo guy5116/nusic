@@ -259,14 +259,17 @@ describe('installing an NSIS update (ADR-542)', () => {
     mode: 0o755,
   });
   const openPath = vi.fn(() => Promise.resolve(''));
+  // Electron's Node defines it read-only but configurable; plain Node doesn't define it.
+  const resourcesPath = Object.getOwnPropertyDescriptor(process, 'resourcesPath');
   afterEach(() => {
     if (real) fromUpdater.cache[electronId] = real;
     else Reflect.deleteProperty(fromUpdater.cache, electronId);
-    Reflect.deleteProperty(process, 'resourcesPath');
+    if (resourcesPath) Object.defineProperty(process, 'resourcesPath', resourcesPath);
+    else Reflect.deleteProperty(process, 'resourcesPath');
   });
 
   async function downloaded() {
-    Object.assign(process, { resourcesPath: resources });
+    Object.defineProperty(process, 'resourcesPath', { value: resources, configurable: true });
     fromUpdater.cache[electronId] = {
       id: electronId,
       filename: electronId,
