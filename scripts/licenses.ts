@@ -25,8 +25,11 @@ export interface Notices {
 interface Kept {
   /** The package's own license text, when its tarball ships none. */
   text?: string;
-  /** Packages its build file has inside it, which no module id reveals. */
-  inside: { name: string; version: string; license: string; text: string }[];
+  /**
+   * What its build file has inside, which no module id reveals: packages (some bundled inside a
+   * bundled package), and code its own source says it took from elsewhere (`adaptedFrom`).
+   */
+  inside: { name: string; version: string; license: string; text: string; adaptedFrom?: string }[];
 }
 
 /** Hand-kept notices by `name@version` (ADR-557): a test checks them against the installed files. */
@@ -100,12 +103,12 @@ export function collectNotices(dirs: Iterable<string>): Notices {
       files.map((f) => readFileSync(f, 'utf8').trim()).join('\n\n') ||
       extra?.text ||
       noFile(pkg.name, license);
-    // Webamp and butterchurn each ship one file with other packages inside: their notices follow.
+    // Webamp and butterchurn each ship one file with others' work inside: their notices follow.
     const text = [
       own,
       ...(extra?.inside ?? []).map(
         (p) =>
-          `--- ${p.name} ${p.version}: ${p.license} ---\n\n${p.text || noFile(p.name, p.license)}`,
+          `--- ${p.name} ${p.version}: ${p.license} ---${p.adaptedFrom ? `\n${p.adaptedFrom}` : ''}\n\n${p.text || noFile(p.name, p.license)}`,
       ),
     ].join('\n\n');
     const hash = createHash('sha256').update(text).digest('hex');
