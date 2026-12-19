@@ -597,6 +597,7 @@ export const settingList = [
     category: 'scrobbling',
     labelKey: 'set.scrobbleListenbrainz.label',
     descriptionKey: 'set.scrobbleListenbrainz.desc',
+    offInSafeMode: true,
   }),
   defineSetting({
     id: 'scrobble.lastfm',
@@ -606,6 +607,7 @@ export const settingList = [
     category: 'scrobbling',
     labelKey: 'set.scrobbleLastfm.label',
     descriptionKey: 'set.scrobbleLastfm.desc',
+    offInSafeMode: true,
   }),
   defineSetting({
     // Integrations (phase-5 §5.6): each off until the user turns it on, its description saying
@@ -618,6 +620,7 @@ export const settingList = [
     category: 'integrations',
     labelKey: 'set.discord.label',
     descriptionKey: 'set.discord.desc',
+    offInSafeMode: true,
   }),
   defineSetting({
     // A system notification with the cover when the song changes (ADR-363).
@@ -628,6 +631,7 @@ export const settingList = [
     category: 'integrations',
     labelKey: 'set.trackNotifications.label',
     descriptionKey: 'set.trackNotifications.desc',
+    offInSafeMode: true,
   }),
   defineSetting({
     // now-playing.json and cover.jpg in the folder below (ADR-364). Turning it on with no folder
@@ -639,6 +643,7 @@ export const settingList = [
     category: 'integrations',
     labelKey: 'set.nowPlayingFile.label',
     descriptionKey: 'set.nowPlayingFile.desc',
+    offInSafeMode: true,
   }),
   defineSetting({
     // The folder's real path, set only through main's folder dialog. A path, so no renderer
@@ -997,6 +1002,7 @@ export const settingList = [
     category: 'network',
     labelKey: 'set.updatesCheck.label',
     descriptionKey: 'set.updatesCheck.desc',
+    offInSafeMode: true,
   }),
   defineSetting({
     // Pre-releases only when the user opts in (ADR-524).
