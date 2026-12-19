@@ -1044,6 +1044,7 @@ export const settingList = [
     category: 'tools',
     labelKey: 'set.toolsAutoUpdate.label',
     descriptionKey: 'set.toolsAutoUpdate.desc',
+    offInSafeMode: true,
   }),
   defineSetting({
     // Windows only: yt-dlp's FFmpeg-Builds, or gyan.dev's release builds (phase-2 §2.1).

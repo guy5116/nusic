@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync, writeFileSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { INTEGRATIONS } from '../../shared/integrations';
+import { INTEGRATIONS, NETWORK_SERVICES } from '../../shared/integrations';
 import { PRIVACY_CHOICES } from '../../shared/onboarding';
 import { settingById, settingList } from '../../shared/settings';
 import { DEFAULT_THEME } from '../../shared/theme/theme';
@@ -128,7 +128,7 @@ describe('SettingsStore', () => {
 
   it('turns off in safe mode every switch that sends or shares (ADR-412, ADR-541)', () => {
     // Every boolean of the integrations and scrobbling categories, the dashboard's integrations
-    // and each network service onboarding asks about.
+    // and network services, each one onboarding asks about, and background tool updates.
     const ids = new Set<string>([
       ...settingList
         .filter((d) => d.category === 'integrations' || d.category === 'scrobbling')
@@ -136,6 +136,8 @@ describe('SettingsStore', () => {
         .map((d) => d.id),
       ...INTEGRATIONS.map((i) => i.setting),
       ...PRIVACY_CHOICES,
+      ...NETWORK_SERVICES.flatMap((s) => ('setting' in s ? [s.setting] : [])),
+      'tools.autoUpdate',
     ]);
     expect(ids.size).toBeGreaterThanOrEqual(10);
     expect([...ids].filter((id) => settingById.get(id)?.offInSafeMode !== true)).toEqual([]);
