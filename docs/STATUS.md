@@ -42,7 +42,7 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
 | 8   | Who labels the matcher golden set (150+ items)                                          | The maintainer, in milestone 3.2                                                 | **3.2 gate**                   |
 | 9   | Last.fm scrobbling with user-supplied key, or ListenBrainz only                         | Both offered                                                                     | —                              |
 | 10  | Should F11 also make the window full screen, besides opening Stage view (ADR-440)?      | No: Stage fills the window; the window manager's own full screen still works     | —                              |
-| 11  | App updates: add `electron-updater`                                                     | **Answered 2026-12-18: yes** (ADR-520); auto-install is being built              |
+| 11  | App updates: add `electron-updater`                                                     | **Answered 2026-12-18: yes** (ADR-520); auto-install built (ADR-521–526)         |
 | 12  | Update check on by default (§5.7) or off until onboarding discloses it (security.md §9) | Off until 7.6's onboarding (ADR-375)                                             | 7.6                            |
 | 13  | Add `butterchurn` and a Milkdrop preset pack for 7.2's Milkdrop visualizer              | **Answered 2026-12-18: yes** (ADR-520); being built                              |
 | 14  | Add Webamp for classic `.wsz` skins                                                     | **Answered 2026-12-18: yes** (ADR-520)                                           |
@@ -274,6 +274,14 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
   - **Fixed on the way:** type-to-find swallowed a Space pressed within 800 ms of a letter; it now ends at any other key or a click.
   - **Verified:** check passes (792 tests after the rebase), and the full E2E passes (82, 3 skipped), including the `[local]` keyboard walkthrough in `tests/e2e/keys.spec.ts`.
   - **Not verified:** Windows key handling (Meta counted as Ctrl, AltGr).
+- **5.7 follow-up, update auto-install** (ADR-521–526), with `electron-updater` (ADR-520).
+  - **What it does:** with update checks on (still off until onboarding, decision #12), AppImage and NSIS builds download an update in the background, check its SHA-512 against the release's `latest*.yml`, and offer Restart to update (`app.installUpdate`); About shows progress. pacman and deb never check; portable and macOS link to the release page. `updates.installOnQuit` and `updates.prerelease` default off; never an older version.
+  - **Network (ADR-521):** every update request goes through `src/main/net` (electron-updater's request executor is replaced; it fails closed if that ever changes), so it shows in Network Activity and stops when offline mode turns on, even mid-download. No new host. The disk-space floor applies.
+  - **Integrity (ADR-522):** builds are unsigned (decision #6), so what is checked is the SHA-512 from the release's metadata over HTTPS: it catches a corrupted or swapped download, not a compromised release. Signing would add that.
+  - **Security exception (ADR-523):** electron-updater, in main, runs the checked installer (NSIS, by absolute path) or replaces the running AppImage (`mv` with `PATH` pinned to `/usr/bin:/bin`), only on the user's action. security.md threat 20 and §3 now say so.
+  - **Release (ADR-525):** release builds write the update metadata; `package.mjs` passes `--publish never`, and the release process must upload `latest*.yml`.
+  - **Verified:** 1,672 unit tests on top of 7.4; E2E for updates, About, security and playlists (15); before the rebase, 203 E2E. The phase review's blocker (a quit during a second download could delete the AppImage) is fixed, with a test.
+  - **Not verified:** a real Windows install, a real AppImage replace and relaunch, electron-builder's actual output files.
 - **7.4, now-playing skins** (ADR-490–493), ahead of order (ADR-493).
   - **Skins:** Cover (default), Vinyl (the cover is the label and turns; the tonearm's angle is progress), Cassette (the cover is the label; reels turn, the tape moves from reel to reel, a counter shows seconds played), CD (the cover printed on a turning disc) and Minimal (the cover ringed by progress, ADR-490). CSS only, colors from tokens; new themeable `--skin-vinyl`, `--skin-shine`, `--dur-spin`.
   - **Where:** Stage view and the now-playing bar, with art from `nusic-media://`. Setting `appearance.skin` (profile scope; the default in safe mode) and `view.setSkin`, one palette entry per skin.
@@ -575,11 +583,11 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
 
 ## In progress (exact next step)
 
-- On main (47687b6, green on Ubuntu and Windows): everything through 7.1 and 6.6. Next: `m3.6-linked` → `m5.7-backups` → `m3.7-history` → `m5.5-remote` → `m7.2-visualizers` → `m7.3-waveform` → `m7.4-skins`; main fast-forwards to the newest green tip (3.6's own run failed at GitHub's checkout step).
+- On main (47687b6, green on Ubuntu and Windows): everything through 7.1 and 6.6. Next: `m3.6-linked` → `m5.7-backups` → `m3.7-history` → `m5.5-remote` → `m7.2-visualizers` → `m7.3-waveform` → `m7.4-skins` → `m5.7-autoupdate`; main fast-forwards to the newest green tip (3.6's own run failed at GitHub's checkout step).
 
 ## Next up
 
-- 7.6; then the Phase 5, 6 and 7 whole-phase reviews. Being built: 7.5, the Phase 4 review fixes, 7.2's Milkdrop presets, update auto-install (electron-updater) and Webamp skins.
+- 7.6; then the Phase 5, 6 and 7 whole-phase reviews. Being built: 7.5, the Phase 4 review fixes and 7.2's Milkdrop presets; Webamp skins after 7.5.
 - Phase 3 closes once the golden set is recorded and labeled (Blockers).
 - Phase 1's open items are your decisions, not gates (rule 3).
 
@@ -598,6 +606,8 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
 | 4.2       | Normalization by ear: a quiet and a loud track play at about the same level, with no clipping, in track and album mode                                                                                                                                                                                                       | Play two tracks of different loudness; switch the normalization setting                            |
 | 2.6       | `[local]` Are the five live queries' results sensible? (listed under 2.6 above)                                                                                                                                                                                                                                              | Search them in Find music                                                                          |
 | 3.7       | Import a real Spotify extended history, basic history and ListenBrainz export, to confirm their field names (ADR-451); `[local]` the Last.fm net test with your credentials; `[local]` time the Stats page with 500,000 imported plays (ADR-450)                                                                             | Stats › Imported listening history                                                                 |
+| 5.7       | An NSIS update between two real releases on Windows; an AppImage update by Restart and by quit; confirm ADR-522 (SHA-512 instead of a signature while unsigned) and ADR-523 (the updater's exception in security.md §3)                                                                                                      |
+| 5.7       | `[local]` The first release package contains `app-update.yml`, `latest.yml` and `latest-linux.yml`                                                                                                                                                                                                                           |
 | 7.4       | Sign off on the skins: each in a dark and a light theme, in Stage (F11) and the bar (classic and large art), with and without a cover, with reduced motion (Ctrl+K, "skin"). Confirm Minimal as a progress ring, the seconds counter, Webamp deferred (ADR-490, 492)                                                         |
 | 7.3       | The waveform seek bar's look in the bar and Stage, with and without chapters; confirm ADR-482 (ffprobe's stdin), 484 (scrubbing snaps to 1 s), 485 (on by default) and 486 (its cost)                                                                                                                                        |
 | 7.2       | The look of each visualizer, in Stage and the now-playing bar; confirm they stay off by default and that reduced motion stands in for security.md's calm-visuals option (ADR-473)                                                                                                                                            |
