@@ -1,8 +1,8 @@
 // The hidden tasks window (architecture.md §1, ADR-015, ADR-057): decodes each cover once and
 // makes 64, 256 and 1024 px WebP thumbnails, crops a download's thumbnail to a square JPEG
-// for its cover (phase-2 §2.4), and extracts a thumbnail's palette for dynamic color (6.3). Main
-// sends bytes and validates what comes back. An image over the limits is refused from its header,
-// before anything decodes it.
+// for its cover (phase-2 §2.4), extracts a thumbnail's palette for dynamic color (6.3), and draws
+// Rewind's cards (7.6). Main sends bytes and validates what comes back. An image over the limits
+// is refused from its header, before anything decodes it.
 import {
   ART_MAX_SIDE,
   ART_MIN_SIDE,
@@ -14,6 +14,7 @@ import {
 } from '../shared/covers';
 import { imageSize } from '../shared/image-size';
 import { extractPalette } from '../shared/theme/art';
+import { rewindCards } from './rewind';
 
 const LARGEST_FIRST = ART_SIZES.toSorted((a, b) => b - a);
 
@@ -129,4 +130,12 @@ async function swatches(id: string, bytes: Uint8Array): Promise<SwatchResult> {
 
 window.nusic.on('covers.swatches', ({ id, bytes }) => {
   void swatches(id, bytes).then((result) => window.nusic.swatches.done(result));
+});
+
+/** Rewind's cards as PNGs (ADR-515): drawn from numbers and names, never from an image. */
+window.nusic.on('rewind.render', ({ id, rewind }) => {
+  void rewindCards(rewind).then(
+    (cards) => window.nusic.rewind.done({ id, ok: true, cards }),
+    () => window.nusic.rewind.done({ id, ok: false }),
+  );
 });

@@ -133,7 +133,8 @@
       "pause": "Pause downloads",
       "resume": "Resume downloads",
       "move": "Move a download in the queue",
-      "copyReport": "Copy a download’s debug report"
+      "copyReport": "Copy a download’s debug report",
+      "notice": "Read the download notice"
     },
     "find": {
       "open": "Find music",
@@ -305,6 +306,12 @@
     },
     "skin": {
       "import": "Import a classic Winamp skin (.wsz)…"
+    },
+    "rewind": {
+      "export": "Save Rewind as images…"
+    },
+    "onboarding": {
+      "open": "Run the setup guide again"
     }
   },
   "set": {
@@ -799,6 +806,11 @@
     "classicSkin": {
       "label": "Classic skin",
       "desc": "The Winamp skin (.wsz) the Classic now-playing skin shows. {{app}} keeps its own copy; importing another replaces it."
+    },
+    "onboarding": {
+      "label": "Setup guide",
+      "desc": "The first-run steps: music folders, download tools, privacy choices, a theme and the download notice. Each answer is a setting you can also change here.",
+      "run": "Run setup again"
     }
   },
   "titlebar": {
@@ -1296,6 +1308,10 @@
       "archive": "Couldn’t import the skin: the file is damaged, isn’t a zip, or holds a link, a special file, an encrypted entry or a name {{app}} can’t take.",
       "notSkin": "Couldn’t import the skin: it has no main.bmp, so it isn’t a classic Winamp skin.",
       "write": "Couldn’t import the skin: {{app}} couldn’t save its copy."
+    },
+    "rewind": {
+      "draw": "The Rewind images could not be drawn. Try again.",
+      "save": "The Rewind images could not be saved in that folder. Choose another one."
     }
   },
   "notice": {
@@ -1541,6 +1557,10 @@
     },
     "skin": {
       "imported": "Imported the classic skin “{{name}}”."
+    },
+    "rewind": {
+      "saved_one": "Saved {{count, number}} Rewind image in {{folder}}.",
+      "saved_other": "Saved {{count, number}} Rewind images in {{folder}}."
     }
   },
   "dialog": {
@@ -1670,7 +1690,8 @@
     "moveDownNamed": "Move {{name}} down",
     "backups": "Backups",
     "privacy": "Privacy and network",
-    "remote": "Remote"
+    "remote": "Remote",
+    "rewind": "Rewind"
   },
   "diagnostics": {
     "title": "Diagnostics",
@@ -2349,7 +2370,8 @@
       "integrations": "Integrations",
       "window": "Window",
       "profiles": "Profiles",
-      "remote": "LAN remote"
+      "remote": "LAN remote",
+      "onboarding": "Setup"
     },
     "value": {
       "320": "320 kbps",
@@ -2940,7 +2962,8 @@
     "importedCount_other": "{{count, number}} imported",
     "showAll": "Show all {{count, number}}",
     "showFewer": "Show fewer",
-    "songMenu": "Actions for “{{name}}”"
+    "songMenu": "Actions for “{{name}}”",
+    "rewind": "Rewind…"
   },
   "scrobble": {
     "title": "Scrobbling",
@@ -3495,5 +3518,96 @@
     "none": "No skin imported yet.",
     "imported": "A skin is imported.",
     "import": "Import skin…"
+  },
+  "onboarding": {
+    "steps": "Setup steps",
+    "stepOf": "Step {{n}} of {{total}}: ",
+    "back": "Back",
+    "skip": "Skip setup",
+    "step": {
+      "welcome": "Welcome",
+      "folders": "Folders",
+      "tools": "Tools",
+      "privacy": "Privacy",
+      "theme": "Look",
+      "legal": "Downloads",
+      "ready": "Ready"
+    },
+    "welcome": {
+      "title": "Welcome to {{app}}",
+      "body": "A music player for the files you own. A few quick choices and it is ready. Every one of them can be changed later in Settings, and you can skip any step.",
+      "next": "Get started"
+    },
+    "folders": {
+      "title": "Where is your music?",
+      "body": "Add the folders {{app}} should keep in its library. It plays the files where they are and never moves or changes one unless you ask. Downloads go to the managed folder.",
+      "next": "Continue"
+    },
+    "tools": {
+      "title": "Tools for downloading",
+      "body": "To bring in music from a link or a search, {{app}} uses yt-dlp, ffmpeg and Deno: free tools it installs and keeps up to date once you agree. Playing your own files needs none of them, so this can wait.",
+      "next": "Continue"
+    },
+    "privacy": {
+      "title": "What may go online?",
+      "body": "{{app}} works offline. Each service below asks a site on the internet to make your library better, and each stays off until you turn it on. Network activity in Settings shows every request.",
+      "next": "Continue"
+    },
+    "theme": {
+      "title": "Pick a look",
+      "body": "A theme applies as soon as you choose it. You can also take the colors from your desktop’s palette file and follow it when it changes.",
+      "themes": "Themes",
+      "scheme": {
+        "dark": "Dark",
+        "light": "Light",
+        "both": "Light and dark"
+      },
+      "desktop": "Match my desktop palette…",
+      "synced": "Following {{name}}",
+      "next": "Continue"
+    },
+    "legal": {
+      "title": "Before you download",
+      "body": "Downloading from sites like YouTube may conflict with their terms or with copyright law, depending on the content and your country. {{app}} shows its notice once: read it now, or when you first download.",
+      "permitted": "Sources that offer free downloads",
+      "source": {
+        "archive": "Internet Archive: public-domain and Creative Commons recordings",
+        "bandcamp": "Bandcamp: tracks whose artists offer them free or at a price you name",
+        "soundcloud": "SoundCloud: tracks whose artists turned on downloads"
+      },
+      "later": "Not now",
+      "next": "Read the notice…"
+    },
+    "ready": {
+      "title": "You’re all set",
+      "body": "Drop files on the window, paste a link, or search in Find music to add songs. Every action is in the command palette, and this guide is there too if you want it again.",
+      "next": "Start listening"
+    }
+  },
+  "rewind": {
+    "title": "Rewind {{year}}",
+    "brand": "Rewind {{year}}",
+    "local": "Your year in music, counted on this computer from your plays and any history you imported. Nothing here is sent anywhere.",
+    "year": "Year",
+    "export": "Save as images…",
+    "exportTitle": "Choose a folder for the Rewind images",
+    "cards": "Rewind {{year}}, story by story",
+    "empty": "Nothing played in {{year}} yet. Rewind fills in as you listen.",
+    "none": "Nothing here this year.",
+    "number": "{{count, number}}",
+    "card": {
+      "hours": "Time listening",
+      "artists": "Top artists",
+      "discoveries": "New to you",
+      "night": "Late at night"
+    },
+    "hoursLine_one": "hour of music",
+    "hoursLine_other": "hours of music",
+    "playsLine_one": "across {{count, number}} play",
+    "playsLine_other": "across {{count, number}} plays",
+    "newArtists_one": "artist played for the first time",
+    "newArtists_other": "artists played for the first time",
+    "lateLine_one": "play between 11 pm and 4 am",
+    "lateLine_other": "plays between 11 pm and 4 am"
   }
 }

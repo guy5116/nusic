@@ -94,6 +94,7 @@ import { createLinked } from './import/linked';
 import { createImports } from './import/sessions';
 import { createListening } from './library/listening';
 import { createPlaylists, seedBuiltins } from './library/playlist-service';
+import { saveRewindCards } from './library/rewind';
 import { Search } from './library/search';
 import {
   bindPortableRoot,
@@ -161,6 +162,7 @@ import {
   watchEngine,
   watchUi,
 } from './recovery';
+import { settleOnboarding } from './onboarding';
 import { STATUS_FILE, StatusFileSchema, statusLine, statusWriter } from './status';
 import { linuxPasswordStore, SecretStore } from './secrets';
 import { createDownloads } from './downloads/service';
@@ -209,7 +211,14 @@ import {
 } from './windows/create';
 import { registerLayoutCommands } from './commands/layout';
 import { getWindow } from './windows/registry';
-import { answered, coverDecoded, coverSwatches, decodeCover, squareArt } from './windows/tasks';
+import {
+  answered,
+  coverDecoded,
+  coverSwatches,
+  decodeCover,
+  drawRewind,
+  squareArt,
+} from './windows/tasks';
 
 // Node loads `performance` and fetch's undici lazily. If Electron's protocol plumbing touches
 // Request/Response first, undici can load while `performance` is still undefined, and every
@@ -1813,6 +1822,7 @@ async function start(): Promise<void> {
     'lyrics.get': ({ trackId }) => ok(lyrics.get(trackId)),
     'waveform.get': ({ trackId }) => ok(waveforms.get(trackId)),
     'stats.get': async ({ period }) => ok(await reads.stats(period, Date.now())),
+    'rewind.get': async ({ year }) => ok(await reads.rewind(year, Date.now())),
     'history.list': () => ok(historyService.state()),
     'scrobble.status': () => ok(scrobbles.status()),
     'scrobble.signIn': (input) => scrobbles.signIn(input),
@@ -1836,6 +1846,10 @@ async function start(): Promise<void> {
     },
     'swatches.done': (result) => {
       answered('covers.swatches', result);
+      return ok({});
+    },
+    'rewind.done': (result) => {
+      answered('rewind.render', result);
       return ok({});
     },
     'covers.palette': async ({ hash }) => ok({ swatches: await coverPalette(hash) }),
@@ -1907,6 +1921,39 @@ async function start(): Promise<void> {
     restart: () => {
       restart(safeMode);
     },
+  });
+  // Rewind's cards as PNGs (phase-7 §7.6, ADR-515): the tasks window draws them, the router has
+  // checked each is a PNG, and they are written new into the folder the user picks. Nothing here
+  // decodes them, and nothing goes over the network.
+  onMainCommand('rewind.export', async ({ year }) => {
+    const ui = getWindow('ui');
+    const opts = {
+      title: t('rewind.exportTitle'),
+      defaultPath: app.getPath('pictures'),
+      properties: ['openDirectory' as const, 'createDirectory' as const],
+    };
+    const picked = ui ? await dialog.showOpenDialog(ui, opts) : await dialog.showOpenDialog(opts);
+    const dir = picked.canceled ? undefined : picked.filePaths[0];
+    if (dir === undefined) return ok({});
+    const data = await reads.rewind(year, Date.now());
+    const drawn = await drawRewind(data);
+    if (!drawn.ok) {
+      notify({ level: 'error', messageKey: 'error.rewind.draw' });
+      return err('REWIND_DRAW', 'error.rewind.draw');
+    }
+    try {
+      const names = await saveRewindCards(dir, data.year, drawn.cards);
+      notify({
+        level: 'info',
+        messageKey: 'notice.rewind.saved',
+        params: { count: names.length, folder: displayPath(dir) },
+      });
+      return ok({});
+    } catch (e) {
+      log.warn('Rewind images not saved', e);
+      notify({ level: 'error', messageKey: 'error.rewind.save' });
+      return err('REWIND_SAVE', 'error.rewind.save');
+    }
   });
   onMainCommand('window.minimize', () => getWindow('ui')?.minimize());
   onMainCommand('window.toggleMaximize', () => {
@@ -2206,6 +2253,14 @@ async function start(): Promise<void> {
     }, 30_000).unref();
   }
 
+  // First run or not (ADR-511), once everything a setting change reaches exists.
+  await settleOnboarding(
+    settings,
+    sqlite
+      .prepare('SELECT EXISTS (SELECT 1 FROM library_roots WHERE removed_at IS NULL)')
+      .pluck()
+      .get() === 1,
+  );
   watchEngine(
     () => {
       const engine = createEngineWindow(output.sinkId());

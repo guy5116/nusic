@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <!-- The app icon, the one source of every icon file (npm run icons, ADR-516). Warm charcoal and
+       amber, Nightshift's surfaces and accent. The group with id "mark" is the glyph alone: the
+       symbolic and tray icons are drawn from it in one color. Fills only, so symbolic recoloring works. -->
+  <defs>
+    <linearGradient id="tile" x1="0" y1="64" x2="0" y2="960" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#29231d"/>
+      <stop offset="1" stop-color="#130e0b"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="480" cy="440" r="460" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#f7ac4d" stop-opacity="0.2"/>
+      <stop offset="1" stop-color="#f7ac4d" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="amber" x1="0" y1="224" x2="0" y2="784" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#fac871"/>
+      <stop offset="1" stop-color="#e78b30"/>
+    </linearGradient>
+  </defs>
+  <rect x="64" y="64" width="896" height="896" rx="208" fill="url(#tile)"/>
+  <rect x="64" y="64" width="896" height="896" rx="208" fill="url(#glow)"/>
+  <rect x="66" y="66" width="892" height="892" rx="206" fill="none" stroke="#f5f1ea" stroke-opacity="0.08" stroke-width="4"/>
+  <g id="mark" fill="url(#amber)">
+    <path d="M232 720V440a216 216 0 0 1 432 0v280a64 64 0 0 1-128 0V440a88 88 0 0 0-176 0v280a64 64 0 0 1-128 0z"/>
+    <circle cx="736" cy="280" r="56"/>
+  </g>
+</svg>

@@ -228,13 +228,22 @@ export function Stats(): React.JSX.Element {
           <h1 className={styles.heading}>{t('stats.title')}</h1>
           <p className={styles.muted}>{t('stats.local')}</p>
         </div>
-        <Button
-          onPress={() => {
-            runCommand('nav.go', { view: 'scrobbling' });
-          }}
-        >
-          {t('stats.scrobbling')}
-        </Button>
+        <div className={styles.actions}>
+          <Button
+            onPress={() => {
+              runCommand('nav.go', { view: 'rewind' });
+            }}
+          >
+            {t('stats.rewind')}
+          </Button>
+          <Button
+            onPress={() => {
+              runCommand('nav.go', { view: 'scrobbling' });
+            }}
+          >
+            {t('stats.scrobbling')}
+          </Button>
+        </div>
       </header>
       <Choice
         label={t('stats.period')}

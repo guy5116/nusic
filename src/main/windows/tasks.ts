@@ -1,9 +1,10 @@
 // Main ↔ tasks window for cover thumbnails (architecture.md §1, §10; ADR-057), one cover at a
-// time, and for download art and cover palettes, several at once. The tasks window decodes
+// time, and for download art, cover palettes and Rewind's cards (ADR-515), several at once. The tasks window decodes
 // untrusted bytes, so its answers are validated by the IPC router (zod) and only accepted for a
 // request main is waiting on.
 import { randomUUID } from 'node:crypto';
 import type { ArtResult, CoverResult, SwatchResult } from '../../shared/covers';
+import type { Rewind, RewindImages } from '../../shared/rewind';
 import { EVENT_CHANNEL } from '../../shared/ipc/contract';
 import { tasksWindow } from './create';
 
@@ -44,7 +45,8 @@ export function coverDecoded(result: CoverResult): void {
   if (waiting?.hash === result.hash) waiting.finish(result);
 }
 
-type Answer = ArtResult | SwatchResult;
+type Answer = ArtResult | SwatchResult | RewindImages;
+type Asked = 'art.square' | 'covers.swatches' | 'rewind.render';
 /** Requests in flight together, by ID: download art and cover palettes. */
 const inFlight = new Map<string, { event: string; finish: (r: Answer) => void }>();
 
@@ -53,8 +55,8 @@ const inFlight = new Map<string, { event: string; finish: (r: Answer) => void }>
  * `crashed` or `timeout`; rejects only when the tasks window could not be started.
  */
 async function ask<R extends Answer>(
-  event: 'art.square' | 'covers.swatches',
-  bytes: Uint8Array,
+  event: Asked,
+  payload: { bytes: Uint8Array } | { rewind: Rewind },
   failed: (id: string, reason: 'crashed' | 'timeout') => R,
 ): Promise<R> {
   const win = await tasksWindow();
@@ -79,22 +81,27 @@ async function ask<R extends Answer>(
     }, DECODE_TIMEOUT_MS);
     win.once('closed', gone);
     inFlight.set(id, { event, finish: finish as (r: Answer) => void });
-    win.webContents.send(EVENT_CHANNEL, event, { id, bytes });
+    win.webContents.send(EVENT_CHANNEL, event, { id, ...payload });
   });
 }
 
 /** Has the tasks window crop a download's thumbnail to a square JPEG (phase-2 §2.4 step 4). */
 export function squareArt(bytes: Uint8Array): Promise<ArtResult> {
-  return ask('art.square', bytes, (id, reason) => ({ id, ok: false, reason }));
+  return ask('art.square', { bytes }, (id, reason) => ({ id, ok: false, reason }));
 }
 
 /** The k-means palette of a cover's 64 px thumbnail, for dynamic color (phase-6 §6.3). */
 export function coverSwatches(bytes: Uint8Array): Promise<SwatchResult> {
-  return ask('covers.swatches', bytes, (id, reason) => ({ id, ok: false, reason }));
+  return ask('covers.swatches', { bytes }, (id, reason) => ({ id, ok: false, reason }));
 }
 
-/** The tasks window's `art.done` (`art.square`) or `swatches.done` (`covers.swatches`), validated. */
-export function answered(asked: 'art.square' | 'covers.swatches', result: Answer): void {
+/** Has the tasks window draw a year's Rewind cards as PNGs (phase-7 §7.6, ADR-515). */
+export function drawRewind(rewind: Rewind): Promise<RewindImages> {
+  return ask('rewind.render', { rewind }, (id) => ({ id, ok: false }));
+}
+
+/** The tasks window's `art.done`, `swatches.done` or `rewind.done`, validated by the router. */
+export function answered(asked: Asked, result: Answer): void {
   const req = inFlight.get(result.id);
   if (req?.event === asked) req.finish(result);
 }

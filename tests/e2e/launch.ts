@@ -1,6 +1,6 @@
 // Shared launcher for E2E tests and `npm run shot`.
 // NUSIC_E2E_TARGET=packaged runs the packaged e2e flavor; otherwise the unpackaged build in out/.
-import { mkdtempSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
@@ -13,10 +13,21 @@ export interface LaunchOptions {
   userData?: string;
   args?: string[];
   env?: Record<string, string>;
+  /** Start a new profile at first-run onboarding (7.6); other tests start past it. */
+  onboarding?: boolean;
 }
 
 export async function launch(opts: LaunchOptions = {}): Promise<ElectronApplication> {
   const userData = opts.userData ?? mkdtempSync(join(tmpdir(), 'nusic-e2e-'));
+  // A new profile starts at onboarding, which covers the app (ADR-511): tests that are about
+  // something else begin as a profile that has been through it.
+  const settings = join(userData, 'settings.json');
+  mkdirSync(userData, { recursive: true });
+  if (opts.onboarding !== true && !existsSync(settings))
+    writeFileSync(
+      settings,
+      JSON.stringify({ schemaVersion: 1, values: { 'onboarding.step': 'done' } }),
+    );
   const inherited = { ...process.env } as Record<string, string>;
   delete inherited.ELECTRON_RENDERER_URL;
   delete inherited.ELECTRON_RUN_AS_NODE;

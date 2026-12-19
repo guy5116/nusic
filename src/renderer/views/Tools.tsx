@@ -254,6 +254,14 @@ function ToolList({
   );
 }
 
+/**
+ * Onboarding's tools step (phase-7 §7.6): this page's cards, so consent and install are 2.1's own
+ * flow, native dialog included (ADR-093).
+ */
+export function ToolSetup(): React.JSX.Element {
+  return <ToolList {...useTools()} explain />;
+}
+
 /** Diagnostics' section: each tool's path, version, origin and health, with verify, reinstall and roll back. */
 export function ToolDiagnostics(): React.JSX.Element {
   return <ToolList {...useTools()} explain={false} />;

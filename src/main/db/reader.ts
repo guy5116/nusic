@@ -1,5 +1,5 @@
 // Reads that can't stay within testing.md §8's 16 ms on main run on a worker thread over a
-// read-only connection (architecture.md §3): the Doctor's checks, the Stats page and smart
+// read-only connection (architecture.md §3): the Doctor's checks, the Stats page, Rewind and smart
 // playlists, whose rules run on every read (ADR-465). WAL lets it read beside main's writes; main
 // stays the only writer. Bundled as `db-reader.js`; main talks to it through `readsOffThread`.
 import Database from 'better-sqlite3';
@@ -10,6 +10,7 @@ import type { StatsPeriod } from '../../shared/stats';
 import { createChecks } from '../doctor/checks';
 import { PlaylistRepo } from '../library/playlists';
 import { smartQuery, smartTracks } from '../library/smart';
+import { createRewind } from '../library/rewind';
 import { createStats } from '../library/stats';
 import { logger } from '../util/logger';
 
@@ -17,6 +18,7 @@ import { logger } from '../util/logger';
 export function createReads(db: Database.Database) {
   const checks = createChecks(db);
   const stats = createStats(db);
+  const rewind = createRewind(db);
   // The repo's clock is the asker's: each read says when "now" is.
   let at = 0;
   const playlists = new PlaylistRepo(db, () => at);
@@ -28,6 +30,8 @@ export function createReads(db: Database.Database) {
     summary: () => checks.summary(),
     findings: (check: CheckId) => checks.findings(check),
     stats: (period: StatsPeriod, now: number) => stats.get(period, now),
+    /** A year in review (ADR-514): `year`, or the newest with plays. */
+    rewind: (year: number | undefined, now: number) => rewind.get(year, now),
     playlists: (now: number) => when(now, () => playlists.list()),
     playlist: (id: number, now: number) => when(now, () => playlists.get(id)),
     exportRows: (id: number, now: number) => when(now, () => playlists.exportRows(id)),
@@ -110,6 +114,7 @@ export function readsOffThread(dbFile: string, workerFile: string): AsyncReads &
     summary: call('summary'),
     findings: call('findings'),
     stats: call('stats'),
+    rewind: call('rewind'),
     playlists: call('playlists'),
     playlist: call('playlist'),
     exportRows: call('exportRows'),

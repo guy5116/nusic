@@ -11,7 +11,7 @@ import { useOutput } from '../stores/output';
 import { addLinks, linksIn } from '../stores/imports';
 import { useApp } from '../stores/app';
 import { usePlayer } from '../stores/player';
-import { useSetting } from '../stores/settings';
+import { setSetting, useSetting } from '../stores/settings';
 import { useUi } from '../stores/ui';
 import { useEditor } from '../theme/editor';
 import { ContextMenuHost } from '../ui/ContextMenu';
@@ -48,6 +48,7 @@ import { Search } from '../views/Search';
 import { Settings } from '../views/Settings';
 import { Shortcuts } from '../views/Shortcuts';
 import { Sound } from '../views/Sound';
+import { Rewind } from '../views/Rewind';
 import { Stats } from '../views/Stats';
 import { Tools } from '../views/Tools';
 import { Downloads } from '../views/Downloads';
@@ -56,6 +57,7 @@ import { ImportSheet } from './ImportSheet';
 import { Notices } from './Notices';
 import { rememberPanel, usePanelMemory } from './panels';
 import { NowPlayingBar } from './NowPlayingBar';
+import { Onboarding } from './Onboarding';
 import { Palette } from './Palette';
 import { PlaylistNameDialog } from './PlaylistNameDialog';
 import { TagEditor } from './TagEditor';
@@ -107,6 +109,15 @@ export function App(): React.JSX.Element {
   const barPreset = useSetting('layout.barPreset');
   // Virtualized lists measure their rows once, so a new density mounts them afresh.
   const density = useSetting('layout.density');
+  // First-run onboarding covers the rest until it is done or skipped (phase-7 §7.6).
+  const onboarding = useSetting('onboarding.step') !== 'done';
+  useEffect(
+    () =>
+      onUiCommand('onboarding.open', () => {
+        setSetting('onboarding.step', 'welcome');
+      }),
+    [],
+  );
   useEffect(
     () =>
       onUiCommand('import.openSheet', (args) => {
@@ -335,7 +346,7 @@ export function App(): React.JSX.Element {
       >
         {backdrop === 'artBlur' && <Backdrop />}
         {/* Stage view covers the rest, which stays mounted (and scrolled) but out of reach. */}
-        <div className={styles.contents} inert={stage}>
+        <div className={styles.contents} inert={stage || onboarding}>
           <Sidebar />
           {titlebar === 'custom' ? <Titlebar /> : <div className={styles.top} />}
           <Content />
@@ -343,6 +354,7 @@ export function App(): React.JSX.Element {
           <NowPlayingBar />
         </div>
         {stage && <Stage />}
+        {onboarding && <Onboarding titlebar={titlebar === 'custom'} />}
         <ImportSheet />
         <PlaylistNameDialog />
         <TagEditor />
@@ -428,6 +440,7 @@ function Content(): React.JSX.Element {
           <Route path="/shortcuts" component={Shortcuts} />
           <Route path="/sound" component={Sound} />
           <Route path="/stats" component={Stats} />
+          <Route path="/rewind" component={Rewind} />
           <Route path="/scrobbling" component={Scrobbling} />
           <Route path="/remote" component={Remote} />
           {__NUSIC_FLAVOR__ !== 'release' && <Route path="/gallery" component={Gallery} />}

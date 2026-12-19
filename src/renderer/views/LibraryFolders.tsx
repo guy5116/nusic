@@ -26,13 +26,9 @@ function status(r: Root): string {
   return r.watch === 'native' ? t('library.folders.watching') : '';
 }
 
-function RootRow({
-  root,
-  run,
-}: {
-  root: Root;
-  run: <Id extends CommandId>(id: Id, args: CommandArgs<Id>) => void;
-}): React.JSX.Element {
+type Run = <Id extends CommandId>(id: Id, args: CommandArgs<Id>) => void;
+
+function RootRow({ root, run }: { root: Root; run: Run }): React.JSX.Element {
   const scanning = root.scan !== null;
   const state = scanning
     ? 'scanning'
@@ -104,58 +100,44 @@ function RootRow({
   );
 }
 
-export function LibraryFolders(): React.JSX.Element {
+/**
+ * The library's folders, kept current, and a way to run folder commands with their errors shown;
+ * `after` runs once each command is done.
+ */
+function useRoots(after?: () => void): { roots: Roots | null; error: string | null; run: Run } {
   const [roots, setRoots] = useState<Roots | null>(null);
-  const [issues, setIssues] = useState<Issues | null>(null);
   const [error, setError] = useState<string | null>(null);
-
   const refresh = useCallback(() => {
     void window.nusic.library.roots({}).then((r) => {
       if (r.ok) setRoots(r.value);
     });
   }, []);
-  const refreshIssues = useCallback(() => {
-    void window.nusic.library.issues({ offset: 0, limit: ISSUES_SHOWN }).then((r) => {
-      if (r.ok) setIssues(r.value);
-    });
-  }, []);
-
   useEffect(() => {
     refresh();
-    refreshIssues();
-    const offScan = window.nusic.on('library.scan', (p) => {
-      refresh();
-      if (p.phase === 'done') refreshIssues();
-    });
+    const offScan = window.nusic.on('library.scan', refresh);
     const offChanged = window.nusic.on('library.changed', refresh);
-    // ffmpeg came or went: tracks that need it to play are listed, or no longer (ADR-257).
-    const offTools = window.nusic.on('tools.changed', () => {
-      refresh();
-      refreshIssues();
-    });
+    const offTools = window.nusic.on('tools.changed', refresh);
     return () => {
       offScan();
       offChanged();
       offTools();
     };
-  }, [refresh, refreshIssues]);
-
-  const run = <Id extends CommandId>(id: Id, args: CommandArgs<Id>): void => {
+  }, [refresh]);
+  const run: Run = (id, args) => {
     setError(null);
     void window.nusic.commands.dispatch({ id, args, origin: 'menu' }).then((r) => {
       if (!r.ok) setError(t(r.error.messageKey));
       refresh();
-      refreshIssues();
+      after?.();
     });
   };
+  return { roots, error, run };
+}
 
+/** The folder list and its Add buttons: the top of this page, and onboarding's folders step. */
+function Folders({ roots, error, run }: ReturnType<typeof useRoots>): React.JSX.Element {
   return (
-    <div className={styles.page} data-ui="library-folders">
-      <header className={styles.head}>
-        <h1 className={styles.title}>{t('library.folders.title')}</h1>
-        <p className={styles.body}>{t('library.folders.body')}</p>
-      </header>
-
+    <>
       {roots && roots.roots.length > 0 ? (
         <ul className={styles.roots} aria-label={t('library.folders.title')}>
           {roots.roots.map((r) => (
@@ -194,6 +176,46 @@ export function LibraryFolders(): React.JSX.Element {
       {roots && !roots.hasManaged && (
         <p className={styles.hint}>{t('library.folders.addManagedHint')}</p>
       )}
+    </>
+  );
+}
+
+/** Onboarding's folders step (phase-7 §7.6). */
+export function FolderSetup(): React.JSX.Element {
+  return <Folders {...useRoots()} />;
+}
+
+export function LibraryFolders(): React.JSX.Element {
+  const [issues, setIssues] = useState<Issues | null>(null);
+  const refreshIssues = useCallback(() => {
+    void window.nusic.library.issues({ offset: 0, limit: ISSUES_SHOWN }).then((r) => {
+      if (r.ok) setIssues(r.value);
+    });
+  }, []);
+  const folders = useRoots(refreshIssues);
+  const { roots } = folders;
+
+  useEffect(() => {
+    refreshIssues();
+    const offScan = window.nusic.on('library.scan', (p) => {
+      if (p.phase === 'done') refreshIssues();
+    });
+    // ffmpeg came or went: tracks that need it to play are listed, or no longer (ADR-257).
+    const offTools = window.nusic.on('tools.changed', refreshIssues);
+    return () => {
+      offScan();
+      offTools();
+    };
+  }, [refreshIssues]);
+
+  return (
+    <div className={styles.page} data-ui="library-folders">
+      <header className={styles.head}>
+        <h1 className={styles.title}>{t('library.folders.title')}</h1>
+        <p className={styles.body}>{t('library.folders.body')}</p>
+      </header>
+
+      <Folders {...folders} />
 
       <WatchFolders />
       <PortableLibrary />

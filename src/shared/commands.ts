@@ -22,6 +22,7 @@ import { ImportSourceSchema } from './sources';
 import { SmartRulesSchema } from './smart';
 import { SpotifyReadSchema } from './spotify';
 import { ACCEPT_MIN } from './review';
+import { YearSchema } from './rewind';
 import { ART_STRENGTHS } from './theme/art';
 import { ThemeFileSchema, ThemeIdSchema } from './theme/theme';
 import { EDIT_MAX, TagEditSchema } from './tag-edit';
@@ -1760,6 +1761,35 @@ export const commandList = [
     id: 'history.remove',
     titleKey: 'cmd.history.remove',
     args: z.object({ id: z.number().int().positive() }),
+    target: 'main',
+    when: 'always',
+    needsVisibleUi: false,
+  }),
+  defineCommand({
+    // Saves the year's Rewind cards (phase-7 §7.6, ADR-515) as PNGs in a folder main's dialog
+    // picks; the tasks window draws them. No year: the newest with plays.
+    id: 'rewind.export',
+    titleKey: 'cmd.rewind.export',
+    args: z.object({ year: YearSchema.optional() }),
+    target: 'main',
+    when: 'always',
+    needsVisibleUi: false,
+  }),
+  defineCommand({
+    // First-run onboarding again, from its first step (phase-7 §7.6, ADR-511).
+    id: 'onboarding.open',
+    titleKey: 'cmd.onboarding.open',
+    args: none,
+    target: 'ui',
+    when: 'always',
+    needsVisibleUi: true,
+  }),
+  defineCommand({
+    // The one-time download notice (ADR-104), shown now: onboarding's legal step asks it here
+    // instead of at the first download. Already accepted, it asks nothing (ADR-513).
+    id: 'downloads.notice',
+    titleKey: 'cmd.downloads.notice',
+    args: none,
     target: 'main',
     when: 'always',
     needsVisibleUi: false,

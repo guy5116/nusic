@@ -53,6 +53,7 @@ import { SmartRulesSchema } from '../smart';
 import { ListenBrainzPlaylistsSchema } from '../sources';
 import { SpotifyPlaylistsSchema, SpotifySignInSchema, SpotifyStatusSchema } from '../spotify';
 import { HistoryStateSchema } from '../history';
+import { RewindImagesSchema, RewindSchema, YearSchema } from '../rewind';
 import { StatsPeriodSchema, StatsSchema } from '../stats';
 import {
   AcoustidStateSchema,
@@ -352,6 +353,8 @@ export const requests = {
   'art.done': { input: ArtResultSchema, output: empty, windows: ['tasks'] },
   /** The tasks window's palette of a cover thumbnail (phase-6 §6.3). */
   'swatches.done': { input: SwatchResultSchema, output: empty, windows: ['tasks'] },
+  /** The tasks window's PNG of each Rewind card, for an export (ADR-515). */
+  'rewind.done': { input: RewindImagesSchema, output: empty, windows: ['tasks'] },
   /** The "Couldn't import" list across active roots. */
   'library.issues': {
     input: z.object({ offset: int.min(0), limit: int.min(1).max(500) }),
@@ -474,6 +477,12 @@ export const requests = {
   'stats.get': {
     input: z.object({ period: StatsPeriodSchema }),
     output: StatsSchema,
+    windows: ['ui'],
+  },
+  /** A year in review (phase-7 §7.6): the year asked for, or the newest with plays. */
+  'rewind.get': {
+    input: z.object({ year: YearSchema.optional() }),
+    output: RewindSchema,
     windows: ['ui'],
   },
   /** Imported listening history and the import under way (3.7); then `history.changed`. */
@@ -693,6 +702,11 @@ export const events = {
       id: ArtIdSchema,
       bytes: z.custom<Uint8Array>((b) => b instanceof Uint8Array),
     }),
+    windows: ['tasks'],
+  },
+  /** Main → tasks window: draw these Rewind cards as PNGs (ADR-515). */
+  'rewind.render': {
+    payload: z.object({ id: z.uuid(), rewind: RewindSchema }),
     windows: ['tasks'],
   },
   /** Main → tasks window: crop this thumbnail to a square JPEG for a download's cover. */

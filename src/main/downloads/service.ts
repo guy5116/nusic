@@ -1622,6 +1622,11 @@ export function createDownloads(deps: DownloadsDeps): Downloads {
     starting = next.catch(() => undefined);
     return next;
   });
+  // Onboarding's legal step (ADR-513): the same notice, the same setting, asked once.
+  onMainCommand('downloads.notice', async () => {
+    await agreed();
+    return ok(undefined);
+  });
   // One lookup at a time too: each may ask, and each is a yt-dlp run against a site.
   let lookups: Promise<unknown> = Promise.resolve();
   /** Failed look-ups by link, newest last: their cards' Details and debug reports (ADR-148). */

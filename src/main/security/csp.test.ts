@@ -18,7 +18,7 @@ describe('per-window CSP (security.md §2)', () => {
     ],
     [
       'tasks',
-      `default-src 'none'; script-src 'self'; img-src nusic-media: data: blob:; connect-src 'self' nusic-media:; worker-src 'self' blob:; ${tail}`,
+      `default-src 'none'; script-src 'self'; img-src nusic-media: data: blob:; font-src 'self'; connect-src 'self' nusic-media:; worker-src 'self' blob:; ${tail}`,
     ],
     ['asset', `default-src 'none'; script-src 'self'; connect-src 'self'; ${tail}`],
   ] as const)('%s is unchanged', (kind, policy) => {

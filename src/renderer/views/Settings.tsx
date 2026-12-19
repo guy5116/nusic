@@ -94,6 +94,23 @@ function Control({ def }: { def: Setting }): React.JSX.Element {
         </div>
       </>
     );
+  // Where onboarding is is not a choice to make here; running it again is (ADR-511).
+  if (def.id === 'onboarding.step')
+    return (
+      <>
+        <p className={styles.label}>{label}</p>
+        <p className={styles.desc}>{desc}</p>
+        <div>
+          <Button
+            onPress={() => {
+              runCommand('onboarding.open', {});
+            }}
+          >
+            {t('set.onboarding.run')}
+          </Button>
+        </div>
+      </>
+    );
   if (def.id === 'appearance.fontUi' || def.id === 'appearance.fontDisplay')
     return <FontSetting key={String(value)} def={def} value={String(value)} />;
   if (schema instanceof z.ZodBoolean) {

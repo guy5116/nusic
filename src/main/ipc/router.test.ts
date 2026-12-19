@@ -126,6 +126,26 @@ describe('the tasks window', () => {
     expect(done({ id, ok: true, swatches: [{ ...s, h: Number.NaN }] })).toBe(false);
     expect(done({ id, ok: true, swatches: [{ ...s, extra: 'x' }] })).toBe(false);
   });
+
+  it("reports Rewind's cards only from the tasks window, each one a PNG (ADR-515)", () => {
+    expect(checkSender(tasks, 'rewind.done', allowed).ok).toBe(true);
+    expect(checkSender({ ...tasks, kind: 'ui' }, 'rewind.done', allowed).ok).toBe(false);
+    expect(checkSender({ ...tasks, kind: 'ui' }, 'rewind.get', allowed).ok).toBe(true);
+    expect(checkSender(tasks, 'rewind.get', allowed).ok).toBe(false);
+    const id = '0f8fad5b-d9cb-469f-a165-70867728950e';
+    const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0]);
+    const done = (v: unknown): boolean => parseInput('rewind.done', v).ok;
+    expect(done({ id, ok: true, cards: [png, png, png, png] })).toBe(true);
+    expect(done({ id, ok: false })).toBe(true);
+    expect(done({ id, ok: true, cards: [png, png, png] })).toBe(false);
+    expect(done({ id, ok: true, cards: [png, png, png, new Uint8Array([0xff, 0xd8, 0xff])] })).toBe(
+      false,
+    );
+    expect(done({ id, ok: true, cards: [png, png, png, 'x'] })).toBe(false);
+    expect(done({ id: '../x', ok: false })).toBe(false);
+    expect(parseInput('rewind.get', { year: 1969 }).ok).toBe(false);
+    expect(parseInput('rewind.get', {}).ok).toBe(true);
+  });
 });
 
 describe('dynamic color (phase-6 §6.3)', () => {

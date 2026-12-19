@@ -32,6 +32,8 @@ const policies: Record<WindowKind | 'asset', Record<string, string>> = {
     'default-src': "'none'",
     'script-src': "'self'",
     'img-src': `${MEDIA} data: blob:`,
+    // The bundled faces Rewind's cards are drawn in (ADR-515); nothing from elsewhere.
+    'font-src': "'self'",
     'connect-src': `'self' ${MEDIA}`,
     'worker-src': "'self' blob:",
   },

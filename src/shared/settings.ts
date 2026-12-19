@@ -6,6 +6,7 @@ import { UserKeymapSchema } from './keymap';
 import { DEFAULT_COLUMNS, TrackColumnsSchema } from './library';
 import { CROSSFADE_MAX_SECONDS } from './player';
 import { DEFAULT_ALBUM_TEMPLATE, DEFAULT_SINGLES_TEMPLATE, parseTemplate } from './naming';
+import { ONBOARDING_STEPS } from './onboarding';
 import { OutputSelectionSchema } from './output';
 import { ClockTimeSchema, DEFAULT_PROFILE, ProfileNameSchema, ScheduleSchema } from './profile';
 import { ART_STRENGTHS } from './theme/art';
@@ -96,6 +97,19 @@ export const GLOBAL_ACCELERATOR =
 const accelerator = z.string().max(64).regex(GLOBAL_ACCELERATOR);
 
 export const settingList = [
+  defineSetting({
+    // Where first-run onboarding is (phase-7 §7.6, ADR-511): the step to resume at, or `done`.
+    // Main decides once, on a profile's first launch: a new one starts at `welcome`, one that
+    // already has settings or a library is `done` and never sent through it. `onboarding.open`
+    // starts it again.
+    id: 'onboarding.step',
+    schema: z.enum([...ONBOARDING_STEPS, 'done']),
+    default: 'done',
+    scope: 'app',
+    category: 'onboarding',
+    labelKey: 'set.onboarding.label',
+    descriptionKey: 'set.onboarding.desc',
+  }),
   defineSetting({
     // The profile in use (phase-6 §6.6, ADR-431). Only `profile.switch` and its kin set it, after
     // checking the profile exists; windows see it through `profiles.get`.

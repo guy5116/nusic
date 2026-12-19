@@ -26,6 +26,11 @@
   color: var(--text-2);
 }
 
+.actions {
+  display: flex;
+  gap: calc(var(--space-unit) * 2);
+}
+
 .note {
   margin: calc(var(--space-unit) * -3) 0 0;
   color: var(--text-1);

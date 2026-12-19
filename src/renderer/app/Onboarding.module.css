@@ -1,0 +1,260 @@
+/* First-run onboarding (phase-7 §7.6): one card over the window, on the base surface with an
+   accent glow, like Stage view. Over the app, under dialogs (10) and the palette (20), so the
+   desktop palette dialog and tool consent open over it. */
+.onboarding {
+  position: fixed;
+  inset: 0;
+  z-index: 5;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  place-items: center;
+  overflow: hidden;
+  background: var(--surface-0);
+  color: var(--text-0);
+}
+
+.top {
+  display: grid;
+  grid-template-areas: 'top';
+  align-self: start;
+  width: 100%;
+}
+
+.glow {
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(
+      ellipse at 30% 20%,
+      color-mix(in oklch, var(--accent) 18%, transparent),
+      transparent 60%
+    ),
+    radial-gradient(
+      ellipse at 80% 90%,
+      color-mix(in oklch, var(--accent) 8%, transparent),
+      transparent 55%
+    );
+  pointer-events: none;
+}
+
+.card {
+  position: relative;
+  display: grid;
+  grid-row: 2;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  width: min(760px, calc(100% - var(--space-unit) * 12));
+  max-height: calc(100% - var(--space-unit) * 12);
+  border-radius: var(--radius-3);
+  background: var(--surface-1);
+  box-shadow: var(--shadow-3), var(--sheet-edge);
+  animation: rise var(--dur-med) var(--ease-out);
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(calc(var(--space-unit) * 3));
+  }
+}
+
+/* The steps, as a row of names; the one showing is the accent's. */
+.steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: calc(var(--space-unit) * 1) calc(var(--space-unit) * 4);
+  margin: 0;
+  padding: calc(var(--space-unit) * 6) calc(var(--space-unit) * 8) 0;
+  list-style: none;
+  color: var(--text-2);
+  font-size: var(--font-size-xs);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.dot {
+  display: flex;
+  gap: calc(var(--space-unit) * 1.5);
+  align-items: center;
+}
+
+.dot::before {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--surface-3);
+  content: '';
+}
+
+.dot[data-state='done']::before {
+  background: color-mix(in oklch, var(--accent) 55%, var(--surface-3));
+}
+
+.dot[data-state='current'] {
+  color: var(--text-0);
+}
+
+.dot[data-state='current']::before {
+  background: var(--accent);
+}
+
+.body {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--space-unit) * 4);
+  min-height: 0;
+  overflow: auto;
+  padding: calc(var(--space-unit) * 6) calc(var(--space-unit) * 8);
+}
+
+.title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: var(--font-size-hero);
+  font-weight: var(--font-weight-regular);
+  line-height: 1.05;
+  letter-spacing: calc(-0.02em * var(--tracking));
+  text-wrap: balance;
+  outline: none;
+}
+
+.onboarding[data-state='welcome'] .body {
+  align-items: center;
+  padding-block: calc(var(--space-unit) * 10);
+  text-align: center;
+}
+
+.onboarding[data-state='welcome'] .title {
+  font-size: var(--font-size-display);
+}
+
+/* The app icon, above the welcome's title. */
+.mark {
+  order: -1;
+  width: 112px;
+  height: 112px;
+  filter: drop-shadow(var(--art-shadow));
+}
+
+.tagline {
+  margin: 0;
+  color: var(--accent);
+  font-family: var(--font-display);
+  font-size: var(--font-size-2xl);
+  font-style: italic;
+}
+
+.text {
+  max-width: 60ch;
+  margin: 0;
+  color: var(--text-1);
+  font-size: var(--font-size-lg);
+  line-height: 1.55;
+}
+
+.subtitle {
+  margin: 0;
+  font-size: var(--font-size-md);
+  font-weight: var(--font-weight-strong);
+}
+
+.choices {
+  display: grid;
+  gap: calc(var(--space-unit) * 3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.choice {
+  display: grid;
+  gap: calc(var(--space-unit) * 1.5);
+  padding: calc(var(--space-unit) * 3) calc(var(--space-unit) * 4);
+  border-radius: var(--radius-2);
+  background: var(--surface-2);
+}
+
+.desc {
+  margin: 0;
+  color: var(--text-2);
+  font-size: var(--font-size-sm);
+  line-height: 1.5;
+}
+
+.themes {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: calc(var(--space-unit) * 3);
+}
+
+.theme {
+  display: grid;
+  gap: calc(var(--space-unit) * 1);
+  padding: calc(var(--space-unit) * 3) calc(var(--space-unit) * 4);
+  border-radius: var(--radius-2);
+  background: var(--surface-2);
+  box-shadow: 0 0 0 1px var(--hairline) inset;
+  cursor: default;
+  transition:
+    background var(--dur-fast) var(--ease-out),
+    box-shadow var(--dur-fast) var(--ease-out);
+}
+
+.theme[data-hovered] {
+  background: var(--surface-3);
+}
+
+.theme[data-selected] {
+  box-shadow: 0 0 0 2px var(--accent) inset;
+}
+
+.theme[data-focus-visible] {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.themeName {
+  font-weight: var(--font-weight-medium);
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: calc(var(--space-unit) * 3);
+  align-items: center;
+}
+
+.permitted {
+  display: grid;
+  gap: calc(var(--space-unit) * 2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.permitted li {
+  padding: calc(var(--space-unit) * 2) calc(var(--space-unit) * 3);
+  border-left: 3px solid var(--accent);
+  border-radius: var(--radius-1);
+  background: var(--selection);
+}
+
+.footer {
+  display: flex;
+  gap: calc(var(--space-unit) * 2);
+  align-items: center;
+  padding: calc(var(--space-unit) * 4) calc(var(--space-unit) * 8) calc(var(--space-unit) * 6);
+  border-top: 1px solid var(--hairline);
+}
+
+.spacer {
+  flex: 1;
+}
+
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
