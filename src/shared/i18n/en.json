@@ -3550,7 +3550,7 @@
     },
     "privacy": {
       "title": "What may go online?",
-      "body": "{{app}} works offline. Each service below asks a site on the internet to make your library better, and each stays off until you turn it on. Network activity in Settings shows every request.",
+      "body": "{{app}} works offline. Each service below asks a site on the internet to make your library better, and each stays off until you turn it on. The Privacy and network page shows every request.",
       "next": "Continue"
     },
     "theme": {

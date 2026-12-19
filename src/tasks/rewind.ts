@@ -117,29 +117,50 @@ function kicker(ctx: Ctx, text: string, y: number): void {
   ctx.letterSpacing = '0px';
 }
 
-/** A big number with its line under it. */
-function figure(ctx: Ctx, value: string, line: string, y: number): void {
+/** `text` in lines that fit `width`, at most `max`, the last one cut with an ellipsis. */
+function wrap(ctx: Ctx, text: string, width: number, max: number): string[] {
+  const lines: string[] = [];
+  let line = '';
+  for (const word of text.split(' ')) {
+    const next = line ? `${line} ${word}` : word;
+    if (line && ctx.measureText(next).width > width) {
+      lines.push(line);
+      line = word;
+    } else line = next;
+  }
+  lines.push(line);
+  const kept = lines.slice(0, max);
+  if (lines.length > max) kept[max - 1] = fit(ctx, `${kept[max - 1] ?? ''}…`, width);
+  return kept;
+}
+
+/** A big number with its line under it, wrapped; returns where the next part may start. */
+function figure(ctx: Ctx, value: string, line: string, y: number): number {
   ctx.fillStyle = INK.text;
-  headline(ctx, value, y, 340, 160);
+  headline(ctx, value, y, 300, 160);
   ctx.fillStyle = INK.accent;
-  ctx.font = `400 italic 76px ${DISPLAY}`;
-  ctx.fillText(fit(ctx, line, CARD_WIDTH - PAD * 2), PAD, y + 110);
+  ctx.font = `400 italic 72px ${DISPLAY}`;
+  const lines = wrap(ctx, line, CARD_WIDTH - PAD * 2, 2);
+  lines.forEach((l, i) => {
+    ctx.fillText(l, PAD, y + 100 + i * 80);
+  });
+  return y + 100 + lines.length * 80 + 90;
 }
 
 /** Ranked rows: a name and, under it, its plays (or its artists). */
 function rows(ctx: Ctx, list: readonly TopRow[], y: number, from = 1): void {
   list.forEach((r, i) => {
-    const top = y + i * 150;
+    const top = y + i * 136;
     ctx.fillStyle = INK.deep;
-    ctx.font = `400 64px ${DISPLAY}`;
+    ctx.font = `400 60px ${DISPLAY}`;
     ctx.fillText(String(from + i), PAD, top);
     ctx.fillStyle = INK.text;
-    ctx.font = `500 52px ${UI}`;
+    ctx.font = `500 48px ${UI}`;
     ctx.fillText(fit(ctx, r.name || t('stats.untitled'), CARD_WIDTH - PAD * 2 - 90), PAD + 90, top);
     ctx.fillStyle = INK.muted;
-    ctx.font = `400 36px ${UI}`;
+    ctx.font = `400 34px ${UI}`;
     const sub = r.sub ?? t('stats.plays', { count: r.plays });
-    ctx.fillText(fit(ctx, sub, CARD_WIDTH - PAD * 2 - 90), PAD + 90, top + 50);
+    ctx.fillText(fit(ctx, sub, CARD_WIDTH - PAD * 2 - 90), PAD + 90, top + 48);
   });
 }
 
@@ -149,59 +170,57 @@ function none(ctx: Ctx, y: number): void {
   ctx.fillText(t('rewind.none'), PAD, y);
 }
 
+/** Where a card's kicker sits; its number or name follows. Five rows end above the footer. */
+const KICKER = 440;
+
 function draw(ctx: Ctx, card: RewindCard, r: Rewind): void {
   frame(ctx, card, r.year);
   const hours = hoursOf(r.listenedMs);
   switch (card) {
-    case 'hours':
-      kicker(ctx, t('rewind.card.hours'), 560);
-      figure(
+    case 'hours': {
+      kicker(ctx, t('rewind.card.hours'), KICKER + 160);
+      const y = figure(
         ctx,
         t('rewind.number', { count: hours }),
         t('rewind.hoursLine', { count: hours }),
-        900,
+        KICKER + 460,
       );
       ctx.fillStyle = INK.text;
       ctx.font = `400 48px ${UI}`;
-      ctx.fillText(t('rewind.playsLine', { count: r.plays }), PAD, 1180);
+      ctx.fillText(t('rewind.playsLine', { count: r.plays }), PAD, y);
       return;
+    }
     case 'artists': {
-      kicker(ctx, t('rewind.card.artists'), 560);
+      kicker(ctx, t('rewind.card.artists'), KICKER);
       const [first, ...rest] = r.artists;
       if (!first) {
-        none(ctx, 760);
+        none(ctx, KICKER + 160);
         return;
       }
       ctx.fillStyle = INK.text;
-      headline(ctx, first.name, 760, 150, 72);
+      headline(ctx, first.name, KICKER + 180, 150, 72);
       ctx.fillStyle = INK.accent;
       ctx.font = `400 italic 56px ${DISPLAY}`;
-      ctx.fillText(t('stats.plays', { count: first.plays }), PAD, 850);
-      rows(ctx, rest, 1060, 2);
+      ctx.fillText(t('stats.plays', { count: first.plays }), PAD, KICKER + 270);
+      rows(ctx, rest, KICKER + 470, 2);
       return;
     }
     case 'discoveries':
-      kicker(ctx, t('rewind.card.discoveries'), 560);
-      figure(
+    case 'night': {
+      const night = card === 'night';
+      kicker(ctx, t(`rewind.card.${card}`), KICKER);
+      const count = night ? r.latePlays : r.newArtists;
+      const y = figure(
         ctx,
-        t('rewind.number', { count: r.newArtists }),
-        t('rewind.newArtists', { count: r.newArtists }),
-        860,
+        t('rewind.number', { count }),
+        t(night ? 'rewind.lateLine' : 'rewind.newArtists', { count }),
+        KICKER + 270,
       );
-      if (r.discoveries.length === 0) none(ctx, 1160);
-      else rows(ctx, r.discoveries, 1160);
+      const list = night ? r.lateNight : r.discoveries;
+      if (list.length === 0) none(ctx, y);
+      else rows(ctx, list, y);
       return;
-    case 'night':
-      kicker(ctx, t('rewind.card.night'), 560);
-      figure(
-        ctx,
-        t('rewind.number', { count: r.latePlays }),
-        t('rewind.lateLine', { count: r.latePlays }),
-        860,
-      );
-      if (r.lateNight.length === 0) none(ctx, 1160);
-      else rows(ctx, r.lateNight, 1160);
-      return;
+    }
   }
 }
 

@@ -9,7 +9,8 @@
 //   [--panel queue|lyrics] [--song-menu] [--stage on|idle] [--stage-lyrics <seconds>]
 //   [--reduced-motion] [--follow] [--source] [--remote on|pair|phone]
 //   [--viz gated|alternate|random|tone|music] [--waveform <seconds> [--seek-hover <0–1>]]
-//   [--motion album|queue|notice|glow|skeleton [--at <0–1>]] [--classic-skin]
+//   [--motion album|queue|notice|glow|skeleton [--at <0–1>]] [--classic-skin] [--onboarding]
+//   [--rewind-cards]
 // Launches the app with the generated library (testing.md §7), opens each view and writes PNGs to
 // .artifacts/shots/. The library defaults to tests/fixtures/generated/library-2000 when present.
 import {
@@ -26,6 +27,7 @@ import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import type { ElectronApplication, Page } from '@playwright/test';
 import type { VizSignal } from '../src/shared/engine-protocol';
+import { ONBOARDING_STEPS } from '../src/shared/onboarding';
 import { MINI_LAYOUTS, MINI_SIZES, type MiniLayout } from '../src/shared/windows';
 import { launch, uiWindow, windowByUrl } from '../tests/e2e/launch';
 import { testSkin } from '../tests/e2e/wsz';
@@ -161,6 +163,10 @@ const { values, positionals } = parseArgs({
     'stage-lyrics': { type: 'string' },
     /** The system's reduced-motion preference. */
     'reduced-motion': { type: 'boolean', default: false },
+    /** Shoots each first-run onboarding step (7.6) over the first view, `onboarding-<step>`. */
+    onboarding: { type: 'boolean', default: false },
+    /** Saves Rewind's cards as PNGs (7.6), as the export draws them, into rewind-cards/. */
+    'rewind-cards': { type: 'boolean', default: false },
     /**
      * Adds a generated 90 s song with chapters (tests/fixtures/waveform.ts), plays it and pauses
      * at this second once its waveform shows (7.3); `--seek-hover <0–1>` then points at the bar.
@@ -629,6 +635,35 @@ try {
     await page.waitForTimeout(3000); // the thumbnails
   }
   if (values.mini !== undefined) await miniShots(app, page, values.mini.split(','));
+  if (values.onboarding)
+    for (const step of ONBOARDING_STEPS) {
+      await page.evaluate(
+        (v) => window.nusic.settings.set({ id: 'onboarding.step', value: v }),
+        step,
+      );
+      await page.waitForSelector(`[data-ui="onboarding"][data-state="${step}"]`);
+      await page.waitForTimeout(600);
+      const file = join(
+        outDir,
+        `onboarding-${step}${values.theme ? `-${values.theme}` : ''}-${String(width)}x${String(height)}.png`,
+      );
+      await page.screenshot({ path: file });
+      console.log(file);
+    }
+  if (values.onboarding)
+    await page.evaluate(() => window.nusic.settings.set({ id: 'onboarding.step', value: 'done' }));
+  if (values['rewind-cards']) {
+    const dir = join(outDir, 'rewind-cards');
+    rmSync(dir, { recursive: true, force: true });
+    mkdirSync(dir, { recursive: true });
+    await app.evaluate(({ dialog }, d) => {
+      dialog.showOpenDialog = () => Promise.resolve({ canceled: false, filePaths: [d] });
+    }, dir);
+    await page.evaluate(() =>
+      window.nusic.commands.dispatch({ id: 'rewind.export', args: {}, origin: 'menu' }),
+    );
+    console.log(dir);
+  }
   for (const view of values.mini === undefined ? views : []) {
     await page.evaluate((v) => {
       window.location.hash = v === 'shell' ? '#/' : `#/${v}`;

@@ -121,7 +121,7 @@ export function Rewind(): React.JSX.Element {
               <Figure value={hours} line={t('rewind.hoursLine', { count: hours })} />
               <p className={styles.note}>{t('rewind.playsLine', { count: data.plays })}</p>
               {data.imported > 0 && (
-                <p className={styles.sub}>{t('stats.importedNote', { count: data.imported })}</p>
+                <p className={styles.aside}>{t('stats.importedNote', { count: data.imported })}</p>
               )}
             </Card>
             <Card id="artists" kicker={t('rewind.card.artists')}>
