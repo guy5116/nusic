@@ -16,6 +16,7 @@ import { drizzle, type BetterSQLite3Database } from 'drizzle-orm/better-sqlite3'
 import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
 import { err, ok, type Result } from '../../shared/result';
 import { logger } from '../util/logger';
+import { foreignProblem, hasSchemaCode } from './foreign';
 import journal from './migrations/meta/_journal.json';
 import * as schema from './schema';
 
@@ -39,6 +40,11 @@ export interface OpenOptions {
    * filesystem can't give, so it gets a rollback journal with exclusive locking instead.
    */
   exclusive?: boolean;
+  /**
+   * A portable library's database, which may come from anywhere (ADR-460): refused unless every
+   * row is one Nusic would write and its only folder is its own (ADR-570).
+   */
+  foreign?: boolean;
 }
 
 export interface Opened {
@@ -59,16 +65,24 @@ export function compareVersions(a: string, b: string): number {
   return 0;
 }
 
-function integrityOk(file: string, exclusive = false): boolean {
+/**
+ * What `quick_check` makes of the file. Only a check that ran and failed, or SQLite saying the
+ * file is damaged or not a database, is `corrupt`: a file another program or computer holds, or
+ * one Nusic may not open, is `busy` or `unavailable`, and is never moved aside (ADR-573).
+ */
+function health(file: string, exclusive = false): 'ok' | 'corrupt' | 'busy' | 'unavailable' {
   let probe: Database.Database | undefined;
   try {
     probe = new Database(file, { fileMustExist: true });
     // Before the first read, so a WAL database never maps shared memory on a network share.
     if (exclusive) probe.pragma('locking_mode = EXCLUSIVE');
     const rows = probe.pragma('quick_check') as { quick_check: string }[];
-    return rows.length === 1 && rows[0]?.quick_check === 'ok';
-  } catch {
-    return false;
+    return rows.length === 1 && rows[0]?.quick_check === 'ok' ? 'ok' : 'corrupt';
+  } catch (e) {
+    const code = (e as { code?: unknown }).code;
+    if (typeof code !== 'string') return 'unavailable';
+    if (/^SQLITE_(CORRUPT|NOTADB)/.test(code)) return 'corrupt';
+    return /^SQLITE_(BUSY|LOCKED)/.test(code) ? 'busy' : 'unavailable';
   } finally {
     probe?.close();
   }
@@ -104,23 +118,31 @@ function readMeta(sqlite: Database.Database): Map<string, string> {
 }
 
 export function openDatabase(opts: OpenOptions): Result<Opened> {
-  mkdirSync(join(opts.file, '..'), { recursive: true });
   let recovery: Opened['recovery'];
-
-  if (existsSync(opts.file) && !integrityOk(opts.file, opts.exclusive)) {
-    const movedAside = moveAside(opts.file);
-    const restoredFrom = listBackups(opts.backupsDir).find((b) => integrityOk(b)) ?? null;
-    if (restoredFrom) copyFileSync(restoredFrom, opts.file);
-    recovery = { movedAside, restoredFrom };
-    log.error(
-      'database failed quick_check; moved aside',
-      movedAside,
-      'restored from',
-      restoredFrom ?? 'nothing',
-    );
+  let sqlite: Database.Database;
+  try {
+    mkdirSync(join(opts.file, '..'), { recursive: true });
+    const state = existsSync(opts.file) ? health(opts.file, opts.exclusive) : 'ok';
+    if (state === 'busy') return err('DB_LOCKED', 'error.db.locked');
+    if (state === 'unavailable') return err('DB_OPEN_FAILED', 'error.db.openFailed');
+    if (state === 'corrupt') {
+      const movedAside = moveAside(opts.file);
+      const restoredFrom = listBackups(opts.backupsDir).find((b) => health(b) === 'ok') ?? null;
+      if (restoredFrom) copyFileSync(restoredFrom, opts.file);
+      recovery = { movedAside, restoredFrom };
+      log.error(
+        'database failed quick_check; moved aside',
+        movedAside,
+        'restored from',
+        restoredFrom ?? 'nothing',
+      );
+    }
+    sqlite = new Database(opts.file);
+  } catch (e) {
+    // A folder Nusic can't write, or a damaged file it couldn't move aside: nothing was opened.
+    log.error('could not open database', e);
+    return err('DB_OPEN_FAILED', 'error.db.openFailed');
   }
-
-  const sqlite = new Database(opts.file);
   try {
     if (opts.exclusive) {
       sqlite.pragma('locking_mode = EXCLUSIVE');
@@ -132,6 +154,11 @@ export function openDatabase(opts: OpenOptions): Result<Opened> {
     // A restored backup or a portable library's database comes from elsewhere: its schema may
     // not call side-effecting functions (ADR-460). Nusic's own schema has no triggers or views.
     sqlite.pragma('trusted_schema = OFF');
+    if (opts.foreign && hasSchemaCode(sqlite)) {
+      log.error('the library database has a trigger or view Nusic would not write');
+      sqlite.close();
+      return err('DB_FOREIGN', 'error.db.foreign');
+    }
 
     // Refuse, never downgrade, a database written by a newer app (portable libraries).
     const meta = readMeta(sqlite);
@@ -144,6 +171,14 @@ export function openDatabase(opts: OpenOptions): Result<Opened> {
 
     const db = drizzle(sqlite, { schema });
     migrate(db, { migrationsFolder: opts.migrationsDir });
+    if (opts.foreign) {
+      const bad = foreignProblem(sqlite, { portable: true });
+      if (bad !== null) {
+        log.error('the library database holds a row Nusic would not write, in', bad);
+        sqlite.close();
+        return err('DB_FOREIGN', 'error.db.foreign');
+      }
+    }
 
     const upsert = sqlite.prepare(
       'INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value',

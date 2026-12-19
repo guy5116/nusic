@@ -998,7 +998,9 @@
     },
     "db": {
       "tooNew": "This library was created by a newer version of {{app}}. Update {{app}} to open it.",
-      "openFailed": "The library database could not be opened."
+      "openFailed": "The library database could not be opened.",
+      "locked": "The library database is in use by another program or computer. Close {{app}} there, or wait a moment, and start {{app}} again. Nothing was changed.",
+      "foreign": "This library’s database holds entries {{app}} didn’t write, so it wasn’t opened. Nothing was changed."
     },
     "secrets": {
       "unavailable": "Secure storage is not available on this system."
@@ -1265,6 +1267,7 @@
       "invalid": "This isn’t a {{app}} backup, or it is damaged. Nothing was changed.",
       "unreadable": "The file couldn’t be read.",
       "tooLarge": "The file is too large to be a {{app}} backup.",
+      "noSpace": "There isn’t room on this disk to check this backup. Free some space and try again. Nothing was changed.",
       "tooNew": "This backup is from a newer {{app}}. Update {{app}} to restore it.",
       "failed": "The backup couldn’t be written. Check that there is room where you saved it.",
       "restoreFailed": "The backup couldn’t be restored, so {{app}} put back what it had replaced. If anything is missing, it is in the restore-previous folder of {{app}}’s data folder.",
