@@ -278,7 +278,14 @@ export function cssTokens(css: string): Record<string, string> {
 
 // ---- Contrast (phase-6 exit criterion: flags body text below 4.5:1) ------------------------
 
-type Pair = readonly [fg: ThemeToken, bg: ThemeToken, kind: 'text' | 'ui', over?: ThemeToken];
+/**
+ * What a translucent background lies on: a token, or Stage's worst covers (ADR-443), white and
+ * black, which no theme sets.
+ */
+export type Under = ThemeToken | 'white' | 'black';
+const COVERS: Readonly<Record<string, string>> = { white: 'oklch(1 0 0)', black: 'oklch(0 0 0)' };
+
+type Pair = readonly [fg: ThemeToken, bg: ThemeToken, kind: 'text' | 'ui', over?: Under];
 
 const SURFACES = ['--surface-0', '--surface-1', '--surface-2', '--surface-3'] as const;
 
@@ -313,16 +320,26 @@ export const CONTRAST_PAIRS: readonly Pair[] = [
       under,
     ]),
   ),
-  ...(['--focus-ring', '--danger', '--warning', '--success'] as const).flatMap((fg) =>
-    SURFACES.slice(0, 3).map((bg): Pair => [fg, bg, 'ui']),
+  ...(['--focus-ring', '--danger', '--warning', '--success', '--waveform-played'] as const).flatMap(
+    (fg) => SURFACES.slice(0, 3).map((bg): Pair => [fg, bg, 'ui']),
   ),
+  // Stage (7.1): its text and the bar's controls on the scrim, over a white or a black cover.
+  ...(['--text-0', '--text-1'] as const).flatMap((fg) =>
+    (['white', 'black'] as const).map((under): Pair => [fg, '--stage-scrim', 'text', under]),
+  ),
+  ...(['white', 'black'] as const).map((under): Pair => [
+    '--waveform-played',
+    '--stage-scrim',
+    'ui',
+    under,
+  ]),
 ];
 
 export interface ContrastFailure {
   fg: ThemeToken;
   bg: ThemeToken;
-  /** The panel under a translucent background. */
-  over?: ThemeToken;
+  /** The panel, or the cover, under a translucent background. */
+  over?: Under;
   ratio: number;
   min: number;
 }
@@ -336,7 +353,7 @@ export function checkContrast(
   level: 'AA' | 'AAA' = 'AA',
 ): ContrastFailure[] {
   const lookup = (name: string): string | undefined => tokens[name];
-  const color = (name: string) => parseColor(tokens[name] ?? '', lookup);
+  const color = (name: string) => parseColor(COVERS[name] ?? tokens[name] ?? '', lookup);
   const failures: ContrastFailure[] = [];
   for (const [fg, bg, kind, under] of CONTRAST_PAIRS) {
     const f = color(fg);

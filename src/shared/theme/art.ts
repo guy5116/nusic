@@ -14,7 +14,7 @@ import {
   toSrgb,
   type Oklch,
 } from './color';
-import { checkContrast, type ContrastFailure, type ThemeToken, type Tokens } from './theme';
+import { checkContrast, type ContrastFailure, type Tokens } from './theme';
 
 /** Per theme: no layer, the accent only, or the accent and surfaces tinted with the art's hue. */
 export const ART_STRENGTHS = ['off', 'accent', 'surfaces'] as const;
@@ -118,9 +118,9 @@ export function artLayer(
 ): Tokens {
   if (strength === 'off' || swatches.length === 0) return {};
   const level = checkContrast(base, 'AAA').length === 0 ? 'AAA' : 'AA';
-  const color = (name: ThemeToken, tokens: Readonly<Record<string, string>> = base) =>
+  const color = (name: string, tokens: Readonly<Record<string, string>> = base) =>
     parseColor(tokens[name] ?? '', (x) => tokens[x]);
-  const shown = (name: ThemeToken | undefined, tokens: Readonly<Record<string, string>>) => {
+  const shown = (name: string | undefined, tokens: Readonly<Record<string, string>>) => {
     if (name === undefined) return '';
     const c = color(name, tokens);
     return c ? formatOklch(c) : (tokens[name] ?? '');

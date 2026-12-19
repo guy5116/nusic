@@ -73,6 +73,8 @@ const STATE_HUES = { '--success': 150, '--warning': 85, '--danger': 27 } as cons
 const TEXT = 4.6;
 const UI = 3.2;
 const SELECTION = 0.16;
+/** How much of surface-0 Stage's scrim is (tokens.css). */
+const STAGE_SCRIM = 0.8;
 
 /**
  * Colors a desktop palette pins (6.3): surface-0 and the primary text start from these instead of
@@ -122,6 +124,13 @@ export function generatePalette(seeds: Seeds, scheme: Scheme, anchors: Anchors =
   const focus = ensureContrast(toGamut({ ...second, alpha: 1 }), under, UI);
   // A selected row keeps its text colors, over the base or a panel.
   const selected = bg.slice(0, 2).map((b) => over({ ...focus, alpha: SELECTION }, b));
+  // Stage's scrim over its worst covers, white and black (ADR-443, ADR-554).
+  const stage = (
+    [
+      [1, 1, 1],
+      [0, 0, 0],
+    ] as const
+  ).map((b) => over({ ...(surfaces[0] ?? primary), alpha: STAGE_SCRIM }, [...b]));
   const text = lv.text.map((l, i) =>
     ensureContrast(
       toGamut(
@@ -129,7 +138,7 @@ export function generatePalette(seeds: Seeds, scheme: Scheme, anchors: Anchors =
           ? { ...anchors.text, alpha: 1 }
           : { l, c: Math.min(nc, 0.015), h: neutral.h, alpha: 1 },
       ),
-      [...(i < 2 ? bg : under), ...selected],
+      [...(i < 2 ? [...bg, ...stage] : under), ...selected],
       TEXT,
     ),
   );
@@ -163,6 +172,9 @@ export function generatePalette(seeds: Seeds, scheme: Scheme, anchors: Anchors =
     ...state,
     '--focus-ring': f(focus),
     '--selection': `color-mix(in oklch, ${f(focus)} ${String(SELECTION * 100)}%, transparent)`,
+    // tokens.css's, spelled out: the contrast check needs every color it checks.
+    '--stage-scrim': `color-mix(in oklch, var(--surface-0) ${String(STAGE_SCRIM * 100)}%, transparent)`,
+    '--waveform-played': 'var(--text-1)',
   };
   if (scheme === 'light') {
     // Shadows and scrims from the ink, not the paper: a light surface casts no visible shadow.

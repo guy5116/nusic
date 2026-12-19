@@ -137,6 +137,32 @@ describe('the contrast checker', () => {
     expect(checkContrast(base).some((f) => f.fg === '--text-1')).toBe(false);
   });
 
+  it('holds body text to 4.5:1 exactly: about 3.9:1 fails, about 4.6:1 passes', () => {
+    const onRail = (l: number, level: 'AA' | 'AAA' = 'AA') =>
+      checkContrast({ ...base, '--text-1': `oklch(${String(l)} 0.01 80)` }, level).find(
+        (f) => f.fg === '--text-1' && f.bg === '--surface-3',
+      );
+    const low = onRail(0.638);
+    expect(low?.min).toBe(4.5);
+    expect(low?.ratio).toBeCloseTo(3.9, 1);
+    expect(onRail(0.682)).toBeUndefined();
+    // AAA reports the same pair, with its ratio.
+    expect(onRail(0.682, 'AAA')?.ratio).toBeCloseTo(4.6, 1);
+  });
+
+  it('checks Stage text and the waveform over the worst covers', () => {
+    // A thin scrim: light text holds over a black cover, not over a white one.
+    const t = {
+      ...base,
+      '--stage-scrim': 'color-mix(in oklch, var(--surface-0) 40%, transparent)',
+    };
+    expect(
+      checkContrast(t)
+        .filter((f) => f.bg === '--stage-scrim')
+        .map((f) => `${f.fg} over ${f.over ?? ''}`),
+    ).toEqual(['--text-0 over white', '--text-1 over white', '--waveform-played over white']);
+  });
+
   it('flags text on the accent, selection over a panel, and a missing color', () => {
     const t = { ...base, '--accent-contrast': 'oklch(0.75 0.1 70)' };
     expect(checkContrast(t).map((f) => f.fg)).toContain('--accent-contrast');
