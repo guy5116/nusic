@@ -263,6 +263,24 @@ test('the background drifts unless motion is reduced, and glows without a cover'
   const layer = stage().locator('[data-ui="stage-backdrop"] img').last();
   const animations = () => layer.evaluate((el) => getComputedStyle(el).animationName);
   await expect.poll(animations).toMatch(/drift/);
+  // One sweep takes at least the floor, even when a theme asks for a faster --dur-drift (ADR-550).
+  const drift = () =>
+    layer.evaluate((el) =>
+      el
+        .getAnimations()
+        .filter((a) => a instanceof CSSAnimation && a.animationName.includes('drift'))
+        .map((a) => Number(a.effect?.getComputedTiming().duration)),
+    );
+  for (const value of [null, '1ms']) {
+    await ui.evaluate((v) => {
+      if (v) document.documentElement.style.setProperty('--dur-drift', v);
+      else document.documentElement.style.removeProperty('--dur-drift');
+    }, value);
+    const ms = await drift();
+    expect(ms, `--dur-drift ${String(value)}`).toHaveLength(1);
+    expect(ms[0], `--dur-drift ${String(value)}`).toBeGreaterThanOrEqual(20_000);
+  }
+  await ui.evaluate(() => document.documentElement.style.removeProperty('--dur-drift'));
   await ui.emulateMedia({ reducedMotion: 'reduce' });
   await expect.poll(animations).not.toMatch(/drift/);
   await ui.emulateMedia({ reducedMotion: 'no-preference' });

@@ -1148,7 +1148,8 @@
       "type": "Couldn’t import the theme: the pack holds a folder or a file themes can’t use. Packs hold theme.json, custom.css and PNG, JPEG, WebP or SVG images, side by side.",
       "theme": "Couldn’t import the theme: its theme.json is missing or not valid, or names a file the pack doesn’t have.",
       "script": "Couldn’t import the theme: the pack holds script, an @import, a backslash escape or a url() that isn’t an app image or inline data. Themes are data only.",
-      "image": "Couldn’t import the theme: an image in the pack is unreadable or over 8192 pixels a side."
+      "image": "Couldn’t import the theme: an image in the pack is unreadable or over 8192 pixels a side.",
+      "motion": "Couldn’t import the theme: something in it moves. A theme’s stylesheet can’t animate or inline images, and its images must be still: no animated PNG, WebP or SVG. Moving pictures could flash."
     },
     "lyrics": {
       "noTrack": "That song is no longer in your library.",

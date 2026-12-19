@@ -55,7 +55,9 @@
 }
 
 .card[data-state='looking'] .thumb {
-  animation: pulse var(--dur-pulse) var(--ease-out) infinite alternate;
+  /* Never faster than the floor, whatever --dur-pulse a theme sets (security.md §8, ADR-550). */
+  /* stylelint-disable-next-line declaration-property-value-disallowed-list -- the safety floor */
+  animation: pulse max(var(--dur-pulse), 0.6s) var(--ease-out) infinite alternate;
 }
 
 @keyframes pulse {

@@ -64,7 +64,7 @@ import {
   TagValuesSchema,
 } from '../tag-edit';
 import { SwatchesSchema } from '../theme/art';
-import { CssTextSchema, UserCssSchema } from '../theme/css';
+import { ThemeCssSchema, UserCssSchema } from '../theme/css';
 import { DesktopPaletteSchema } from '../theme/desktop';
 import { ThemeFileSchema, ThemeIdSchema } from '../theme/theme';
 import { ToolsStatusSchema } from '../tools';
@@ -264,7 +264,7 @@ export const NoticesSchema = z.object({
 /** The user's themes (phase-6 §6.2); the built-in ones are bundled with every window. */
 export const UserThemesSchema = z.object({
   themes: z
-    .array(z.object({ id: ThemeIdSchema, file: ThemeFileSchema, css: CssTextSchema.nullable() }))
+    .array(z.object({ id: ThemeIdSchema, file: ThemeFileSchema, css: ThemeCssSchema.nullable() }))
     .max(1000),
 });
 

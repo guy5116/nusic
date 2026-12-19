@@ -1,6 +1,6 @@
 // The stylesheet check (phase-6 §6.4, security.md §7): what a user or theme stylesheet may hold.
 import { describe, expect, it } from 'vitest';
-import { CSS_MAX_BYTES, cssProblem } from './css';
+import { CSS_MAX_BYTES, cssProblem, themeCssProblem } from './css';
 
 describe('cssProblem', () => {
   it('passes plain CSS, app images and inline data', () => {
@@ -44,5 +44,34 @@ describe('cssProblem', () => {
       [`a { content: "${'é'.repeat(CSS_MAX_BYTES / 2)}" }`, 'size'],
     ] as const)
       expect(cssProblem(css), css).toBe(problem);
+  });
+});
+
+describe('themeCssProblem', () => {
+  it('lets a pack restyle, with app images', () => {
+    for (const ok of [
+      '[data-ui="sidebar"] { opacity: 0.9; transition: opacity var(--dur-med) }',
+      "body { background: url('nusic-media://theme/dusk/background') }",
+      '[data-state="playing"] { --dur-spin: 4s }',
+    ])
+      expect(themeCssProblem(ok), ok).toBeNull();
+  });
+
+  it('refuses anything that moves, which your own stylesheet may do', () => {
+    for (const css of [
+      '@keyframes x { to { opacity: 0 } } a { animation: x 50ms infinite }',
+      '@-webkit-keyframes x { to { opacity: 0 } }',
+      // The app's own keyframes, by name.
+      '[data-ui="app"] { animation-name: _pulse_1a2b3; animation-duration: 1ms }',
+      'a { -webkit-animation: x 1s }',
+      'a { ANIMATION-iteration-count: infinite }',
+      'body { background: url(data:image/gif;base64,R0lGODlh) }',
+      'body { background: URL( "data:image/svg+xml,<svg/>" ) }',
+    ]) {
+      expect(themeCssProblem(css), css).toBe('motion');
+      expect(cssProblem(css), css).toBeNull();
+    }
+    // The user stylesheet's problems come first.
+    expect(themeCssProblem('@import "x.css"; a { animation: x 1s }')).toBe('import');
   });
 });

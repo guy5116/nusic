@@ -63,9 +63,14 @@
   height: 140%;
   object-fit: cover;
   filter: blur(var(--stage-blur)) saturate(1.4);
+
+  /* The drift sweeps the whole window: never faster than the floor, whatever --dur-drift a theme
+     sets (security.md §8, ADR-550). */
+  /* stylelint-disable declaration-property-value-disallowed-list -- the safety floor */
   animation:
     fade-in var(--dur-art) var(--ease-out),
-    drift var(--dur-drift) var(--ease-in-out) infinite alternate;
+    drift max(var(--dur-drift), 20s) var(--ease-in-out) infinite alternate;
+  /* stylelint-enable declaration-property-value-disallowed-list */
   will-change: transform;
 }
 

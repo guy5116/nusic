@@ -38,11 +38,32 @@ export function cssProblem(text: string): CssProblem | null {
   return null;
 }
 
+/**
+ * What in a theme pack's stylesheet could move: animations, keyframes, and inline images, which
+ * may be animated (GIF, APNG, WebP, SVG). A pack's pictures are its own files, checked on import.
+ */
+const MOTION = /animation|keyframes|url\(\s*['"]?\s*data:/i;
+
+/**
+ * A theme's `custom.css` gets the user stylesheet's check, and nothing in it may move: the 3 Hz
+ * flash rule binds what a pack brings (security.md §8, ADR-551). Your own stylesheet may animate;
+ * that is your choice, so it gets `cssProblem` only.
+ */
+export function themeCssProblem(text: string): CssProblem | 'motion' | null {
+  return cssProblem(text) ?? (MOTION.test(text) ? 'motion' : null);
+}
+
 /** Stylesheet text a window may adopt. */
 export const CssTextSchema = z
   .string()
   .max(CSS_MAX_BYTES)
   .refine((t) => cssProblem(t) === null);
+
+/** A theme's stylesheet as windows take it. */
+export const ThemeCssSchema = z
+  .string()
+  .max(CSS_MAX_BYTES)
+  .refine((t) => themeCssProblem(t) === null);
 
 /** The user's stylesheet as windows see it: its file's name (never its path), text and trouble. */
 export const UserCssSchema = z.object({

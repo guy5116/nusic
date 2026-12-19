@@ -1,11 +1,11 @@
 // The user's themes (phase-6 §6.2, ADR-390): one folder per theme under userData/themes, named by
 // its ID and holding theme.json plus the files a pack brought. Themes made in the editor are
 // saved here; packs are imported into and exported from here. A theme's custom.css goes to the
-// windows with it, checked like the user's stylesheet (§6.4).
+// windows with it, checked like the user's stylesheet (§6.4) and for motion (ADR-551).
 import { mkdir, mkdtemp, readdir, readFile, rename, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { err, ok, type Result } from '../../shared/result';
-import { CSS_MAX_BYTES, cssProblem } from '../../shared/theme/css';
+import { CSS_MAX_BYTES, themeCssProblem } from '../../shared/theme/css';
 import {
   BUILTIN_THEMES,
   ThemeFileSchema,
@@ -17,6 +17,7 @@ import { safeRelPath, writeZip } from '../tools/zip';
 import { writeFileAtomic } from '../util/atomic';
 import { logger } from '../util/logger';
 import { CUSTOM_CSS, filesOf, readPack, THEME_JSON } from './pack';
+import { moves } from './still';
 import { readCapped } from './watched';
 
 const log = logger('themes');
@@ -68,7 +69,7 @@ export function createThemes(
     sheets.delete(id);
     if (!file.css) return;
     const text = await readCapped(join(dir, id, CUSTOM_CSS), CSS_MAX_BYTES).catch(() => null);
-    if (text !== null && cssProblem(text) === null) sheets.set(id, text);
+    if (text !== null && themeCssProblem(text) === null) sheets.set(id, text);
     else log.warn('skipped a theme stylesheet', id);
   };
 
@@ -160,6 +161,11 @@ export function createThemes(
         staging = await mkdtemp(join(dir, STAGING));
         const r = await readPack(archive, staging);
         if (!r.ok) return r;
+        // ponytail: here, not in readPack, while pack.ts is another branch's. A backup's packs go
+        // through readPack alone, so only loadCss checks them (their CSS) until it moves (ADR-551).
+        for (const name of filesOf(r.value))
+          if (moves(name, await readFile(join(staging, name))))
+            return err('THEME_PACK_INVALID', 'error.themePack.motion', 'motion');
         const id = await freeId(r.value.name);
         await rename(staging, join(dir, id));
         user.set(id, r.value);

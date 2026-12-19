@@ -268,6 +268,51 @@ test('motion tokens the browser rejects still slide, and break nothing', async (
   });
 });
 
+test('no looping animation is faster than its floor, whatever durations a theme sets', async () => {
+  // Every --dur-* token at 1 ms, as a theme may set them; then each rule in the window's
+  // stylesheets that loops plays on a probe, and its computed length is read (ADR-550).
+  const loops = await ui.evaluate(() => {
+    const root = document.documentElement;
+    const durs = [...getComputedStyle(root)].filter((p) => p.startsWith('--dur-'));
+    for (const d of durs) root.style.setProperty(d, '1ms');
+    const rules: CSSStyleRule[] = [];
+    const walk = (list: CSSRuleList): void => {
+      for (const r of list) {
+        if (r instanceof CSSStyleRule) rules.push(r);
+        if ('cssRules' in r) walk((r as CSSGroupingRule).cssRules);
+      }
+    };
+    for (const s of [...document.styleSheets, ...document.adoptedStyleSheets]) walk(s.cssRules);
+    const out: { name: string; ms: number }[] = [];
+    for (const r of rules) {
+      if (!r.style.animation) continue;
+      const probe = document.createElement('div');
+      probe.style.animation = r.style.animation;
+      document.body.append(probe);
+      const cs = getComputedStyle(probe);
+      const names = cs.animationName.split(', ');
+      const counts = cs.animationIterationCount.split(', ');
+      cs.animationDuration.split(', ').forEach((d, i) => {
+        if (counts[i % counts.length] === 'infinite')
+          out.push({ name: names[i % names.length] ?? '', ms: parseFloat(d) * 1000 });
+      });
+      probe.remove();
+    }
+    for (const d of durs) root.style.removeProperty(d);
+    return { durs: durs.length, out };
+  });
+  expect(loops.durs).toBeGreaterThan(5);
+  // The loops there are: Stage's drift, the import sheet's pulse, an unknown progress's sweep and
+  // the skins' turn. Each holds its floor, and the drift its own.
+  for (const name of ['drift', 'pulse', 'sweep', 'spin'])
+    expect(
+      loops.out.some((l) => l.name.includes(name)),
+      name,
+    ).toBe(true);
+  for (const { name, ms } of loops.out)
+    expect(ms, name).toBeGreaterThanOrEqual(name.includes('drift') ? 20_000 : 600);
+});
+
 test('under reduced motion nothing morphs, slides or plays its way out', async () => {
   await set('appearance.motion', 'reduced');
   await expect(ui.locator(':root')).toHaveAttribute('data-motion', 'reduced');
