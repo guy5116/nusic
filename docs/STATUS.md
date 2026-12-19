@@ -20,7 +20,7 @@ _Last updated: 2026-12-18_
   - 2.6 (Find music) is done (ADR-140–144), and on main.
   - 2.7 (error UX and diagnostics) is built (ADR-145–149). Phase 2's milestones are all built.
 - **Phase 3:** 3.1–3.7 are built (ADR-150–217, 450–457). **Phase 3 is not closed:** its whole-phase review (2026-12-18) failed only on the matcher's golden set, which needs your sample playlists (Blockers). Every other `[auto]` criterion has a test.
-- **Phase 4:** 4.1–4.9 are built (ADR-220–306). Its whole-phase review is next.
+- **Phase 4:** 4.1–4.9 are built (ADR-220–306). The whole-phase review passed with findings, fixed except the analysis CPU budget (ADR-468, being built).
 - **Phase 5:** 5.1–5.7 are built (ADR-310–379).
 - **Phase 6:** 6.1–6.6 are built (ADR-380–436).
 - **Phase 7:** 7.1 (Stage view) is built; 7.2 (visualizers) is built; its Milkdrop presets are being built now that butterchurn is approved; 7.3 (waveform seek bar), 7.4 (now-playing skins) and 7.5 (motion pass) are built.
@@ -274,6 +274,15 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
   - **Fixed on the way:** type-to-find swallowed a Space pressed within 800 ms of a letter; it now ends at any other key or a click.
   - **Verified:** check passes (792 tests after the rebase), and the full E2E passes (82, 3 skipped), including the `[local]` keyboard walkthrough in `tests/e2e/keys.spec.ts`.
   - **Not verified:** Windows key handling (Meta counted as Ctrl, AltGr).
+- **Phase 4 whole-phase review** (2026-12-18, pass with findings) **and its fixes** (ADR-462–468):
+  - Saving lyrics writes a temp file, trashes the old `.lrc`, then renames; a failure keeps the old file and says so (ADR-463). `.lrc` writing is off by default (ADR-462).
+  - ffmpeg and ffprobe never run in a library folder: jobs use their staging folder, everything else `userData/toolhome/tmp` (ADR-464, security.md §3).
+  - Stats and smart-playlist text rules run on a read-only worker (ADR-465).
+  - Undo is saved before a file changes: the tagger commits in two phases and the Doctor's remux dry-runs first (ADR-466); the one gap left is a crash right after a rename, which loses the old name but never the file or its tags.
+  - `plays.output_device` records the device's label (ADR-467). A key-less AcoustID contract test is in `tests/net`.
+  - **Not fixed:** the analysis CPU budget (ADR-468, above, being built).
+  - **Verified:** 1,687 unit tests on top of 7.5; E2E for lyrics, stats, smart playlists, Doctor, tags, analysis, playlists and history (24); before the rebase, 204 E2E.
+  - **Not verified:** Windows (trash and rename failures, the worker, a busy-file rename).
 - **7.5, motion pass** (ADR-500–509), ahead of order (ADR-509).
   - **Tokens:** every duration and easing is a token (new `--dur-pulse`, `--dur-beat`, `--ease-in-out`, `--ease-linear`); Stylelint rejects raw times, keyword easings and easing functions.
   - **Motions:** opening an album from the grid grows its cover into the page (a view transition; artist and genre tiles open without one, ADR-501); Up Next rows slide using the virtualizer's own positions; notices rise in, fade off to the side, and the rest close up; pressed controls scale a few percent; still skeletons fade in after 220 ms. Transform and opacity only; reduced motion turns them off.
@@ -428,7 +437,7 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
     - **Not verified:** Windows (`shell.trashItem`, the dialog's checkbox, the recycle-bin skip); whether a song removed while playing finishes (the media protocol may refuse its later range requests). "Pre-ticked for a linked playlist" reads the real linked state since 3.6; no test goes through `playlist.link` yet.
   - **Scrobbling (ADR-300–303):** ListenBrainz (the user's token) and Last.fm (the user's own key and secret; sign-in opens last.fm in the user's browser, ADR-301). Both are off until connected on the new Scrobbling page, which says every field each one sends. Credentials live only in the secret store; the logger removes registered credential values in any form, plus token, `sk` and `api_sig` patterns. A scrobble is queued in `scrobble_queue` (migration 0021) in the transaction that records the play, sent in batches through `src/main/net` (ListenBrainz ≤ 1 request/s, batches of 100), and deleted only once the service took it. A crash between acceptance and the delete can resend one batch once (ADR-302). No "now playing" updates are sent.
   - **Stats (ADR-306):** plays, listening time, streaks, an hour-by-weekday heatmap drawn from tokens, and top songs, artists and albums for 7 days, 30 days, 12 months or all time, from local plays only; imported plays are included and labelled.
-  - **Performance limit:** stats are computed synchronously on main per request: all time ≈ 450 ms and 30 days ≈ 85 ms with 100,000 plays (`[local]`, measured 2026-12-17). The page asks again 1 s after the library stops changing. If that stalls anything, the upgrade is a second read connection off main (ADR-306).
+  - **Performance:** stats were computed on main (all time ≈ 431 ms at 100,000 plays, 2,247 ms at 500,000). Since the Phase 4 review they run on the read-only worker `src/main/db/reader.ts` (ADR-465), as do smart-playlist text rules (were 109–120 ms); main now stalls at most 1–2 ms.
   - **Verified:** 1,254 unit tests after the rebase (14 scrobbler tests against fake servers, including no loss or duplicates across restarts and a log scan for credentials); E2E for stats, desktop, security, keys, now-playing, playlists and gapless (45). `test:net` 2 passed, 2 skipped (they need real credentials). Screenshots of Stats (Nightshift, Paper) and Scrobbling; Stats again after the rebase.
   - **Not verified:** Windows; a real sign-in and scrobble with either service. Last.fm's documentation pages refused automated reads, so its API was checked against unauthenticated calls (ADR-301).
 - **6.3, dynamic color** (ADR-400–406).
@@ -458,7 +467,7 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
   - **LRCLIB (ADR-283):** off by default (`lyrics.online`). The lyrics panel's switch says what is sent until onboarding exists (7.6). Only `/api/get`, only for the song the panel shows, through `src/main/net`, one request at a time 500 ms apart, honoring Retry-After. A miss is asked again after 30 days.
   - **Panel:** the bar's lyrics button opens a lyrics panel in Up Next's place (the old notice is gone). Synced lines follow playback, can be clicked to seek and are reachable with ↑/↓. Lyrics render as text only. The theme editor, Up Next and the lyrics share the right panel: opening one closes the others.
   - **Editor:** tap-to-sync (`lyrics.edit`, `lyrics.save`); main cleans what it saves. Search has a `lyrics:` filter and a Lyrics group.
-  - **`.lrc` writing (ADR-284):** `lyrics.writeLrc` is never, managed (default: only in the Nusic folder, never your watched folders) or all. An existing `.lrc` is never overwritten, except by the editor's Save, which moves the old one to the trash first.
+  - **`.lrc` writing (ADR-284):** `lyrics.writeLrc` is never (**the default since ADR-462**, security.md §8), managed (only in the Nusic folder, never your watched folders) or all. An existing `.lrc` is never overwritten, except by the editor's Save, which moves the old one to the trash first.
   - **Verified:** 1,157 unit tests after the rebase; E2E for lyrics, the theme editor, now-playing, keys, library and review (29). The LRCLIB contract test passed once against the real site (`test:net`, not in CI). The agent read screenshots of the panel (synced and unsynced), the editor and search.
   - **Not verified:** Windows (`shell.trashItem`, `.lrc` checks on a case-insensitive filesystem); embedded lyrics in FLAC, Vorbis and MP4 (only ID3 is tested); migration 0016's backfill has no test. The `.lrc` name is matched to the song case-sensitively (only the extension's case is ignored).
 - **6.2, theme editor** (ADR-390–396).
@@ -550,7 +559,7 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
   - **Normalization (ADR-236, ADR-238):** off, track, album or auto (the default). The target is −14 LUFS, peaks are held to −1 dBTP, and the boost is at most +12 dB. There's no settings page until 6.6.
   - **Engine (ADR-237, amended in 4.1):** each track's gain travels with it (`PlayItem.gainDb`, in `player.load` and each queued item) and sits on its own deck's gain stage, so a crossfade keeps each track at its own level. The playing track's gain is pinned at load and at each track change, so an analysis that lands mid-track never moves the volume; a normalization setting change ramps it.
   - **Database:** migration 0008 adds `analyzed_mtime`, `analysis_error` and a partial index for the backlog.
-  - **Measured (`[local]`):** 20,000 tracks in 357 s (56 tracks/s, 4 workers, a track playing), while other work ran on the machine. CPU during the run: main 3.4%, engine 0.2%, UI 0.2% of one core; afterwards, main 0.04%. Fixture tracks are a few seconds long; real 4-minute MP3s run at 1.3 tracks/s.
+  - **Measured (`[local]`):** 20,000 tracks in 357 s (56 tracks/s, 4 workers, a track playing), while other work ran on the machine. CPU during the run, as first reported: main 3.4%, engine 0.2%, UI 0.2%; **those figures were 8× too low** (Electron's `percentCPUUsage` is a share of all 8 cores; `perf-browse` now converts). Re-measured 2026-12-19 after the Phase 4 fixes: **main 22.5% of one core at load 2–9 (17.0% at load 14–23), against a budget under 2%: fails.** About two thirds is forking main to start each ffmpeg; the fix is to start ffmpeg from a utility process (ADR-468, being built). Fixture tracks are a few seconds long; real 4-minute MP3s run at 1.3 tracks/s.
   - **Outside 4.2:** a library scan now counts only its own writes, because analysis writes broke the no-op-rescan E2E.
   - **Verified:** 768 unit tests after the rebase; E2E 61 passed before it.
   - **ffmpeg versions:** Ubuntu CI's ffmpeg 8.0.1 logs silencedetect as `[silencedetect @ …]` instead of 9.1's `[Parsed_silencedetect_1 @ …]`, so leading and trailing silence went unfound. The parser now takes both, and a test feeds it the older lines.
@@ -590,11 +599,11 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
 
 ## In progress (exact next step)
 
-- On main (47687b6, green on Ubuntu and Windows): everything through 7.1 and 6.6. Next: `m3.6-linked` → `m5.7-backups` → `m3.7-history` → `m5.5-remote` → `m7.2-visualizers` → `m7.3-waveform` → `m7.4-skins` → `m5.7-autoupdate` → `m7.5-motion`; main fast-forwards to the newest green tip (3.6's own run failed at GitHub's checkout step).
+- On main (47687b6, green on Ubuntu and Windows): everything through 7.1 and 6.6. Next: `m3.6-linked` → `m5.7-backups` → `m3.7-history` → `m5.5-remote` → `m7.2-visualizers` → `m7.3-waveform` → `m7.4-skins` → `m5.7-autoupdate` → `m7.5-motion` → `p4-review-fixes`; main fast-forwards to the newest green tip (3.6's own run failed at GitHub's checkout step).
 
 ## Next up
 
-- 7.6; then the Phase 5, 6 and 7 whole-phase reviews. Being built: 7.2's Milkdrop presets, Webamp skins; the Phase 4 review fixes are being merged.
+- 7.6; then the Phase 5, 6 and 7 whole-phase reviews. Being built: 7.2's Milkdrop presets, Webamp skins; the analysis CPU fix (ADR-468).
 - Phase 3 closes once the golden set is recorded and labeled (Blockers).
 - Phase 1's open items are your decisions, not gates (rule 3).
 
@@ -657,6 +666,7 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
 
 ## Blockers and questions
 
+- **CPU figures (2026-12-19):** `perf-browse` reported CPU as a share of all 8 cores until the Phase 4 fixes, so every CPU % recorded before then is 8× too low. Re-measured so far: analysis fails its 2% budget (22.5%); idle playback shows engine 1.9–2.3% and UI 2.7–3.0% of one core, at or over a 2% budget. Being worked on: ffmpeg from a utility process (ADR-468), then re-measuring the rest on an idle machine.
 - **Golden set (3.2, Phase 3's last open criteria):** `golden:record` needs your sample playlists (CSV, M3U or a Spotify export, 150+ songs in all), and records about 2.5 hours of YouTube searches at the default rate. Send them or say where they are, and I'll record the drafts for you to label.
 - ADR-010 / testing.md §8, scrolling at 144 Hz. In the real Songs view at 50k rows, wheel, fling and slow scroll stay under 6.9 ms at the 99th percentile, with a few isolated 20–32 ms frames. Scrollbar jumps (median 9.4 ms) and 25-rows-per-frame sweeps (median 7.3 ms) miss. The budget is unchanged; relaxing it to a 99th-percentile target is your call.
 - testing.md §8, memory (ADR-050, ADR-051): all processes, 20k tracks, playing.
@@ -691,11 +701,11 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
 - 5.4 choices to confirm: watch folders offer by default (ADR-340), a read-only library opens from a copy (ADR-344), what was left out (ADR-349).
 - 6.4 choices to confirm: the settings safe mode turns off (ADR-412), Shift pressed rather than held (ADR-414), built ahead of order (ADR-417).
 - 4.8 choices to confirm: the suspicious-bitrate bar, 256 or 320 kbps (ADR-292, 294); which copy of a duplicate is kept (ADR-297); undoing a trash brings back rows only (ADR-295); built ahead of order (ADR-299).
-- 4.9 choices to confirm: ADR-301 (Last.fm checked against its live API, not its docs), ADR-302 (one batch may be resent once after a crash), ADR-306 (stats on main, with the timings above).
+- 4.9 choices to confirm: ADR-301 (Last.fm checked against its live API, not its docs), ADR-302 (one batch may be resent once after a crash), ADR-306 (stats on main; superseded by ADR-465, now on the read-only worker).
 - 6.3 choices to confirm: ADR-402 (album-art color off by default), ADR-404 (a TOML subset; a synced palette over Oxide holds only AA), ADR-406 (built ahead of order).
 - 5.3 choices to confirm: the architecture.md origin-table edit above, ADR-336 (a stale clipboard link offered once per launch), ADR-334 (dropping songs adds their folder as watched), ADR-339 (built ahead of order).
 - 4.4 choices to confirm: volume capped at 0.5 after an output device change and the break reminder off by default (ADR-253), WMA to Opus 160k (ADR-255), resume from a session file (ADR-254), how the A–B loop behaves (ADR-251), the 2 GB transcode cache (ADR-256), and speed and sleep as fixed lists.
-- 4.7 choices to confirm: ADR-280 (lyrics live in the library database, not the app cache that phase-4 §4.7 and security.md §8 name), ADR-284 (`.lrc` written by default in the Nusic folder only), ADR-283 (the panel's LRCLIB switch stands in for onboarding until 7.6).
+- 4.7 choices to confirm: ADR-280 (lyrics live in the library database, not the app cache that phase-4 §4.7 and security.md §8 name), ADR-284 (`.lrc` default; now never, ADR-462, to confirm), ADR-283 (the panel's LRCLIB switch stands in for onboarding until 7.6).
 - 6.2 choices to confirm: ADR-391 (packs unpacked and image size fields read in main, not a utility process; images are still decoded only in sandboxed renderers), ADR-392 (the `themeEditor` key context), ADR-396 (built ahead of order).
 - 3.3 choices to confirm: ADR-170 (S skips on the review screen instead of shuffling), ADR-171 (not-found songs from imports that didn't search YouTube are in the queue too), ADR-173 (rejecting means passing over the matcher's pick; skipping doesn't change channel trust).
 - 4.3 choices to confirm: ADR-240 (EQ per device; balance and mono per profile), ADR-245 (preamp from the whole response, plus the ceiling), ADR-247 (capped restore volume on a device change left to 4.4; presets can't be renamed, and a delete can't be undone).
@@ -763,7 +773,7 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
 
 ## Measurements
 
-- Skins (7.4, ADR-491, 240 Hz, % of one core): a turning skin in the bar costs about 1% renderer and 2% GPU while playing, 0 when paused.
+- Skins (7.4, ADR-491, 240 Hz): first reported as about 1% renderer and 2% GPU while playing, 0 when paused, from `perf-browse` before its CPU fix; **8× too low**, so roughly 8% renderer and 16% GPU of one core. To be re-measured.
 - Waveform seek bar (7.3, ADR-486): perf-browse medians of main-thread `busy`, off → on: bar 41.1 → 42.9 ms/s, Stage 41.6 → 41.8 ms/s, on a loaded machine. A separate Chromium trace (5 s each) showed about 1 ms/s more. `[local]`: re-run `perf-browse waveform` on an idle machine.
 - Visualizers at 1440p (7.2, ADR-476, `[local]`): 238 fps median on the 240 Hz display with every visualizer, each drawing 144 a second; 99th-percentile work ≤ 2.7 ms.
 - Performance budgets (docs/spec/testing.md §8):
