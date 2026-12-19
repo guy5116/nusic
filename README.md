@@ -6,7 +6,7 @@
 
 Nusic is a music player for your computer. It plays the music files you already have, and it makes adding new music as easy as pasting a link.
 
-Your music stays on your computer, in normal folders, as normal files. Nusic doesn't need an account or an internet connection to play it, and it doesn't track you.
+It's free and open source. Your music stays on your computer, in normal folders, as normal files. Nusic doesn't need an account or an internet connection to play it, and it doesn't track you.
 
 > **Status:** Nusic is still being built. There is no ready-to-install version yet. See [Can I use it yet?](#can-i-use-it-yet)
 
@@ -67,7 +67,6 @@ Nusic never downloads audio from Spotify, Apple Music, Tidal or Deezer: it only 
 
 - testing the packaged app on real machines;
 - a few checks only the project owner can do;
-- choosing a license;
 - sorting out the credits for some included visualizer presets.
 
 When a release comes out, it'll be a download you install like any other app.
@@ -286,7 +285,6 @@ The work is split into phases, each with milestones and exit criteria in [`docs/
 
 Before a first release, the project still needs:
 
-- a license;
 - a decision on the Milkdrop preset credits;
 - the Webamp notices;
 - code signing for Windows, if it's distributed.
@@ -306,4 +304,4 @@ Before a first release, the project still needs:
 
 ### License
 
-No license has been chosen yet, so all rights are reserved for now. One will be added before any public release.
+Nusic is free and open source under the [MIT License](LICENSE). Anyone may use, copy, change and share it, or build their own app from it, as long as the copyright notice and license text come along. Third-party packages keep their own licenses; the app's About page lists them.

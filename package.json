@@ -1,6 +1,7 @@
 {
   "name": "nusic",
   "version": "0.0.1",
+  "license": "MIT",
   "private": true,
   "description": "Nusic — the new way to listen to music",
   "main": "./out/main/index.js",
