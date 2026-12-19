@@ -570,8 +570,8 @@ export function createDownloads(deps: DownloadsDeps): Downloads {
    * a second press while it is open waits for the same answer.
    */
   let asking: Promise<boolean> | null = null;
-  function agreed(): Promise<boolean> {
-    if (settings.get('downloads.noticeAccepted')) return Promise.resolve(true);
+  function agreed(again = false): Promise<boolean> {
+    if (!again && settings.get('downloads.noticeAccepted')) return Promise.resolve(true);
     asking ??= deps
       .ask({
         message: t('download.notice.title'),
@@ -1622,9 +1622,10 @@ export function createDownloads(deps: DownloadsDeps): Downloads {
     starting = next.catch(() => undefined);
     return next;
   });
-  // Onboarding's legal step (ADR-513): the same notice, the same setting, asked once.
-  onMainCommand('downloads.notice', async () => {
-    await agreed();
+  // Onboarding's legal step (ADR-513): the same notice, the same setting, asked once. From the
+  // palette it shows again, to be read again.
+  onMainCommand('downloads.notice', async (_, origin) => {
+    await agreed(origin === 'palette');
     return ok(undefined);
   });
   // One lookup at a time too: each may ask, and each is a yt-dlp run against a site.

@@ -99,11 +99,8 @@ export function streaks(days: readonly string[], today: string): Stats['streak']
 // waits for; aggregate per song once (a table kept by main's writes) if that wait bites.
 export function createStats(db: Database.Database): {
   get(period: StatsPeriod, now: number): Stats;
-  /** Plays, listening time and the top songs and artists from `from` up to `to` (Rewind's year). */
-  range(
-    from: number,
-    to: number,
-  ): Pick<Stats, 'plays' | 'imported' | 'listenedMs' | 'tracks' | 'artists'>;
+  /** Plays, listening time and the top artists from `from` up to `to` (Rewind's year). */
+  range(from: number, to: number): Pick<Stats, 'plays' | 'imported' | 'listenedMs' | 'artists'>;
 } {
   const summary = db.prepare(
     `SELECT count(*) FILTER (WHERE p.completed = 1) AS plays,
@@ -162,7 +159,6 @@ export function createStats(db: Database.Database): {
       const sum = summary.get(at) as { plays: number; imported: number; listenedMs: number };
       return {
         ...sum,
-        tracks: tracks.all(at) as TopRow[],
         artists: artists.all(at) as TopRow[],
       };
     },

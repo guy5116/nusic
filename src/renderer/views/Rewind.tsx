@@ -61,10 +61,13 @@ function Rows({ rows, from = 1 }: { rows: readonly TopRow[]; from?: number }): R
 export function Rewind(): React.JSX.Element {
   const [year, setYear] = useState<number | null>(null);
   const [data, setData] = useState<Data | null>(null);
+  const [failed, setFailed] = useState(false);
   useEffect(() => {
     let live = true;
     void window.nusic.rewind.get(year === null ? {} : { year }).then((r) => {
-      if (live && r.ok) setData(r.value);
+      if (!live) return;
+      setFailed(!r.ok);
+      if (r.ok) setData(r.value);
     });
     return () => {
       live = false;
@@ -106,6 +109,11 @@ export function Rewind(): React.JSX.Element {
           </div>
         )}
       </header>
+      {failed && (
+        <p className={styles.empty} role="alert">
+          {t('rewind.error')}
+        </p>
+      )}
       {data &&
         (data.plays === 0 ? (
           <p className={styles.empty}>{t('rewind.empty', { year: data.year })}</p>

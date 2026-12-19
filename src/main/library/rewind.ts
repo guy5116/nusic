@@ -4,7 +4,7 @@
 import type Database from 'better-sqlite3';
 import { stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { APP_NAME } from '../../shared/constants';
+import { t } from '../../shared/i18n';
 import { REWIND_CARDS, REWIND_TOP, type Rewind } from '../../shared/rewind';
 import type { TopRow } from '../../shared/stats';
 import { createStats, IN_PERIOD, topArtistsSql, topTracksSql } from './stats';
@@ -75,9 +75,9 @@ export function createRewind(db: Database.Database): {
 }
 
 /**
- * Writes an export's cards into `dir` as new files, `Nusic Rewind 2026 – 1 hours.png` and so on,
- * never over one that is there: the set takes the first number ` (n)` none of its names has
- * (ADR-515). Returns the file names.
+ * Writes an export's cards into `dir` as new files, named by `rewind.file` (`Nusic Rewind 2026 –
+ * 1 Time listening.png`), never over one that is there: the set takes the first number ` (n)`
+ * none of its names has (ADR-515). Returns the file names.
  */
 export async function saveRewindCards(
   dir: string,
@@ -91,10 +91,10 @@ export async function saveRewindCards(
     );
   for (let n = 1; n < 100; n++) {
     const suffix = n > 1 ? ` (${String(n)})` : '';
-    const names = cards.map(
-      (_, i) =>
-        `${APP_NAME} Rewind ${String(year)}${suffix} – ${String(i + 1)} ${REWIND_CARDS[i] ?? ''}.png`,
-    );
+    const names = cards.map((_, i) => {
+      const card = REWIND_CARDS[i];
+      return `${t('rewind.file', { year, n: i + 1, card: card ? t(`rewind.card.${card}`) : '' })}${suffix}.png`;
+    });
     if ((await Promise.all(names.map(taken))).some(Boolean)) continue;
     // `wx` all the same: a file that appeared meanwhile fails the export, never gets replaced.
     for (const [i, name] of names.entries())

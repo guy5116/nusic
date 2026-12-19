@@ -1235,6 +1235,7 @@ Not built:
 **Context.** §2.5: SponsorBlock "is asked about once in onboarding … Default off until answered". Onboarding is 7.6.
 **Decision.** Safer reading: nothing asks before 7.6. `downloads.sponsorblock` is off; the sheet shows a switch with what it contacts and sends (sponsor.ajay.app, a hash prefix of the video ID). When on, only YouTube and YouTube Music downloads get `--sponsorblock-remove music_offtopic`; every other download passes `--no-sponsorblock`. Because yt-dlp makes the request, main records a Network Activity row for `sponsor.ajay.app` when it starts such a download.
 **Consequences.** Until 7.6 the user finds it in the sheet rather than being asked. Onboarding will set the same setting. The row has no byte counts.
+**Status.** Onboarding now asks too (ADR-512); the import sheet keeps its switches.
 
 ## ADR-136 — Per-import options, and which become defaults
 
@@ -1395,6 +1396,7 @@ Variant markers (Live, Acoustic, Part 2…) stay in the title, so a live version
 - Whether to search is the user's choice per import: a checkbox on the draft, with what it sends disclosed under it, starting from the `import.search` setting. That setting is **off**: the security checklist asks that a feature sending data off-device default off or be disclosed in onboarding, and onboarding (7.6) doesn't exist yet. `import.start` without `search` searches nothing. An entry without an artist isn't searched (`not_found`).
 - A missing or broken yt-dlp or offline mode stops the loop with one notice; it starts again when yt-dlp is installed, offline mode is turned off, or the next import or launch. A bot check or 429 pauses the site (2.3's backoff) and the loop retries after a minute. Any other failure is retried after a minute; an item that fails three times in a row is `not_found`, so it can't hold up the rest. A quit mid-item loses at most that item's unfinished search.
 **Consequences.** New statuses in data-model.md (`search`, `searching`) and the `import_sessions.search` column (migration 0010). The list shows owned, downloaded, found, to-review and not-found counts. The review UI is 3.3's; review items are classified and stored. For the maintainer: turn `import.search` on by default once onboarding discloses it.
+**Status.** Onboarding now asks about `import.search` (ADR-512); it stays off until answered.
 
 ## ADR-161 — `match_cache` is shared by the matcher and Find music (supersedes ADR-142)
 
@@ -2382,6 +2384,7 @@ The tests need fixtures and the engine's tap.
 - A lookup happens only when the panel shows a song that has no synced lyrics and no lyrics of the user's. Requests go through the net client (purpose `lyrics`, visible in Network Activity), strictly one at a time and at least 500 ms after the last one ended, with one retry. A queued request is dropped unsent when its song is no longer the one shown. A 404 is stored as a miss and asked again after 30 days. Any other failure stores nothing, and the panel says LRCLIB couldn't be reached; that song is not asked again for 10 minutes, and a `Retry-After` longer than the client waits pauses every lookup, queued ones included, until it has passed.
 - `tests/net/lrclib.net.test.ts` checks the contract with a public-domain hymn.
 **Consequences.** Nothing is sent to LRCLIB unless the user turns it on and opens the panel. Bulk lookups for a whole library are left out: they would spend LRCLIB's rate for songs nobody looked at.
+**Status.** Onboarding now asks about `lyrics.online` (ADR-512); the panel keeps its switch.
 
 ## ADR-284 — `.lrc` files beside songs: `lyrics.writeLrc`, never over the user's without asking (4.7)
 
@@ -3007,7 +3010,7 @@ A `REACHED_BY` entry is either a per-item palette entry (`palette: …`), or the
 **Context.** §5.7 names electron-updater for AppImage and NSIS; it is not an approved dependency (CLAUDE.md rule 8), and the brief forbids hand-rolling a downloader or installer.
 **Decision.** Release builds that aren't pacman or deb packages (on Linux, an AppImage is `APPIMAGE` and `APPDIR` set and the executable inside `APPDIR`, since children inherit the variables) ask `api.github.com/repos/<owner>/nusic/releases/latest` through the net client (purpose `update-check`, in Network Activity) a minute after start and then at most once a day, a failed attempt included, never offline, and only while `updates.check` (app scope) is on; Check now on the About page asks once regardless of the switch. `updates.check` defaults to **off**: §5.7 says "check and notify by default", but security.md §9 says a feature that sends data off the device defaults off or is disclosed in onboarding, and onboarding (7.6) isn't built. The safer reading wins, as for search (ADR-160) and lyrics (ADR-283); the setting's description says GitHub sees the IP address and version. A strict `vX.Y.Z` tag newer than this version, not a draft, gives one notice per release with a button that opens the release page (built from the tag, opened by `openExternalSafe`). A 404 means no release yet. Package installs and development and E2E builds never ask; About says "Updates come from your package manager" for packages. State is `userData/updates.json`.
 **Consequences.** Users download new versions themselves. The portable `.exe` and macOS are told too, since they can't self-update anyway. For the maintainer: turn `updates.check` on by default once 7.6's onboarding discloses it, or confirm it stays off.
-**Status.** Partly superseded by ADR-521–523: AppImage and NSIS installs now download the update and offer Restart to update.
+**Status.** Partly superseded by ADR-521–523: AppImage and NSIS installs now download the update and offer Restart to update. Onboarding now asks about `updates.check` (ADR-512). It stays off by default; turning it on by default is still the maintainer's call (STATUS decision #12).
 
 ## ADR-376 — Auto-install waits for electron-updater's approval
 
@@ -4176,7 +4179,7 @@ No regression: nothing 7.5 adds runs per row or per frame while Songs scrolls, a
 **Decision.**
 - One `role="dialog"` section over the window, the same way Stage view covers it (Onboarding.tsx). The app beneath is `inert`. Dialogs it opens (the desktop palette dialog, native file and consent dialogs) open over it.
 - Each step reuses the part that owns it: Library folders' list and buttons (`FolderSetup`), Download tools' cards and consent (`ToolSetup`, ADR-093), the settings' switches, `view.setTheme` and `theme.desktopPalette`. No step has logic of its own.
-- Each step moves focus to its `h1`, which also names the dialog. The step list is an `ol` with `aria-current="step"` and "Step n of 7" for screen readers. A keyboard user tabs to Continue; Skip setup ends the guide at any step but the last.
+- Each step moves focus to its `h1`, which also names the dialog. The step list is an `ol` with `aria-current="step"` and "Step n of 7" for screen readers. A keyboard user tabs to Continue. Skip setup, or Escape, ends the guide at any step but the last, asking the download notice first if its step is still ahead (ADR-513). Closed, focus moves to the view's first control.
 - Its card's rise uses `--dur-med`, which reduced motion collapses (ADR-426).
 **Consequences.** `onboarding.spec.ts` completes it with Tab, Space, the arrow keys and Enter only. On every step it checks the aria snapshot for a button, switch, radio or other control without a name. Not covered by the test: a screen reader's actual reading (the `[manual]` criterion). "Empty states with personality" were not reworked here; the library, queue and Rewind empty states are as built.
 
@@ -4203,7 +4206,7 @@ No regression: nothing 7.5 adds runs per row or per frame while Songs scrolls, a
 **Context.** CLAUDE.md requires a one-time notice at first run. ADR-104 shows it in a native dialog at the first download and sets `downloads.noticeAccepted` (hidden, main only). security.md §7: consent prompts must be immune to styling.
 **Decision.**
 - The legal step explains, lists the sources that offer free downloads (Internet Archive; Bandcamp's free and name-your-price tracks; SoundCloud tracks with downloads on), and its main button runs `downloads.notice`. That command shows the same native dialog through the same `agreed()` the first download uses.
-- Accepting sets the setting, so no download asks again, and running the command again asks nothing. "Not now", Skip, or declining leaves the notice to the first download.
+- Accepting sets the setting, so no download asks again, and running the command again asks nothing (from the palette it shows the notice again, to read). Skip setup before the legal step asks the notice too, so a first run never ends without it; declining it leaves it to the first download, which asks again.
 **Consequences.** There is one notice text and one flag, and themes can't touch the prompt. The E2E test stubs the dialog and checks it was asked once across onboarding and a second `downloads.notice`.
 
 ## ADR-514 — Rewind's numbers (7.6)
@@ -4224,7 +4227,7 @@ No regression: nothing 7.5 adds runs per row or per frame while Songs scrolls, a
 **Decision.**
 - `rewind.export` (palette, and Save as images… on Rewind) asks for a folder in main's dialog. It then reads the year on the worker and sends the numbers and names, never an image, to the tasks window (`rewind.render`).
 - The tasks window draws four 1080 × 1920 cards on `OffscreenCanvas` and answers `rewind.done`. The router accepts exactly four byte arrays, each a PNG by signature and at most 8 MiB. Main never decodes them.
-- Main writes them as `Nusic Rewind 2026 – 1 hours.png` and so on, with the `wx` flag. If any name of the set exists, the set takes the first free ` (n)`, so nothing is ever overwritten.
+- Main writes them as `Nusic Rewind 2026 – 1 Time listening.png` and so on (the `rewind.file` string with the card's title), with the `wx` flag. If any name of the set exists, the set takes the first free ` (n)`, so nothing is ever overwritten.
 - The cards use the brand's look (Nightshift's charcoal and amber, Fraunces and Instrument Sans, the icon's glyph), whatever the theme, because they are shared out of the app. The faces load from the bundle, which needs `font-src 'self'` in the tasks window's CSP (security.md's table updated).
 **Consequences.** A crash or a 30 s timeout in the tasks window gives an error notice and writes nothing. In the app, the cards are themed HTML (`data-ui="rewind-card"`). Their entrance uses `--dur-med`, so reduced motion stills it.
 

@@ -148,11 +148,18 @@ test('onboarding resumes where it was left and can be skipped', async () => {
 
   app = await launch({ userData, onboarding: true });
   ui = await uiWindow(app);
+  const asked = await stubAsk(app);
   await expect(board()).toHaveAttribute('data-state', 'tools');
+  // Leaving before the legal step still shows the notice: no first run ends without it.
   await tabTo(ui, '[data-ui="onboarding-skip"]');
   await ui.keyboard.press('Enter');
   await expect(board()).toHaveCount(0);
+  expect(await asked()).toEqual(['Before you download']);
   expect(appFile(userData)['onboarding.step']).toBe('done');
+  // Focus lands in the view, not nowhere.
+  await expect
+    .poll(() => ui.evaluate(() => document.activeElement?.closest('[data-ui="content"]') != null))
+    .toBe(true);
   await app.close();
 });
 
@@ -168,10 +175,18 @@ test('an existing profile is not sent through it; a command offers it again', as
   await expect(ui.locator('[data-ui="onboarding"]')).toHaveCount(0);
   await expect.poll(() => appFile(userData)['onboarding.step']).toBe('done');
 
+  const asked = await stubAsk(app);
   await dispatch(ui, 'onboarding.open');
   const board = ui.locator('[data-ui="onboarding"]');
   await expect(board).toHaveAttribute('data-state', 'welcome');
-  await board.locator('[data-ui="onboarding-skip"]').click();
+  // Escape skips, asking the notice this profile never accepted.
+  await ui.keyboard.press('Escape');
   await expect(board).toHaveCount(0);
+  expect(await asked()).toEqual(['Before you download']);
+  // From the palette, the notice shows again even once accepted.
+  await ui.evaluate(() =>
+    window.nusic.commands.dispatch({ id: 'downloads.notice', args: {}, origin: 'palette' }),
+  );
+  expect(await asked()).toHaveLength(2);
   await app.close();
 });

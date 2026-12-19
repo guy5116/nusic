@@ -3568,14 +3568,13 @@
     },
     "legal": {
       "title": "Before you download",
-      "body": "Downloading from sites like YouTube may conflict with their terms or with copyright law, depending on the content and your country. {{app}} shows its notice once: read it now, or when you first download.",
+      "body": "Downloading from sites like YouTube may conflict with their terms or with copyright law, depending on the content and your country. Read {{app}}’s notice once before you go on.",
       "permitted": "Sources that offer free downloads",
       "source": {
         "archive": "Internet Archive: public-domain and Creative Commons recordings",
         "bandcamp": "Bandcamp: tracks whose artists offer them free or at a price you name",
         "soundcloud": "SoundCloud: tracks whose artists turned on downloads"
       },
-      "later": "Not now",
       "next": "Read the notice…"
     },
     "ready": {
@@ -3587,6 +3586,8 @@
   "rewind": {
     "title": "Rewind {{year}}",
     "brand": "Rewind {{year}}",
+    "file": "{{app}} Rewind {{year}} – {{n}} {{card}}",
+    "error": "Rewind could not be counted. Try again in a moment.",
     "local": "Your year in music, counted on this computer from your plays and any history you imported. Nothing here is sent anywhere.",
     "year": "Year",
     "export": "Save as images…",

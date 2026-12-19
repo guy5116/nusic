@@ -25,6 +25,14 @@ const go = (step: OnboardingStep | 'done'): void => {
   setSetting('onboarding.step', step);
 };
 
+/**
+ * The download notice: main's native dialog, the one the first download would show, asked only
+ * until it is accepted (ADR-513). Leaving setup before its step asks it too, so a first run never
+ * ends without it.
+ */
+const notice = (): Promise<unknown> =>
+  window.nusic.commands.dispatch({ id: 'downloads.notice', args: {}, origin: 'menu' });
+
 export function Onboarding({ titlebar }: { titlebar: boolean }): React.JSX.Element {
   const saved = useSetting('onboarding.step');
   const step: OnboardingStep = saved === 'done' ? 'welcome' : saved;
@@ -34,8 +42,26 @@ export function Onboarding({ titlebar }: { titlebar: boolean }): React.JSX.Eleme
   useEffect(() => {
     heading.current?.focus();
   }, [step]);
+  // Closed, focus goes to the view's first control rather than nowhere.
+  useEffect(
+    () => () => {
+      document
+        .querySelector<HTMLElement>(
+          '[data-ui="content"] :is(a[href], button, input, [tabindex="0"])',
+        )
+        ?.focus();
+    },
+    [],
+  );
   const back = ONBOARDING_STEPS[at - 1];
   const next = ONBOARDING_STEPS[at + 1] ?? 'done';
+  const skip = (): void => {
+    if (at > ONBOARDING_STEPS.indexOf('legal')) go('done');
+    else
+      void notice().then(() => {
+        go('done');
+      });
+  };
   return (
     <section
       className={styles.onboarding}
@@ -44,6 +70,11 @@ export function Onboarding({ titlebar }: { titlebar: boolean }): React.JSX.Eleme
       role="dialog"
       aria-modal="true"
       aria-labelledby="onboarding-title"
+      onKeyDown={(e) => {
+        if (e.key !== 'Escape' || e.defaultPrevented) return;
+        e.preventDefault();
+        skip();
+      }}
     >
       {titlebar && (
         <div className={styles.top}>
@@ -85,22 +116,8 @@ export function Onboarding({ titlebar }: { titlebar: boolean }): React.JSX.Eleme
           )}
           <span className={styles.spacer} />
           {step !== 'ready' && (
-            <Button
-              data-ui="onboarding-skip"
-              onPress={() => {
-                go('done');
-              }}
-            >
+            <Button data-ui="onboarding-skip" onPress={skip}>
               {t('onboarding.skip')}
-            </Button>
-          )}
-          {step === 'legal' && (
-            <Button
-              onPress={() => {
-                go(next);
-              }}
-            >
-              {t('onboarding.legal.later')}
             </Button>
           )}
           <Button
@@ -111,13 +128,9 @@ export function Onboarding({ titlebar }: { titlebar: boolean }): React.JSX.Eleme
                 go(next);
                 return;
               }
-              // The notice is main's native dialog, the one the first download would show: asked
-              // here, it is never asked twice (ADR-513).
-              void window.nusic.commands
-                .dispatch({ id: 'downloads.notice', args: {}, origin: 'menu' })
-                .then(() => {
-                  go(next);
-                });
+              void notice().then(() => {
+                go(next);
+              });
             }}
           >
             {t(`onboarding.${step}.next`)}

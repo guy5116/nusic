@@ -85,19 +85,19 @@ describe('saveRewindCards', () => {
 
   it('writes each card as a new file and never over one that is there', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'nusic-rewind-out-'));
-    writeFileSync(join(dir, `${APP_NAME} Rewind 2026 (2) – 3 discoveries.png`), 'mine');
+    writeFileSync(join(dir, `${APP_NAME} Rewind 2026 – 3 New to you (2).png`), 'mine');
     const cards = [png(1), png(2), png(3), png(4)];
     const first = await saveRewindCards(dir, 2026, cards);
     expect(first).toEqual([
-      `${APP_NAME} Rewind 2026 – 1 hours.png`,
-      `${APP_NAME} Rewind 2026 – 2 artists.png`,
-      `${APP_NAME} Rewind 2026 – 3 discoveries.png`,
-      `${APP_NAME} Rewind 2026 – 4 night.png`,
+      `${APP_NAME} Rewind 2026 – 1 Time listening.png`,
+      `${APP_NAME} Rewind 2026 – 2 Top artists.png`,
+      `${APP_NAME} Rewind 2026 – 3 New to you.png`,
+      `${APP_NAME} Rewind 2026 – 4 Late at night.png`,
     ]);
     // The second set skips (2), which has a file of the user's, and takes (3).
     const second = await saveRewindCards(dir, 2026, cards);
-    expect(second[0]).toBe(`${APP_NAME} Rewind 2026 (3) – 1 hours.png`);
-    expect(readFileSync(join(dir, `${APP_NAME} Rewind 2026 (2) – 3 discoveries.png`), 'utf8')).toBe(
+    expect(second[0]).toBe(`${APP_NAME} Rewind 2026 – 1 Time listening (3).png`);
+    expect(readFileSync(join(dir, `${APP_NAME} Rewind 2026 – 3 New to you (2).png`), 'utf8')).toBe(
       'mine',
     );
     expect(readFileSync(join(dir, first[3] ?? ''))).toEqual(Buffer.from(png(4)));
