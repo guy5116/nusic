@@ -695,10 +695,22 @@ async function stageViz(size: string, kinds: string[]): Promise<void> {
         .getAttribute('data-state', { timeout: 1000 })
         .catch(() => null);
       const drawn = () => ui.evaluate(() => window.nusicVizDebug.frames('stage'));
+      // Milkdrop draws in its own frame (ADR-477): count those too.
+      const inFrame = (): Promise<number> =>
+        ui
+          .frames()
+          .find((f) => f.url().startsWith('nusic-viz:'))
+          ?.evaluate(() => window.nusicVizFrameDebug.frames()) ?? Promise.resolve(0);
       const before = await drawn();
+      const framesBefore = await inFrame();
       const m = await measure();
       // The visualizer's own frames a second over the 10 s.
-      out[kind] = { backend, vizFps: ((await drawn()) - before) / 10, ...m };
+      out[kind] = {
+        backend,
+        vizFps: ((await drawn()) - before) / 10,
+        frameFps: ((await inFrame()) - framesBefore) / 10,
+        ...m,
+      };
     }
     await ui.evaluate(() => window.nusic.settings.set({ id: 'visualizer.stage', value: 'none' }));
     console.log(JSON.stringify(out, null, 1));

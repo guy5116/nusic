@@ -3739,8 +3739,6 @@ Short ADRs: context → decision → consequences. Add new ones at the bottom. W
 
 ## ADR-475 — Milkdrop through Butterchurn is not built: it is not an approved dependency
 
-_Superseded by ADR-477–479: the maintainer approved the packages (ADR-520)._
-
 **Context.** §7.2 asks for Milkdrop presets through Butterchurn in a `nusic-viz://` frame with its own CSP (`'unsafe-eval'`), no preload and no IPC, with a preset browser, favorites, auto-cycle and beat-triggered transitions. CLAUDE.md rule 8: ask before adding any runtime dependency outside the stack table. Butterchurn and its preset packs are not in the table.
 **Decision.** Stop that line. Nothing of the frame is built: no `nusic-viz` protocol handler, no frame page, no CSP change; the UI's existing `frame-src nusic-viz:` stays as it is. No user-supplied visualizer code runs anywhere.
 **Consequences.** Blocker for the maintainer: approve `butterchurn` (and a preset pack, whose license must be checked), then build the frame to security.md's rules. Exit criterion 1 (the frame's origin, no `window.nusic`, no network) stays open.
@@ -3779,7 +3777,7 @@ Three earlier runs, before the pacing fix (120 draws a second), at load average 
 - **Fallback.** If the frame says `failed` (no WebGL2, no half-float targets for the limiter, a lost context, an error while drawing) or hasn't said `ready` within 5 s, Canvas2D bars take its place.
 - **Not built:** a guard on subframe navigation in main. The UI's own `frame-src nusic-viz:` already refuses the frame's attempt to leave (the E2E tries it, and passes with or without such a guard).
 **Consequences.**
-- `milkdrop.spec.ts` proves the exit criterion on a frame like the visualizer's, held by the test so it runs without WebGL2: its origin is `nusic-viz://viz`; `window.nusic` is absent and the parent's is out of reach; fetch, `import()`, beacons, sockets, event streams, scripts, styles, images, frames, forms, popups and leaving the page reach nothing (a local HTTP server hears no request, `shell.openExternal` is never called). Relaxing `connect-src` makes it fail. It also checks both sides refuse malformed, foreign and misaddressed messages, that the frame stops drawing when the UI is hidden, and the fallback after a lost context.
+- `milkdrop.spec.ts` proves the exit criterion on a frame like the visualizer's, held by the test so it runs without WebGL2: its origin is `nusic-viz://viz`; `window.nusic` is absent and the parent's is out of reach; fetch, `import()`, beacons, sockets, event streams, WebRTC (ADR-531), scripts, styles, images, frames, forms, popups and leaving the page reach nothing (a local HTTP server hears no request, `shell.openExternal` is never called). Relaxing `connect-src` makes it fail. It also checks both sides refuse malformed, foreign and misaddressed messages, that the frame stops drawing when the UI is hidden, and the fallback after a lost context.
 - In `npm run dev` the frame comes from the last `electron-vite build`; with none, Milkdrop falls back to bars.
 - `nusic-app://` still serves `viz/index.html` under the app's origin with the asset CSP, where presets can't compile: harmless, so left.
 - For the maintainer: the frame is told which preset to show (an index and a cycle time) besides the audio; the brief said "nothing else", read here as nothing about the user or the app. Confirm.
@@ -3788,7 +3786,7 @@ Three earlier runs, before the pacing fix (120 draws a second), at load average 
 
 **Context.** security.md §8: nothing flashes faster than 3 Hz; the exit criterion's frame-difference test (ADR-472). Presets are other people's code and many strobe on the beat. Surveyed under a 10 Hz gate (the flash test's worst signal), in Stage, 2 s each after a 2.8 s settle, with no limiter: **30 of the 100 bundled presets flash more than 3 times a second** in some ninth of the view, up to 16; preset 1 does 11. Curating a list would leave 70 presets judged on one test signal, and none of them is guaranteed against real music.
 **Decision.**
-- Nothing Butterchurn draws reaches the screen directly. It draws into a hidden canvas (at most 1920×1080 pixels); the frame uploads that as a texture each frame and runs each pixel, in linear light, through two one-pole low-pass stages of τ = 0.2 s each, held in half-float textures (ping-ponged, both stages updated in one pass with two outputs), then writes sRGB to the visible canvas. The spectrogram's guard (ADR-472), applied to the whole image.
+- Nothing Butterchurn draws reaches the screen directly. It draws into a hidden canvas (at most 1920×1080 pixels); the frame uploads that as a texture each frame and runs each pixel, in linear light, through two one-pole low-pass stages of τ = 0.2 s each, held in half-float textures at the source's size (ping-ponged, both stages updated in one pass with two outputs), then scales the result to the visible canvas and writes sRGB. Scaling is linear, so it keeps the guarantee, and the state stays at most 1080p (about 66 MB) whatever the display. The spectrogram's guard (ADR-472), applied to the whole image.
 - The filter is linear, so any area's light follows the same envelope as its pixels: the guarantee holds for every area, whatever the preset. A unit test runs it on full black-to-white square waves from 1 to 30 Hz at 30, 60, 144 and 240 fps, and on irregular strobes: never more than 3 flashes a second (0.17 s is the least τ that holds; 0.2 leaves margin). A step after a gap (paused, hidden) counts as at most a 30 fps frame, so resuming can't jump.
 - A resize reads the old state scaled, so it doesn't flash either; the first frames fade in from black.
 - The same survey through the limiter: all 100 presets at most 1 flash a second in any area.
@@ -3800,14 +3798,14 @@ Three earlier runs, before the pacing fix (120 draws a second), at load average 
 
 ## ADR-479 — Milkdrop presets: the main pack, chosen by number, stepped with ] and [
 
-**Context.** §7.2 lists a preset browser, favorites, auto-cycle and beat-triggered transitions. Settings must be `defineSetting`s and actions commands. The UI can't see the frame's preset names without asking the untrusted frame for them.
+**Context.** §7.2 lists a preset browser, favorites, auto-cycle and beat-triggered transitions. Settings must be `defineSetting`s and actions commands.
 **Decision.**
 - The frame bundles `butterchurn-presets`' main pack: 100 presets, in the pack's order (about 650 KB of the frame's 1 MB script).
 - `visualizer.milkdropPreset` (profile): 1–100, default 1, a number field in Settings. A unit test pins the pack's size to `MILKDROP_PRESETS`.
 - `visualizer.milkdropCycle` (profile): seconds before the frame blends into the next preset on its own, 0–600, default 0 (hold). The frame counts drawing time, so a paused song doesn't advance it, and restarts the count when either setting changes.
 - `view.nextPreset` and `view.previousPreset` (main) step the setting, wrapping; `]` and `[` in Stage (keybindings.md). `V` cycles visualizer kinds as before, Milkdrop now last before none.
 - Presets blend over 2.5 s; a preset that throws while loading leaves the last one showing.
-- **Not built:** a browser with preset names, favorites, and beat-triggered transitions. Each needs the names, which only the frame has: it would have to send them out, and the UI show untrusted strings. Left for the maintainer to ask for.
+- **Not built:** a browser with preset names, favorites, and beat-triggered transitions; this milestone's brief asked for a picker or next/previous. The names are fixed data in the pack, so a build step could hand them to the UI without asking the frame. Left for the maintainer to ask for.
 **Consequences.** Users pick presets by number or by stepping in Stage. The `[`/`]` keys work in Stage whatever the visualizer, changing only the setting.
 
 ## ADR-480 — The waveform seek bar: stored peaks over IPC, drawn under the slider (7.3)
@@ -4102,3 +4100,25 @@ The three renderer packages are devDependencies, since electron-vite bundles the
 **Context.** security.md §4: offline mode stops all egress. The net client checked offline mode only before each attempt, so a 100 MB download started before the switch went on carried on.
 **Decision.** The net client checks before each chunk it reads. Once offline mode is on, it aborts the exchange (the transport aborts the request) and answers `NET_OFFLINE`. This applies to every caller, tool downloads included.
 **Consequences.** The caller deletes the partial file, as on any failure; electron-updater deletes its temporary file. An update download that offline mode stopped isn't a failure: the next check after offline mode is off tries again, with no notice.
+
+## ADR-530 — Stage with Milkdrop holds the display's 240 Hz at 1440p (7.2)
+
+**Context.** The `[local]` criterion: "Stage view with a visualizer sustains at least 60 fps at 1440p", measured at the display's native rate (ADR-476 did the built-in kinds). Milkdrop adds a second renderer process (the frame is another site, so out of process), Butterchurn at up to 1920×1080 and the limiter at full size.
+**Decision.** `npx tsx scripts/perf-browse.ts stage-viz <userData> 2560x1440 bars,milkdrop`, as ADR-476 (synced lyrics, 10 s per kind, `visualizer.maxFps` 144); perf-browse now also counts the frame's own draws. Same machine (240 Hz, AMD GPU), with other agents running (load average 16–21):
+
+| Visualizer | Backend | Display fps (median) | UI posts / s | Frame draws / s | Late frames / 10 s | Work p50 / p99 / max | CPU renderer / frame / GPU process |
+|---|---|---|---|---|---|---|---|
+| none | — | 238 | 0 | 0 | 12 | 0.5 / 4.8 / 11.1 ms | 1.5 / — / 0.3 % |
+| bars | canvas2d | 238 | 144 | — | 2 | 0.6 / 2.5 / 27.8 ms | 2.4 / — / 2.0 % |
+| milkdrop | webgl2 | 238 | 144 | 144 | 1 | 0.4 / 1.7 / 32.6 ms | 1.2 / 5.9 / 2.5 % |
+
+**Consequences.** Met with room: the UI keeps 238 fps and Milkdrop draws 144 a second (the cap), costing about 6% of a core in the frame's process. Not measured: Windows, a 60 Hz display, an idle machine, the GPU's own load (the GPU process's CPU is not it), and presets other than 1.
+
+## ADR-531 — Windows get no UDP and a proxy that refuses, because CSP does not cover WebRTC (7.2)
+
+**Context.** The 7.2 phase review found the Milkdrop frame could still reach the network: `RTCPeerConnection` sends STUN over UDP and TURN over TCP to any host, and no CSP directive stops it (`webrtc 'block'` is ignored by Electron 45; tested). Deleting the constructor doesn't help, since a fresh `about:blank` child gives it back. The UI, mini player, engine and tasks windows have the same gap. `setWebRTCIPHandlingPolicy('disable_non_proxied_udp')` alone still lets TURN over TCP out.
+**Decision.** Every webContents gets `disable_non_proxied_udp` when created (guards.ts). `session.defaultSession`, which only the windows use (the net client and updates use their own partition, rule 11), gets the proxy `http://127.0.0.1:1` with `<-loopback>`, because Chromium otherwise skips the proxy for loopback. Port 1 refuses, so ICE reaches nothing. The app's schemes never go through the proxy. In `npm run dev` the Vite host is exempt.
+**Consequences.**
+- `milkdrop.spec.ts` also tries STUN (a local UDP socket) and TURN over TCP (the local HTTP server), from the frame and from an `about:blank` child it makes: neither hears anything. Each half alone fails it (tested: the proxy alone lets UDP out, the policy alone TCP).
+- It covers every window, in files outside 7.2's (guards.ts, index.ts). Not chosen: running Butterchurn in a Worker, which has no `RTCPeerConnection`; it needs shims for Butterchurn's images and 2D canvas, and leaves the other windows open.
+- A window that needs the network goes through main (rule 11), never through a proxy exception.
