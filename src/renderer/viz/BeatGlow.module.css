@@ -1,0 +1,16 @@
+/* The beat glow (7.5, ADR-504): a halo of the accent around the play button, under it. Script sets
+   only its opacity, at most 3 times a second; the compositor glides between. */
+.glow {
+  position: absolute;
+  inset: -45%;
+  z-index: -1;
+  border-radius: 50%;
+  background: radial-gradient(
+    closest-side,
+    color-mix(in oklch, var(--accent) 60%, transparent) 50%,
+    transparent
+  );
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--dur-beat) var(--ease-linear);
+}

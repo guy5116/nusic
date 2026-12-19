@@ -463,6 +463,18 @@ export const settingList = [
     descriptionKey: 'set.vizMaxFps.desc',
   }),
   defineSetting({
+    // phase-7 §7.5: the accent glow behind the play button follows the bass, never changing more
+    // than 3 times a second (ADR-504). Opt-in; reduced motion turns it off, safe mode too.
+    id: 'appearance.beatGlow',
+    schema: z.boolean(),
+    default: false,
+    scope: 'profile',
+    category: 'appearance',
+    labelKey: 'set.beatGlow.label',
+    descriptionKey: 'set.beatGlow.desc',
+    offInSafeMode: true,
+  }),
+  defineSetting({
     // naming.md §1. A track with an album; the optional segment drops a missing number (ADR-122).
     id: 'library.namingTemplate',
     schema: template,

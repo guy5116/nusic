@@ -97,8 +97,14 @@
   align-items: center;
 }
 
-/* The play button sits between shuffle + previous and next + repeat. */
-.transport > :nth-child(3) {
+/* The play button sits between shuffle + previous and next + repeat, over the beat glow (7.5). */
+.play {
+  position: relative;
+  display: grid;
+  isolation: isolate;
+}
+
+.play > button {
   width: 36px;
   height: 36px;
   padding: 0;

@@ -775,6 +775,10 @@
       "label": "Now-playing bar: visualizer",
       "desc": "A small visualizer beside the song in the now-playing bar. Off when motion is reduced."
     },
+    "beatGlow": {
+      "label": "Glow with the beat",
+      "desc": "The glow around the play button follows the bass while a song plays. It changes slowly, at most three times a second. Off when motion is reduced."
+    },
     "vizMaxFps": {
       "label": "Visualizer frame rate limit",
       "desc": "Visualizers draw at most this many frames a second, and never faster than the display. Lower it to leave the graphics card to other things, such as games."

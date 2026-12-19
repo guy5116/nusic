@@ -25,7 +25,7 @@ export const drawn: Record<
 };
 
 /** Whether motion is full (the theme engine's `motion()`), kept current as either source changes. */
-function useFullMotion(): boolean {
+export function useFullMotion(): boolean {
   useSetting('appearance.motion');
   const [, changed] = useState(0);
   useEffect(() => {

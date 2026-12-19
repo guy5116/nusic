@@ -8,6 +8,7 @@ import {
   type VizSignal,
 } from '../../shared/engine-protocol';
 import { parseColor, toSrgb, type Rgb } from '../../shared/theme/color';
+import { beatDebug } from './BeatGlow';
 import { drive } from './feed';
 import { drawn } from './Visualizer';
 
@@ -88,6 +89,9 @@ export function installVizDebug(): void {
       drive(signal === null ? null : (now) => frame(signal, hz, now));
     },
     frames: (place) => drawn[place].frames,
+    beatUnpaced(on) {
+      beatDebug.unpaced = on;
+    },
     record(place, ms) {
       const size = CELLS * CELL;
       const tiny = new OffscreenCanvas(size, size).getContext('2d', { willReadFrequently: true });

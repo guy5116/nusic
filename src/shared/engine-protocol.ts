@@ -152,6 +152,11 @@ export interface VizDebug {
    * canvas, painted over the theme's `--surface-0` (without Stage's scrim: the worst case).
    */
   record(place: 'stage' | 'bar', ms: number): Promise<{ t: number[]; tiles: number[][] }>;
+  /**
+   * The beat glow (7.5) without its pace: a new level every frame, no glide. Applies to glows
+   * mounted after the call; the flash test shows it would fail them.
+   */
+  beatUnpaced(on: boolean): void;
 }
 
 export type FromEngine =

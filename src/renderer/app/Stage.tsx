@@ -104,7 +104,7 @@ export function Stage(): React.JSX.Element {
       </div>
       <footer className={styles.bottom}>
         <div className={`${styles.controls} ${styles.chrome}`} data-ui="stage-controls">
-          <Controls />
+          <Controls place="stage" hidden={idle} />
         </div>
         <UpNext />
       </footer>

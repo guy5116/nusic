@@ -27,7 +27,8 @@ import { useSetting } from '../stores/settings';
 import { useUi } from '../stores/ui';
 import { useWaveform } from '../stores/waveform';
 import { Button, MenuButton, MenuItem, Slider, ToggleButton } from '../ui/controls';
-import { Visualizer } from '../viz/Visualizer';
+import { BeatGlow } from '../viz/BeatGlow';
+import { Visualizer, type VisualizerPlace } from '../viz/Visualizer';
 import styles from './NowPlayingBar.module.css';
 import { BAR_PITCH, barPath, chapterAt } from './peaks';
 import { Skin } from './Skin';
@@ -101,7 +102,14 @@ export function NowPlayingBar(): React.JSX.Element {
 }
 
 /** Shuffle, previous, play, next and repeat over the seek bar; Stage view shows them too. */
-export function Controls(): React.JSX.Element {
+/** `hidden`: Stage's idle chrome, faded out (its beat glow then rests). */
+export function Controls({
+  place = 'bar',
+  hidden = false,
+}: {
+  place?: VisualizerPlace;
+  hidden?: boolean;
+}): React.JSX.Element {
   const idle = usePlayer((s) => s.queue.current === null);
   const shuffle = usePlayer((s) => s.queue.shuffle);
   const repeat = usePlayer((s) => s.queue.repeat);
@@ -128,16 +136,19 @@ export function Controls(): React.JSX.Element {
         >
           <SkipBackIcon weight="fill" />
         </Button>
-        <Button
-          variant="primary"
-          aria-label={t(playing ? 'player.pause' : 'player.play')}
-          isDisabled={idle}
-          onPress={() => {
-            runCommand('playback.toggle', {});
-          }}
-        >
-          {playing ? <PauseIcon weight="fill" /> : <PlayIcon weight="fill" />}
-        </Button>
+        <span className={styles.play}>
+          <BeatGlow place={place} hidden={hidden} />
+          <Button
+            variant="primary"
+            aria-label={t(playing ? 'player.pause' : 'player.play')}
+            isDisabled={idle}
+            onPress={() => {
+              runCommand('playback.toggle', {});
+            }}
+          >
+            {playing ? <PauseIcon weight="fill" /> : <PlayIcon weight="fill" />}
+          </Button>
+        </span>
         <Button
           variant="icon"
           aria-label={t('player.next')}
