@@ -75,8 +75,9 @@ export function Rewind(): React.JSX.Element {
   }, [year]);
   const hours = data ? hoursOf(data.listenedMs) : 0;
   const [top, ...rest] = data?.artists ?? [];
+  const state = failed ? 'error' : !data ? 'loading' : data.plays === 0 ? 'empty' : 'ready';
   return (
-    <div className={styles.view} data-ui="rewind">
+    <div className={styles.view} data-ui="rewind" data-state={state}>
       <header className={styles.header}>
         <div>
           <h1 className={styles.heading}>
@@ -99,6 +100,7 @@ export function Rewind(): React.JSX.Element {
             )}
             <Button
               variant="primary"
+              data-ui="rewind-export"
               isDisabled={data.plays === 0}
               onPress={() => {
                 runCommand('rewind.export', { year: data.year });
@@ -110,13 +112,15 @@ export function Rewind(): React.JSX.Element {
         )}
       </header>
       {failed && (
-        <p className={styles.empty} role="alert">
+        <p className={styles.empty} data-ui="rewind-error" role="alert">
           {t('rewind.error')}
         </p>
       )}
       {data &&
         (data.plays === 0 ? (
-          <p className={styles.empty}>{t('rewind.empty', { year: data.year })}</p>
+          <p className={styles.empty} data-ui="rewind-empty">
+            {t('rewind.empty', { year: data.year })}
+          </p>
         ) : (
           // Scrolls sideways, story by story; focusable so the keys scroll it too.
           <ol

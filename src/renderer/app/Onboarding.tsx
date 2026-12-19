@@ -83,11 +83,12 @@ export function Onboarding({ titlebar }: { titlebar: boolean }): React.JSX.Eleme
       )}
       <div className={styles.glow} aria-hidden />
       <div className={styles.card} data-ui="onboarding-card">
-        <ol className={styles.steps} aria-label={t('onboarding.steps')}>
+        <ol className={styles.steps} data-ui="onboarding-steps" aria-label={t('onboarding.steps')}>
           {ONBOARDING_STEPS.map((s, i) => (
             <li
               key={s}
               className={styles.dot}
+              data-ui="onboarding-step-name"
               data-state={i < at ? 'done' : i === at ? 'current' : 'next'}
               aria-current={i === at ? 'step' : undefined}
             >
@@ -107,6 +108,7 @@ export function Onboarding({ titlebar }: { titlebar: boolean }): React.JSX.Eleme
         <footer className={styles.footer}>
           {back && (
             <Button
+              data-ui="onboarding-back"
               onPress={() => {
                 go(back);
               }}

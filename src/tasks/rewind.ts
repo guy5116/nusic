@@ -1,12 +1,15 @@
 // Rewind's cards as PNGs (phase-7 §7.6, ADR-515), drawn here in the sandboxed tasks window from
 // numbers and names only: no image is decoded, nothing is fetched. They take the app's own look,
-// Nightshift's warm charcoal and amber, the Fraunces display face and the app icon's glyph.
+// Nightshift's colors (read from tokens.css), the Fraunces display face and the app icon's glyph.
 import displayFont from '@fontsource-variable/fraunces/files/fraunces-latin-opsz-normal.woff2?url';
 import italicFont from '@fontsource-variable/fraunces/files/fraunces-latin-opsz-italic.woff2?url';
 import uiFont from '@fontsource-variable/instrument-sans/files/instrument-sans-latin-wght-normal.woff2?url';
 import icon from '../../resources/brand/nusic.svg?raw';
+import tokensCss from '../renderer/theme/tokens.css?raw';
 import { APP_NAME } from '../shared/constants';
 import { t } from '../shared/i18n';
+import { parseColor, toSrgb } from '../shared/theme/color';
+import { cssTokens } from '../shared/theme/theme';
 import {
   CARD_HEIGHT,
   CARD_WIDTH,
@@ -17,13 +20,28 @@ import {
 } from '../shared/rewind';
 import type { TopRow } from '../shared/stats';
 
-/** Nightshift's tokens (tokens.css), as the app icon has them. */
+const NIGHTSHIFT = cssTokens(tokensCss);
+/** A Nightshift token, read from tokens.css, as `#rrggbb` (a hex alpha may follow it). */
+const hex = (token: string): string => {
+  const c = parseColor(NIGHTSHIFT[token] ?? '', (n) => NIGHTSHIFT[n]);
+  const rgb = c ? toSrgb(c) : [0, 0, 0];
+  return `#${rgb
+    .map((v) =>
+      Math.round(Math.min(Math.max(v, 0), 1) * 255)
+        .toString(16)
+        .padStart(2, '0'),
+    )
+    .join('')}`;
+};
+
+/** Nightshift's colors, from its tokens, so the cards follow tokens.css. */
 const INK = {
-  page: '#130e0b',
-  raised: '#1d1713',
-  text: '#f5f1ea',
-  muted: '#bdb5aa',
-  accent: '#f7ac4d',
+  page: hex('--surface-0'),
+  raised: hex('--surface-1'),
+  text: hex('--text-0'),
+  muted: hex('--text-1'),
+  accent: hex('--accent'),
+  // The app icon's deeper amber (its gradient's lower stop in resources/brand/nusic.svg): no token.
   deep: '#e78b30',
 };
 const DISPLAY = "'Nusic Display', Georgia, serif";
