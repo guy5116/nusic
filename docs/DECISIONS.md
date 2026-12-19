@@ -969,6 +969,7 @@ Type-ahead: other printable keys add to a buffer that resets after 800 ms (the c
 **Context.** CLAUDE.md asks for a one-time notice at first run; the notice is part of 7.6's onboarding.
 **Decision.** Until 7.6, the first `downloads.start` shows the notice in a native dialog: downloading may conflict with site terms or copyright law, which sources permit downloads, and that Nusic never circumvents DRM or downloads from streaming services. Declining starts nothing. Accepting sets the hidden setting `downloads.noticeAccepted`, which only main can set (ADR-095).
 **Consequences.** 7.6 moves the notice into onboarding and sets the same setting.
+**Status.** Done in ADR-513: onboarding asks the same notice through `downloads.notice`; the first download still asks if it was never accepted.
 
 ## ADR-105 — What the 2.2 slice accepts, and where it sends the user
 
@@ -4168,6 +4169,95 @@ A skin can also have animated cursors, which run while hovered.
 | wheel        | 1.6 / 15.1 (7)   | 1.3 / 14.3 (9)   | 1.6 / 13.2 (2)   |
 
 No regression: nothing 7.5 adds runs per row or per frame while Songs scrolls, and its numbers are those of the base under the same load. Neither meets the budget on a loaded machine; the idle figures in STATUS (wheel, fling and slow scroll under 6.9 ms at p99) still need a rerun on an idle machine.
+
+## ADR-510 — Onboarding covers the window and reuses what owns each step (7.6)
+
+**Context.** Phase-7 §7.6 lists the steps: welcome with the tagline, folders, tool consent and install, privacy choices, a theme with live preview (desktop palette included), the legal notice, done. Answers must be settings and commands, with no new store, and every step must be reachable by keyboard and named.
+**Decision.**
+- One `role="dialog"` section over the window, the same way Stage view covers it (Onboarding.tsx). The app beneath is `inert`. Dialogs it opens (the desktop palette dialog, native file and consent dialogs) open over it.
+- Each step reuses the part that owns it: Library folders' list and buttons (`FolderSetup`), Download tools' cards and consent (`ToolSetup`, ADR-093), the settings' switches, `view.setTheme` and `theme.desktopPalette`. No step has logic of its own.
+- Each step moves focus to its `h1`, which also names the dialog. The step list is an `ol` with `aria-current="step"` and "Step n of 7" for screen readers. A keyboard user tabs to Continue; Skip setup ends the guide at any step but the last.
+- Its card's rise uses `--dur-med`, which reduced motion collapses (ADR-426).
+**Consequences.** `onboarding.spec.ts` completes it with Tab, Space, the arrow keys and Enter only. On every step it checks the aria snapshot for a button, switch, radio or other control without a name. Not covered by the test: a screen reader's actual reading (the `[manual]` criterion). "Empty states with personality" were not reworked here; the library, queue and Rewind empty states are as built.
+
+## ADR-511 — Onboarding runs once on a new profile; the step is a setting (7.6)
+
+**Context.** A quit midway should resume. An existing user (settings already present) must not be sent through it.
+**Decision.**
+- `onboarding.step` (app scope) holds `welcome` … `ready`, or `done` when closed. Its default is `done`, so a profile without the value never sees it by accident.
+- At startup, once every service a setting change reaches exists, main decides once (main/onboarding.ts): a profile with no stored app or profile settings and no library root gets `welcome`; any other gets `done`. The answer is saved either way, so it is never decided again.
+- `onboarding.open` (palette, and "Run setup again" on the Settings page) sets `welcome`. Skip sets `done`. Back and Continue set the neighbouring step.
+**Consequences.** Upgrading users never see it unless they ask. A profile copied from elsewhere with settings in it counts as existing. The E2E launcher writes `done` into a new test profile unless a test opts in (ADR-519).
+
+## ADR-512 — The privacy step: seven switches, each off until answered (7.6)
+
+**Context.** CLAUDE.md: private by default. security.md §9 checklist: a feature that sends data off the device defaults off or is disclosed in onboarding. The step must show what each sends and to which host. STATUS decisions #5 (SponsorBlock asked in onboarding) and #12 (update check on by default, or off until onboarding discloses it).
+**Decision.**
+- The step shows MusicBrainz (`downloads.musicbrainz`), LRCLIB (`lyrics.online`), SponsorBlock (`downloads.sponsorblock`), searching YouTube for imported songs (`import.search`, which ADR-160 kept off until onboarding), ListenBrainz and Last.fm scrobbling, and the update check (`updates.check`). Each is the setting's own switch with its own description, which already names the host and what is sent. That keeps one text in Settings and in onboarding.
+- Every default stays **off**. Onboarding asks; it doesn't decide for the user. For decision #12 this means the update check stays off until the user turns it on here or in Settings. Turning it on by default is still the maintainer's call (ADR-375).
+- The scrobbling switches send nothing until an account is connected on the Scrobbling page (ADR-300). Their descriptions say so.
+**Consequences.** `import.search` is asked here even though the brief named five services. It is the one other default-off sender that waited for onboarding. AcoustID, Spotify, Discord and the LAN remote are left out: each already asks when the user turns it on.
+
+## ADR-513 — One download notice, asked by onboarding or the first download (7.6)
+
+**Context.** CLAUDE.md requires a one-time notice at first run. ADR-104 shows it in a native dialog at the first download and sets `downloads.noticeAccepted` (hidden, main only). security.md §7: consent prompts must be immune to styling.
+**Decision.**
+- The legal step explains, lists the sources that offer free downloads (Internet Archive; Bandcamp's free and name-your-price tracks; SoundCloud tracks with downloads on), and its main button runs `downloads.notice`. That command shows the same native dialog through the same `agreed()` the first download uses.
+- Accepting sets the setting, so no download asks again, and running the command again asks nothing. "Not now", Skip, or declining leaves the notice to the first download.
+**Consequences.** There is one notice text and one flag, and themes can't touch the prompt. The E2E test stubs the dialog and checks it was asked once across onboarding and a second `downloads.notice`.
+
+## ADR-514 — Rewind's numbers (7.6)
+
+**Context.** Rewind: top artists, hours listened, discoveries and late-night favorites, from local plays and imported history (3.7). Reads run on the read-only worker (ADR-465).
+**Decision.**
+- A year is a local calendar year. The default is the newest year with plays; the view offers the others.
+- Plays and time are counted as the Stats page counts them (ADR-306): completed plays, imported ones included and labelled.
+- Top artists use Stats' artist ranking for the year (the library's artist, or a gone song's snapshot).
+- Discoveries are artists with a play in the year and none before it, compared without regard to case. They are ranked by plays, and the count is shown.
+- Late night is a play that starts from 23:00 to 03:59 local time. Its top songs are ranked by plays.
+- `rewind.get` and the export read through `reads.rewind` on the worker. Stats' SQL is shared through `topTracksSql` and `topArtistsSql`, and Stats gained `range(from, to)`.
+**Consequences.** Imported history makes discoveries honest: an artist scrobbled years ago isn't new. A history with a bad date outside 1970–9999 names no year. Not chosen: a rolling 12 months, which wouldn't match "your 2026".
+
+## ADR-515 — Rewind's PNGs are drawn in the tasks window and written new (7.6)
+
+**Context.** Exportable as PNGs rendered locally, in a sandboxed renderer, never `nativeImage` decoding in main, saved where the user picks, with no network.
+**Decision.**
+- `rewind.export` (palette, and Save as images… on Rewind) asks for a folder in main's dialog. It then reads the year on the worker and sends the numbers and names, never an image, to the tasks window (`rewind.render`).
+- The tasks window draws four 1080 × 1920 cards on `OffscreenCanvas` and answers `rewind.done`. The router accepts exactly four byte arrays, each a PNG by signature and at most 8 MiB. Main never decodes them.
+- Main writes them as `Nusic Rewind 2026 – 1 hours.png` and so on, with the `wx` flag. If any name of the set exists, the set takes the first free ` (n)`, so nothing is ever overwritten.
+- The cards use the brand's look (Nightshift's charcoal and amber, Fraunces and Instrument Sans, the icon's glyph), whatever the theme, because they are shared out of the app. The faces load from the bundle, which needs `font-src 'self'` in the tasks window's CSP (security.md's table updated).
+**Consequences.** A crash or a 30 s timeout in the tasks window gives an error notice and writes nothing. In the app, the cards are themed HTML (`data-ui="rewind-card"`). Their entrance uses `--dur-med`, so reduced motion stills it.
+
+## ADR-516 — Every icon file comes from one SVG, drawn by Electron (7.6)
+
+**Context.** The brief: an app icon set (Linux icons including symbolic ones, Windows `.ico` sizes, tray icons for light and dark panels), generated from one source SVG by a script, with no new dependency.
+**Decision.**
+- The source is resources/brand/nusic.svg: a warm charcoal tile with an amber glow, and an amber "n" with a dot (`<g id="mark">`, fills only).
+- `npm run icons` (`electron scripts/icons.ts`, run through Node's type stripping) draws it in a hidden window with Chromium's own SVG renderer and canvas. It writes:
+  - `resources/build/icons/{16…512}x….png` for Linux;
+  - `icon.png` at 1024 px, from which electron-builder makes macOS's `.icns`;
+  - `icon.ico` with 16, 20, 24, 32, 40, 48 and 64 px as 32-bit BMP entries and 256 px as PNG, which is what NSIS and the Windows shell read;
+  - `symbolic/nusic-symbolic.svg`, the glyph alone in GNOME's `#2e3436`, which deb and pacman install to `hicolor/symbolic/apps` through fpm arguments.
+- The generated files are committed. `scripts/icons.test.ts` fails if the SVG changed without a rerun (its SHA-256 is recorded) and checks every size and the ICO's structure. The script is deterministic (checked by running it twice).
+**Consequences.** No format needed a new dependency. AppImages carry only the hicolor sizes; their desktop integration takes no symbolic icon. Unverified: the `.ico` in Explorer and the taskbar, and the `.icns` (no Windows or macOS here), and the fpm entry in a built package (packaging isn't run by agents).
+
+## ADR-517 — The tray draws the icon's glyph from generated alpha masks (7.6)
+
+**Context.** The tray used a drawn eighth note (ADR-315). Main never decodes an image (ADR-015), and ESLint bans `nativeImage.createFromPath` and the like in main.
+**Decision.** `npm run icons` also writes src/main/desktop/tray-mark.ts: the glyph's alpha at 16, 22, 32 and 44 px, as base64. `rasterize('mark', …)` inks it black for a light panel and white for a dark one, premultiplied BGRA as before. That is 22 px and 44 px on Linux, 16 px and 32 px on Windows, as before. The note glyph is gone.
+**Consequences.** The tray matches the app icon on both panel colors. A size other than those four throws, which shell.test.ts checks.
+
+## ADR-518 — Third-party notices: the existing generator covers the new libraries (7.6)
+
+**Context.** About must list licenses generated at build time, including electron-updater, butterchurn, butterchurn-presets and webamp.
+**Decision.** Keep scripts/licenses.ts (0.5). It records every bundled module's package plus the production dependency closure, read from node_modules, which `npm ci` installs exactly as the lockfile says. After `electron-vite build`, third-party.json lists electron-updater (production closure), butterchurn and butterchurn-presets (bundled into the viz frame): 58 packages. about.spec.ts now checks those three.
+**Consequences.** webamp is listed once the skins branch bundles it. It is in package.json but not imported on this branch, and the generator lists what ships, not what is installed. No change to the generator is needed.
+
+## ADR-519 — E2E profiles start past onboarding unless a test asks (7.6)
+
+**Context.** Every E2E test launches a new profile, which would now open at the welcome step and cover the app.
+**Decision.** `launch()` writes `{"onboarding.step": "done"}` into a new profile's settings.json, and leaves an existing file alone. `launch({ onboarding: true })` skips this. `npm run shot -- --onboarding` shoots every step; `--rewind-cards` saves the exported PNGs to `.artifacts/shots/rewind-cards/`.
+**Consequences.** Older tests are unchanged. A test that seeds its own settings.json is treated as an existing profile, as the app would treat it.
 
 ## ADR-520 — Three dependencies the maintainer approved
 

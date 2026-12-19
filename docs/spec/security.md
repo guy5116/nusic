@@ -55,7 +55,7 @@ Sent as a header by the `nusic-app://` handler. Dev builds may add the Vite dev 
 |---|---|
 | UI, mini | `default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' nusic-media: data: blob:; font-src 'self'; connect-src 'self'; worker-src 'self' blob:; frame-src nusic-viz:; media-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'` |
 | Engine | `default-src 'none'; script-src 'self'; connect-src 'self' nusic-media:; media-src nusic-media: blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'` |
-| Tasks | `default-src 'none'; script-src 'self'; img-src nusic-media: data: blob:; connect-src 'self' nusic-media:; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'` |
+| Tasks | `default-src 'none'; script-src 'self'; img-src nusic-media: data: blob:; font-src 'self'; connect-src 'self' nusic-media:; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'` (`font-src`: the bundled faces Rewind's cards are drawn in, ADR-515) |
 | Viz frame (`nusic-viz://viz`) | `default-src 'none'; script-src 'self' 'unsafe-eval'; style-src 'self'; img-src 'self' data: blob:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors <allowedOrigins()>` (ADR-477) |
 | Classic-skin frame (`nusic-viz://skin`) | `default-src 'none'; script-src 'self'; style-src 'self'; img-src data: blob:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors <allowedOrigins()>` (ADR-495) |
 
