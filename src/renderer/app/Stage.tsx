@@ -13,6 +13,7 @@ import { useSetting } from '../stores/settings';
 import { useUi } from '../stores/ui';
 import { Art } from '../ui/Art';
 import { Button } from '../ui/controls';
+import { SWAP_HOLD_MS, useHeld } from '../ui/motion';
 import { Visualizer } from '../viz/Visualizer';
 import { positionMs, useLyrics } from './Lyrics';
 import { Controls } from './NowPlayingBar';
@@ -46,7 +47,10 @@ export function Stage(): React.JSX.Element {
   const leave = (): void => {
     runCommand('view.closeStage', {});
   };
-  const art = track?.art ?? null;
+  // The art in front changes no faster than the backdrop, and the last cover stays while the next
+  // song's details load (ADR-552).
+  const cover = track === undefined ? undefined : (track?.art ?? null);
+  const art = useHeld(cover, SWAP_HOLD_MS, null);
   return (
     <section
       ref={root}
@@ -57,7 +61,7 @@ export function Stage(): React.JSX.Element {
       data-lyrics={lyrics ? (lyrics.synced ? 'synced' : 'plain') : 'none'}
       aria-label={t('stage.label')}
     >
-      <Backdrop hash={track === undefined ? undefined : art} />
+      <Backdrop hash={cover} />
       <header className={styles.top}>
         <span className={styles.chrome}>
           <Button
@@ -146,9 +150,6 @@ function useIdle(): boolean {
   return seconds > 0 && idle;
 }
 
-/** A cover stays at least this long before the next replaces it, whatever the theme's timings. */
-const COVER_HOLD_MS = 600;
-
 /**
  * The art blurred behind everything, drifting; the next cover (or the glow of the accent, for a
  * song without one) fades in over the last. Nothing ever cuts (security.md §8): a layer goes only
@@ -168,7 +169,7 @@ function Backdrop({ hash }: { hash: string | null | undefined }): React.JSX.Elem
     const key = top.key;
     const timer = setTimeout(() => {
       setFree(key);
-    }, COVER_HOLD_MS);
+    }, SWAP_HOLD_MS);
     return () => {
       clearTimeout(timer);
     };

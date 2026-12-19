@@ -10,6 +10,7 @@ import type { VisualizerKind } from '../../shared/layout';
 import { useSetting, useSettings } from '../stores/settings';
 import { useUi } from '../stores/ui';
 import { motion } from '../theme/engine';
+import { SWAP_HOLD_MS, useHeld } from '../ui/motion';
 import { pace } from './analysis';
 import { subscribe } from './feed';
 import { milkdrop } from './milkdrop';
@@ -51,7 +52,12 @@ export function Visualizer({
   place: VisualizerPlace;
   className?: string | undefined;
 }): React.JSX.Element | null {
-  const kind = useSetting(place === 'stage' ? 'visualizer.stage' : 'visualizer.bar');
+  // A held V cycles the setting at the key-repeat rate; what shows changes slower (ADR-552).
+  const kind = useHeld(
+    useSetting(place === 'stage' ? 'visualizer.stage' : 'visualizer.bar'),
+    SWAP_HOLD_MS,
+    'none',
+  );
   const covered = useUi((s) => place === 'bar' && s.stage);
   const full = useFullMotion();
   // A WebGL2 canvas (or Milkdrop's frame) that failed or lost its context gives way to a fresh

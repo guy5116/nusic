@@ -1,6 +1,7 @@
 // The motion pass (phase-7 §7.5, ADR-500): one deliberate motion per interaction, transform and
 // opacity only, every duration and easing a theme token. Nothing here moves unless motion is
 // full (ADR-426): reduced motion and none get the change at once.
+import { useEffect, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { motion } from '../theme/engine';
 
@@ -117,4 +118,32 @@ export function morph(
   });
   // A transition the browser skips (a hidden window) still runs the update.
   vt.ready.catch(() => undefined);
+}
+
+/** A picture over the window (Stage's art, the visualizer behind it) stays at least this long. */
+export const SWAP_HOLD_MS = 600;
+
+/**
+ * `value`, changing at most once in `ms` however fast it does: a held skip key, a burst of media
+ * keys or the remote can't flash the window (security.md §8, ADR-552). `undefined` (still
+ * loading) keeps what shows; the first value after it comes at once.
+ */
+export function useHeld<T>(value: T | undefined, ms: number, initial: T): T {
+  const [held, setHeld] = useState(() => ({
+    value: value === undefined ? initial : value,
+    at: value === undefined ? -Infinity : performance.now(),
+  }));
+  useEffect(() => {
+    if (value === undefined || Object.is(value, held.value)) return;
+    const timer = setTimeout(
+      () => {
+        setHeld({ value, at: performance.now() });
+      },
+      Math.max(0, held.at + ms - performance.now()),
+    );
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [value, held, ms]);
+  return held.value;
 }
