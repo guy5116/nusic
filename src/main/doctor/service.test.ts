@@ -446,6 +446,42 @@ describe.runIf(ffmpegDir)('the seek-header fix', () => {
     expect(readFileSync(file).equals(bytes)).toBe(true);
   });
 
+  // S3-5: a prober that dies part-way answered only the files before the one it was on.
+  it('saves only the files a stopped prober answered, and reads the rest again', async () => {
+    let spawned = 0;
+    const stopsAfterThree = (): ProberChild => {
+      const first = spawned++ === 0;
+      const ee = new EventEmitter();
+      return {
+        postMessage: (job: ProbeJob) => {
+          let sent = 0;
+          void runProbeJob(structuredClone(job), (m) => {
+            const copy = structuredClone(m);
+            if (first && ++sent > 3) return;
+            setImmediate(() => ee.emit('message', copy));
+          }).then(() =>
+            setImmediate(() => (first ? ee.emit('exit', 9) : ee.emit('message', { done: true }))),
+          );
+        },
+        on: (event: string, listener: (arg: never) => void) =>
+          ee.on(event, listener as (a: unknown) => void),
+        kill: () => true,
+      };
+    };
+    const env = await setup({ prober: stopsAfterThree });
+    const rows = env.sqlite
+      .prepare(
+        `SELECT audio_hash AS hash, probed_mtime = mtime_ms AS probed FROM tracks
+         WHERE missing_since IS NULL ORDER BY id`,
+      )
+      .all() as { hash: string | null; probed: number }[];
+    expect(rows).toHaveLength(6);
+    expect(spawned).toBe(2);
+    // Every file was read: the one in flight is set aside, the rest by a fresh prober.
+    expect(rows.every((r) => r.probed === 1)).toBe(true);
+    expect(rows.map((r) => r.hash !== null)).toEqual([true, true, true, false, true, true]);
+  });
+
   it('draws a spectrogram once and serves it from the cache', async () => {
     const env = await setup();
     const track = env.id('A/one.flac');

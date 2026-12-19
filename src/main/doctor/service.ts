@@ -85,14 +85,20 @@ export function createDoctor(deps: DoctorDeps) {
     >[];
     if (!only) Object.assign(progress, { done: 0, total: todo.length });
     let told = Date.now();
-    for (let i = 0; i < todo.length && !stopped; i += BATCH) {
+    for (let i = 0; i < todo.length && !stopped;) {
       const batch = todo.slice(i, i + BATCH);
       const replies = await deps.prober.probe(
         batch.map((f) => ({ id: f.id, path: pathOf(f), within: f.root })),
         true,
       );
+      // The prober answers in order. One that stopped short (stalled, crashed) answered the files
+      // before the one it was on: those are saved, and that one without a hash so it isn't read
+      // forever; the next batch, in a fresh prober, starts after it. One that answered nothing
+      // (it couldn't start, or the first file stopped it) ends the pass (ADR-575).
+      const missing = batch.findIndex((f) => !replies.has(f.id));
+      const upTo = missing === -1 ? batch.length : missing + 1;
       db.transaction(() => {
-        for (const f of batch) {
+        for (const f of batch.slice(0, upTo)) {
           const r = replies.get(f.id);
           const good = r?.ok ? r : null;
           save.run({
@@ -103,7 +109,9 @@ export function createDoctor(deps: DoctorDeps) {
           });
         }
       })();
-      if (!only) progress.done += batch.length;
+      if (!only) progress.done += upTo;
+      if (missing === 0) break;
+      i += upTo;
       if (Date.now() - told >= PROGRESS_MS) {
         told = Date.now();
         deps.changed();
