@@ -21,9 +21,9 @@ _Last updated: 2026-12-19_
   - 2.7 (error UX and diagnostics) is built (ADR-145–149). Phase 2's milestones are all built.
 - **Phase 3:** 3.1–3.7 are built (ADR-150–217, 450–457). **Phase 3 is not closed:** its whole-phase review (2026-12-18) failed only on the matcher's golden set, which needs your sample playlists (Blockers). Every other `[auto]` criterion has a test.
 - **Phase 4:** 4.1–4.9 are built (ADR-220–306). The whole-phase review passed with findings, all fixed; analysis now runs from a utility process (ADR-535) and meets the CPU budget per process, though not summed across processes (ADR-537, decision #17).
-- **Phase 5:** 5.1–5.7 are built (ADR-310–379).
-- **Phase 6:** 6.1–6.6 are built (ADR-380–436).
-- **Phase 7:** 7.1–7.6 are built: Stage view, visualizers with Milkdrop, the waveform seek bar, now-playing skins with classic Winamp skins, the motion pass, and onboarding, Rewind and branding. The Phase 5, 6 and 7 whole-phase reviews are next.
+- **Phase 5:** 5.1–5.7 are built (ADR-310–379). Whole-phase review (2026-12-19): failed narrowly; every finding fixed (ADR-540–547), and the keyboard `[local]` criterion now passes.
+- **Phase 6:** 6.1–6.6 are built (ADR-380–436). Whole-phase review (2026-12-19): failed; every finding fixed (ADR-540, 545, 548, 550, 551, 554) except the theme snapshot baselines, which need your CI run (Blockers).
+- **Phase 7:** 7.1–7.6 are built: Stage view, visualizers with Milkdrop, the waveform seek bar, now-playing skins with classic Winamp skins, the motion pass, and onboarding, Rewind and branding. Whole-phase review (2026-12-19): pass with findings, all fixed (ADR-550–554); the preset licences (decision #15) and two scope cuts (#16) are yours.
 - **Parallel tracks:** the maintainer allowed anything that speeds things up. Phase 4's review fixes are being made; each merges only on green CI.
 
 ## Decisions for the maintainer
@@ -288,7 +288,12 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
   - **Phase 5: fail, narrowly.** All seven `[auto]` criteria have tests; the `[local]` keyboard walkthrough covers 13 of 24 views. Findings: safe mode left Discord, notifications, the now-playing file and scrobbling on (ADR-412); the Privacy page showed only 3 local integrations (ADR-377's deferral was never picked up); electron-updater's NSIS install falls back to `elevate.exe` or `shell.openPath` if the installer can't start, neither allowed nor documented; backups leave out classic skins; untested prompts and IPC channels.
   - **Phase 6: fail.** The theme snapshot criterion has never run (no baselines: yours to record, below). Importing a settings file (5.7) skipped `importedProfileSettings()`, so a shared file could keep key bindings that pass arguments to main commands, or raise hearing limits (security.md §7). Themes could speed `--dur-drift` and `--dur-pulse` past 3 Hz. The contrast checker missed Stage's scrim and the waveform.
   - **Phase 7: pass with findings.** Milkdrop's CPU figure was in the old unit; Stage's large art swaps with no rate limit when skipping fast; the classic-skin flash test could pass by sampling too slowly; the skin frame's test hook isn't in the release check; the preset licences were never analysed (decision #15); two scope cuts were not asked (decision #16).
-  - **Fixes:** two agents are fixing every finding on `p567-fixes-security` and `p567-fixes-visual`, taking the safer reading where the spec allows two (for example, making the pairing QR and onboarding's privacy step immune to theme CSS, and refusing animations in theme packs' CSS).
+  - **Fixed** (ADR-540–548, 550–554), on `p567-fixes-visual` and `p567-fixes-security`:
+    - Settings files and backups set profile values through `importedProfileSettings()`, as a profile import does (ADR-540). Safe mode turns off every integration, scrobbler, the update check and background tool updates (ADR-541). The NSIS install runs the downloaded installer and nothing else; a failure to start it is reported (ADR-542). A classic skin whose copy is missing is cleared at startup (ADR-543).
+    - The Privacy dashboard lists every network service: what it sends, whether it's on and when it was last used (ADR-544). The remote pairing code and onboarding's privacy step are drawn with no theme or user stylesheet (ADR-545). The local-sources, restore and stale-lock prompts are tested under a hostile theme (ADR-546). Every request the UI may make is filed as a read or a write with a reason (ADR-547). A pack's SVG may refer to nothing outside itself (ADR-548).
+    - Floors under `--dur-drift` (20 s) and `--dur-pulse` (0.6 s) (ADR-550). Nothing in a theme pack moves: its CSS may not animate or inline `data:` images, and its images must be still; checked by `readPack`, so restored packs too (ADR-551). Stage's art and visualizer change at most every 600 ms from any source, never showing a placeholder between covers (ADR-552). The classic skin's flash test runs on a fixed clock and catches a 10 Hz strobe (ADR-553). The contrast check covers Stage's scrim over the worst covers and the waveform; Paper, Vapor and Oxide thicken their scrim (ADR-554).
+    - **Verified:** 1,792 unit tests and the full E2E suite (239 passed, 3 skipped, none failed) with both fix branches on top of `perf-cpu`.
+    - The keyboard walkthrough walks all 24 views: **Phase 5's `[local]` criterion passes now**. The skin frame's test hook is in the release check. The theme snapshot test covers an album page, Settings and Stage too; its baselines still need your CI run (Blockers).
 - **7.6, onboarding, Rewind and branding** (ADR-510–519). **The last planned milestone.**
   - **Onboarding:** welcome (the tagline), folders, tools (2.1's consent and install, reused), privacy, look (theme with live preview, including desktop-palette sync), downloads (the one-time legal notice, asked once) and ready. Skip or Escape at any step; it resumes after a restart; skipping before the legal step still asks the notice first. Existing users are not sent through it; `onboarding.open` and Settings' "Run setup again" offer it.
   - **Privacy step (ADR-512):** seven switches, each saying what it sends and to which host, all off until answered: MusicBrainz, LRCLIB, SponsorBlock, looking for imported songs on YouTube (`import.search`), ListenBrainz, Last.fm and **the update check**. Decision #5 and decision #12 are closed by it.
@@ -638,11 +643,11 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
 
 ## In progress (exact next step)
 
-- On main (d51d99b, green on Ubuntu and Windows): everything through 7.4 and 5.7's auto-install. Next: `m7.5-motion` → `p4-review-fixes` → `m7.2-milkdrop` → `m7.4-webamp` → `m7.6-onboarding` → `perf-cpu`; main fast-forwards to the newest green tip (3.6's own run failed at GitHub's checkout step).
+- On main (d51d99b, green on Ubuntu and Windows): everything through 7.4 and 5.7's auto-install. Next: `m7.5-motion` → `p4-review-fixes` → `m7.2-milkdrop` → `m7.4-webamp` → `m7.6-onboarding` → `perf-cpu` → `p567-fixes-visual` → `p567-fixes-security`; main fast-forwards to the newest green tip (3.6's own run failed at GitHub's checkout step).
 
 ## Next up
 
-- The Phase 5, 6 and 7 review fixes (`p567-fixes-security`, `p567-fixes-visual`), then the final phase gate.
+- After CI on the review fixes: the decisions and `[manual]` checks waiting on you. Every planned milestone is built and every phase review's findings are fixed.
 - Phase 3 closes once the golden set is recorded and labeled (Blockers).
 - Phase 1's open items are your decisions, not gates (rule 3).
 
@@ -735,6 +740,7 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
   - Elapsed time always shows; the right-hand time switches between length and time left (ADR-072).
 - Decision #4 (MP3 V0 default): VBR MP3 seeks are approximate (ADR-018). Opus or M4A seek exactly, if that matters to you.
 - ADR-029: the whole yt-dlp tree (148 files) is verified against its manifest before the first spawn in each session. It takes about 285 ms on this machine (ADR-083, ADR-098).
+- Phase 5–7 review fixes, choices to confirm: ADR-540 (backup restores are filtered like profile imports), ADR-541 (what safe mode turns off; the daily tool check still notifies), ADR-542 (never elevate: a per-user install that can't start fails and says so), ADR-545 (prompts drawn with no theme), ADR-548 (no `data:` and no outside references in a pack's SVG), ADR-551 (packs refuse `data:` images, animated images, and any `animation` or `keyframes`, even in comments), ADR-554 (Paper's Stage scrim is near-opaque, 94%).
 - 5.5 choices to confirm: ADR-352 (pairing tokens in the URL fragment, hashed, kept in the secret store), ADR-355 (the remote is off at every launch; no public-network detection, a deviation from security.md §6), ADR-359 (the QR code is drawn by Nusic; the review fixes are making its dialog immune to theme CSS).
 - 5.7 choices to confirm: ADR-370 (settings files by scope; app scope never imported), ADR-371 and 372 (what the backup archive holds; restore checks everything, asks natively and swaps at the next start), ADR-373 (no restore while a portable library is open), ADR-377 (the Privacy page; being widened to every network service), ADR-379 (5.7 built ahead of earlier milestones), ADR-521–526 (auto-update; 522 and 523 also in the 5.7 row above).
 - 5.2 choices to confirm:
@@ -815,6 +821,7 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
 
 ## Known issues
 
+- **Pack CSS can still change with fast app state** (ADR-551): a pack's `custom.css` may not animate, but it can style elements whose state changes quickly (the current lyric word, say). A strobe that way needs app state flipping faster than 3 Hz; none is known.
 - **Ubuntu packaged CI, once:** `app.close()` hung for 30 s after downloads.spec "several pasted links become cards, then downloads" (3.3's run). Next occurrence: compare the processes still running.
 - The database restore path does not yet trigger a rescan to reconcile.
 - 1.2: a corrupt embedded cover still wins over a good folder image (F6).
@@ -822,7 +829,7 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
 
 ## Measurements
 
-- Milkdrop (7.2, ADR-530): Stage at 1440p holds 238 fps on the 240 Hz display; the frame draws at its 144 cap. Its CPU figure ("about 6% of one core") was probably taken before the unit fix, so likely ≈ 47%; being re-measured with the Phase 7 review fixes.
+- Milkdrop (7.2, ADR-530, re-measured in one core's terms, 1440p, 240 Hz, load 1.1–1.5): Stage holds 238 fps; the frame draws at its 144 cap. Milkdrop: frame process ≈ 47%, GPU ≈ 23%, UI 11%, main 6%. Bars: UI ≈ 13%, GPU ≈ 13%. A lower `visualizer.maxFps` would cut Milkdrop's cost (your call).
 - Skins (7.4, re-measured in ADR-539, 240 Hz, UI / GPU % of one core, load 3.4–4.2): cover 3.8 / 0.7 in the bar and 7.8 / 14.6 in Stage; vinyl 9.2 / 14.1 and 13.1 / 22.8; cassette 10.1 / 15.2 and 12.4 / 22.4; paused, about 0. A turning skin costs roughly 25% of one core at 240 Hz.
 - Stage and visualizers (ADR-539): every visualizer holds 238 fps at 1440p (ADR-476's `[local]` criterion holds); in Stage, UI 13–20% and GPU 13–19% with a visualizer, 9.6 / 2.5 with none. Stage open with fast lyrics: UI 28%, GPU 19%.
 - Idle playback and analysis (ADR-537, 469): see decision #17 above.
