@@ -926,7 +926,8 @@ export const settingList = [
     // Once a day, asks GitHub Releases whether a newer Nusic exists, and says so (phase-5 §5.7,
     // ADR-375). Off until onboarding (7.6) can disclose it: security.md §9 wins over §5.7's "by
     // default", as for search and lyrics (ADR-160, ADR-283). Package installs and offline mode
-    // never check; About's Check now asks once.
+    // never check; About's Check now asks once. AppImage and NSIS installs also download the
+    // update in the background and offer Restart to update (ADR-521).
     id: 'updates.check',
     schema: z.boolean(),
     default: false,
@@ -934,6 +935,27 @@ export const settingList = [
     category: 'network',
     labelKey: 'set.updatesCheck.label',
     descriptionKey: 'set.updatesCheck.desc',
+  }),
+  defineSetting({
+    // Pre-releases only when the user opts in (ADR-524).
+    id: 'updates.prerelease',
+    schema: z.boolean(),
+    default: false,
+    scope: 'app',
+    category: 'network',
+    labelKey: 'set.updatesPrerelease.label',
+    descriptionKey: 'set.updatesPrerelease.desc',
+  }),
+  defineSetting({
+    // §5.7's auto-install opt-in: a downloaded update installs when Nusic quits. Off: it waits
+    // for Restart to update (ADR-523).
+    id: 'updates.installOnQuit',
+    schema: z.boolean(),
+    default: false,
+    scope: 'app',
+    category: 'network',
+    labelKey: 'set.updatesInstallOnQuit.label',
+    descriptionKey: 'set.updatesInstallOnQuit.desc',
   }),
   defineSetting({
     // yt-dlp's release channel (phase-2 §2.1).

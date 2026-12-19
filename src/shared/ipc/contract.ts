@@ -186,7 +186,11 @@ export const UpdatesViewSchema = z.object({
   kind: z.enum(INSTALL_KINDS),
   lastCheck: int.nullable(),
   /** A newer version than this one, when the last check found one. */
-  latest: z.string().max(20).nullable(),
+  latest: z.string().max(50).nullable(),
+  /** While that version downloads: the share received, 0–1 (ADR-521). */
+  progress: z.number().min(0).max(1).nullable(),
+  /** It is downloaded and checked, and waits for Restart to update. */
+  ready: z.boolean(),
 });
 
 /** Network Activity rows the privacy view shows: the newest, live (ADR-377). */

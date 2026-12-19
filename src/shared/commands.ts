@@ -1253,6 +1253,14 @@ const backups = [
     ...inMain,
   }),
   defineCommand({
+    // Restart to update: installs the downloaded update and quits; the only way one installs
+    // unless the user turned on installing at quit (ADR-523).
+    id: 'app.installUpdate',
+    titleKey: 'cmd.app.installUpdate',
+    args: none,
+    ...inMain,
+  }),
+  defineCommand({
     // The newest release's page on GitHub, when a check found one.
     id: 'app.openReleasePage',
     titleKey: 'cmd.app.openReleasePage',

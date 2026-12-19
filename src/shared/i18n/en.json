@@ -18,6 +18,7 @@
       "leaveSafeMode": "Leave safe mode (restart)",
       "restart": "Restart {{app}}",
       "checkForUpdates": "Check for updates",
+      "installUpdate": "Restart to update",
       "openReleasePage": "Open the new version’s release page"
     },
     "import": {
@@ -732,7 +733,15 @@
     },
     "updatesCheck": {
       "label": "Check for updates",
-      "desc": "Once a day, ask GitHub (api.github.com) whether a newer {{app}} exists, and tell you. GitHub sees your IP address and {{app}}’s version; nothing else is sent. Installs from pacman or a .deb package never check: their updates come from the package manager."
+      "desc": "Once a day, ask GitHub (api.github.com) whether a newer {{app}} exists, and tell you. The AppImage and the Windows installer also download it from github.com in the background, check it, and offer Restart to update. GitHub sees your IP address and {{app}}’s version; nothing else is sent. Installs from pacman or a .deb package never check: their updates come from the package manager."
+    },
+    "updatesPrerelease": {
+      "label": "Include test versions",
+      "desc": "Also offer pre-releases, such as betas. They may be less stable. {{app}} never goes back to an older version, even when this is turned off again."
+    },
+    "updatesInstallOnQuit": {
+      "label": "Install downloaded updates when {{app}} quits",
+      "desc": "Off: a downloaded update waits until you choose Restart to update. Only the AppImage and the Windows installer install updates themselves."
     },
     "remoteAddress": {
       "label": "Remote network",
@@ -1232,7 +1241,12 @@
     "updates": {
       "off": "This copy of {{app}} doesn’t check for updates.",
       "failed": "GitHub couldn’t be reached to check for updates. Try again later.",
-      "none": "No newer version was found."
+      "none": "No newer version was found.",
+      "noInfo": "{{app}} {{version}} is available, but its release has nothing {{app}} can install here. Get it from the release page.",
+      "downloadFailed": "{{app}} {{version}} couldn’t be downloaded. Check now tries again, or get it from the release page.",
+      "checksum": "The download of {{app}} {{version}} didn’t match the checksum its release published, so it was deleted and nothing was installed. Get it from the release page.",
+      "notReady": "No downloaded update is waiting to be installed.",
+      "installFailed": "The update couldn’t be installed, so {{app}} keeps running this version. Get the new one from the release page."
     },
     "history": {
       "failed": "The listening history couldn’t be saved. Nothing of it was kept.",
@@ -1458,7 +1472,9 @@
     "updates": {
       "available": "{{app}} {{version}} is available.",
       "open": "Release page",
-      "current": "{{app}} is up to date."
+      "current": "{{app}} is up to date.",
+      "ready": "{{app}} {{version}} is downloaded and ready to install.",
+      "restart": "Restart to update"
     },
     "backup": {
       "settingsExported": "Settings saved as {{file}}.",
@@ -1751,6 +1767,10 @@
       "package": "Updates come from your package manager.",
       "dev": "This build doesn’t check for updates.",
       "available": "{{app}} {{version}} is available.",
+      "downloading": "Downloading {{app}} {{version}}… {{percent}}%",
+      "downloadingLabel": "Update download",
+      "ready": "{{app}} {{version}} is ready to install.",
+      "restart": "Restart to update",
       "current": "{{app}} is up to date (checked {{date}}).",
       "never": "Not checked yet. {{app}} checks once a day only when Check for updates is on in Settings.",
       "open": "Open the release page",
@@ -3325,6 +3345,7 @@
       "deezer": "Deezer",
       "tool-download": "Tool download",
       "update-check": "Update check",
+      "update-download": "App update download",
       "yt-dlp": "Download (yt-dlp)",
       "discord": "Discord Rich Presence"
     }

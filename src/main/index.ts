@@ -83,7 +83,7 @@ import {
 } from './db/database';
 import { playbackInfo, titleIsFileName, trackSummaries } from './db/summaries';
 import { createDesktop, launchCommandHere, type Desktop, type NowPlaying } from './desktop/shell';
-import { fixtureResolver } from './dev-fixtures';
+import { fakeUpdate, fixtureResolver } from './dev-fixtures';
 import { APP_VERSION, FLAVOR } from './flavor';
 import { emit, registerIpc } from './ipc/router';
 import { createChildJob, createParser } from './import/parser';
@@ -193,7 +193,8 @@ import { createTools } from './tools/app';
 import type { ToolManager } from './tools/manager';
 import { rotatingFileSink } from './util/log-file';
 import { addLogSink, logger, recentProblems } from './util/logger';
-import { createUpdates, installKind, UpdatesFileSchema } from './updates';
+import { createInstaller } from './update-installer';
+import { createUpdates, installKind, installs, UpdatesFileSchema } from './updates';
 import { isInside } from './util/paths';
 import { backdropsHere, chromeOf } from './windows/chrome';
 import {
@@ -1508,21 +1509,54 @@ async function start(): Promise<void> {
     usedSaved[id] = Date.now();
     usedFile.write(lastUsed);
   };
-  // App updates (§5.7, ADR-375): checked daily from a minute after launch; notify only.
+  // App updates (§5.7, ADR-375, ADR-521–523): checked daily from a minute after launch. AppImage
+  // and NSIS installs download the update through the net client and offer Restart to update.
+  const offline = (): boolean => settings.get('network.offline');
+  // E2E only: a pretend AppImage that finds and "downloads" an update without the network.
+  const fake =
+    FLAVOR !== 'release' && process.env.NUSIC_TEST_UPDATE === '1'
+      ? fakeUpdate(recordNet, offline)
+      : null;
+  const kind = fake
+    ? 'appimage'
+    : installKind({
+        packaged: app.isPackaged,
+        flavor: FLAVOR,
+        platform: process.platform,
+        env: process.env,
+        execPath: process.execPath,
+      });
+  const installer =
+    fake?.installer ??
+    (installs(kind)
+      ? createInstaller({
+          http,
+          kind,
+          version: APP_VERSION,
+          isOffline: offline,
+          userData,
+          configPath: join(process.resourcesPath, 'app-update.yml'),
+          onQuit: (handler) => {
+            app.once('quit', (_e, code) => {
+              handler(code);
+            });
+          },
+          installOnQuit: () => settings.get('updates.installOnQuit'),
+          relaunch: (execPath) => {
+            app.relaunch({ execPath, args: relaunchArgs(process.argv, false) });
+          },
+        })
+      : null);
   const updates = createUpdates({
-    http,
-    kind: installKind({
-      packaged: app.isPackaged,
-      flavor: FLAVOR,
-      platform: process.platform,
-      env: process.env,
-      execPath: process.execPath,
-    }),
+    http: fake?.http ?? http,
+    kind,
     version: APP_VERSION,
     enabled: () => settings.get('updates.check'),
-    isOffline: () => settings.get('network.offline'),
+    prerelease: () => settings.get('updates.prerelease'),
+    isOffline: offline,
     file: jsonFile(join(userData, 'updates.json'), UpdatesFileSchema),
     notify,
+    ...(installer ? { installer } : {}),
   });
   const updateTick = (): void => void updates.check(false);
   const updateTimers = [setTimeout(updateTick, 60_000), setInterval(updateTick, 60 * 60_000)];
@@ -1535,6 +1569,13 @@ async function start(): Promise<void> {
     if (!r.ok) notify({ level: 'warning', messageKey: r.error.messageKey });
     else if ((await updates.view()).latest === null)
       notify({ level: 'info', messageKey: 'notice.updates.current' });
+    return r;
+  });
+  // Restart to update (ADR-523): the update installs only here, or at quit if the user said so.
+  onMainCommand('app.installUpdate', () => {
+    const r = updates.install();
+    if (r.ok) app.quit();
+    else notify({ level: 'warning', messageKey: r.error.messageKey });
     return r;
   });
   onMainCommand('app.openReleasePage', async () => {

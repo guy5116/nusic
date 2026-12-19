@@ -3,14 +3,17 @@ import { APP_NAME, REPO_URL, TAGLINE } from '../../shared/constants';
 import { t } from '../../shared/i18n';
 import type { RequestOutput } from '../../shared/ipc/contract';
 import { useSetting } from '../stores/settings';
-import { Button, Dialog, List, ListItem } from '../ui/controls';
+import { Button, Dialog, List, ListItem, ProgressBar } from '../ui/controls';
 import styles from './About.module.css';
 
 type Info = RequestOutput<'app.info'>;
 type Notices = RequestOutput<'about.licenses'>;
 type Updates = RequestOutput<'updates.get'>;
 
-/** Whether a newer version exists (phase-5 §5.7): checked daily, or now; never for packages. */
+/**
+ * Whether a newer version exists (phase-5 §5.7): checked daily, or now; never for packages. An
+ * AppImage or NSIS install downloads it and offers Restart to update (ADR-521, ADR-523).
+ */
 function UpdateStatus(): React.JSX.Element | null {
   const [view, setView] = useState<Updates | null>(null);
   const [checking, setChecking] = useState(false);
@@ -21,8 +24,16 @@ function UpdateStatus(): React.JSX.Element | null {
     });
   }, []);
   useEffect(load, [load]);
+  // While it downloads, the share is read again every second.
+  useEffect(() => {
+    if (view?.progress == null) return;
+    const id = setTimeout(load, 1000);
+    return () => {
+      clearTimeout(id);
+    };
+  }, [view, load]);
   if (!view) return null;
-  const run = (id: 'app.checkForUpdates' | 'app.openReleasePage'): void => {
+  const run = (id: 'app.checkForUpdates' | 'app.openReleasePage' | 'app.installUpdate'): void => {
     setChecking(id === 'app.checkForUpdates');
     void window.nusic.commands.dispatch({ id, args: {}, origin: 'menu' }).then(() => {
       setChecking(false);
@@ -30,25 +41,45 @@ function UpdateStatus(): React.JSX.Element | null {
     });
   };
   const fixed = view.kind === 'package' || view.kind === 'dev';
-  const status = fixed
-    ? t(`about.updates.${view.kind}`)
-    : view.latest !== null
-      ? t('about.updates.available', { version: view.latest })
-      : view.lastCheck !== null
-        ? t('about.updates.current', {
-            date: new Date(view.lastCheck).toLocaleDateString(undefined, { dateStyle: 'medium' }),
-          })
-        : t('about.updates.never');
+  const state = fixed
+    ? view.kind
+    : view.ready
+      ? 'ready'
+      : view.progress !== null
+        ? 'downloading'
+        : view.latest !== null
+          ? 'available'
+          : 'current';
+  const percent = Math.round((view.progress ?? 0) * 100);
+  const status =
+    state === 'package' || state === 'dev'
+      ? t(`about.updates.${state}`)
+      : state === 'ready' || state === 'downloading' || state === 'available'
+        ? t(`about.updates.${state}`, { version: view.latest, percent })
+        : view.lastCheck !== null
+          ? t('about.updates.current', {
+              date: new Date(view.lastCheck).toLocaleDateString(undefined, { dateStyle: 'medium' }),
+            })
+          : t('about.updates.never');
   return (
-    <div
-      className={styles.updates}
-      data-ui="update-status"
-      data-state={fixed ? view.kind : view.latest !== null ? 'available' : 'current'}
-    >
+    <div className={styles.updates} data-ui="update-status" data-state={state}>
       <p className={styles.meta}>{status}</p>
+      {state === 'downloading' && (
+        <ProgressBar value={percent} label={t('about.updates.downloadingLabel')} />
+      )}
       {!fixed && (
         <div className={styles.actions}>
-          {view.latest !== null && (
+          {state === 'ready' && (
+            <Button
+              variant="primary"
+              onPress={() => {
+                run('app.installUpdate');
+              }}
+            >
+              {t('about.updates.restart')}
+            </Button>
+          )}
+          {state === 'available' && (
             <Button
               variant="primary"
               onPress={() => {

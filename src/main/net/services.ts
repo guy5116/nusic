@@ -31,10 +31,11 @@ export const NET_SERVICES = {
   lastfm: { hosts: ['ws.audioscrobbler.com'], purposes: ['lastfm'] },
   deezer: { hosts: ['api.deezer.com'], purposes: ['deezer'] },
   // Release downloads on github.com redirect to release-assets.githubusercontent.com (checked
-  // 2026-12-16 for yt-dlp, Deno and FFmpeg-Builds assets, old and new; ADR-090).
+  // 2026-12-16 for yt-dlp, Deno and FFmpeg-Builds assets, old and new; ADR-090). Nusic's own
+  // AppImage and Windows installer come the same way (ADR-521).
   github: {
     hosts: ['github.com', 'api.github.com', 'release-assets.githubusercontent.com'],
-    purposes: ['tool-download', 'update-check'],
+    purposes: ['tool-download', 'update-check', 'update-download'],
   },
   // The alternative Windows ffmpeg builds (phase-2 §2.1).
   gyan: { hosts: ['www.gyan.dev'], purposes: ['tool-download', 'update-check'] },
