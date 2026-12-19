@@ -1245,6 +1245,7 @@
       "noInfo": "{{app}} {{version}} is available, but its release has nothing {{app}} can install here. Get it from the release page.",
       "downloadFailed": "{{app}} {{version}} couldn’t be downloaded. Check now tries again, or get it from the release page.",
       "checksum": "The download of {{app}} {{version}} didn’t match the checksum its release published, so it was deleted and nothing was installed. Get it from the release page.",
+      "disk": "There isn’t enough free disk space to download {{app}} {{version}}. Check now tries again, or get it from the release page.",
       "notReady": "No downloaded update is waiting to be installed.",
       "installFailed": "The update couldn’t be installed, so {{app}} keeps running this version. Get the new one from the release page."
     },

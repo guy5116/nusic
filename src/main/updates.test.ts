@@ -65,6 +65,7 @@ function setup(o: {
   const calls: string[] = [];
   const rows: NetLogRow[] = [];
   const notices: EventPayload<'app.notice'>[] = [];
+  const flags = { prerelease: o.prerelease === true };
   let now = 1_000_000;
   let saved: UpdatesFile | null = null;
   const file: JsonFile<UpdatesFile> = {
@@ -97,7 +98,7 @@ function setup(o: {
       kind: o.kind ?? 'appimage',
       version: '1.2.3',
       enabled: () => o.enabled ?? true,
-      prerelease: () => o.prerelease === true,
+      prerelease: () => flags.prerelease,
       isOffline: () => o.offline === true,
       file,
       notify: (n) => notices.push(n),
@@ -107,6 +108,7 @@ function setup(o: {
   return {
     updates: make(),
     make,
+    flags,
     calls,
     rows,
     notices,
@@ -362,14 +364,23 @@ describe('downloading and installing (ADR-521–523)', () => {
     expect(wrong.calls).toEqual(['info v1.3.0']);
     expect(s.notices[0]).toMatchObject({ level: 'warning', messageKey: 'error.updates.noInfo' });
 
-    const f = fakeInstaller({ download: err('NET_OFFLINE', 'error.net.offline') });
-    const o = setup({ release: { tag_name: 'v1.3.0' }, installer: f.installer });
-    await o.updates.check(false);
-    await Promise.resolve();
-    f.finish();
-    await o.updates.settled();
-    expect(o.notices).toEqual([]);
-    expect(o.saved()?.failed).toBeNull();
+    // Offline, a passing net failure, or electron-updater declining: quiet, tried again next hour.
+    for (const code of ['NET_OFFLINE', 'NET_TIMEOUT', 'NET_FAILED', 'UPDATES_NONE']) {
+      const f = fakeInstaller({ download: err(code, 'error.net.failed') });
+      const o = setup({ release: { tag_name: 'v1.3.0' }, installer: f.installer });
+      await o.updates.check(false);
+      await Promise.resolve();
+      f.finish();
+      await o.updates.settled();
+      expect(o.notices).toEqual([]);
+      expect(o.saved()?.failed).toBeNull();
+    }
+    const slow = fakeInstaller({ info: err('NET_TIMEOUT', 'error.net.timeout') });
+    const t = setup({ release: { tag_name: 'v1.3.0' }, installer: slow.installer });
+    await t.updates.check(false);
+    await t.updates.settled();
+    expect(t.notices).toEqual([]);
+    expect(t.saved()?.failed).toBeNull();
   });
 });
 
@@ -390,6 +401,24 @@ describe('pre-releases (ADR-524)', () => {
     const off = setup({ release: { tag_name: 'v1.4.0-beta.2' } });
     await off.updates.check(false);
     expect(await off.updates.view()).toMatchObject({ latest: null });
+  });
+
+  it('installs a downloaded pre-release only while the opt-in stays on', async () => {
+    const f = fakeInstaller();
+    const s = setup({
+      release: [{ tag_name: 'v1.4.0-beta.1', prerelease: true }],
+      prerelease: true,
+      installer: f.installer,
+    });
+    await s.updates.check(false);
+    await Promise.resolve();
+    f.finish();
+    await s.updates.settled();
+    expect(s.updates.isReady()).toBe(true);
+    s.flags.prerelease = false;
+    expect(s.updates.isReady()).toBe(false);
+    expect(s.updates.install()).toMatchObject({ ok: false, error: { code: 'UPDATES_NOT_READY' } });
+    expect(f.calls).not.toContain('install');
   });
 
   it('orders versions as semver does', () => {

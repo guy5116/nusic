@@ -5,7 +5,7 @@
 // call, so it fails closed. electron-updater loads only when an update is to be downloaded.
 import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
-import { rm } from 'node:fs/promises';
+import { rm, statfs } from 'node:fs/promises';
 import type { AppImageUpdater, NsisUpdater, UpdateInfo } from 'electron-updater';
 import type { ProviderRuntimeOptions } from 'electron-updater/out/providers/Provider.js';
 import { z } from 'zod';
@@ -44,6 +44,9 @@ export const ReleaseInfoSchema = z.object({
 });
 export type ReleaseInfo = z.output<typeof ReleaseInfoSchema>;
 
+/** Net failures that pass: the next hourly try goes ahead without telling the user. */
+export const TRANSIENT = new Set(['NET_OFFLINE', 'NET_TIMEOUT', 'NET_FAILED', 'NET_RATE_LIMITED']);
+
 export interface Installer {
   /** The release's metadata for this platform, read through the net client. */
   info(tag: string): Promise<Result<ReleaseInfo>>;
@@ -72,6 +75,8 @@ export interface InstallerDeps {
   installOnQuit: () => boolean;
   /** Starts the replaced AppImage once this process has exited. */
   relaunch: (execPath: string) => void;
+  /** Bytes a download must leave free on the disk (`downloads.diskFloorMb`, security.md §8). */
+  diskFloor: () => number;
   arch?: string;
 }
 
@@ -82,6 +87,22 @@ const sha512 = async (file: string): Promise<string> => {
 };
 
 const fail = (code: string, key: string): Result<never> => err(code, `error.updates.${key}`);
+
+/**
+ * electron-updater's AppImage install runs `mv` by name: on Linux, only the system's is found
+ * (ADR-523, security.md §3).
+ */
+function systemPath<T>(run: () => T): T {
+  if (process.platform === 'win32') return run();
+  const saved = process.env.PATH;
+  process.env.PATH = '/usr/bin:/bin';
+  try {
+    return run();
+  } finally {
+    if (saved === undefined) delete process.env.PATH;
+    else process.env.PATH = saved;
+  }
+}
 
 export function createInstaller(deps: InstallerDeps): Installer {
   const arch = deps.arch ?? process.arch;
@@ -95,6 +116,11 @@ export function createInstaller(deps: InstallerDeps): Installer {
   let current: { tag: string; info: ReleaseInfo } | null = null;
   let progress: (share: number) => void = () => undefined;
   let updater: AppImageUpdater | NsisUpdater | null = null;
+  /**
+   * Whether electron-updater's file is downloaded and checked. A later download first empties its
+   * folder, so an earlier update must never install while one is under way or after it failed.
+   */
+  let downloaded = false;
 
   /** electron-updater's only way out: the net client, then the SHA-512 from the metadata. */
   const executor = {
@@ -160,7 +186,10 @@ export function createInstaller(deps: InstallerDeps): Installer {
       quit: () => undefined,
       onQuit: (handler: (exitCode: number) => void) => {
         deps.onQuit((code) => {
-          if (deps.installOnQuit()) handler(code);
+          if (!downloaded || !deps.installOnQuit()) return;
+          systemPath(() => {
+            handler(code);
+          });
         });
       },
     };
@@ -183,7 +212,7 @@ export function createInstaller(deps: InstallerDeps): Installer {
     async info(tag) {
       const url = asset(tag, channelFile);
       const r = await deps.http.request({ url, purpose: 'update-check', maxBytes: 64 * 1024 });
-      if (!r.ok) return r.error.code === 'NET_OFFLINE' ? r : fail('UPDATES_NO_INFO', 'noInfo');
+      if (!r.ok) return TRANSIENT.has(r.error.code) ? r : fail('UPDATES_NO_INFO', 'noInfo');
       let data: unknown;
       try {
         // electron-updater's own reader of the metadata (js-yaml's safe default schema).
@@ -197,15 +226,20 @@ export function createInstaller(deps: InstallerDeps): Installer {
     },
 
     async download(tag, info, onProgress) {
+      downloaded = false;
       if (deps.isOffline()) return err('NET_OFFLINE', 'error.net.offline');
       current = { tag, info };
       progress = onProgress;
       try {
+        const disk = await statfs(deps.userData);
+        const need = info.files.reduce((n, f) => n + f.size, 0);
+        if (disk.bavail * disk.bsize - deps.diskFloor() < need) return fail('UPDATES_DISK', 'disk');
         const u = await load();
         const found = await u.checkForUpdates();
         // electron-updater compares versions too, and never offers an older one.
         if (!found?.isUpdateAvailable) return fail('UPDATES_NONE', 'none');
         await u.downloadUpdate();
+        downloaded = true;
         return ok(undefined);
       } catch (e) {
         const code = (e as { code?: unknown }).code;
@@ -219,7 +253,7 @@ export function createInstaller(deps: InstallerDeps): Installer {
     },
 
     install() {
-      if (!updater) return false;
+      if (!updater || !downloaded) return false;
       // An AppImage whose name carries its version gets the new version's name.
       let target = process.env.APPIMAGE;
       updater.once('appimage-filename-updated', (path: string) => {
@@ -228,7 +262,8 @@ export function createInstaller(deps: InstallerDeps): Installer {
       // Silent. Windows: the installer starts Nusic once it is done. AppImage: the file is
       // replaced now, and the new one starts after this process exits, so the single-instance
       // lock is free by then.
-      if (!updater.install(true, deps.kind === 'nsis')) return false;
+      const u = updater;
+      if (!systemPath(() => u.install(true, deps.kind === 'nsis'))) return false;
       if (deps.kind === 'appimage' && target) deps.relaunch(target);
       return true;
     },

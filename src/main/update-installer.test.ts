@@ -1,7 +1,14 @@
 // electron-updater itself (6.8.11), fed through the net client with a scripted transport: no
 // network. NSIS downloads run on every OS; the AppImage install needs a POSIX shell.
 import { createHash } from 'node:crypto';
-import { existsSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -31,9 +38,11 @@ function setup(o: {
   kind?: 'appimage' | 'nsis';
   offline?: () => boolean;
   installOnQuit?: boolean;
+  diskFloor?: number;
 }) {
   const dir = mkdtempSync(join(tmpdir(), 'nusic-update-'));
   const userData = join(dir, 'userData');
+  mkdirSync(userData);
   const configPath = join(dir, 'app-update.yml');
   writeFileSync(
     configPath,
@@ -42,6 +51,7 @@ function setup(o: {
   const rows: NetLogRow[] = [];
   const quits: ((code: number) => void)[] = [];
   const relaunched: string[] = [];
+  let asked = 0;
   const offline = o.offline ?? (() => false);
   const http = createNetClient({
     transport: (req) => {
@@ -77,11 +87,16 @@ function setup(o: {
     userData,
     configPath,
     onQuit: (handler) => quits.push(handler),
-    installOnQuit: () => o.installOnQuit === true,
+    installOnQuit: () => {
+      asked += 1;
+      return o.installOnQuit === true;
+    },
     relaunch: (path) => relaunched.push(path),
+    diskFloor: () => o.diskFloor ?? 0,
     arch: 'x64',
   };
-  return { installer: createInstaller(deps), deps, dir, userData, rows, quits, relaunched };
+  const installer = createInstaller(deps);
+  return { installer, deps, dir, userData, rows, quits, relaunched, asked: () => asked };
 }
 
 const SETUP = 'Nusic-1.3.0-win-x64-setup.exe';
@@ -155,8 +170,10 @@ describe('downloading an update', () => {
     ]);
     const pending = join(s.userData, 'nusic-updater', 'pending');
     expect(readFileSync(join(pending, SETUP))).toEqual(exe);
-    // Nothing installs on its own: no quit handler acts unless the setting says so.
+    // Nothing installs on its own: the quit handler asks the setting, which says no.
+    expect(s.quits).toHaveLength(1);
     for (const quit of s.quits) quit(0);
+    expect(s.asked()).toBe(1);
     expect(existsSync(join(pending, SETUP))).toBe(true);
 
     // A restart finds the checked download where it was, without asking again.
@@ -206,6 +223,15 @@ describe('downloading an update', () => {
     }
   });
 
+  it('refuses a download that would leave less free disk space than the floor', async () => {
+    const s = setup({ files: { [SETUP]: exe }, diskFloor: Number.MAX_SAFE_INTEGER });
+    expect(await s.installer.download('v1.3.0', info(exe), () => undefined)).toMatchObject({
+      ok: false,
+      error: { code: 'UPDATES_DISK' },
+    });
+    expect(s.rows).toEqual([]);
+  });
+
   it('stops when offline mode turns on mid-download', async () => {
     let off = false;
     const s = setup({ files: { [SETUP]: exe }, offline: () => off });
@@ -222,7 +248,7 @@ describe.skipIf(process.platform === 'win32')('installing an AppImage', () => {
   });
   const NEW = 'Nusic-1.3.0-linux-x86_64.AppImage';
   // Run once by the install with APPIMAGE_EXIT_AFTER_INSTALL, as electron-builder's AppRun is.
-  const image = Buffer.from('#!/bin/sh\necho "$APPIMAGE_EXIT_AFTER_INSTALL" > "$0.ran"\n');
+  const image = Buffer.from('#!/bin/sh\necho "$APPIMAGE_EXIT_AFTER_INSTALL $PATH" > "$0.ran"\n');
 
   async function downloaded(installOnQuit = false) {
     const s = setup({ kind: 'appimage', files: { [NEW]: image }, installOnQuit });
@@ -240,11 +266,32 @@ describe.skipIf(process.platform === 'win32')('installing an AppImage', () => {
   it('replaces the file only on Restart to update, then starts the new one after exit', async () => {
     const s = await downloaded();
     expect(readFileSync(s.old, 'utf8')).toBe('old version');
+    const path = process.env.PATH;
     expect(s.installer.install()).toBe(true);
     expect(existsSync(s.old)).toBe(false);
     expect(readFileSync(join(s.dir, NEW))).toEqual(image);
-    expect(readFileSync(join(s.dir, `${NEW}.ran`), 'utf8')).toBe('true\n');
+    // electron-updater's `mv` and the new file ran with only the system's PATH, then it is back.
+    expect(readFileSync(join(s.dir, `${NEW}.ran`), 'utf8')).toBe('true /usr/bin:/bin\n');
+    expect(process.env.PATH).toBe(path);
     expect(s.relaunched).toEqual([join(s.dir, NEW)]);
+  });
+
+  it('never installs an earlier update while a later one downloads, or after it failed', async () => {
+    const s = await downloaded(true);
+    // 1.3.1's file isn't there (404); electron-updater empties its folder before it tries.
+    const later = {
+      version: '1.3.1',
+      files: [
+        { url: 'Nusic-1.3.1-linux-x86_64.AppImage', sha512: b64(Buffer.from('1.3.1')), size: 9 },
+      ],
+    };
+    const under = s.installer.download('v1.3.1', later, () => undefined);
+    for (const quit of s.quits) quit(0);
+    expect(readFileSync(s.old, 'utf8')).toBe('old version');
+    expect((await under).ok).toBe(false);
+    for (const quit of s.quits) quit(0);
+    expect(s.installer.install()).toBe(false);
+    expect(readFileSync(s.old, 'utf8')).toBe('old version');
   });
 
   it('installs at quit only when the user turned that on', async () => {

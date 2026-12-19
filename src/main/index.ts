@@ -1541,10 +1541,15 @@ async function start(): Promise<void> {
               handler(code);
             });
           },
-          installOnQuit: () => settings.get('updates.installOnQuit'),
+          // Read at quit: only what Restart to update would install, and only with checks on.
+          installOnQuit: () =>
+            settings.get('updates.installOnQuit') &&
+            settings.get('updates.check') &&
+            updates.isReady(),
           relaunch: (execPath) => {
             app.relaunch({ execPath, args: relaunchArgs(process.argv, false) });
           },
+          diskFloor: () => settings.get('downloads.diskFloorMb') * 1024 * 1024,
         })
       : null);
   const updates = createUpdates({

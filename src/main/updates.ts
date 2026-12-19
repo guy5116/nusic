@@ -11,7 +11,7 @@ import { compareVersions } from './db/database';
 import type { NetClient } from './net/client';
 import type { JsonFile } from './player/session';
 import { DAY_MS } from './tools/manager';
-import { ReleaseInfoSchema, type Installer } from './update-installer';
+import { ReleaseInfoSchema, TRANSIENT, type Installer } from './update-installer';
 import { logger } from './util/logger';
 
 const log = logger('updates');
@@ -136,6 +136,8 @@ export function createUpdates(deps: UpdatesDeps) {
   let progress: number | null = null;
   let preparing: Promise<void> | null = null;
   let ready: string | null = null;
+  /** The downloaded update is the newer release, still wanted (a pre-release opt-out included). */
+  const isReady = (): boolean => ready !== null && ready === newer();
   const save = (next: Partial<UpdatesFile>): void => {
     state = { ...state, ...next };
     deps.file.write(state);
@@ -221,13 +223,14 @@ export function createUpdates(deps: UpdatesDeps) {
   }
 
   /**
-   * The download didn't happen: offline waits for the next try; anything else says so, once per
-   * release unless the user asked (Check now).
+   * The download didn't happen. A passing net failure, or electron-updater declining (no
+   * `APPIMAGE`, say), waits for the next try; anything else says so, once per release unless the
+   * user asked (Check now).
    */
   function fallback(tag: string, r: Result<unknown>, force: boolean): void {
-    if (!r.ok && r.error.code === 'NET_OFFLINE') return;
-    const messageKey = r.ok ? 'error.updates.noInfo' : r.error.messageKey;
     log.warn('update not downloaded', r.ok ? 'version mismatch' : r.error.code);
+    if (!r.ok && (TRANSIENT.has(r.error.code) || r.error.code === 'UPDATES_NONE')) return;
+    const messageKey = r.ok ? 'error.updates.noInfo' : r.error.messageKey;
     if (state.failed === tag && !force) return;
     save({ failed: tag, told: tag });
     deps.notify({
@@ -265,13 +268,13 @@ export function createUpdates(deps: UpdatesDeps) {
       void prepare(force);
       return ok(undefined);
     },
+    /** Read at quit, with `updates.installOnQuit`: a quit installs only what Restart would. */
+    isReady,
     /** Resolves once a download started by the last check has ended. */
     settled: (): Promise<void> => preparing ?? Promise.resolve(),
     /** Installs the downloaded update: only ever on the user's action (ADR-523). */
     install(): Result<void> {
-      const tag = newer();
-      if (!deps.installer || ready === null || ready !== tag)
-        return err('UPDATES_NOT_READY', 'error.updates.notReady');
+      if (!deps.installer || !isReady()) return err('UPDATES_NOT_READY', 'error.updates.notReady');
       return deps.installer.install()
         ? ok(undefined)
         : err('UPDATES_INSTALL_FAILED', 'error.updates.installFailed');
@@ -284,7 +287,7 @@ export function createUpdates(deps: UpdatesDeps) {
         lastCheck: state.lastCheck,
         latest: tag && version(tag),
         progress: tag === null ? null : progress,
-        ready: tag !== null && ready === tag,
+        ready: isReady(),
       };
     },
     /** The newer release's page, built here from the checked tag; null when there is none. */
