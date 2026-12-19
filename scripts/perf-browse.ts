@@ -8,11 +8,12 @@
 //   npx tsx scripts/perf-browse.ts bare   <userData>         the same for a bare Electron window
 //   npx tsx scripts/perf-browse.ts scroll <userData>         frame work per scroll mode
 //   npx tsx scripts/perf-browse.ts keys   <userData>         keydown → paint per list key
-//   npx tsx scripts/perf-browse.ts analysis <userData>       loudness analysis: rate, CPU per process
+//   npx tsx scripts/perf-browse.ts analysis <userData> [s]   loudness analysis while a song plays: rate, CPU
 //   npx tsx scripts/perf-browse.ts stage  <userData> [WxH]   Stage view while playing: frames, CPU
 //   npx tsx scripts/perf-browse.ts stage-viz <userData> [WxH] [kind,…]  the same with visualizers
 //   npx tsx scripts/perf-browse.ts waveform <userData> [rounds]  the waveform seek bar, off and on in turn
 //   npx tsx scripts/perf-browse.ts skins  <userData>         CPU per skin: bar, Stage, paused
+//   npx tsx scripts/perf-browse.ts idle   <userData> [rounds]  idle playback: CPU per process, UI busy
 //
 // Frame work is main-thread time per frame: from the rAF timestamp to a MessageChannel task
 // that runs after the paint. Every userData is a scratch profile; never point it at your own.
@@ -29,7 +30,7 @@ import { WAVE_TITLE, waveformSong } from '../tests/fixtures/waveform';
 const [mode, userData, arg] = process.argv.slice(2);
 if (!mode || !userData)
   throw new Error(
-    'usage: perf-browse.ts scan|cold|memory|bare|scroll|keys|analysis|stage|waveform <userData> …',
+    'usage: perf-browse.ts scan|cold|memory|bare|scroll|keys|analysis|stage|waveform|skins|idle <userData> …',
   );
 
 /**
@@ -441,25 +442,14 @@ async function keys(): Promise<void> {
  * Loudness analysis of a scanned library (phase-4 §4.2, [local]): throughput, and the CPU each
  * app process uses while a track plays on repeat, during the analysis and after it.
  */
-async function analysis(): Promise<void> {
+async function analysis(limitS: number): Promise<void> {
   const { app, ui } = await open();
   try {
-    const all = await ui.evaluate(() =>
-      window.nusic.library.list({ source: { kind: 'all', sort: { by: 'title', desc: false } } }),
-    );
-    if (!all.ok) throw new Error(all.error.code);
-    await ui.evaluate(async (id) => {
-      await window.nusic.commands.dispatch({
-        id: 'player.repeat',
-        args: { mode: 'one' },
-        origin: 'palette',
-      });
-      await window.nusic.commands.dispatch({
-        id: 'playback.playTrack',
-        args: { trackId: id },
-        origin: 'palette',
-      });
-    }, all.value.ids[0] ?? 0);
+    // A song of real length on repeat (ADR-469; ADR-468 played a fixture clip of a few seconds).
+    const send = sender(ui);
+    const song = await addTones(app, ui);
+    await send('player.repeat', { mode: 'one' });
+    await send('playback.playTrack', { trackId: song });
     const cpu = (): Promise<Record<string, number>> => cpuOf(app);
     const status = async () => {
       const d = await ui.evaluate(() => window.nusic.diagnostics.get({}));
@@ -476,21 +466,24 @@ async function analysis(): Promise<void> {
     const start = await status();
     const t = Date.now();
     const during: Record<string, number>[] = [];
-    for (let s = start; s.pending > 0; s = await status()) {
+    // `limitS` stops early: a sample of the rate and CPU, not the whole fixture.
+    for (let s = start; s.pending > 0 && Date.now() - t < limitS * 1000; s = await status()) {
       await new Promise((r) => setTimeout(r, 5000));
       during.push(await cpu());
     }
     const ms = Date.now() - t;
+    const end = await status();
+    // Idle playback once the queue is empty; skipped when stopped early.
     const after: Record<string, number>[] = [];
-    for (let i = 0; i < 6; i++) {
+    for (let i = 0; i < 6 && end.pending === 0; i++) {
       await new Promise((r) => setTimeout(r, 5000));
       after.push(await cpu());
     }
-    const end = await status();
     console.log(
       JSON.stringify({
         tracks: end.done + end.failed - start.done - start.failed,
         failed: end.failed,
+        pending: end.pending,
         workers: end.workers,
         ms,
         perSecond: +((1000 * (end.done - start.done)) / ms).toFixed(1),
@@ -511,6 +504,27 @@ const sender =
       id,
       args,
     ] as const);
+
+/**
+ * Adds a folder holding the generated 180 s seek fixture (changing tones) as "Tones" and returns
+ * its track ID once indexed: a song of real length, so playing it on repeat is idle playback, not
+ * a track restarting every few seconds.
+ */
+async function addTones(app: ElectronApplication, ui: Page): Promise<number> {
+  const music = join(mkdtempSync(join(tmpdir(), 'nusic-perf-tones-')), 'Music');
+  mkdirSync(music, { recursive: true });
+  copyFileSync(join(fixtureDir, 'seek.flac'), join(music, 'Tones.flac'));
+  await app.evaluate(({ dialog }, folder) => {
+    dialog.showOpenDialog = () => Promise.resolve({ canceled: false, filePaths: [folder] });
+  }, music);
+  await sender(ui)('library.addFolder', { mode: 'watched' });
+  for (;;) {
+    await new Promise((r) => setTimeout(r, 500));
+    const r = await ui.evaluate(() => window.nusic.library.search({ query: 'Tones' }));
+    const id = r.ok ? r.value.tracks[0] : undefined;
+    if (id !== undefined) return id;
+  }
+}
 
 /**
  * 10 s of frames in the UI window: intervals (the display rate shows as their median; a dropped
@@ -654,23 +668,11 @@ async function stage(size: string): Promise<void> {
  */
 async function stageViz(size: string, kinds: string[]): Promise<void> {
   const [width = 2560, height = 1440] = size.split('x').map(Number);
-  const music = join(mkdtempSync(join(tmpdir(), 'nusic-perf-viz-')), 'Music');
-  mkdirSync(music, { recursive: true });
-  copyFileSync(join(fixtureDir, 'seek.flac'), join(music, 'Tones.flac'));
   const { app, ui } = await open();
   try {
     await ui.setViewportSize({ width, height });
     const send = sender(ui);
-    await app.evaluate(({ dialog }, folder) => {
-      dialog.showOpenDialog = () => Promise.resolve({ canceled: false, filePaths: [folder] });
-    }, music);
-    await send('library.addFolder', { mode: 'watched' });
-    let id: number | undefined;
-    while (id === undefined) {
-      await new Promise((r) => setTimeout(r, 500));
-      const r = await ui.evaluate(() => window.nusic.library.search({ query: 'Tones' }));
-      id = r.ok ? r.value.tracks[0] : undefined;
-    }
+    const id = await addTones(app, ui);
     const words = 'Amazing grace how sweet the sound that saved a wretch like me'.split(' ');
     const lines = Array.from({ length: 60 }, (_, i) => ({
       ms: i * 3000,
@@ -835,13 +837,96 @@ async function waveform(rounds: number): Promise<void> {
   }
 }
 
+/**
+ * Idle playback (testing.md §8: < 2% of one core, no visualizer): a 180 s song (the seek fixture)
+ * on repeat in the bar with the default settings, once analysis has nothing left, and nothing
+ * asking for frames. CPU per process and the UI renderer's main-thread time (CDP's counters, ms a
+ * second) over `rounds` windows of 10 s each, then the same with the window hidden (close to
+ * tray) and paused; the median of each.
+ */
+async function idle(rounds: number): Promise<void> {
+  const { app, ui } = await open();
+  try {
+    const send = sender(ui);
+    const id = await addTones(app, ui);
+    for (;;) {
+      const d = await ui.evaluate(() => window.nusic.diagnostics.get({}));
+      if (d.ok && d.value.analysis.pending === 0 && d.value.analysis.running === 0) break;
+      await new Promise((r) => setTimeout(r, 2000));
+    }
+    await send('player.repeat', { mode: 'one' });
+    await send('playback.playTrack', { trackId: id });
+    await ui.waitForTimeout(3000);
+    const cdp = await ui.context().newCDPSession(ui);
+    await cdp.send('Performance.enable');
+    const counters = async (): Promise<Record<string, number>> => {
+      const { metrics } = await cdp.send('Performance.getMetrics');
+      const m = new Map(metrics.map((x) => [x.name, x.value]));
+      return Object.fromEntries(
+        ['TaskDuration', 'ScriptDuration', 'RecalcStyleDuration', 'LayoutDuration'].map((k) => [
+          k,
+          m.get(k) ?? 0,
+        ]),
+      );
+    };
+    const window10s = async () => {
+      const before = await counters();
+      await cpuOf(app);
+      await new Promise((r) => setTimeout(r, 10_000));
+      const cpu = await cpuOf(app);
+      const after = await counters();
+      const busy = Object.fromEntries(
+        Object.entries(after).map(([k, v]) => [
+          k,
+          +(((v - (before[k] ?? 0)) * 1000) / 10).toFixed(1),
+        ]),
+      );
+      return { cpu, busy };
+    };
+    type Reading = Awaited<ReturnType<typeof window10s>>;
+    const median = (xs: number[]) => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)] ?? 0;
+    const summary = (rs: Reading[]) => {
+      const keys = new Set(rs.flatMap((r) => [...Object.keys(r.cpu), ...Object.keys(r.busy)]));
+      return Object.fromEntries(
+        [...keys].map((k) => [
+          k,
+          median(rs.map((r) => (k in r.busy ? (r.busy[k] ?? 0) : (r.cpu[k] ?? 0)))),
+        ]),
+      );
+    };
+    const out: Record<string, unknown> = {};
+    const phases: [string, () => Promise<unknown>][] = [
+      ['playing', () => Promise.resolve()],
+      [
+        'hidden',
+        () =>
+          app.evaluate(({ BrowserWindow }) => {
+            for (const w of BrowserWindow.getAllWindows()) if (w.isVisible()) w.hide();
+          }),
+      ],
+      ['paused', () => send('playback.pause')],
+    ];
+    for (const [name, setup] of phases) {
+      await setup();
+      await ui.waitForTimeout(2000);
+      const rs: Reading[] = [];
+      for (let i = 0; i < rounds; i++) rs.push(await window10s());
+      out[name] = { median: summary(rs), rounds: rs };
+    }
+    console.log(JSON.stringify(out, null, 1));
+  } finally {
+    await app.close();
+  }
+}
+
 if (mode === 'scan') await scan(arg ?? '');
+else if (mode === 'idle') await idle(Number(arg ?? 5));
 else if (mode === 'skins') await skins();
 else if (mode === 'waveform') await waveform(Number(arg ?? 5));
 else if (mode === 'stage') await stage(arg ?? '1440x900');
 else if (mode === 'stage-viz')
   await stageViz(arg ?? '2560x1440', (process.argv[5] ?? 'bars,spectrogram,particles').split(','));
-else if (mode === 'analysis') await analysis();
+else if (mode === 'analysis') await analysis(Number(arg ?? Infinity));
 else if (mode === 'cold') await cold(Number(arg ?? 5));
 else if (mode === 'memory') await memory();
 else if (mode === 'bare') await bare();
