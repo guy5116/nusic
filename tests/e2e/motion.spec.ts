@@ -285,12 +285,19 @@ test('no looping animation is faster than its floor, whatever durations a theme 
     for (const s of [...document.styleSheets, ...document.adoptedStyleSheets]) walk(s.cssRules);
     const out: { name: string; ms: number }[] = [];
     for (const r of rules) {
-      if (!r.style.animation) continue;
+      const { animation, animationDuration, animationIterationCount } = r.style;
+      if (!animation && !animationDuration) continue;
       const probe = document.createElement('div');
-      probe.style.animation = r.style.animation;
+      probe.style.animation = animation;
+      // A rule may set only the length of an animation another rule names (the skins' parts):
+      // it counts as a loop unless it says otherwise.
+      if (!animation) {
+        probe.style.animationDuration = animationDuration;
+        probe.style.animationIterationCount = animationIterationCount || 'infinite';
+      }
       document.body.append(probe);
       const cs = getComputedStyle(probe);
-      const names = cs.animationName.split(', ');
+      const names = animation ? cs.animationName.split(', ') : [r.selectorText];
       const counts = cs.animationIterationCount.split(', ');
       cs.animationDuration.split(', ').forEach((d, i) => {
         if (counts[i % counts.length] === 'infinite')

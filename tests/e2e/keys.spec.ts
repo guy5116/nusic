@@ -445,6 +445,9 @@ const focusable = (selector: string): Promise<number> =>
     selector,
   );
 
+/** The empty states that leave a view nothing to focus. */
+const EMPTY_VIEWS = '[data-ui="rewind"][data-state="empty"], [data-ui="review-empty"]';
+
 /** Tab until focus is inside `selector`; fails if focus falls to the page or sticks. */
 async function tabInto(where: string, selector: string, max = 40): Promise<void> {
   const seen: string[] = [];
@@ -464,9 +467,15 @@ async function tabInto(where: string, selector: string, max = 40): Promise<void>
     expect(at, `${where}: focus fell to the page after ${String(i + 1)} Tabs`).not.toBeNull();
     if (!at) return;
     expect(at.id, `${where}: Tab stuck on ${at.id}`).not.toBe(seen.at(-1));
-    // Round the whole window and back: done when the view has nothing to focus (Rewind with no
-    // plays: its one button is disabled). Otherwise it may still be loading: go on.
-    if (seen.includes(at.id) && (await focusable(selector)) === 0) return;
+    // Round the whole window and back: done only when the view shows its empty state with nothing
+    // to focus (Rewind with no plays disables its one button; an empty review queue has none).
+    // Otherwise it may still be loading: go on, and fail if it never offers anything.
+    if (
+      seen.includes(at.id) &&
+      (await focusable(selector)) === 0 &&
+      (await ui.locator(EMPTY_VIEWS).count()) > 0
+    )
+      return;
     seen.push(at.id);
     if (at.in) return;
   }
