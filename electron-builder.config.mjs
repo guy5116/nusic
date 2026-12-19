@@ -92,7 +92,11 @@ const config = {
     include: protocolNshPath,
   },
   portable: { artifactName: `\${productName}-\${version}-win-\${arch}-portable${suffix}.\${ext}` },
-  publish: null,
+  // Release builds write app-update.yml into the app's resources and latest.yml and
+  // latest-linux.yml beside the installers, which the AppImage and NSIS installs read to update
+  // themselves (ADR-525). Nothing is uploaded unless asked: package.mjs passes --publish never.
+  // The e2e flavor is never published and never updates.
+  publish: flavor === 'release' ? { provider: 'github', owner: APP_OWNER, repo: APP_SLUG } : null,
   extraMetadata: { homepage: REPO_URL, desktopName: `${APP_SLUG}.desktop` },
   async afterPack(context) {
     if (context.electronPlatformName === 'win32')

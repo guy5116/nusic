@@ -12,8 +12,12 @@ const run = (script, args) => {
   if (r.status !== 0) process.exit(r.status ?? 1);
 };
 run('node_modules/electron-vite/bin/electron-vite.js', ['build']);
+const args = process.argv.slice(3);
 run('node_modules/electron-builder/cli.js', [
   '--config',
   'electron-builder.config.mjs',
-  ...process.argv.slice(3),
+  // Uploading to GitHub Releases is never implicit (electron-builder publishes on CI or a tag by
+  // default once `publish` is set; ADR-525). The maintainer passes --publish to release.
+  ...(args.some((a) => a === '-p' || a.startsWith('--publish')) ? [] : ['--publish', 'never']),
+  ...args,
 ]);
