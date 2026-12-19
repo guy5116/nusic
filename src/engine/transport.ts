@@ -11,7 +11,7 @@
 // - A speed other than 1× plays on an element (pitch kept) and turns gapless off until 1× again
 //   (phase-4 §4.4). An A–B loop holds the current track between its two points.
 import type { Next, PlayItem } from '../shared/player';
-import { decodedBytes, equalPower, locate, monoSlice } from './align';
+import { decodedBytes, equalPower, locate, monoSlice, rms } from './align';
 import { BufferDeck, MediaElementDeck, trackUrl, type Deck } from './deck';
 import type { Tap } from './graph';
 
@@ -29,6 +29,34 @@ const AFTER_SEEK_MS = 250;
 const WINDOW = 0.02;
 const WINDOW_MAX = 3;
 const MIN_PEAK = 0.9;
+/**
+ * A match must also be unique (ADR-591): no lag more than APART seconds from it may score within
+ * UNIQUE of its peak, or a repeated bar could be the one found. Within ±20 ms nothing is that far.
+ */
+const APART = 0.05;
+const UNIQUE = 0.02;
+/** A capture quieter than this (RMS, about −60 dBFS) has nothing to align on. */
+const SILENCE_RMS = 1e-3;
+/**
+ * Attempts per seek that may miss on audible audio before the handoff stops until the next seek
+ * (ADR-591): a seek error wider than the window doesn't heal (ADR-018), and each wide attempt
+ * costs up to 0.6 G multiply-adds.
+ */
+const MAX_MISSES = 2;
+/**
+ * The most a second of audio takes in a file of each type, in bytes (ADR-590): lossy formats at
+ * 1 Mbit/s, lossless ones (and M4A, which may hold ALAC) at 8 channels × 32 bits × 192 kHz. A file
+ * larger than its length allows, plus TAG_SLACK for tags and cover art, has a stale or crafted
+ * header, and could decode to gigabytes; it isn't decoded.
+ */
+const maxBytesPerSecond = (type: string): number =>
+  /flac|wav|mp4|octet-stream/.test(type) ? 6_144_000 : 128_000;
+const TAG_SLACK = 4_000_000;
+/**
+ * Tracks being decoded, in the origin's storage: one still listed when the engine starts again
+ * took the last engine down with it, and is not decoded again (ADR-590).
+ */
+const DECODING_KEY = 'engine.decoding';
 /** Time constant of a gain change on the playing track (a normalization setting). */
 const GAIN_RAMP = 0.05;
 
@@ -92,6 +120,12 @@ export class Transport {
   private handing = -1;
   private readonly buffers = new Map<number, AudioBuffer>();
   private readonly decoding = new Map<number, Promise<AudioBuffer | null>>();
+  /**
+   * Decoded sizes in bytes as they turned out, which budgets use from then on; Infinity for a file
+   * refused before decoding, or one in flight when the engine went down (ADR-590).
+   */
+  private readonly sizes = new Map<number, number>();
+  private readonly inDecode = new Set<number>();
   capMb = 300;
   tap: Tap | null = null;
   readonly log: TransportLog = { handoffs: [], joins: [], peakBytes: 0 };
@@ -104,6 +138,7 @@ export class Transport {
   ) {
     this.elements = [new MediaElementDeck(ctx, into), new MediaElementDeck(ctx, into)];
     this.cur = this.elements[0];
+    for (const id of crashed()) this.sizes.set(id, Infinity);
     for (const el of this.elements) {
       const on = (type: string, fn: () => void): void => {
         el.element.addEventListener(type, () => {
@@ -155,9 +190,11 @@ export class Transport {
     const el = this.elements[0];
     if (!fresh) this.loop = null;
     if (item && !fresh && !this.fading && item.trackId === this.cur.trackId) {
-      // The same track: seek, or load again after a failure (MediaElementDeck.load).
+      // The same track: seek, or load again after a failure (MediaElementDeck.load), at the
+      // gain main sends now (the analyzer may have measured it meanwhile).
       if (this.cur instanceof MediaElementDeck) this.cur.load(item.trackId, opts(item, startAt));
       else this.cur.seek(startAt);
+      this.setGain(item.gainDb);
     } else {
       this.reset();
       this.cur = el;
@@ -331,64 +368,110 @@ export class Transport {
 
   /**
    * Decodes the current track, then the next, when both fit the cap; then hands off or queues.
-   * Budgeted before decoding as duration × context rate × stereo × 4 bytes (ADR-008).
+   * Budgeted before decoding as duration × context rate × stereo × 4 bytes (ADR-008), and again
+   * after each decode with what it really holds, channels × frames (ADR-590): over the cap, the
+   * buffer goes, the element plays on, and the join falls back (ADR-223).
    */
   private async decodeRun(gen: number): Promise<void> {
     const n = this.next;
     const cur = this.cur;
     const item = this.item;
     if (!n || !item || cur.trackId !== item.trackId || this.capMb <= 0) return;
-    const rate = this.ctx.sampleRate;
-    const curBytes =
-      cur instanceof BufferDeck
-        ? bytesOf(cur.buffer)
-        : item.durationMs && decodedBytes(item.durationMs / 1000, rate);
-    const nextBytes = n.item.durationMs && decodedBytes(n.item.durationMs / 1000, rate);
-    if (!curBytes || !nextBytes || curBytes + nextBytes > this.capMb * 1e6) return;
+    const fits = (): boolean =>
+      (cur instanceof BufferDeck ? bytesOf(cur.buffer) : this.size(item)) + this.size(n.item) <=
+      this.capMb * 1e6;
+    if (!fits()) return;
     if (cur instanceof MediaElementDeck) {
-      const buffer = await this.decode(item.trackId);
+      const buffer = await this.decode(item);
       if (gen !== this.gen || !buffer) return;
+      if (!fits()) {
+        this.buffers.delete(item.trackId);
+        return;
+      }
       if (this.handing !== gen && this.cur === cur && cur.playing)
         void this.handoff(gen, cur, buffer);
     }
     // A newer next has its own run; decoding this one would hold a third buffer.
     if (this.next !== n) return;
-    const buffer = await this.decode(n.item.trackId);
+    const buffer = await this.decode(n.item);
     if (gen !== this.gen || !buffer || this.next !== n) return;
-    if (this.bytes > this.capMb * 1e6) {
-      // Larger than budgeted (more channels): drop it, and the join falls back.
+    if (!fits()) {
       this.buffers.delete(n.item.trackId);
       return;
     }
     this.enqueue();
   }
 
+  /** A track's decoded size: as it turned out, else budgeted from the library's duration. */
+  private size(item: PlayItem): number {
+    const known = this.sizes.get(item.trackId);
+    if (known !== undefined) return known;
+    return item.durationMs ? decodedBytes(item.durationMs / 1000, this.ctx.sampleRate) : Infinity;
+  }
+
   // ponytail: a pruned decode still finishes and allocates before it is dropped, so skipping fast
   // through a run can briefly exceed the cap; one decode in flight at a time if that matters.
-  private decode(trackId: number): Promise<AudioBuffer | null> {
+  private decode(item: PlayItem): Promise<AudioBuffer | null> {
+    const trackId = item.trackId;
     const held = this.buffers.get(trackId);
     if (held) return Promise.resolve(held);
     let p = this.decoding.get(trackId);
     if (!p) {
-      p = fetch(trackUrl(trackId))
-        .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(String(r.status)))))
-        .then((bytes) => this.ctx.decodeAudioData(bytes))
-        .then(
-          (buffer) => {
-            if (this.decoding.get(trackId) !== p) return null; // pruned meanwhile
-            this.decoding.delete(trackId);
-            this.buffers.set(trackId, buffer);
-            this.log.peakBytes = Math.max(this.log.peakBytes, this.bytes);
-            return buffer;
-          },
-          () => {
-            this.decoding.delete(trackId);
-            return null;
-          },
-        );
+      p = this.fetchDecode(item).then(
+        (buffer) => {
+          if (buffer) this.sizes.set(trackId, bytesOf(buffer));
+          if (this.decoding.get(trackId) !== p) return null; // pruned meanwhile
+          this.decoding.delete(trackId);
+          if (!buffer) return null;
+          this.buffers.set(trackId, buffer);
+          this.log.peakBytes = Math.max(this.log.peakBytes, this.bytes);
+          return buffer;
+        },
+        () => {
+          this.decoding.delete(trackId);
+          return null;
+        },
+      );
       this.decoding.set(trackId, p);
     }
     return p;
+  }
+
+  /**
+   * Fetches and decodes a track; null for a file larger than its length allows (ADR-590), which
+   * is remembered so no budget lets it through again. decodeAudioData decodes to the end whatever
+   * the header says, so this is the only check before the memory is spent.
+   */
+  private async fetchDecode(item: PlayItem): Promise<AudioBuffer | null> {
+    const id = item.trackId;
+    const r = await fetch(trackUrl(id));
+    if (!r.ok) throw new Error(String(r.status));
+    const fileBytes = Number(r.headers.get('content-length'));
+    const allowed =
+      ((item.durationMs ?? 0) / 1000) * maxBytesPerSecond(r.headers.get('content-type') ?? '') +
+      TAG_SLACK;
+    if (fileBytes > allowed) {
+      void r.body?.cancel().catch(() => undefined);
+      this.sizes.set(id, Infinity);
+      return null;
+    }
+    const bytes = await r.arrayBuffer();
+    this.markDecoding(id, true);
+    try {
+      return await this.ctx.decodeAudioData(bytes);
+    } finally {
+      this.markDecoding(id, false);
+    }
+  }
+
+  private markDecoding(id: number, on: boolean): void {
+    if (on) this.inDecode.add(id);
+    else this.inDecode.delete(id);
+    try {
+      localStorage.setItem(DECODING_KEY, JSON.stringify([...this.inDecode]));
+    } catch {
+      // No storage (unit tests): the guard is off.
+    }
   }
 
   /** Holds only the current and the next track (ADR-008), and one still fading out. */
@@ -412,6 +495,7 @@ export class Transport {
       );
       while (gen === this.gen && this.cur === el) {
         if (el.position > el.duration - HANDOFF_DEADLINE || !this.atUnity()) return;
+        if (el.misses >= MAX_MISSES) return;
         const w = searchWindow(el, buffer);
         if (w === null) return; // unbounded after a seek: skip (ADR-018)
         // Paused: play() prepares again, which restarts the handoff.
@@ -423,17 +507,25 @@ export class Transport {
         }
         const seeks = el.seeks;
         const cap = await this.tap.capture(CAPTURE);
+        if (rms(cap.data) < SILENCE_RMS) {
+          await sleep(250); // silence: a later window, without correlating
+          continue;
+        }
         // Where the element was at the capture's first frame, by its own clock.
         const est = el.position - (this.ctx.currentTime - cap.start / sr);
         const span = Math.round(w * sr);
         const base = Math.round(est * sr) - span;
         const hay = monoSlice(channels, base, base + 2 * span + CAPTURE);
-        const { lag, peak } = await locate(cap.data, hay, 0, 2 * span);
+        const apart = Math.round(APART * sr);
+        const { lag, peak, second } = await locate(cap.data, hay, 0, 2 * span, undefined, apart);
         // The speed may have changed while capturing: the match would be wrong.
         const moved = el.seeks !== seeks || !el.playing || this.fading || !this.atUnity();
         if (gen !== this.gen || this.cur !== el || moved) continue;
-        if (peak < MIN_PEAK) {
-          await sleep(250); // silence, or a glitch: a later window
+        if (peak < MIN_PEAK || second > peak - UNIQUE) {
+          // A glitch, a seek error wider than the window, or music that repeats: a later window,
+          // up to MAX_MISSES since the seek; then the element plays on (ADR-591).
+          el.misses += 1;
+          await sleep(250);
           continue;
         }
         const at = Math.max(0, base) + lag; // buffer frame heard at cap.start
@@ -651,6 +743,17 @@ const known = (item: PlayItem | null): number | null =>
 
 function bytesOf(b: AudioBuffer): number {
   return b.length * b.numberOfChannels * 4;
+}
+
+/** Tracks a crashed engine was decoding (ADR-590); read once, at start, and cleared. */
+function crashed(): number[] {
+  try {
+    const ids: unknown = JSON.parse(localStorage.getItem(DECODING_KEY) ?? '[]');
+    localStorage.removeItem(DECODING_KEY);
+    return Array.isArray(ids) ? ids.filter((id): id is number => Number.isInteger(id)) : [];
+  } catch {
+    return [];
+  }
 }
 
 function ramp(p: AudioParam, from: number, to: number, at: number, seconds: number): void {
