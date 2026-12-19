@@ -23,7 +23,7 @@ _Last updated: 2026-12-18_
 - **Phase 4:** 4.1–4.9 are built (ADR-220–306). The whole-phase review passed with findings, fixed except the analysis CPU budget (ADR-468, being built).
 - **Phase 5:** 5.1–5.7 are built (ADR-310–379).
 - **Phase 6:** 6.1–6.6 are built (ADR-380–436).
-- **Phase 7:** 7.1 (Stage view) is built; 7.2 (visualizers) is built; its Milkdrop presets are being built now that butterchurn is approved; 7.3 (waveform seek bar), 7.4 (now-playing skins) and 7.5 (motion pass) are built.
+- **Phase 7:** 7.1 (Stage view) is built; 7.2 (visualizers, with Milkdrop) is built; 7.3 (waveform seek bar), 7.4 (now-playing skins) and 7.5 (motion pass) are built.
 - **Parallel tracks:** the maintainer allowed anything that speeds things up. Phase 4's review fixes are being made; each merges only on green CI.
 
 ## Decisions for the maintainer
@@ -44,7 +44,7 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
 | 10  | Should F11 also make the window full screen, besides opening Stage view (ADR-440)?      | No: Stage fills the window; the window manager's own full screen still works     | —                              |
 | 11  | App updates: add `electron-updater`                                                     | **Answered 2026-12-18: yes** (ADR-520); auto-install built (ADR-521–526)         |
 | 12  | Update check on by default (§5.7) or off until onboarding discloses it (security.md §9) | Off until 7.6's onboarding (ADR-375)                                             | 7.6                            |
-| 13  | Add `butterchurn` and a Milkdrop preset pack for 7.2's Milkdrop visualizer              | **Answered 2026-12-18: yes** (ADR-520); being built                              |
+| 13  | Add `butterchurn` and a Milkdrop preset pack                                            | **Answered 2026-12-18: yes** (ADR-520); built (ADR-477–479)                      |
 | 14  | Add Webamp for classic `.wsz` skins                                                     | **Answered 2026-12-18: yes** (ADR-520)                                           |
 
 ## Done this session
@@ -274,6 +274,13 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
   - **Fixed on the way:** type-to-find swallowed a Space pressed within 800 ms of a letter; it now ends at any other key or a click.
   - **Verified:** check passes (792 tests after the rebase), and the full E2E passes (82, 3 skipped), including the `[local]` keyboard walkthrough in `tests/e2e/keys.spec.ts`.
   - **Not verified:** Windows key handling (Meta counted as Ctrl, AltGr).
+- **7.2, Milkdrop** (ADR-477–479, 530, 531), with butterchurn (ADR-520). **7.2 is now complete.**
+  - **The frame (ADR-477):** `nusic-viz://viz` serves only an allowlist of bundled files under its own CSP: `'unsafe-eval'` there and nowhere else, `connect-src 'none'`, only the UI may embed it. A sandboxed, out-of-process iframe; only audio levels, the preset number and the cycle time go in, only `ready` or `failed` come out, each side checking the origin and validating with zod. The `[auto]` exit criterion (other origin, no `window.nusic`, no network) has its E2E.
+  - **WebRTC (ADR-531):** the review found CSP doesn't cover WebRTC, so a frame could still reach the network. Every window now has UDP off, and the windows' session a proxy that refuses every connection, loopback included; real traffic uses the net client's own partition, so nothing legitimate changes (the LAN remote and updates E2E pass). Each half alone still leaks; the E2E tries WebRTC too.
+  - **Photosensitivity (ADR-478):** a per-pixel luminance limiter keeps changes under 3 Hz. Without it 30 of 100 presets fail the flash test; with it, none.
+  - **Product:** Milkdrop is a visualizer kind, with preset and cycle settings and next/previous preset on `]` and `[`; reduced motion turns it off; it stops when hidden and falls back to bars without WebGL2. Not built: a preset browser, favorites, beat-triggered transitions (ADR-479).
+  - **Verified:** 1,708 unit tests on top of the Phase 4 fixes; E2E for Milkdrop, visualizers, security, Stage, remote and updates (30); before the rebase, 212 E2E. Stage with Milkdrop read.
+  - **Not verified:** Windows; a 60 Hz display; WebGL2 on CI (CI may only prove the bars fallback); the fuses check on packaged builds.
 - **Phase 4 whole-phase review** (2026-12-18, pass with findings) **and its fixes** (ADR-462–468):
   - Saving lyrics writes a temp file, trashes the old `.lrc`, then renames; a failure keeps the old file and says so (ADR-463). `.lrc` writing is off by default (ADR-462).
   - ffmpeg and ffprobe never run in a library folder: jobs use their staging folder, everything else `userData/toolhome/tmp` (ADR-464, security.md §3).
@@ -599,11 +606,11 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
 
 ## In progress (exact next step)
 
-- On main (47687b6, green on Ubuntu and Windows): everything through 7.1 and 6.6. Next: `m3.6-linked` → `m5.7-backups` → `m3.7-history` → `m5.5-remote` → `m7.2-visualizers` → `m7.3-waveform` → `m7.4-skins` → `m5.7-autoupdate` → `m7.5-motion` → `p4-review-fixes`; main fast-forwards to the newest green tip (3.6's own run failed at GitHub's checkout step).
+- On main (47687b6, green on Ubuntu and Windows): everything through 7.1 and 6.6. Next: `m3.6-linked` → `m5.7-backups` → `m3.7-history` → `m5.5-remote` → `m7.2-visualizers` → `m7.3-waveform` → `m7.4-skins` → `m5.7-autoupdate` → `m7.5-motion` → `p4-review-fixes` → `m7.2-milkdrop`; main fast-forwards to the newest green tip (3.6's own run failed at GitHub's checkout step).
 
 ## Next up
 
-- 7.6; then the Phase 5, 6 and 7 whole-phase reviews. Being built: 7.2's Milkdrop presets, Webamp skins; the analysis CPU fix (ADR-468).
+- 7.6; then the Phase 5, 6 and 7 whole-phase reviews. Being built: Webamp skins; the analysis CPU fix (ADR-468).
 - Phase 3 closes once the golden set is recorded and labeled (Blockers).
 - Phase 1's open items are your decisions, not gates (rule 3).
 
@@ -622,6 +629,7 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
 | 4.2       | Normalization by ear: a quiet and a loud track play at about the same level, with no clipping, in track and album mode                                                                                                                                                                                                       | Play two tracks of different loudness; switch the normalization setting                            |
 | 2.6       | `[local]` Are the five live queries' results sensible? (listed under 2.6 above)                                                                                                                                                                                                                                              | Search them in Find music                                                                          |
 | 3.7       | Import a real Spotify extended history, basic history and ListenBrainz export, to confirm their field names (ADR-451); `[local]` the Last.fm net test with your credentials; `[local]` time the Stats page with 500,000 imported plays (ADR-450)                                                                             | Stats › Imported listening history                                                                 |
+| 7.2       | Sign off on how Milkdrop looks behind its flash limiter (ADR-478); confirm sending the preset and cycle into the frame (ADR-477)                                                                                                                                                                                             |
 | 7.5       | Sign off on the motion: the album morph, Up Next slides, notices, skeletons, press effects, and how subtle the beat glow is in the bar and Stage. `[local]`: the 50k-row scroll budget and Stage at 1440p with the glow, on an idle machine. Confirm ADR-501, 504, 506                                                       |
 | 5.7       | An NSIS update between two real releases on Windows; an AppImage update by Restart and by quit; confirm ADR-522 (SHA-512 instead of a signature while unsigned) and ADR-523 (the updater's exception in security.md §3)                                                                                                      |
 | 5.7       | `[local]` The first release package contains `app-update.yml`, `latest.yml` and `latest-linux.yml`                                                                                                                                                                                                                           |
@@ -773,6 +781,7 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
 
 ## Measurements
 
+- Milkdrop (7.2, ADR-530): Stage at 1440p holds 238 fps on the 240 Hz display; the frame draws at its 144 cap and uses about 6% of one core (corrected unit).
 - Skins (7.4, ADR-491, 240 Hz): first reported as about 1% renderer and 2% GPU while playing, 0 when paused, from `perf-browse` before its CPU fix; **8× too low**, so roughly 8% renderer and 16% GPU of one core. To be re-measured.
 - Waveform seek bar (7.3, ADR-486): perf-browse medians of main-thread `busy`, off → on: bar 41.1 → 42.9 ms/s, Stage 41.6 → 41.8 ms/s, on a loaded machine. A separate Chromium trace (5 s each) showed about 1 ms/s more. `[local]`: re-run `perf-browse waveform` on an idle machine.
 - Visualizers at 1440p (7.2, ADR-476, `[local]`): 238 fps median on the 240 Hz display with every visualizer, each drawing 144 a second; 99th-percentile work ≤ 2.7 ms.
