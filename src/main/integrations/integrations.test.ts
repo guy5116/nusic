@@ -27,12 +27,14 @@ vi.mock('electron', () => ({
   },
 }));
 
-import { INTEGRATIONS, integrationStates } from '../../shared/integrations';
+import { INTEGRATIONS, integrationStates, NETWORK_SERVICES } from '../../shared/integrations';
+import { PRIVACY_CHOICES } from '../../shared/onboarding';
 import { settingById } from '../../shared/settings';
 import type { DesktopNotice } from '../net/dbus';
 import {
   createIntegrations,
   notificationArt,
+  serviceText,
   systemNotifier,
   toastXml,
   type Playing,
@@ -304,5 +306,32 @@ describe('the now-playing file', () => {
     i.settingChanged('integrations.nowPlayingFolder');
     expect(file.reset).toHaveBeenCalled();
     expect(file.write).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('the privacy dashboard’s network services (ADR-544)', () => {
+  it('show each onboarding switch in onboarding’s words, and Spotify, AcoustID and the remote', () => {
+    expect(NETWORK_SERVICES.map((s) => s.id)).toEqual([
+      'musicbrainz',
+      'lrclib',
+      'sponsorblock',
+      'search',
+      'listenbrainz',
+      'lastfm',
+      'spotify',
+      'deezer',
+      'acoustid',
+      'updates',
+      'remote',
+    ]);
+    for (const id of PRIVACY_CHOICES) {
+      const s = NETWORK_SERVICES.find((x) => 'setting' in x && x.setting === id);
+      const def = settingById.get(id);
+      expect(s && serviceText(s)).toEqual({
+        nameKey: def?.labelKey,
+        sendsKey: def?.descriptionKey,
+        view: `settings/${id.replaceAll('.', '/')}`,
+      });
+    }
   });
 });

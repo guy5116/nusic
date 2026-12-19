@@ -7,11 +7,31 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { Notification } from 'electron';
 import { t } from '../../shared/i18n';
+import type { NetworkService } from '../../shared/integrations';
+import { settingById } from '../../shared/settings';
 import { writeFileAtomic } from '../util/atomic';
 import type { DesktopNotice } from '../net/dbus';
 import { activityFor, type Presence } from '../net/discord';
 import { statusWriter } from '../status';
 import { stopped, type NowPlayingWriter } from './now-playing-file';
+
+/**
+ * A network service's name, what it sends, and where the user changes it (ADR-544). Here, not in
+ * shared/integrations.ts: E2E specs import that, and it must not load the settings registry.
+ */
+export function serviceText(s: NetworkService): {
+  nameKey: string;
+  sendsKey: string;
+  view: string;
+} {
+  if (s.page) return s.page;
+  const def = s.setting === undefined ? undefined : settingById.get(s.setting);
+  return {
+    nameKey: def?.labelKey ?? s.id,
+    sendsKey: def?.descriptionKey ?? s.id,
+    view: `settings/${(s.setting ?? '').replaceAll('.', '/')}`,
+  };
+}
 
 export interface Playing {
   trackId: number | null;

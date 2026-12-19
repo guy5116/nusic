@@ -3,9 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { openDatabase } from '../db/database';
-import { NETWORK_SERVICES, serviceText } from '../../shared/integrations';
-import { PRIVACY_CHOICES } from '../../shared/onboarding';
-import { settingById } from '../../shared/settings';
+import { NETWORK_SERVICES } from '../../shared/integrations';
 import { SPONSORBLOCK_HOST } from '../downloads/ytdlp';
 import { lastContact, NET_LOG_KEEP, netActivity, netLogWriter } from './net-log';
 
@@ -105,32 +103,5 @@ describe('net_log', () => {
     expect(last('lrclib')).toBeNull();
     expect(last('updates')).toBe(3);
     sqlite.close();
-  });
-});
-
-describe('the privacy dashboard’s network services (ADR-544)', () => {
-  it('show each onboarding switch in onboarding’s words, and Spotify, AcoustID and the remote', () => {
-    expect(NETWORK_SERVICES.map((s) => s.id)).toEqual([
-      'musicbrainz',
-      'lrclib',
-      'sponsorblock',
-      'search',
-      'listenbrainz',
-      'lastfm',
-      'spotify',
-      'deezer',
-      'acoustid',
-      'updates',
-      'remote',
-    ]);
-    for (const id of PRIVACY_CHOICES) {
-      const s = NETWORK_SERVICES.find((x) => 'setting' in x && x.setting === id);
-      const def = settingById.get(id);
-      expect(s && serviceText(s)).toEqual({
-        nameKey: def?.labelKey,
-        sendsKey: def?.descriptionKey,
-        view: `settings/${id.replaceAll('.', '/')}`,
-      });
-    }
   });
 });

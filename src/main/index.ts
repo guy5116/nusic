@@ -51,7 +51,6 @@ import {
   integrationStates,
   LastUsedSchema,
   NETWORK_SERVICES,
-  serviceText,
   type IntegrationId,
 } from '../shared/integrations';
 import { LOCK_BEAT_MS, LOCK_STALE_MS, MANIFEST_EXT } from '../shared/portability';
@@ -127,6 +126,7 @@ import { ipcPaths, presenceFor } from './net/discord';
 import {
   createIntegrations,
   notificationArt,
+  serviceText,
   systemNotifier,
   type Playing,
 } from './integrations/integrations';

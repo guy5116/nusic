@@ -4,7 +4,7 @@
 // same words the user read when turning it on) and its setting, which says whether it is on.
 import { z } from 'zod';
 import { DISCORD_APP_ID } from './constants';
-import { settingById, type SettingId } from './settings';
+import type { SettingId } from './settings';
 
 export interface Integration {
   readonly id: string;
@@ -64,7 +64,7 @@ export function integrationStates(
  * pages'. `purposes` (and `host`, where yt-dlp's runs share a purpose) pick its rows in Network
  * Activity; the update check and the remote keep times of their own, which main reads.
  */
-interface NetworkService {
+export interface NetworkService {
   readonly id: string;
   readonly setting?: SettingId;
   readonly page?: { readonly nameKey: string; readonly sendsKey: string; readonly view: string };
@@ -105,21 +105,6 @@ export const NETWORK_SERVICES = [
     purposes: [],
   },
 ] as const satisfies readonly NetworkService[];
-
-/** A service's name, what it sends, and where the user changes it. */
-export function serviceText(s: NetworkService): {
-  nameKey: string;
-  sendsKey: string;
-  view: string;
-} {
-  if (s.page) return s.page;
-  const def = s.setting === undefined ? undefined : settingById.get(s.setting);
-  return {
-    nameKey: def?.labelKey ?? s.id,
-    sendsKey: def?.descriptionKey ?? s.id,
-    view: `settings/${(s.setting ?? '').replaceAll('.', '/')}`,
-  };
-}
 
 export const NOW_PLAYING_JSON = 'now-playing.json';
 export const NOW_PLAYING_COVER = 'cover.jpg';
