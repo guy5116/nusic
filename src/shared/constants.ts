@@ -16,6 +16,9 @@ export const APP_HOST = 'nusic';
 export const APP_ORIGIN = `${SCHEME_APP}://${APP_HOST}`;
 export const SCHEME_MEDIA = 'nusic-media';
 export const SCHEME_VIZ = 'nusic-viz';
+/** The Milkdrop frame's origin: an iframe in the UI, never the UI's own origin (security.md §2). */
+export const VIZ_HOST = 'viz';
+export const VIZ_ORIGIN = `${SCHEME_VIZ}://${VIZ_HOST}`;
 export const SCHEME_DEEPLINK = 'nusic';
 
 export const THEME_PACK_EXT = '.nusictheme';

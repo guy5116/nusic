@@ -59,7 +59,7 @@ Register schemes before `app.ready`.
 |---|---|---|
 | `nusic-app` | standard, secure, supportFetchAPI | The built renderer bundles, each with its window's CSP header (see security.md) |
 | `nusic-media` | standard, secure, stream, supportFetchAPI, corsEnabled | `track/<id>` audio, `art/<hash>/<size>` thumbnails, `thumb/<sha256>` cached remote thumbnails, `preview/<token>` preview clips |
-| `nusic-viz` | standard, secure | The visualizer frame (Phase 7) |
+| `nusic-viz` | standard, secure | The Milkdrop frame (Phase 7): `nusic-viz://viz/` and only the files its page loads, with the frame's CSP (ADR-477) |
 
 `nusic-media` handler:
 

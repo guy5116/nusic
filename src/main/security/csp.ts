@@ -62,6 +62,24 @@ export function cspFor(kind: WindowKind | 'asset', dev?: DevCspOptions): string 
   return [...Object.entries(p).map(([k, v]) => `${k} ${v}`), base].join('; ');
 }
 
+/**
+ * The Milkdrop frame's policy (security.md §2, ADR-477): 'unsafe-eval' here and nowhere else, for
+ * the presets' equations; nothing remote and no fetching at all. Only the UI may embed it.
+ */
+export function vizCsp(ancestors: Iterable<string>): string {
+  return [
+    "default-src 'none'",
+    "script-src 'self' 'unsafe-eval'",
+    "style-src 'self'",
+    "img-src 'self' data: blob:",
+    "connect-src 'none'",
+    "object-src 'none'",
+    "base-uri 'none'",
+    "form-action 'none'",
+    `frame-ancestors ${[...ancestors].join(' ')}`,
+  ].join('; ');
+}
+
 /** Which window a document path belongs to: /renderer/ → ui, /engine/ → engine, … */
 export function kindForPath(pathname: string): WindowKind | 'asset' {
   const first = pathname.split('/')[1] ?? '';

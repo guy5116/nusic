@@ -69,11 +69,15 @@ const TYPES: Readonly<Record<string, string>> = {
 };
 
 /**
- * The page's own bundle from the built renderer folder: its index.html and what that loads,
- * following the scripts' relative imports. Nothing else in the folder is served.
+ * A page's own bundle from the built renderer folder: its index.html and what that loads,
+ * following the scripts' relative imports. Nothing else in the folder is served. The remote's
+ * page, or the Milkdrop frame's (`viz`, ADR-477).
  */
-export async function loadPage(rendererDir: string): Promise<Map<string, PageFile>> {
-  const html = await readFile(join(rendererDir, 'remote-web', 'index.html'));
+export async function loadPage(
+  rendererDir: string,
+  name: 'remote-web' | 'viz' = 'remote-web',
+): Promise<Map<string, PageFile>> {
+  const html = await readFile(join(rendererDir, name, 'index.html'));
   const out = new Map<string, PageFile>([['/', { body: html, type: 'text/html; charset=utf-8' }]]);
   const names = [...html.toString('utf8').matchAll(/(?:src|href)="\.\.\/assets\/([\w-][\w.-]*)"/g)];
   const queue = names.map((m) => m[1] ?? '');

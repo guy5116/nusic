@@ -134,6 +134,7 @@ import {
 } from './remote/service';
 import { screenUrl } from './net/screen';
 import { createAppProtocolHandler } from './security/app-protocol';
+import { createVizProtocolHandler } from './security/viz-protocol';
 import { cspFor, kindForPath } from './security/csp';
 import {
   installNavigationGuards,
@@ -472,6 +473,10 @@ async function start(): Promise<void> {
 
   protocol.handle(SCHEME_APP, createAppProtocolHandler(join(import.meta.dirname, '../renderer')));
   protocol.handle(SCHEME_MEDIA, createMediaProtocolHandler(mediaResolver(), allowedOrigins));
+  protocol.handle(
+    SCHEME_VIZ,
+    createVizProtocolHandler(join(import.meta.dirname, '../renderer'), allowedOrigins),
+  );
 
   const userData = app.getPath('userData');
   const appSettings = jsonFileBackend(join(userData, 'settings.json'));
