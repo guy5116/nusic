@@ -152,4 +152,14 @@ describe('the glyphs', () => {
     };
     expect(ink(0, 8)).toBeGreaterThan(ink(8, 16));
   });
+
+  it("ink the tray's mark at each size the tray asks for, and at no other", () => {
+    for (const size of [16, 22, 32, 44]) {
+      const px = rasterize('mark', size, [255, 255, 255]);
+      const alphas = new Set(px.filter((_, i) => i % 4 === 3));
+      expect(alphas.has(0) && alphas.has(255), String(size)).toBe(true);
+      expect(alphas.size, `${String(size)} px is anti-aliased`).toBeGreaterThan(4);
+    }
+    expect(() => rasterize('mark', 20, [0, 0, 0])).toThrow();
+  });
 });

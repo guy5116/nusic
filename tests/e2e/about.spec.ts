@@ -18,7 +18,16 @@ test('About lists third-party notices and opens the repository externally', asyn
       window.location.hash = '#/about';
     });
     const options = ui.getByRole('listbox').getByRole('option');
-    for (const name of ['react', 'electron', 'zod', '@fontsource-variable/fraunces']) {
+    // The libraries added late (7.6): the updater, and Milkdrop's renderer and presets.
+    for (const name of [
+      'react',
+      'electron',
+      'zod',
+      '@fontsource-variable/fraunces',
+      'electron-updater',
+      'butterchurn',
+      'butterchurn-presets',
+    ]) {
       await expect(options.filter({ has: ui.getByText(name, { exact: true }) })).toHaveCount(1);
     }
     await options.filter({ has: ui.getByText('zod', { exact: true }) }).click();

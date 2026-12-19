@@ -74,6 +74,7 @@
     "test:net": "node scripts/electron-node.mjs node_modules/vitest/vitest.mjs run --config vitest.net.config.ts",
     "shot": "electron-vite build && tsx scripts/shot.ts",
     "gen:fixtures": "tsx scripts/gen-fixtures.ts",
+    "icons": "electron scripts/icons.ts",
     "gen:library": "tsx scripts/gen-library.ts",
     "golden:record": "tsx scripts/golden.ts record",
     "golden:eval": "tsx scripts/golden.ts eval",

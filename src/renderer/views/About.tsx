@@ -3,6 +3,7 @@ import { APP_NAME, REPO_URL, TAGLINE } from '../../shared/constants';
 import { t } from '../../shared/i18n';
 import type { RequestOutput } from '../../shared/ipc/contract';
 import { useSetting } from '../stores/settings';
+import { MARK_URL } from '../ui/brand';
 import { Button, Dialog, List, ListItem, ProgressBar } from '../ui/controls';
 import styles from './About.module.css';
 
@@ -118,6 +119,7 @@ export function About(): React.JSX.Element {
   return (
     <div className={styles.page} data-ui="about">
       <header className={styles.head}>
+        <img className={styles.mark} src={MARK_URL} alt="" />
         <h1 className={styles.name}>{APP_NAME}</h1>
         <p className={styles.tagline}>{TAGLINE}</p>
         {info && (

@@ -185,7 +185,7 @@ export function createDesktop(deps: DesktopDeps) {
   function makeTray(): void {
     tray?.destroy();
     // A 16 px icon (32 at 2×) is what Windows wants; StatusNotifierItem hosts scale theirs.
-    tray = new Tray(glyphImage('note', panel(), process.platform === 'win32' ? 16 : 22));
+    tray = new Tray(glyphImage('mark', panel(), process.platform === 'win32' ? 16 : 22));
     tray.on('click', () => {
       deps.run('window.show', 'tray');
     });

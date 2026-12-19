@@ -50,6 +50,13 @@ export const protocolNsh = [
 const protocolNshPath = `release/${flavor}/protocol.nsh`;
 
 const desktop = { entry: { StartupWMClass: APP_SLUG } };
+/**
+ * The symbolic icon (ADR-516): GNOME's panels and lists draw it in their own text color. The
+ * hicolor sizes come from resources/build/icons; AppImages carry only those.
+ */
+const symbolic = [
+  `${join(import.meta.dirname, 'resources/build/symbolic', `${APP_SLUG}-symbolic.svg`)}=/usr/share/icons/hicolor/symbolic/apps/${APP_SLUG}-symbolic.svg`,
+];
 const packagedDesktop = {
   entry: { ...desktop.entry, Actions: `${Object.keys(desktopActions).join(';')};` },
   desktopActions,
@@ -80,8 +87,8 @@ const config = {
     syncDesktopName: true,
     desktop,
   },
-  deb: { packageName: APP_SLUG, desktop: packagedDesktop },
-  pacman: { desktop: packagedDesktop },
+  deb: { packageName: APP_SLUG, desktop: packagedDesktop, fpm: symbolic },
+  pacman: { desktop: packagedDesktop, fpm: symbolic },
   win: { target: ['nsis', 'portable'] },
   // NSIS and portable are both .exe; distinct names keep one from overwriting the other.
   nsis: {

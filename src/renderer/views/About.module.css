@@ -9,6 +9,15 @@
   align-self: start;
 }
 
+/* The app icon (ADR-516), over the name. */
+.mark {
+  display: block;
+  width: 88px;
+  height: 88px;
+  margin-bottom: calc(var(--space-unit) * 5);
+  filter: drop-shadow(var(--art-shadow));
+}
+
 .name {
   margin: 0;
   font-family: var(--font-display);

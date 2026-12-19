@@ -1,6 +1,8 @@
-// Tray and taskbar glyphs, drawn as raw pixels (ADR-315). Main never decodes an image (ADR-015),
-// and the app has no icon files until 7.6's branding, so each glyph is a few shapes in a unit
-// square, rasterized with 4×4 supersampling into a premultiplied BGRA bitmap for nativeImage.
+// Tray and taskbar glyphs, drawn as raw pixels (ADR-315). Main never decodes an image (ADR-015):
+// each button glyph is a few shapes in a unit square, rasterized with 4×4 supersampling into a
+// premultiplied BGRA bitmap for nativeImage. The tray's mark is the app icon's glyph, generated
+// from the brand SVG as alpha masks by `npm run icons` (tray-mark.ts, ADR-516) and inked here.
+import { TRAY_MARK } from './tray-mark';
 
 type Point = readonly [number, number];
 /** A convex polygon, or an ellipse: centre, radii and rotation in radians. */
@@ -9,26 +11,6 @@ type Shape =
   | { readonly ellipse: readonly [number, number, number, number, number] };
 
 export const GLYPHS = {
-  /** An eighth note: the tray mark. */
-  note: [
-    { ellipse: [0.37, 0.74, 0.2, 0.14, -0.35] },
-    {
-      poly: [
-        [0.5, 0.14],
-        [0.59, 0.14],
-        [0.59, 0.74],
-        [0.5, 0.74],
-      ],
-    },
-    {
-      poly: [
-        [0.55, 0.12],
-        [0.84, 0.26],
-        [0.84, 0.42],
-        [0.55, 0.28],
-      ],
-    },
-  ],
   play: [
     {
       poly: [
@@ -91,7 +73,8 @@ export const GLYPHS = {
     },
   ],
 } as const satisfies Record<string, readonly Shape[]>;
-export type Glyph = keyof typeof GLYPHS;
+/** A button glyph, or the tray's mark. */
+export type Glyph = keyof typeof GLYPHS | 'mark';
 
 function inside(s: Shape, x: number, y: number): boolean {
   if ('ellipse' in s) {
@@ -123,25 +106,31 @@ export function rasterize(
   size: number,
   rgb: readonly [number, number, number],
 ): Buffer {
-  const out = Buffer.alloc(size * size * 4);
-  const shapes: readonly Shape[] = GLYPHS[glyph];
-  for (let py = 0; py < size; py++) {
-    for (let px = 0; px < size; px++) {
-      let hits = 0;
-      for (let sy = 0; sy < SUB; sy++) {
-        for (let sx = 0; sx < SUB; sx++) {
-          const x = (px + (sx + 0.5) / SUB) / size;
-          const y = (py + (sy + 0.5) / SUB) / size;
-          if (shapes.some((s) => inside(s, x, y))) hits++;
-        }
+  const alpha = new Uint8Array(size * size);
+  if (glyph === 'mark') {
+    const mask = Buffer.from(TRAY_MARK[size] ?? '', 'base64');
+    if (mask.length !== alpha.length) throw new Error(`no ${String(size)} px tray mark`);
+    alpha.set(mask);
+  } else {
+    const shapes: readonly Shape[] = GLYPHS[glyph];
+    for (let py = 0; py < size; py++)
+      for (let px = 0; px < size; px++) {
+        let hits = 0;
+        for (let sy = 0; sy < SUB; sy++)
+          for (let sx = 0; sx < SUB; sx++) {
+            const x = (px + (sx + 0.5) / SUB) / size;
+            const y = (py + (sy + 0.5) / SUB) / size;
+            if (shapes.some((s) => inside(s, x, y))) hits++;
+          }
+        alpha[py * size + px] = Math.round((255 * hits) / (SUB * SUB));
       }
-      const a = hits / (SUB * SUB);
-      const i = (py * size + px) * 4;
-      out[i] = Math.round(rgb[2] * a);
-      out[i + 1] = Math.round(rgb[1] * a);
-      out[i + 2] = Math.round(rgb[0] * a);
-      out[i + 3] = Math.round(255 * a);
-    }
   }
+  const out = Buffer.alloc(size * size * 4);
+  alpha.forEach((a, i) => {
+    out[i * 4] = Math.round((rgb[2] * a) / 255);
+    out[i * 4 + 1] = Math.round((rgb[1] * a) / 255);
+    out[i * 4 + 2] = Math.round((rgb[0] * a) / 255);
+    out[i * 4 + 3] = a;
+  });
   return out;
 }
