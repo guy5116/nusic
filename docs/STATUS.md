@@ -23,7 +23,7 @@ _Last updated: 2026-12-18_
 - **Phase 4:** 4.1–4.9 are built (ADR-220–306). Its whole-phase review is next.
 - **Phase 5:** 5.1–5.7 are built (ADR-310–379).
 - **Phase 6:** 6.1–6.6 are built (ADR-380–436).
-- **Phase 7:** 7.1 (Stage view) is built; 7.2 (visualizers) is built; its Milkdrop presets are being built now that butterchurn is approved; 7.3 (waveform seek bar) and 7.4 (now-playing skins) are built.
+- **Phase 7:** 7.1 (Stage view) is built; 7.2 (visualizers) is built; its Milkdrop presets are being built now that butterchurn is approved; 7.3 (waveform seek bar), 7.4 (now-playing skins) and 7.5 (motion pass) are built.
 - **Parallel tracks:** the maintainer allowed anything that speeds things up. Phase 4's review fixes are being made; each merges only on green CI.
 
 ## Decisions for the maintainer
@@ -274,6 +274,13 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
   - **Fixed on the way:** type-to-find swallowed a Space pressed within 800 ms of a letter; it now ends at any other key or a click.
   - **Verified:** check passes (792 tests after the rebase), and the full E2E passes (82, 3 skipped), including the `[local]` keyboard walkthrough in `tests/e2e/keys.spec.ts`.
   - **Not verified:** Windows key handling (Meta counted as Ctrl, AltGr).
+- **7.5, motion pass** (ADR-500–509), ahead of order (ADR-509).
+  - **Tokens:** every duration and easing is a token (new `--dur-pulse`, `--dur-beat`, `--ease-in-out`, `--ease-linear`); Stylelint rejects raw times, keyword easings and easing functions.
+  - **Motions:** opening an album from the grid grows its cover into the page (a view transition; artist and genre tiles open without one, ADR-501); Up Next rows slide using the virtualizer's own positions; notices rise in, fade off to the side, and the rest close up; pressed controls scale a few percent; still skeletons fade in after 220 ms. Transform and opacity only; reduced motion turns them off.
+  - **Beat glow (ADR-504–506):** `appearance.beatGlow`, off by default: a glow behind the play button in the bar and Stage, following low-frequency energy at most every 333 ms, subscribed to the engine only while on, playing and visible. Its flash test counts changes from 0.004 (WCAG's threshold is 0.1) and fails with the pace removed.
+  - **Review blocker fixed:** a theme easing or duration that passed the schema but not the browser made the slides throw and blanked the UI; now it falls back, with a test.
+  - **Verified:** 1,676 unit tests on top of the auto-update tip; E2E for motion, visualizers, queue, notices, themes, Stage and skins (25), motion 18/18 after a fix to its notices test (its log was cleared before a late entrance under load); before the rebase, 209 E2E. The album morph caught halfway (`npm run shot -- albums --motion album --at 0.5`) read.
+  - **Not verified:** Windows; light and high-contrast themes; the 50k-row scroll budget on an idle machine (an A/B under load showed no regression against the base, but neither met the budget at that load); Stage at 1440p with the glow.
 - **5.7 follow-up, update auto-install** (ADR-521–526), with `electron-updater` (ADR-520).
   - **What it does:** with update checks on (still off until onboarding, decision #12), AppImage and NSIS builds download an update in the background, check its SHA-512 against the release's `latest*.yml`, and offer Restart to update (`app.installUpdate`); About shows progress. pacman and deb never check; portable and macOS link to the release page. `updates.installOnQuit` and `updates.prerelease` default off; never an older version.
   - **Network (ADR-521):** every update request goes through `src/main/net` (electron-updater's request executor is replaced; it fails closed if that ever changes), so it shows in Network Activity and stops when offline mode turns on, even mid-download. No new host. The disk-space floor applies.
@@ -583,11 +590,11 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
 
 ## In progress (exact next step)
 
-- On main (47687b6, green on Ubuntu and Windows): everything through 7.1 and 6.6. Next: `m3.6-linked` → `m5.7-backups` → `m3.7-history` → `m5.5-remote` → `m7.2-visualizers` → `m7.3-waveform` → `m7.4-skins` → `m5.7-autoupdate`; main fast-forwards to the newest green tip (3.6's own run failed at GitHub's checkout step).
+- On main (47687b6, green on Ubuntu and Windows): everything through 7.1 and 6.6. Next: `m3.6-linked` → `m5.7-backups` → `m3.7-history` → `m5.5-remote` → `m7.2-visualizers` → `m7.3-waveform` → `m7.4-skins` → `m5.7-autoupdate` → `m7.5-motion`; main fast-forwards to the newest green tip (3.6's own run failed at GitHub's checkout step).
 
 ## Next up
 
-- 7.6; then the Phase 5, 6 and 7 whole-phase reviews. Being built: 7.5, the Phase 4 review fixes and 7.2's Milkdrop presets; Webamp skins after 7.5.
+- 7.6; then the Phase 5, 6 and 7 whole-phase reviews. Being built: 7.2's Milkdrop presets, Webamp skins; the Phase 4 review fixes are being merged.
 - Phase 3 closes once the golden set is recorded and labeled (Blockers).
 - Phase 1's open items are your decisions, not gates (rule 3).
 
@@ -606,6 +613,7 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
 | 4.2       | Normalization by ear: a quiet and a loud track play at about the same level, with no clipping, in track and album mode                                                                                                                                                                                                       | Play two tracks of different loudness; switch the normalization setting                            |
 | 2.6       | `[local]` Are the five live queries' results sensible? (listed under 2.6 above)                                                                                                                                                                                                                                              | Search them in Find music                                                                          |
 | 3.7       | Import a real Spotify extended history, basic history and ListenBrainz export, to confirm their field names (ADR-451); `[local]` the Last.fm net test with your credentials; `[local]` time the Stats page with 500,000 imported plays (ADR-450)                                                                             | Stats › Imported listening history                                                                 |
+| 7.5       | Sign off on the motion: the album morph, Up Next slides, notices, skeletons, press effects, and how subtle the beat glow is in the bar and Stage. `[local]`: the 50k-row scroll budget and Stage at 1440p with the glow, on an idle machine. Confirm ADR-501, 504, 506                                                       |
 | 5.7       | An NSIS update between two real releases on Windows; an AppImage update by Restart and by quit; confirm ADR-522 (SHA-512 instead of a signature while unsigned) and ADR-523 (the updater's exception in security.md §3)                                                                                                      |
 | 5.7       | `[local]` The first release package contains `app-update.yml`, `latest.yml` and `latest-linux.yml`                                                                                                                                                                                                                           |
 | 7.4       | Sign off on the skins: each in a dark and a light theme, in Stage (F11) and the bar (classic and large art), with and without a cover, with reduced motion (Ctrl+K, "skin"). Confirm Minimal as a progress ring, the seconds counter, Webamp deferred (ADR-490, 492)                                                         |
