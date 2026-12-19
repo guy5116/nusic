@@ -85,6 +85,7 @@ Flipped with `@electron/fuses` in electron-builder's `afterPack`. `npm run fuses
 ## 3. Child processes
 
 - Spawn only managed or user-approved binaries, by absolute path, with arg arrays and `shell: false`, `windowsHide: true`.
+- **Exception: app updates (ADR-523).** electron-updater, in main, runs the downloaded update only after its SHA-512 is checked and only on the user's action: the NSIS installer by absolute path; for an AppImage, `mv` (found with `PATH` set to `/usr/bin:/bin` for the call) and the new file by absolute path. It replaces the AppImage the user runs, outside `userData`.
 - Only `src/main/tools` and the downloads runner may import `child_process` (lint rule).
 - Scrubbed environment (ytdlp-runner.md §2): app-owned home and config directories so user configs and plugins never load; no secrets; tool update checks disabled.
 - `cwd` is the job's staging directory.
@@ -142,9 +143,9 @@ Flipped with `@electron/fuses` in electron-builder's `afterPack`. `npm run fuses
 - [ ] No IPC channel without a zod schema, a sender-origin check and a test
 - [ ] Origin checks use `allowedOrigins()`; no hardcoded origin strings
 - [ ] No `dangerouslySetInnerHTML`, `innerHTML`, `eval` or `new Function` outside `src/viz`
-- [ ] No `child_process` outside `src/main/tools` and the downloads runner
+- [ ] No `child_process` outside `src/main/tools` and the downloads runner (electron-updater's install is the exception in §3)
 - [ ] No image or media decoding in main
-- [ ] No filesystem writes outside library roots, `userData`, or a path the user chose
+- [ ] No filesystem writes outside library roots, `userData`, or a path the user chose (the AppImage an update replaces is the exception in §3)
 - [ ] Every new external host is in services.md, the allowlist and Network Activity
 - [ ] Every new feature that sends data off-device defaults off or is disclosed in onboarding
 - [ ] No network I/O happens before confirmation for deep-link, clipboard or dropped URLs
