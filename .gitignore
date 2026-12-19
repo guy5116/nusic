@@ -1,5 +1,5 @@
 # Dependencies
-node_modules/
+node_modules
 
 # Build output
 out/
@@ -16,7 +16,7 @@ blob-report/
 
 # Generated fixtures: audio and libraries are never committed (CLAUDE.md rule 10).
 # The matcher golden set under tests/fixtures/golden/ IS committed.
-tests/fixtures/generated/
+tests/fixtures/generated
 
 # Spike scratch output (spike code itself is committed)
 spikes/**/out/
