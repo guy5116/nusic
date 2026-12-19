@@ -124,6 +124,8 @@ export interface OutputDeps {
 export interface Output {
   /** The sink the engine's context should start on (ADR-243). */
   sinkId(): string;
+  /** The resolved device's name ('' before any is named): what a listen records (ADR-467). */
+  label(): string;
   /** The engine's device list, at start and on every change. */
   reported(devices: OutputDevice[]): Promise<void>;
   /** A setting changed: the device choice, its EQ, balance or mono. */
@@ -263,6 +265,7 @@ export function createOutput(deps: OutputDeps): Output {
 
   return {
     sinkId: () => current.sinkId,
+    label: () => current.label,
     reported: (list) => {
       devices = list;
       const first = !listed;

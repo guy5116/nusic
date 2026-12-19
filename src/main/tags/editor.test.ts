@@ -346,6 +346,8 @@ describe('the tag editor', () => {
     await env.editor.apply([{ trackId: id, set, rename: null }]);
     expect(md5(file)).not.toBe(bytes); // the file changed, though main heard of no success
     expect(env.notices.map((n) => n.messageKey)).toEqual(['notice.tags.failed']);
+    // It may have changed, so the library read it again: it shows the new album.
+    expect(env.editor.load([id], false)[0]?.values.album).toBe('Changed');
     // Its undo line was saved first, so undo still puts the old tags back.
     await dispatch('edit.undo', {}, 'menu');
     expect(env.editor.load([id], false)[0]?.values).toEqual(t.values);

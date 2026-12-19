@@ -116,6 +116,8 @@ export function createLyrics(deps: LyricsDeps) {
       } finally {
         await fh.close();
       }
+      // A rename keeps size and mtime: the signature is known before anything changes.
+      const st = await stat(tmp);
       // The new file is safe on disk: only now does the old one go.
       for (const n of existing) {
         await deps.trash(join(dir, n));
@@ -123,8 +125,10 @@ export function createLyrics(deps: LyricsDeps) {
       }
       await rename(tmp, target);
       tmp = null;
-      await fsyncFolder(dir);
-      const st = await stat(target);
+      // In place now: a folder that can't be synced doesn't undo the save.
+      await fsyncFolder(dir).catch((e: unknown) => {
+        log.warn('could not sync the folder of a new .lrc', e);
+      });
       return ok(lrcSig({ size: st.size, mtimeMs: Math.floor(st.mtimeMs) }));
     } catch (e) {
       log.warn('could not write an .lrc beside a song', e);

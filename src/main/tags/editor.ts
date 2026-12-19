@@ -405,8 +405,9 @@ export function createTagEditor(deps: EditorDeps): TagEditor {
             continue;
           }
           const pictures = cover && [{ ...cover, type: 'FrontCover', description: '' }];
+          let committed = false as boolean; // set in the commit callback
           const w = await write(root.path, r.rel, { props: toProps(e.set), pictures }, null, (b) =>
-            keep({ ...file, before: b }),
+            keep({ ...file, before: b }).then((k) => (committed = k)),
           );
           if (!undoable) {
             failed += todo.length - i;
@@ -415,6 +416,11 @@ export function createTagEditor(deps: EditorDeps): TagEditor {
           if (!w.ok) {
             log.warn('a tag write failed', w.error.code);
             failed++;
+            // Past its commit the file may have changed: the library reads it again.
+            if (committed) {
+              stale.run(r.id);
+              roots.add(r.rootId);
+            }
             continue;
           }
           before = w.value.before;

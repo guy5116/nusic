@@ -777,10 +777,7 @@ async function start(): Promise<void> {
       scrobbler?.recorded(l);
     },
     // Where it played as the listen ended; unnamed (no device listed yet) is NULL (ADR-467).
-    device: () => {
-      const { label } = output.view().current;
-      return label === '' ? null : label;
-    },
+    device: () => output.label() || null, // '' before any device is named
   });
   player.restore(await queueFile.read(), await deckFile.read(), await resumeFile.read());
   registerPlayerCommands(player);
@@ -1772,9 +1769,9 @@ async function start(): Promise<void> {
           : {
               // A smart playlist's rules run on the worker (ADR-465); everything else is quick.
               ids:
-                (source.kind === 'playlist'
-                  ? await reads.smartTracks(source.id, Date.now())
-                  : null) ?? reader.list(source),
+                source.kind === 'playlist' && playlists.smart(source.id)
+                  ? ((await reads.smartTracks(source.id, Date.now())) ?? [])
+                  : reader.list(source),
             },
       ),
     'library.rows': ({ ids }) => ok({ rows: reader.rows(ids) }),

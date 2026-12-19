@@ -464,6 +464,15 @@ describe('playlist commands', () => {
     expect(() => db.prepare('SELECT nusic_fold(1)').get()).toThrow(/no such function/);
   });
 
+  it('opens a manual playlist on main, never queued behind the reader (ADR-465)', async () => {
+    const busy = { ...readsHere(db), playlist: () => new Promise<never>(() => undefined) };
+    service = createPlaylists({ ...deps, reads: busy });
+    await run('playlist.create', {});
+    const id = (await service.list())[0]?.id ?? 0;
+    expect(service.smart(id)).toBe(false);
+    expect((await service.get(id))?.kind).toBe('manual');
+  });
+
   it('exports a smart playlist as its songs are now', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'nusic-smart-export-'));
     const rules: SmartRules = {

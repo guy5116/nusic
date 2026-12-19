@@ -49,6 +49,8 @@ export interface Playlists {
   get(id: number): Promise<PlaylistDetail | null>;
   /** Whether playlist `id` exists, of any kind. */
   has(id: number): boolean;
+  /** Whether playlist `id` is smart: its songs come from the database reader (ADR-465). */
+  smart(id: number): boolean;
   /** Whether an import can add to playlist `id`: it exists and isn't smart (ADR-264). */
   exists(id: number): boolean;
   /**
@@ -265,8 +267,11 @@ export function createPlaylists(deps: PlaylistDeps): Playlists {
       info('notice.undo.done', { name: repo.name(id) ?? '' });
     },
     list: () => deps.reads.playlists(now()),
-    get: (id) => deps.reads.playlist(id, now()),
+    // A manual playlist is a quick read on main; a smart one runs its rules on the reader.
+    get: (id) =>
+      repo.kind(id) === 'smart' ? deps.reads.playlist(id, now()) : Promise.resolve(repo.get(id)),
     has: (id) => repo.kind(id) !== null,
+    smart: (id) => repo.kind(id) === 'smart',
     exists: (id) => (repo.kind(id) ?? 'smart') !== 'smart',
     create(name, origin) {
       const id = repo.create(freshName(name));

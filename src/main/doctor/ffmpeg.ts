@@ -2,7 +2,6 @@
 // passed (`vet`: real path inside its root, magic bytes, forced demuxer): the seek-header remux
 // (ADR-293) and a suspected transcode's spectrogram (ADR-292). Main reads neither output; the
 // prober reads the remux, and the UI shows the picture.
-import { tmpdir } from 'node:os';
 import { basename, dirname } from 'node:path';
 import { err, type Result, ok } from '../../shared/result';
 import { vet, type AnalyzeDeps } from '../analysis/analyze';
@@ -93,7 +92,7 @@ async function run(
   const kept: string[] = [];
   const r = runTool(ffmpeg.value, argv, {
     cwd: dirname(out),
-    env: toolEnv({ userData: deps.userData, tmpDir: tmpdir(), toolDirs: [] }),
+    env: toolEnv({ userData: deps.userData, tmpDir: dirname(out), toolDirs: [] }),
     signal,
     totalMs: 10 * 60_000,
     onLine: (line) => {

@@ -8,7 +8,6 @@
 // ffmpeg is resolved; ffmpeg gets -nostdin, -protocol_whitelist file,pipe, the demuxer for the
 // extension and -map 0:a:0, so cover art is never decoded. The cache is LRU-capped (ADR-255, ADR-256).
 import { mkdir, readdir, rename, rm, stat, statfs, utimes } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { err, ok, type Result } from '../../shared/result';
 import { fallbackOf } from '../../shared/scanner-protocol';
@@ -160,7 +159,7 @@ export function createFallback(deps: FallbackDeps): Fallback {
     const kept: string[] = [];
     const tool = runTool(ffmpeg.value, transcodeArgs(vetted.demuxer, vetted.real, to, part), {
       cwd: dir,
-      env: toolEnv({ userData: deps.userData, tmpDir: tmpdir(), toolDirs: [] }),
+      env: toolEnv({ userData: deps.userData, tmpDir: dir, toolDirs: [] }),
       signal: quit.signal,
       totalMs: 30 * 60_000,
       onLine: (line, stream) => {
