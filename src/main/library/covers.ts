@@ -8,6 +8,7 @@ import type Database from 'better-sqlite3';
 import {
   ART_SIZES,
   COVER_MAX_BYTES,
+  CoverHashSchema,
   imageMime,
   type ArtSize,
   type CoverResult,
@@ -34,8 +35,18 @@ export interface CoversDeps {
 }
 
 const sha256 = (b: Uint8Array): string => createHash('sha256').update(b).digest('hex');
-const thumbName = (hash: string, size: ArtSize): string => `${hash}.${String(size)}.webp`;
 const ART_ID = /^([0-9a-f]{64})\/(64|256|1024)$/;
+
+/**
+ * A stored cover's file in `dir` (`suffix` names a thumbnail: `.64.webp`), or null when `hash`
+ * isn't a SHA-256. Hashes come from the database, which may be from elsewhere (ADR-570): this
+ * keeps every file a row names inside the covers folder.
+ */
+export function coverFile(dir: string, hash: string, suffix = ''): string | null {
+  return CoverHashSchema.safeParse(hash).success ? join(dir, hash + suffix) : null;
+}
+const thumbFile = (dir: string, hash: string, size: ArtSize): string | null =>
+  coverFile(dir, hash, `.${String(size)}.webp`);
 
 function prepare(db: Database.Database) {
   const p = (sql: string): Database.Statement => db.prepare(sql);
@@ -83,7 +94,7 @@ export class Covers {
       }
       if (this.s.exists.get(hash) !== undefined) continue;
       await mkdir(this.deps.dir, { recursive: true });
-      await writeFileAtomic(join(this.deps.dir, hash), bytes);
+      await writeFileAtomic(join(this.deps.dir, hash), bytes); // its SHA-256, checked above
       this.s.insert.run(hash, mime, bytes.byteLength);
       added = true;
     }
@@ -93,8 +104,12 @@ export class Covers {
   /** Deletes covers no track or album uses any more, with their files. */
   async prune(): Promise<void> {
     for (const hash of this.s.prune.all() as string[]) {
-      const files = [hash, ...ART_SIZES.map((s) => thumbName(hash, s))];
-      await Promise.all(files.map((f) => rm(join(this.deps.dir, f), { force: true })));
+      // A row naming anything but a hash names no file of the store's.
+      const files = [
+        coverFile(this.deps.dir, hash),
+        ...ART_SIZES.map((s) => thumbFile(this.deps.dir, hash, s)),
+      ].filter((f) => f !== null);
+      await Promise.all(files.map((f) => rm(f, { force: true })));
     }
   }
 
@@ -135,9 +150,11 @@ export class Covers {
 
   /** One cover's thumbnails; false when the tasks window could not be started. */
   private async thumbnail(hash: string): Promise<boolean> {
+    const original = coverFile(this.deps.dir, hash);
+    if (original === null) return this.fail(hash, 'not a hash');
     let bytes: Uint8Array;
     try {
-      bytes = await readFile(join(this.deps.dir, hash));
+      bytes = await readFile(original);
     } catch {
       return this.fail(hash, 'missing');
     }
@@ -151,8 +168,9 @@ export class Covers {
     }
     if (result.hash !== hash) return this.fail(hash, 'mismatch');
     if (!result.ok) return this.fail(hash, result.reason);
+    // The tasks window answered for this hash, so it is one (CoverResultSchema).
     const files = result.thumbs.map((t) => ({
-      file: join(this.deps.dir, thumbName(hash, t.size)),
+      file: join(this.deps.dir, `${hash}.${String(t.size)}.webp`),
       bytes: t.bytes,
     }));
     for (const f of files) await writeFileAtomic(f.file, f.bytes);

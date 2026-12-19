@@ -1,7 +1,14 @@
 // The cover store on a real database (phase-1 §1.2): originals by hash, limits, thumbnails from
 // a fake tasks window, failures that are never retried, and pruning.
 import { createHash } from 'node:crypto';
-import { existsSync, mkdtempSync, readFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type Database from 'better-sqlite3';
@@ -13,7 +20,7 @@ import {
   type CoverResult,
 } from '../../shared/covers';
 import { openDatabase } from '../db/database';
-import { Covers } from './covers';
+import { coverFile, Covers } from './covers';
 
 const audio = join(import.meta.dirname, '../../../tests/fixtures/generated/audio');
 const png = new Uint8Array(readFileSync(join(audio, 'cover.png')));
@@ -191,6 +198,43 @@ describe('cover store', () => {
     expect(existsSync(join(env.dir, b))).toBe(false);
     expect(existsSync(join(env.dir, `${b}.1024.webp`))).toBe(false);
     expect(existsSync(join(env.dir, `${a}.1024.webp`))).toBe(true);
+  });
+
+  // A covers row from a database Nusic didn't write (a restored backup, a portable library: S3-2)
+  // names no file outside the covers folder, for pruning or for thumbnails.
+  it('never deletes, reads or writes a file a hostile cover row names', async () => {
+    const home = join(env.dir, '..', 'home', '.ssh');
+    mkdirSync(home, { recursive: true });
+    const victim = join(home, 'id_ed25519');
+    writeFileSync(victim, 'SECRET');
+    const image = join(home, 'photo.png');
+    writeFileSync(image, png);
+    const add = env.sqlite.prepare(
+      "INSERT INTO covers (hash, mime, bytes, state) VALUES (?, 'image/png', 1, ?)",
+    );
+    add.run('../home/.ssh/id_ed25519', 'failed');
+    add.run('../home/.ssh/photo.png', 'pending');
+    // A song uses the pending one, so pruning leaves it for the thumbnail pass.
+    env.sqlite.prepare("INSERT INTO library_roots (path, mode) VALUES ('/m', 'watched')").run();
+    env.sqlite
+      .prepare(
+        `INSERT INTO tracks (root_id, rel_path, size, mtime_ms, title, sort_key, cover_hash)
+         VALUES (1, 'a.mp3', 1, 1, 'a', 'a', '../home/.ssh/photo.png')`,
+      )
+      .run();
+    await env.covers.prune();
+    expect(readFileSync(victim, 'utf8')).toBe('SECRET');
+    env.covers.kick();
+    await waitState(env, '../home/.ssh/photo.png', 'failed');
+    expect(env.decode).not.toHaveBeenCalled();
+    expect(readdirSync(home).sort()).toEqual(['id_ed25519', 'photo.png']);
+  });
+
+  it('names a stored cover’s files only by a SHA-256', () => {
+    const a = sha(png);
+    expect(coverFile(env.dir, a, '.64.webp')).toBe(join(env.dir, `${a}.64.webp`));
+    expect(coverFile(env.dir, '../../etc/passwd')).toBeNull();
+    expect(coverFile(env.dir, a.toUpperCase())).toBeNull();
   });
 });
 

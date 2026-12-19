@@ -4,8 +4,10 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  statSync,
   writeFileSync,
 } from 'node:fs';
+import { statfs } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import Database from 'better-sqlite3';
@@ -31,7 +33,7 @@ import {
   writeArchive,
 } from './archive';
 
-const APP = { schemaVersion: APP_SCHEMA_VERSION, version: '0.0.1' };
+const APP = { schemaVersion: APP_SCHEMA_VERSION, version: '0.0.1', floorBytes: 0 };
 const temp = (): string => mkdtempSync(join(tmpdir(), 'nusic-backup-'));
 
 function database(file: string): Database.Database {
@@ -357,6 +359,92 @@ describe('the archive', () => {
     expect(existsSync(join(dir, 'settings.json'))).toBe(false);
     // The good one still stages.
     expect((await stageRestore(file, join(dir, 'restore'), APP)).ok).toBe(true);
+  });
+
+  // S3-1, S3-2, ST2-2: rows that would become a folder to empty, a file to delete or a crash in
+  // the UI refuse the whole backup (ADR-570), before the user is asked.
+  it.each([
+    [
+      'a job whose ID climbs out of staging',
+      `INSERT INTO download_jobs (id, url, source_kind, status, created_at, updated_at, position)
+       VALUES ('../../../Music', 'https://archive.org/details/x', 'archive', 'queued', 1, 1, 1)`,
+    ],
+    [
+      'a cover named by a path',
+      "INSERT INTO covers (hash, mime, bytes, state) VALUES ('../../../.ssh/id_ed25519', 'image/png', 1, 'failed')",
+    ],
+    ['a playlist kind Nusic doesn’t know', "UPDATE playlists SET kind = 'evil'"],
+  ])('refuses a database holding %s', async (_name, sql) => {
+    const { dir, file } = await backup();
+    const restore = join(dir, 'restore');
+    expect((await stageRestore(file, restore, APP)).ok).toBe(true);
+    const db = new Database(join(restore, 'library.db'));
+    db.exec(sql);
+    db.close();
+    const path = join(dir, 'hostile.nusicbackup');
+    writeFileSync(
+      path,
+      writeZip(
+        ['backup.json', 'settings.json', 'library.db'].map((name) => ({
+          name,
+          data: readFileSync(join(restore, name)),
+        })),
+      ),
+    );
+    const r = await stageRestore(path, join(dir, 'restore2'), APP);
+    expect(r.ok ? 'ok' : r.error.code).toBe('BACKUP_INVALID');
+  });
+
+  // S3-3: a small archive whose theme packs each pass every pack check yet expand to 60 MB.
+  it('counts every pack as it would expand, and keeps the disk floor', async () => {
+    const { dir, file } = await backup();
+    const restore = join(dir, 'restore');
+    expect((await stageRestore(file, restore, APP)).ok).toBe(true);
+    const png = readFileSync(
+      join(import.meta.dirname, '../../../tests/fixtures/generated/audio/cover.png'),
+    );
+    const big = Buffer.concat([png, Buffer.alloc(60 * 1024 ** 2 - png.length - 4096)]);
+    const base = BUILTIN_THEMES.get(DEFAULT_THEME) as ThemeFile;
+    const pack = writeZip([
+      {
+        name: 'theme.json',
+        data: Buffer.from(
+          JSON.stringify({ ...base, name: 'Bomb', assets: { background: 'bg.png' } }),
+        ),
+      },
+      { name: 'bg.png', data: big },
+    ]);
+    const path = join(dir, 'bomb.nusicbackup');
+    writeFileSync(
+      path,
+      writeZip([
+        ...['backup.json', 'settings.json', 'library.db'].map((name) => ({
+          name,
+          data: readFileSync(join(restore, name)),
+        })),
+        ...Array.from({ length: 4 }, (_, i) => ({
+          name: `themes/t${String(i)}.nusictheme`,
+          data: pack,
+        })),
+      ]),
+    );
+    expect(statSync(path).size).toBeLessThan(1024 ** 2);
+    const disk = await statfs(dir);
+    const free = disk.bavail * disk.bsize;
+    // As if the disk had 100 MB above the floor: the second pack would cross it.
+    const out = join(dir, 'restore2');
+    const tight = await stageRestore(path, out, { ...APP, floorBytes: free - 100 * 1024 ** 2 });
+    expect(tight.ok ? 'ok' : tight.error.code).toBe('BACKUP_NO_SPACE');
+    const written = (d: string): number =>
+      readdirSync(d, { withFileTypes: true }).reduce(
+        (n, e) => n + (e.isDirectory() ? written(join(d, e.name)) : statSync(join(d, e.name)).size),
+        0,
+      );
+    expect(written(out)).toBeLessThan(100 * 1024 ** 2);
+    // No room at all: nothing is written.
+    const none = await stageRestore(path, join(dir, 'restore3'), { ...APP, floorBytes: free + 1 });
+    expect(none.ok ? 'ok' : none.error.code).toBe('BACKUP_NO_SPACE');
+    expect(existsSync(join(dir, 'restore3'))).toBe(false);
   });
 
   it('leaves out a theme pack a theme import would refuse', async () => {

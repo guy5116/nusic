@@ -115,7 +115,9 @@ export async function fileInto(
       if (r === 'cross-device') {
         if (src !== staged) throw new Error('a copy beside the target is on another device');
         // Another drive: copy beside the target under a hidden temp name, flush, then claim.
-        copied = join(dir, `${TEMP_FILE_PREFIX}${randomUUID()}`);
+        // TEMP_FILE_RE's shape, so a scan removes one a crash left (ADR-273); the extension, not
+        // the name, keeps it within 255 bytes.
+        copied = join(dir, `${TEMP_FILE_PREFIX}${randomUUID()}-${ext}`);
         await copyFile(src, copied, constants.COPYFILE_EXCL);
         await utimes(copied, new Date(), new Date()); // fresh, for the scanner's temp-file age
         await fsyncFile(copied);

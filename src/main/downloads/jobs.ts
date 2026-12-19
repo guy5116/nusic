@@ -69,6 +69,9 @@ export function ulid(now = Date.now()): string {
   const rand = [...randomBytes(16)].map((b) => CROCKFORD[b % 32]).join('');
   return time + rand;
 }
+/** A job ID as `ulid` makes it; each names a staging folder, so nothing else may (ADR-570). */
+export const isUlid = (v: unknown): boolean =>
+  typeof v === 'string' && /^[0-9A-HJKMNP-TV-Z]{26}$/.test(v);
 
 interface Row {
   id: string;

@@ -13,7 +13,7 @@ import { LibraryRepo } from '../library/repo';
 import { smartQuery } from '../library/smart';
 import { createStats } from '../library/stats';
 import { openDatabase } from './database';
-import { createReads } from './reader';
+import { createReads, readsFor } from './reader';
 
 const NOW = Date.UTC(2026, 11, 18, 12);
 const DAY = 86_400_000;
@@ -66,4 +66,31 @@ it('answers stats, smart playlists and the Doctor on a read-only connection, as 
   expect(reads.playlist(manual, NOW)).toEqual(main.get(manual));
   expect(reads.exportRows(smart, NOW)).toEqual(main.exportRows(smart));
   expect(reads.summary()).toEqual(createChecks(db).summary());
+});
+
+// ST1-4: a network-share library holds an exclusive lock for the session (ADR-343), so a second
+// connection never reads; the reads main wires up use main's connection there (ADR-574).
+it('answers reads on a library opened with exclusive locking', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'nusic-reader-'));
+  const file = join(dir, 'library.sqlite');
+  const opened = openDatabase({
+    file,
+    migrationsDir: join(import.meta.dirname, 'migrations'),
+    backupsDir: join(dir, 'backups'),
+    appVersion: '0.0.1',
+    exclusive: true,
+  });
+  if (!opened.ok) throw new Error(opened.error.code);
+  const db = opened.value.sqlite;
+  new PlaylistRepo(db).create('Road trip');
+  // What the worker's own connection meets: the file is locked.
+  const second = new Database(file, { readonly: true, fileMustExist: true, timeout: 50 });
+  expect(() => second.prepare('SELECT count(*) FROM playlists').get()).toThrow(/locked/);
+  second.close();
+  const reads = readsFor(db, { dbFile: file, workerFile: join(dir, 'none.js'), exclusive: true });
+  const t0 = Date.now();
+  expect((await reads.playlists(NOW)).map((p) => p.name)).toContain('Road trip');
+  expect(Date.now() - t0).toBeLessThan(1000);
+  reads.stop();
+  db.close();
 });

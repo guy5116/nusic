@@ -50,6 +50,7 @@ import type { ToolBinary } from '../tools/discover';
 import { toolEnv } from '../tools/env';
 import type { ToolManager } from '../tools/manager';
 import { logger, redact } from '../util/logger';
+import { isInside } from '../util/paths';
 import { bucketOf, burstOf, HOUR, RateBudget, SPACING } from './budget';
 import {
   cleanQuery,
@@ -1264,8 +1265,8 @@ export function createDownloads(deps: DownloadsDeps): Downloads {
       keepLine(trace.lines, line);
     };
     // yt-dlp's own requests bypass the HTTP client: each run is one row with its site's host,
-    // and one token from the site's budget.
-    const host = new URL(url).hostname;
+    // and one token from the site's budget. Set once the URL is screened.
+    let host = '';
     const nextRun = async (): Promise<void> => {
       await acquire();
       signal.throwIfAborted();
@@ -1328,6 +1329,19 @@ export function createDownloads(deps: DownloadsDeps): Downloads {
 
     try {
       save({ ...idle, status: 'resolving', stage: 'resolving' });
+      // A job from a database Nusic didn't write (a restored backup, a portable library) is
+      // checked again here, where its ID becomes a folder that is emptied and its URL is fetched
+      // (ADR-570): never a folder outside staging, never a URL the queue would refuse.
+      if (!isInside(staging, stagingRoot)) {
+        end(fail('SECURITY_PATH', 'error.download.securityPath'));
+        return;
+      }
+      const screened = screenUrl(url, allowLocal());
+      if (!screened.ok) {
+        end(screened.error);
+        return;
+      }
+      host = screened.value.host;
       await cleaned;
       await rm(staging, { recursive: true, force: true });
       await mkdir(tmp, { recursive: true });

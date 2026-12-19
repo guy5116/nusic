@@ -48,7 +48,10 @@ export type AsyncReads = {
   [K in Method]: (...args: Parameters<Reads[K]>) => Promise<ReturnType<Reads[K]>>;
 };
 
-/** The reads on this thread, as the worker would answer them: for tests. */
+/**
+ * The reads on this thread, as the worker would answer them: for tests, and for a library opened
+ * with exclusive locking (`readsFor`).
+ */
 export function readsHere(db: Database.Database): AsyncReads {
   const reads = createReads(db);
   const out: Record<string, (...args: unknown[]) => Promise<unknown>> = {};
@@ -144,4 +147,21 @@ if (!isMainThread && parentPort && isJob(workerData)) {
       port.postMessage({ id: a.id, ok: false } satisfies Reply);
     }
   });
+}
+
+/**
+ * The reads main uses. A library on a network share is opened with exclusive locking (ADR-343):
+ * main's connection holds the file for the session, so the worker's connection could never read.
+ * There they run on main's connection instead, slower for main but answered (ADR-574).
+ */
+export function readsFor(
+  sqlite: Database.Database,
+  o: { dbFile: string; workerFile: string; exclusive: boolean },
+): AsyncReads & { stop(): void } {
+  if (o.exclusive)
+    return {
+      ...readsHere(sqlite),
+      stop: () => undefined,
+    };
+  return readsOffThread(o.dbFile, o.workerFile);
 }

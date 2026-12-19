@@ -2,7 +2,7 @@
 // from its 64 px thumbnail (main never decodes an image), and the desktop palette file the user
 // picked, read and watched. Reading that one file is the only access involved.
 import { readFile } from 'node:fs/promises';
-import { basename, join } from 'node:path';
+import { basename } from 'node:path';
 import type { SwatchResult } from '../../shared/covers';
 import type { Swatch } from '../../shared/theme/art';
 import {
@@ -10,6 +10,7 @@ import {
   readPaletteFile,
   type DesktopPalette,
 } from '../../shared/theme/desktop';
+import { coverFile } from '../library/covers';
 import { logger } from '../util/logger';
 import { readCapped, watchFile, type WatchedFile } from './watched';
 
@@ -28,9 +29,11 @@ export function createCoverPalettes(
 ): (hash: string) => Promise<Swatch[] | null> {
   const kept = new Map<string, Promise<Swatch[] | null>>();
   const load = async (hash: string): Promise<Swatch[] | null> => {
+    const file = coverFile(coversDir, hash, '.64.webp');
     let bytes: Uint8Array;
     try {
-      bytes = await readFile(join(coversDir, `${hash}.64.webp`));
+      if (file === null) throw new Error('not a cover hash');
+      bytes = await readFile(file);
     } catch {
       kept.delete(hash);
       return null;

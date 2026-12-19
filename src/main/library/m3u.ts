@@ -92,6 +92,6 @@ export function exportFileName(name: string, ext = 'm3u8'): string {
     .slice(0, 120) // code points, so a surrogate pair is never split
     .join('')
     .replace(/[. ]+$/, '')
-    .replace(/^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i, '$1_');
+    .replace(/^(con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³])$/iu, '$1_');
   return `${base === '' || /^\.+$/.test(base) ? 'playlist' : base}.${ext}`;
 }

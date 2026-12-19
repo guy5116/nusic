@@ -154,6 +154,7 @@ export function createBackups(deps: BackupDeps): void {
     const staged = await stageRestore(path, dir, {
       schemaVersion: deps.schemaVersion,
       version: deps.appVersion,
+      floorBytes: deps.settings.stored('downloads.diskFloorMb') * 1024 * 1024,
     });
     if (!staged.ok) {
       await rm(dir, { recursive: true, force: true });
