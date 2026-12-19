@@ -9,7 +9,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   PROFILE_FILE_MAX,
   PROFILES_MAX,
@@ -239,9 +239,13 @@ describe('profiles', () => {
     const at = (h: number, m = 0) => new Date(2026, 11, 17, h, m);
     const active = async () => (await profiles.view()).active;
     const settle = () => new Promise((r) => setTimeout(r, 50));
+    // A switch writes files, which can take a while on Windows: wait for what should happen,
+    // and give what shouldn't a moment to show.
+    const until = (check: () => Promise<void> | void) => vi.waitFor(check, { timeout: 20_000 });
     profiles.tick(at(10));
-    await settle();
-    expect(await active()).toBe('Work');
+    await until(async () => {
+      expect(await active()).toBe('Work');
+    });
     // A switch by hand holds until the next time on the schedule.
     await profiles.switchTo('Default');
     profiles.tick(at(12));
@@ -250,15 +254,17 @@ describe('profiles', () => {
     profiles.tick(at(18, 1));
     await settle();
     profiles.tick(at(9));
-    await settle();
+    await until(() => {
+      expect(scheduled).toEqual(['Work', 'Work']);
+    });
     expect(await active()).toBe('Work');
-    expect(scheduled).toEqual(['Work', 'Work']);
     // A new schedule applies at once.
     await profiles.switchTo('Default');
     await settings.set('profiles.schedule', [{ at: '00:00', profile: 'Work' }]);
     profiles.settingChanged('profiles.schedule');
-    await settle();
-    expect(await active()).toBe('Work');
+    await until(async () => {
+      expect(await active()).toBe('Work');
+    });
   });
 
   it('safe mode shows defaults from any profile without changing the saved ones', async () => {

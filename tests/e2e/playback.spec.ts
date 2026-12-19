@@ -173,19 +173,23 @@ test('a file Chromium cannot decode is reported and skipped', async () => {
 test('repeat-all over missing tracks gives up after three and stays responsive', async () => {
   const { app, ui, engine } = await start();
   try {
-    // Count what main sends the engine.
+    // Record which of this queue's tracks main sends the engine. Startup's own load can reach a
+    // slow engine after this hook is in place, so only these tracks count.
     await app.evaluate(({ webContents }) => {
-      const g = globalThis as unknown as { loads: number };
-      g.loads = 0;
+      const g = globalThis as unknown as { loaded: number[] };
+      g.loaded = [];
       const wc = webContents.getAllWebContents().find((w) => w.getURL().includes('/engine/'));
       if (!wc) throw new Error('no engine');
       const send = wc.send.bind(wc);
       wc.send = (channel: string, ...args: unknown[]) => {
-        if (args[0] === 'player.load') g.loads += 1;
+        const p = args[1] as { trackId?: unknown } | undefined;
+        if (args[0] === 'player.load' && typeof p?.trackId === 'number' && p.trackId > 9000)
+          g.loaded.push(p.trackId);
         send(channel, ...args);
       };
     });
-    const loads = () => app.evaluate(() => (globalThis as unknown as { loads: number }).loads);
+    const loaded = () => app.evaluate(() => (globalThis as unknown as { loaded: number[] }).loaded);
+    const loads = async () => (await loaded()).length;
     await run(ui, 'player.repeat', { mode: 'all' });
     await run(ui, 'queue.playContext', {
       source: { kind: 'tracks', name: '' },
@@ -194,7 +198,7 @@ test('repeat-all over missing tracks gives up after three and stays responsive',
     });
     await expect.poll(loads).toBe(3);
     await ui.waitForTimeout(1_500);
-    expect(await loads()).toBe(3);
+    expect(await loaded()).toEqual([9001, 9002, 9003]);
     // Given up on the third: the deck is paused, and the bar says so.
     expect(await engineState(engine)).toMatchObject({ trackId: 9003, paused: true });
     await expect(ui.locator('[data-ui="now-playing"]')).toHaveAttribute('data-state', 'paused');
