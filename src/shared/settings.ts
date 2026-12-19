@@ -29,6 +29,8 @@ import {
   MOTIONS,
   PanelViewsSchema,
   VISUALIZERS,
+  MILKDROP_CYCLE_MAX,
+  MILKDROP_PRESETS,
   VIZ_FPS_MAX,
   VIZ_FPS_MIN,
   PINNED_MAX,
@@ -451,6 +453,26 @@ export const settingList = [
     labelKey: 'set.vizBar.label',
     descriptionKey: 'set.vizBar.desc',
     offInSafeMode: true,
+  }),
+  defineSetting({
+    // The Milkdrop visualizer's preset (ADR-479), 1-based in the bundled pack's order.
+    id: 'visualizer.milkdropPreset',
+    schema: z.number().int().min(1).max(MILKDROP_PRESETS),
+    default: 1,
+    scope: 'profile',
+    category: 'appearance',
+    labelKey: 'set.vizPreset.label',
+    descriptionKey: 'set.vizPreset.desc',
+  }),
+  defineSetting({
+    // Seconds before Milkdrop moves to the next preset on its own; 0 holds it.
+    id: 'visualizer.milkdropCycle',
+    schema: z.number().int().min(0).max(MILKDROP_CYCLE_MAX),
+    default: 0,
+    scope: 'profile',
+    category: 'appearance',
+    labelKey: 'set.vizCycle.label',
+    descriptionKey: 'set.vizCycle.desc',
   }),
   defineSetting({
     // Frames a second at most; the display's own rate caps it too (phase-7 §7.2). This machine's.

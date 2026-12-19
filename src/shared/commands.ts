@@ -1837,6 +1837,23 @@ export const commandList = [
     needsVisibleUi: false,
   }),
   defineCommand({
+    // The Milkdrop visualizer's next and previous preset (ADR-479), wrapping around.
+    id: 'view.nextPreset',
+    titleKey: 'cmd.view.nextPreset',
+    args: none,
+    target: 'main',
+    when: 'always',
+    needsVisibleUi: false,
+  }),
+  defineCommand({
+    id: 'view.previousPreset',
+    titleKey: 'cmd.view.previousPreset',
+    args: none,
+    target: 'main',
+    when: 'always',
+    needsVisibleUi: false,
+  }),
+  defineCommand({
     // The now-playing bar's right-hand time: the track's length or the time left (ADR-074).
     id: 'view.toggleRemainingTime',
     titleKey: 'cmd.view.toggleRemainingTime',

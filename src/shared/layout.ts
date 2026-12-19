@@ -104,7 +104,7 @@ export const ICON_WEIGHTS = ['thin', 'light', 'regular', 'bold', 'fill', 'duoton
 export const SKINS = ['cover', 'vinyl', 'cassette', 'cd', 'minimal'] as const;
 /** `auto` follows the system's reduced-motion wish. */
 export const MOTIONS = ['auto', 'full', 'reduced', 'none'] as const;
-/** The built-in visualizers (phase-7 §7.2, ADR-470), and `none`. */
+/** The built-in visualizers (phase-7 §7.2, ADR-470), Milkdrop presets (ADR-477), and `none`. */
 export const VISUALIZERS = [
   'none',
   'bars',
@@ -114,8 +114,13 @@ export const VISUALIZERS = [
   'lissajous',
   'spectrogram',
   'particles',
+  'milkdrop',
 ] as const;
 export type VisualizerKind = Exclude<(typeof VISUALIZERS)[number], 'none'>;
 /** The frame-rate cap's range: "display rate up to 144" is its top (phase-7 §7.2). */
 export const VIZ_FPS_MIN = 15;
 export const VIZ_FPS_MAX = 144;
+/** Presets in butterchurn-presets' main pack, shown in its order (ADR-479); a test pins the count. */
+export const MILKDROP_PRESETS = 100;
+/** Auto-cycle: seconds per preset at most; 0 is off. */
+export const MILKDROP_CYCLE_MAX = 600;

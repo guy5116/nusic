@@ -2,7 +2,9 @@
 // the display's frames up to `visualizer.maxFps`, only while it can be seen: not while the window
 // is hidden, the canvas is off screen or (in the bar) Stage covers it. Then it stops, and so do
 // the engine's frames once no visualizer draws. Reduced motion turns it off (security.md §8).
+// Milkdrop draws in its own frame (milkdrop.ts); where it can't, Canvas2D bars stand in.
 import { useEffect, useRef, useState } from 'react';
+import { VIZ_ORIGIN } from '../../shared/constants';
 import { parseColor, toSrgb, type Rgb } from '../../shared/theme/color';
 import type { VisualizerKind } from '../../shared/layout';
 import { useSetting, useSettings } from '../stores/settings';
@@ -10,6 +12,7 @@ import { useUi } from '../stores/ui';
 import { motion } from '../theme/engine';
 import { pace } from './analysis';
 import { subscribe } from './feed';
+import { milkdrop } from './milkdrop';
 import { createRenderer, type Colors, type Renderer } from './renderers';
 import styles from './Visualizer.module.css';
 
@@ -54,10 +57,11 @@ export function Visualizer({
   // A WebGL2 canvas that failed or lost its context gives way to a fresh Canvas2D one.
   const [noGl, setNoGl] = useState(false);
   if (kind === 'none' || !full) return null;
+  const shown = kind === 'milkdrop' && noGl ? 'bars' : kind;
   return (
     <Canvas
-      key={`${kind}${noGl ? '-2d' : ''}`}
-      kind={kind}
+      key={`${shown}${noGl ? '-2d' : ''}`}
+      kind={shown}
       place={place}
       covered={covered}
       gl={!noGl}
@@ -98,7 +102,8 @@ function Canvas({
   className: string | undefined;
   onGlFailed: (failed: true) => void;
 }): React.JSX.Element {
-  const ref = useRef<HTMLCanvasElement>(null);
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const frameRef = useRef<HTMLIFrameElement>(null);
   const [backend, setBackend] = useState<Renderer['backend'] | null>(null);
   // Stage covering the bar's visualizer stops it like being off screen does.
   const coveredRef = useRef(covered);
@@ -109,22 +114,33 @@ function Canvas({
   }, [covered]);
 
   useEffect(() => {
-    const canvas = ref.current;
-    if (!canvas) return;
-    let renderer: Renderer;
-    try {
-      renderer = createRenderer(canvas, kind, gl);
-    } catch {
-      onGlFailed(true);
-      return;
-    }
-    setBackend(renderer.backend);
+    const canvas = canvasRef.current;
+    const iframe = frameRef.current;
+    const el = canvas ?? iframe;
+    if (!el) return;
     const lost = (): void => {
       onGlFailed(true);
     };
-    canvas.addEventListener('webglcontextlost', lost);
+    let renderer: Renderer;
+    try {
+      if (iframe)
+        renderer = milkdrop(iframe, {
+          ready: () => {
+            setBackend('webgl2');
+          },
+          failed: lost,
+        });
+      else if (canvas && kind !== 'milkdrop') {
+        renderer = createRenderer(canvas, kind, gl);
+        setBackend(renderer.backend);
+      } else return;
+    } catch {
+      lost();
+      return;
+    }
+    el.addEventListener('webglcontextlost', lost);
 
-    let colors = readColors(canvas);
+    let colors = readColors(el);
     let colorsAt = 0;
     let raf = 0;
     let last = 0;
@@ -143,12 +159,12 @@ function Canvas({
       const dt = last ? Math.min(0.1, (now - last) / 1000) : 1 / 60;
       last = now;
       if (now - colorsAt > 500) {
-        colors = readColors(canvas);
+        colors = readColors(el);
         colorsAt = now;
       }
       const more = renderer.draw(now, dt, colors);
       drawn[place].frames += 1;
-      drawn[place].hook?.(canvas);
+      if (canvas) drawn[place].hook?.(canvas);
       // Moving between engine frames: the next display frame. Otherwise the next engine frame
       // wakes it.
       if (more) raf = requestAnimationFrame(frame);
@@ -181,19 +197,19 @@ function Canvas({
       onScreen = entries.some((e) => e.isIntersecting);
       sync.current();
     });
-    seen.observe(canvas);
+    seen.observe(el);
     const sized = new ResizeObserver(() => {
       const dpr = devicePixelRatio;
-      const w = Math.max(1, Math.round(canvas.clientWidth * dpr));
-      const h = Math.max(1, Math.round(canvas.clientHeight * dpr));
-      if (canvas.width !== w || canvas.height !== h) {
+      const w = Math.max(1, Math.round(el.clientWidth * dpr));
+      const h = Math.max(1, Math.round(el.clientHeight * dpr));
+      if (canvas && (canvas.width !== w || canvas.height !== h)) {
         canvas.width = w;
         canvas.height = h;
       }
       renderer.resize(w, h, dpr);
       wake();
     });
-    sized.observe(canvas);
+    sized.observe(el);
     sync.current();
     return () => {
       stop();
@@ -201,19 +217,29 @@ function Canvas({
       seen.disconnect();
       sized.disconnect();
       document.removeEventListener('visibilitychange', visibility);
-      canvas.removeEventListener('webglcontextlost', lost);
+      el.removeEventListener('webglcontextlost', lost);
       renderer.dispose();
     };
   }, [kind, gl, place, onGlFailed]);
 
-  return (
-    <canvas
-      ref={ref}
-      className={`${styles.canvas ?? ''} ${className ?? ''}`}
+  const attrs = {
+    className: `${styles.canvas ?? ''} ${className ?? ''}`,
+    'data-kind': kind,
+    'data-state': backend ?? undefined,
+    'aria-hidden': true,
+  };
+  // The frame is another origin (nusic-viz://), sandboxed, and can't take focus or the pointer.
+  return kind === 'milkdrop' ? (
+    <iframe
+      ref={frameRef}
+      src={`${VIZ_ORIGIN}/`}
+      sandbox="allow-scripts allow-same-origin"
+      referrerPolicy="no-referrer"
+      tabIndex={-1}
       data-ui="visualizer"
-      data-kind={kind}
-      data-state={backend ?? undefined}
-      aria-hidden
+      {...attrs}
     />
+  ) : (
+    <canvas ref={canvasRef} data-ui="visualizer" {...attrs} />
   );
 }

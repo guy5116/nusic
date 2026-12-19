@@ -34,7 +34,7 @@ export interface Renderer {
  */
 export function createRenderer(
   canvas: HTMLCanvasElement,
-  kind: VisualizerKind,
+  kind: Exclude<VisualizerKind, 'milkdrop'>,
   gl: boolean,
 ): Renderer {
   if (gl && kind === 'spectrogram') {

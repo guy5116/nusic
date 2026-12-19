@@ -297,6 +297,8 @@ export const DEFAULT_KEYMAP: readonly Binding[] = [
   { key: 'f11', command: 'view.toggleStage', when: 'always' },
   { key: 'escape', command: 'view.closeStage', when: 'stage && !modalOpen' },
   { key: 'v', command: 'view.nextVisualizer', when: `stage && ${typing}` },
+  { key: ']', command: 'view.nextPreset', when: `stage && ${typing}` },
+  { key: '[', command: 'view.previousPreset', when: `stage && ${typing}` },
   // In the review queue S skips (ADR-170).
   { key: 's', command: 'player.shuffle', when: `${typing} && !review` },
   { key: 'r', command: 'player.repeat', when: typing },

@@ -55,6 +55,8 @@
       "setBarPosition": "Now-playing bar position",
       "setDensity": "Row density",
       "nextVisualizer": "Next visualizer",
+      "nextPreset": "Next Milkdrop preset",
+      "previousPreset": "Previous Milkdrop preset",
       "setSkin": "Now-playing skin"
     },
     "player": {
@@ -782,6 +784,14 @@
     "vizMaxFps": {
       "label": "Visualizer frame rate limit",
       "desc": "Visualizers draw at most this many frames a second, and never faster than the display. Lower it to leave the graphics card to other things, such as games."
+    },
+    "vizPreset": {
+      "label": "Milkdrop preset",
+      "desc": "Which of the bundled Milkdrop presets the Milkdrop visualizer shows. ] and [ in Stage view move to the next and previous."
+    },
+    "vizCycle": {
+      "label": "Milkdrop: next preset after",
+      "desc": "Seconds before the Milkdrop visualizer blends into the next preset on its own. 0 keeps the one chosen."
     }
   },
   "titlebar": {
@@ -2396,7 +2406,8 @@
       "oscilloscope": "Oscilloscope",
       "lissajous": "Lissajous (stereo)",
       "spectrogram": "Spectrogram",
-      "particles": "Particles"
+      "particles": "Particles",
+      "milkdrop": "Milkdrop"
     },
     "openShortcuts": "Open Keyboard shortcuts",
     "ownView": "Change it where it is shown.",

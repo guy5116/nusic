@@ -43,6 +43,7 @@ Defaults: single-letter and Space bindings require `!textInput && !modalOpen`. A
 | Stage view | F11 | always |
 | Leave Stage view | Escape | `stage && !modalOpen` (ADR-441) |
 | Next visualizer (Stage view) | V | `stage && !textInput && !modalOpen` (ADR-470) |
+| Next / previous Milkdrop preset (Stage view) | ] / [ | `stage && !textInput && !modalOpen` (ADR-479) |
 | Settings | Ctrl+, | always |
 | Undo | Ctrl+Z | `!textInput && !themeEditor` |
 | Undo / redo a theme edit | Ctrl+Z / Ctrl+Shift+Z | `themeEditor && !textInput` |

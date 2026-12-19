@@ -1,6 +1,12 @@
 // Layout commands (phase-6 §6.5): each changes one layout setting. Read-modify-write uses the
 // stored value, so a change made in safe mode keeps what safe mode hides (ADR-412).
-import { moveSidebarItem, PINNED_MAX, toggleSidebarItem, VISUALIZERS } from '../../shared/layout';
+import {
+  MILKDROP_PRESETS,
+  moveSidebarItem,
+  PINNED_MAX,
+  toggleSidebarItem,
+  VISUALIZERS,
+} from '../../shared/layout';
 import { err } from '../../shared/result';
 import type { SettingsStore } from '../settings/store';
 import { onMainCommand } from './dispatcher';
@@ -50,5 +56,11 @@ export function registerLayoutCommands(
     const at = VISUALIZERS.indexOf(settings.stored('visualizer.stage'));
     return settings.set('visualizer.stage', VISUALIZERS[(at + 1) % VISUALIZERS.length] ?? 'none');
   });
+  const preset = (by: number) => {
+    const at = settings.stored('visualizer.milkdropPreset') - 1 + by + MILKDROP_PRESETS;
+    return settings.set('visualizer.milkdropPreset', (at % MILKDROP_PRESETS) + 1);
+  };
+  onMainCommand('view.nextPreset', () => preset(1));
+  onMainCommand('view.previousPreset', () => preset(-1));
   onMainCommand('view.setSkin', ({ skin }) => settings.set('appearance.skin', skin));
 }
