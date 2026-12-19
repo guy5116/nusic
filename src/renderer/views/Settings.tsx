@@ -69,7 +69,8 @@ function choicesOf(schema: z.ZodType): readonly (string | number)[] | null {
   return null;
 }
 
-function Control({ def }: { def: Setting }): React.JSX.Element {
+/** `again`: the setting's second row, under Performance; its live notices stay in the first. */
+function Control({ def, again = false }: { def: Setting; again?: boolean }): React.JSX.Element {
   const value = useSettings((s) => (s as Record<string, unknown>)[def.id]);
   const label = t(def.labelKey);
   const desc = t(def.descriptionKey);
@@ -163,7 +164,7 @@ function Control({ def }: { def: Setting }): React.JSX.Element {
             );
           }}
         />
-        {(def.id === 'window.titlebar' || def.id === 'window.backdrop') && (
+        {!again && (def.id === 'window.titlebar' || def.id === 'window.backdrop') && (
           <RestartNotice id={def.id} />
         )}
       </>
@@ -532,7 +533,7 @@ export function Settings({ focus }: { focus?: string }): React.JSX.Element {
               data-performance={s.id}
               data-state="idle"
             >
-              <Control def={{ ...s, descriptionKey: s.performanceKey ?? s.descriptionKey }} />
+              <Control def={{ ...s, descriptionKey: s.performanceKey ?? s.descriptionKey }} again />
               <Changed def={s} />
             </div>
           ))}
