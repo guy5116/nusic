@@ -50,3 +50,18 @@ export function netActivity(db: Database.Database, limit: number) {
     }[],
   };
 }
+
+/** When the newest row of these purposes (and this host) was written; null: none is kept. */
+export function lastContact(
+  db: Database.Database,
+  purposes: readonly string[],
+  host?: string,
+): number | null {
+  if (purposes.length === 0) return null;
+  const where = `purpose IN (${purposes.map(() => '?').join(', ')})`;
+  const sql = `SELECT max(at) FROM net_log WHERE ${where}${host === undefined ? '' : ' AND host = ?'}`;
+  return db
+    .prepare(sql)
+    .pluck()
+    .get(...purposes, ...(host === undefined ? [] : [host])) as number | null;
+}

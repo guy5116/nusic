@@ -3373,6 +3373,7 @@
     "on": "On",
     "off": "Off",
     "change": "Settings",
+    "online": "Online services",
     "localSources": {
       "switch": "Allow local network sources",
       "confirm": "Let import links reach your local network?",

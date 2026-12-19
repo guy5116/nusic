@@ -46,7 +46,13 @@ import {
   PORT_CHANNEL,
   type EventPayload,
 } from '../shared/ipc/contract';
-import { integrationStates, LastUsedSchema, type IntegrationId } from '../shared/integrations';
+import {
+  integrationStates,
+  LastUsedSchema,
+  NETWORK_SERVICES,
+  serviceText,
+  type IntegrationId,
+} from '../shared/integrations';
 import { LOCK_BEAT_MS, LOCK_STALE_MS, MANIFEST_EXT } from '../shared/portability';
 import { DEFAULT_PROFILE, profileLabel, type ProfilesView } from '../shared/profile';
 import { err, ok, type Result } from '../shared/result';
@@ -124,7 +130,7 @@ import {
   type Playing,
 } from './integrations/integrations';
 import { nowPlayingWriter } from './integrations/now-playing-file';
-import { netActivity, netLogWriter } from './net/net-log';
+import { lastContact, netActivity, netLogWriter } from './net/net-log';
 import type { PageFile } from './net/remote-server';
 import {
   createRemote,
@@ -1768,8 +1774,11 @@ async function start(): Promise<void> {
       }
     },
     'diagnostics.get': () => ok(diagnostics()),
-    'privacy.get': () =>
-      ok({
+    'privacy.get': async () => {
+      const lan = remote ? await remote.status() : null;
+      const seen = Math.max(0, ...(lan?.devices ?? []).map((d) => d.lastSeenAt ?? 0));
+      const { lastCheck } = await updates.view();
+      return ok({
         integrations: integrationStates((id) => settings.get(id)).map((i) => ({
           id: i.id,
           nameKey: i.nameKey,
@@ -1778,9 +1787,27 @@ async function start(): Promise<void> {
           on: i.on,
           lastUsed: lastUsed[i.id] ?? null,
         })),
+        // The network services, each with its switch and its last request (ADR-544).
+        online: NETWORK_SERVICES.map((s) => ({
+          id: s.id,
+          ...serviceText(s),
+          on:
+            s.id === 'spotify'
+              ? spotify.status().state === 'connected'
+              : s.id === 'remote'
+                ? lan?.running != null
+                : settings.get(s.setting),
+          lastUsed:
+            s.id === 'updates'
+              ? lastCheck
+              : s.id === 'remote'
+                ? seen || null
+                : lastContact(sqlite, s.purposes, 'host' in s ? s.host : undefined),
+        })),
         localSources: settings.get('network.allowLocalSources'),
         ...netActivity(sqlite, ACTIVITY_SHOWN),
-      }),
+      });
+    },
     'updates.get': async () => ok(await updates.view()),
     'output.devices': async ({ devices }) => {
       await output.reported(devices);

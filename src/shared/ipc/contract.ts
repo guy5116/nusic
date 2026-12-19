@@ -219,6 +219,20 @@ export const PrivacySchema = z.object({
       }),
     )
     .max(20),
+  /** The network services (ADR-544): as integrations, and the view where each is changed. */
+  online: z
+    .array(
+      z.object({
+        id: z.string(),
+        nameKey: z.string(),
+        sendsKey: z.string(),
+        on: z.boolean(),
+        /** When its last request went out (Network Activity), or it was last used; null: never. */
+        lastUsed: int.nullable(),
+        view: z.string().max(200),
+      }),
+    )
+    .max(20),
   /** Import links may reach this network (security.md threat 9). */
   localSources: z.boolean(),
   /** Each host and purpose in Network Activity, newest first: the latest, how many, bytes. */

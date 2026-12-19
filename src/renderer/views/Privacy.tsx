@@ -1,6 +1,7 @@
-// Privacy and Network Activity (phase-5 §5.7, ADR-377): each integration, what it sends and when
-// it last did; whether import links may reach this network; and every exchange Nusic made, live
-// from `net_log` (hosts only, never URLs), yt-dlp runs and Discord's local connection included.
+// Privacy and Network Activity (phase-5 §5.7, ADR-377, ADR-544): each integration and network
+// service, what it sends and when it last did; whether import links may reach this network; and
+// every exchange Nusic made, live from `net_log` (hosts only, never URLs), yt-dlp runs and
+// Discord's local connection included.
 import { useCallback, useEffect, useState } from 'react';
 import { hasKey, t } from '../../shared/i18n';
 import type { RequestOutput } from '../../shared/ipc/contract';
@@ -75,6 +76,40 @@ export function Privacy(): React.JSX.Element {
               <Button
                 onPress={() => {
                   runCommand('nav.go', { view: `settings/integrations/${i.id}` });
+                }}
+              >
+                {t('privacy.change')}
+              </Button>
+            </li>
+          ))}
+        </ul>
+      </section>
+
+      <section className={styles.section} aria-labelledby="privacy-online">
+        <h2 id="privacy-online" className={styles.heading}>
+          {t('privacy.online')}
+        </h2>
+        <ul className={styles.rows}>
+          {data?.online.map((s) => (
+            <li
+              key={s.id}
+              className={styles.row}
+              data-ui="privacy-online"
+              data-state={s.on ? 'on' : 'off'}
+            >
+              <div className={styles.text}>
+                <span className={styles.name}>{t(s.nameKey)}</span>
+                <span className={styles.meta}>{t(s.sendsKey)}</span>
+                <span className={styles.meta}>
+                  {s.lastUsed === null
+                    ? t('privacy.neverUsed')
+                    : t('privacy.lastUsed', { date: when.format(s.lastUsed) })}
+                </span>
+              </div>
+              <span className={own.state}>{t(s.on ? 'privacy.on' : 'privacy.off')}</span>
+              <Button
+                onPress={() => {
+                  runCommand('nav.go', { view: s.view });
                 }}
               >
                 {t('privacy.change')}

@@ -92,6 +92,24 @@ const go = (ui: Page, view: string) =>
     window.location.hash = `#/${v}`;
   }, view);
 
+/** Writes Network Activity rows as the net client would: at, host, purpose, out, in, status. */
+const logRows = (app: ElectronApplication, rows: (string | number | null)[][]) =>
+  app.evaluate(({ app: a }, list) => {
+    // Main is an ES module, so reach better-sqlite3 through createRequire.
+    const path = process.getBuiltinModule('node:path');
+    const req = process
+      .getBuiltinModule('node:module')
+      .createRequire(path.join(a.getAppPath(), 'package.json'));
+    type Db = { prepare(sql: string): { run(...a: unknown[]): void }; close(): void };
+    const Database = req('better-sqlite3') as new (file: string) => Db;
+    const db = new Database(path.join(a.getPath('userData'), 'library.sqlite'));
+    const row = db.prepare(
+      'INSERT INTO net_log (at, host, purpose, bytes_out, bytes_in, status) VALUES (?, ?, ?, ?, ?, ?)',
+    );
+    for (const r of list) row.run(...r);
+    db.close();
+  }, rows);
+
 test('settings import leaves app settings alone; a full restore asks, restarts and brings all back', async () => {
   const userData = mkdtempSync(join(tmpdir(), 'nusic-e2e-backups-'));
   const out = mkdtempSync(join(tmpdir(), 'nusic-e2e-backup-files-'));
@@ -205,22 +223,10 @@ test('privacy lists integrations; local sources ask natively; Diagnostics copies
     await go(ui, 'privacy');
     await expect(ui.locator('[data-ui="privacy-integration"]')).toHaveCount(3);
     // Network Activity is live: rows written while the page is open show up.
-    await app.evaluate(({ app: a }) => {
-      // Main is an ES module, so reach better-sqlite3 through createRequire.
-      const path = process.getBuiltinModule('node:path');
-      const req = process
-        .getBuiltinModule('node:module')
-        .createRequire(path.join(a.getAppPath(), 'package.json'));
-      type Db = { prepare(sql: string): { run(...a: unknown[]): void }; close(): void };
-      const Database = req('better-sqlite3') as new (file: string) => Db;
-      const db = new Database(path.join(a.getPath('userData'), 'library.sqlite'));
-      const row = db.prepare(
-        'INSERT INTO net_log (at, host, purpose, bytes_out, bytes_in, status) VALUES (?, ?, ?, ?, ?, ?)',
-      );
-      row.run(Date.now() - 5000, 'musicbrainz.org', 'musicbrainz', 420, 18_000, 200);
-      row.run(Date.now(), 'discord-ipc', 'discord', 160, 0, null);
-      db.close();
-    });
+    await logRows(app, [
+      [Date.now() - 5000, 'musicbrainz.org', 'musicbrainz', 420, 18_000, 200],
+      [Date.now(), 'discord-ipc', 'discord', 160, 0, null],
+    ]);
     const activity = ui.locator('[data-ui="network-activity"] tbody tr');
     await expect(activity).toHaveCount(2);
     await expect(activity.first()).toContainText('discord-ipc');
@@ -253,6 +259,47 @@ test('privacy lists integrations; local sources ask natively; Diagnostics copies
     expect(report).toContain(`${APP_NAME} debug report`);
     expect(report).toContain('Recent warnings and errors');
     expect(report).not.toContain(homedir());
+  } finally {
+    await app.close();
+  }
+});
+
+test('privacy lists each network service: its switch, what it sends, its last request (ADR-544)', async () => {
+  const app = await launch();
+  try {
+    const ui = await uiWindow(app);
+    await go(ui, 'privacy');
+    const rows = ui.locator('[data-ui="privacy-online"]');
+    // MusicBrainz, LRCLIB, SponsorBlock, search, ListenBrainz, Last.fm, Spotify, AcoustID, the
+    // update check and the LAN remote: each off on a new profile, in the words onboarding uses.
+    await expect(rows).toHaveCount(10);
+    for (const key of [
+      'set.musicbrainz.desc',
+      'set.lyricsOnline.desc',
+      'set.sponsorblock.desc',
+      'set.importSearch.desc',
+      'set.scrobbleListenbrainz.desc',
+      'set.scrobbleLastfm.desc',
+      'spotify.sends',
+      'set.autoTag.desc',
+      'set.updatesCheck.desc',
+      'remote.intro',
+    ])
+      await expect(rows.filter({ hasText: t(key) })).toHaveAttribute('data-state', 'off');
+    await expect(rows.filter({ hasText: t('privacy.neverUsed') })).toHaveCount(10);
+
+    // A lyrics lookup shows as LRCLIB's last request; turning it on shows at once.
+    const lrclib = rows.filter({ hasText: t('set.lyricsOnline.label') });
+    await logRows(app, [[Date.now(), 'lrclib.net', 'lyrics', 200, 2000, 200]]);
+    await expect(lrclib).toContainText(t('privacy.lastUsed', { date: '' }).trim());
+    await expect(rows.filter({ hasText: t('privacy.neverUsed') })).toHaveCount(9);
+    await ui.evaluate(() => window.nusic.settings.set({ id: 'lyrics.online', value: true }));
+    await expect(lrclib).toHaveAttribute('data-state', 'on');
+    // Its button opens its setting.
+    await lrclib.getByRole('button', { name: t('privacy.change') }).click();
+    await expect
+      .poll(() => ui.evaluate(() => window.location.hash))
+      .toBe('#/settings/lyrics/online');
   } finally {
     await app.close();
   }
