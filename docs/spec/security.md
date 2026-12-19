@@ -43,6 +43,7 @@ webPreferences: {
 ```
 
 - `app.enableSandbox()` before `ready`. No `@electron/remote`.
+- Started with `--no-sandbox` (which an AppImage's AppRun adds by itself), Nusic shows a native error and quits before any window (ADR-583).
 - **Navigation:** `will-navigate` and `will-redirect` are prevented unless the target origin is in `allowedOrigins()`. `setWindowOpenHandler` denies; validated http(s) links open with `shell.openExternal`. `will-attach-webview` is prevented.
 - **Permissions:** `setPermissionRequestHandler` and `setPermissionCheckHandler` deny by default; `setDevicePermissionHandler` returns `false`. The allowlist is per window and also requires an origin in `allowedOrigins()` (ADR-011): the engine passes only the `speaker-selection` **check**, which lists output devices with labels and allows `setSinkId` without exposing microphones; the UI passes only the `local-fonts` **check** for the font picker. No window is granted any permission **request**, and `media` is never allowed, so `getUserMedia` always fails and nothing can open the microphone or camera.
 - `shell.openExternal` only for parsed `https:`, `http:` and `mailto:` URLs. `shell.openPath` and `shell.showItemInFolder` only for paths inside library roots.

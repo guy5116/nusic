@@ -250,6 +250,10 @@ if (startupAnswers !== undefined) {
     asked.push(o);
     return answers.shift() ?? o.cancelId ?? 0;
   };
+  // An error box waits for a click no test can give before a window exists: it is printed.
+  dialog.showErrorBox = (title, content) => {
+    process.stderr.write(`error box: ${title}: ${content}\n`);
+  };
 }
 
 protocol.registerSchemesAsPrivileged([
@@ -268,6 +272,9 @@ protocol.registerSchemesAsPrivileged([
   // frame's CSP still allows it no fetch at all.
   { scheme: SCHEME_VIZ, privileges: { standard: true, secure: true, supportFetchAPI: true } },
 ]);
+// Read before enableSandbox, which removes the switch from what `hasSwitch` sees but not its
+// effect: the zygote has already started without the namespace sandbox (ADR-583).
+const sandboxSwitchedOff = app.commandLine.hasSwitch('no-sandbox');
 app.enableSandbox();
 app.setName(APP_NAME);
 if (process.platform === 'win32') app.setAppUserModelId(APP_ID);
@@ -353,7 +360,9 @@ const statusOnly = wantsStatus(process.argv);
 const statusPath = join(app.getPath('userData'), STATUS_FILE);
 // The arguments go along as sent: the `argv` Chromium forwards has its switches moved ahead of
 // their values (ADR-330).
-if (!app.requestSingleInstanceLock({ argv: process.argv })) {
+if (sandboxSwitchedOff) {
+  refuseWithoutSandbox();
+} else if (!app.requestSingleInstanceLock({ argv: process.argv })) {
   if (statusOnly) printStatus(true);
   else app.quit();
 } else if (statusOnly) {
@@ -382,6 +391,23 @@ if (!app.requestSingleInstanceLock({ argv: process.argv })) {
       log.error('startup failed', e);
       app.exit(1);
     });
+}
+
+/**
+ * Chromium's sandbox is switched off (security.md §2, ADR-583): every renderer, the Milkdrop and
+ * skin frames and the parsing utilities would run with the user's full rights. The AppImage's
+ * AppRun adds `--no-sandbox` itself wherever `unshare -Ur` fails, so this is the only place that
+ * notices. Nusic says why, natively, and quits.
+ */
+function refuseWithoutSandbox(): void {
+  log.error('refusing to start: the Chromium sandbox is switched off (--no-sandbox)');
+  void app.whenReady().then(() => {
+    dialog.showErrorBox(
+      t('dialog.noSandbox.title'),
+      t(process.platform === 'linux' ? 'dialog.noSandbox.linux' : 'dialog.noSandbox.message'),
+    );
+    app.exit(1);
+  });
 }
 
 function printStatus(running: boolean): void {

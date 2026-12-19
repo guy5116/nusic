@@ -1575,6 +1575,11 @@
       "title": "{{app}} ran into a problem",
       "message": "{{app}} needs to close. Details are in the log file."
     },
+    "noSandbox": {
+      "title": "{{app}} can’t run safely here",
+      "message": "{{app}} was started with Chromium’s sandbox switched off, which would let a bad file or skin reach the rest of your computer, so it won’t run. Start it without the --no-sandbox option.",
+      "linux": "{{app}} was started with Chromium’s sandbox switched off, which would let a bad file or skin reach the rest of your computer, so it won’t run. The AppImage does this on systems that restrict unprivileged user namespaces (Ubuntu 24.04 and later, hardened kernels). Install the .deb or pacman package instead, which sets the sandbox up, or allow the AppImage through an AppArmor profile."
+    },
     "dbTooNew": {
       "title": "Newer library"
     },

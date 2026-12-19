@@ -91,3 +91,28 @@ test('hostile deep links open at most the import sheet, waiting, and contact not
     await app.close();
   }
 });
+
+// Audit S2-1 (ADR-583): an AppImage's AppRun adds --no-sandbox wherever `unshare -Ur` fails, which
+// would run every renderer and utility without Chromium's sandbox. Nusic refuses, saying why
+// natively (printed here: test builds can't click a native box), before any window or library.
+test('started with --no-sandbox, it says why and exits before any window', async () => {
+  const userData = mkdtempSync(join(tmpdir(), 'nusic-e2e-'));
+  const cmd = appCommand(['--no-sandbox']);
+  const env: Record<string, string | undefined> = {
+    ...process.env,
+    NUSIC_USER_DATA: userData,
+    NUSIC_TEST_STARTUP_ANSWERS: '',
+  };
+  delete env.ELECTRON_RUN_AS_NODE;
+  delete env.ELECTRON_RENDERER_URL;
+  const child = spawn(cmd.exe, cmd.args, { env, stdio: ['ignore', 'ignore', 'pipe'] });
+  let stderr = '';
+  child.stderr.on('data', (b: Buffer) => {
+    stderr += b.toString('utf8');
+  });
+  const code = await new Promise<number | null>((resolve) => child.once('exit', resolve));
+  expect(code).toBe(1);
+  expect(stderr).toContain('error box: ');
+  expect(stderr).toContain(process.platform === 'linux' ? 'pacman package' : '--no-sandbox');
+  expect(existsSync(join(userData, 'library.sqlite'))).toBe(false);
+});
