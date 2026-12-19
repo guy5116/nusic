@@ -88,6 +88,8 @@ test('onboarding is done with the keyboard alone, every step and control named',
   await expect(choices).toHaveCount(7);
   await expect(board.locator('[data-ui="onboarding-choice"][data-state="on"]')).toHaveCount(0);
   await expect(choices.first()).toContainText('musicbrainz.org');
+  // A screen reader hears the host with the switch.
+  await expect(choices.first().getByRole('switch')).toHaveAccessibleDescription(/musicbrainz\.org/);
   await tabTo(ui, '[data-ui="onboarding-choice"]');
   await ui.keyboard.press('Space');
   await expect(choices.first()).toHaveAttribute('data-state', 'on');
