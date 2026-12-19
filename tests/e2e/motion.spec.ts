@@ -287,10 +287,12 @@ test('no looping animation is faster than its floor, whatever durations a theme 
     for (const r of rules) {
       const { animation, animationDuration, animationIterationCount } = r.style;
       if (!animation && !animationDuration) continue;
+      // View transitions' pseudo-elements run the browser's own animations, once a navigation.
+      if (!animation && r.selectorText.includes('::view-transition')) continue;
       const probe = document.createElement('div');
       probe.style.animation = animation;
-      // A rule may set only the length of an animation another rule names (the skins' parts):
-      // it counts as a loop unless it says otherwise.
+      // Any other rule may set only the length of an animation another rule names (the skins'
+      // parts): it counts as a loop unless it says otherwise.
       if (!animation) {
         probe.style.animationDuration = animationDuration;
         probe.style.animationIterationCount = animationIterationCount || 'infinite';
