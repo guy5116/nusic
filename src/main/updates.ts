@@ -273,9 +273,9 @@ export function createUpdates(deps: UpdatesDeps) {
     /** Resolves once a download started by the last check has ended. */
     settled: (): Promise<void> => preparing ?? Promise.resolve(),
     /** Installs the downloaded update: only ever on the user's action (ADR-523). */
-    install(): Result<void> {
+    async install(): Promise<Result<void>> {
       if (!deps.installer || !isReady()) return err('UPDATES_NOT_READY', 'error.updates.notReady');
-      return deps.installer.install()
+      return (await deps.installer.install())
         ? ok(undefined)
         : err('UPDATES_INSTALL_FAILED', 'error.updates.installFailed');
     },

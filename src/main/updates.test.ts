@@ -38,7 +38,7 @@ function fakeInstaller(o: { info?: Result<ReleaseInfo>; download?: Result<void> 
     },
     install: () => {
       calls.push('install');
-      return true;
+      return Promise.resolve(true);
     },
   };
   return {
@@ -253,7 +253,10 @@ describe('downloading and installing (ADR-521–523)', () => {
   it('downloads in the background, says it is ready, and installs only when asked', async () => {
     const f = fakeInstaller();
     const s = setup({ release: { tag_name: 'v1.3.0' }, installer: f.installer });
-    expect(s.updates.install()).toMatchObject({ ok: false, error: { code: 'UPDATES_NOT_READY' } });
+    expect(await s.updates.install()).toMatchObject({
+      ok: false,
+      error: { code: 'UPDATES_NOT_READY' },
+    });
     await s.updates.check(false);
     // Told once it is ready, not before.
     expect(s.notices).toEqual([]);
@@ -278,7 +281,7 @@ describe('downloading and installing (ADR-521–523)', () => {
     await s.updates.check(false);
     await s.updates.settled();
     expect(f.calls).toHaveLength(2);
-    expect(s.updates.install()).toEqual({ ok: true, value: undefined });
+    expect(await s.updates.install()).toEqual({ ok: true, value: undefined });
     expect(f.calls.at(-1)).toBe('install');
   });
 
@@ -340,7 +343,7 @@ describe('downloading and installing (ADR-521–523)', () => {
       },
     ]);
     expect(await s.updates.view()).toMatchObject({ ready: false, progress: null });
-    expect(s.updates.install().ok).toBe(false);
+    expect((await s.updates.install()).ok).toBe(false);
     s.advance(DAY_MS);
     await s.updates.check(false);
     await s.updates.settled();
@@ -417,7 +420,10 @@ describe('pre-releases (ADR-524)', () => {
     expect(s.updates.isReady()).toBe(true);
     s.flags.prerelease = false;
     expect(s.updates.isReady()).toBe(false);
-    expect(s.updates.install()).toMatchObject({ ok: false, error: { code: 'UPDATES_NOT_READY' } });
+    expect(await s.updates.install()).toMatchObject({
+      ok: false,
+      error: { code: 'UPDATES_NOT_READY' },
+    });
     expect(f.calls).not.toContain('install');
   });
 

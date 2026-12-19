@@ -57,7 +57,7 @@ export interface Installer {
     progress: (share: number) => void,
   ): Promise<Result<void>>;
   /** Installs the downloaded update; true when it started, so Nusic can quit. Only on user action. */
-  install(): boolean;
+  install(): Promise<boolean>;
 }
 
 export interface InstallerDeps {
@@ -121,6 +121,8 @@ export function createInstaller(deps: InstallerDeps): Installer {
    * folder, so an earlier update must never install while one is under way or after it failed.
    */
   let downloaded = false;
+  /** Whether the installer started, once electron-updater's NSIS install spawned it (ADR-542). */
+  let spawned: Promise<boolean> | null = null;
 
   /** electron-updater's only way out: the net client, then the SHA-512 from the metadata. */
   const executor = {
@@ -197,6 +199,33 @@ export function createInstaller(deps: InstallerDeps): Installer {
       deps.kind === 'nsis' ? new NsisUpdater(null, adapter) : new AppImageUpdater(null, adapter);
     // electron-updater 6.8.11 makes every request through this internal field (ADR-521).
     Object.assign(u, { httpExecutor: executor });
+    // ...and starts every process but the AppImage's `mv` and new file through this one. Its NSIS
+    // install falls back to elevate.exe on EACCES or UNKNOWN and to shell.openPath on ENOENT
+    // (ADR-542): only the downloaded installer runs, and a failure to start it carries a code
+    // that matches neither fallback, so electron-updater only reports it.
+    const internal = u as unknown as {
+      installerPath: string | null;
+      spawnLog: (cmd: string, ...rest: unknown[]) => Promise<boolean>;
+    };
+    const spawnLog = internal.spawnLog.bind(u);
+    Object.assign(u, {
+      spawnLog: (cmd: string, ...rest: unknown[]): Promise<boolean> => {
+        const run =
+          cmd === internal.installerPath
+            ? spawnLog(cmd, ...rest)
+            : Promise.reject(new Error('not the downloaded installer'));
+        const out = run.catch((e: unknown) => {
+          throw Object.assign(new Error('the update installer did not start', { cause: e }), {
+            code: 'NUSIC_INSTALL_FAILED',
+          });
+        });
+        spawned = out.then(
+          () => true,
+          () => false,
+        );
+        return out;
+      },
+    });
     u.logger = log;
     u.autoDownload = false;
     u.autoInstallOnAppQuit = true; // the adapter's onQuit decides
@@ -252,7 +281,7 @@ export function createInstaller(deps: InstallerDeps): Installer {
       }
     },
 
-    install() {
+    async install() {
       if (!updater || !downloaded) return false;
       // An AppImage whose name carries its version gets the new version's name.
       let target = process.env.APPIMAGE;
@@ -263,7 +292,10 @@ export function createInstaller(deps: InstallerDeps): Installer {
       // replaced now, and the new one starts after this process exits, so the single-instance
       // lock is free by then.
       const u = updater;
+      spawned = null;
       if (!systemPath(() => u.install(true, deps.kind === 'nsis'))) return false;
+      // The NSIS installer starts asynchronously: Nusic quits only once it has.
+      if ((await (spawned as Promise<boolean> | null)) === false) return false;
       if (deps.kind === 'appimage' && target) deps.relaunch(target);
       return true;
     },

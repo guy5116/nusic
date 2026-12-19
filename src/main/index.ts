@@ -1622,8 +1622,8 @@ async function start(): Promise<void> {
     return r;
   });
   // Restart to update (ADR-523): the update installs only here, or at quit if the user said so.
-  onMainCommand('app.installUpdate', () => {
-    const r = updates.install();
+  onMainCommand('app.installUpdate', async () => {
+    const r = await updates.install();
     if (r.ok) app.quit();
     else notify({ level: 'warning', messageKey: r.error.messageKey });
     return r;

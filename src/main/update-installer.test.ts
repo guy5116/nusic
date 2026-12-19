@@ -7,8 +7,10 @@ import {
   mkdtempSync,
   readFileSync,
   readdirSync,
+  rmSync,
   writeFileSync,
 } from 'node:fs';
+import * as nodeModule from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -197,7 +199,7 @@ describe('downloading an update', () => {
     });
     const pending = join(s.userData, 'nusic-updater', 'pending');
     expect(readdirSync(pending).filter((f) => f.endsWith('.exe'))).toEqual([]);
-    expect(s.installer.install()).toBe(false);
+    expect(await s.installer.install()).toBe(false);
   });
 
   it('refuses a file larger than the metadata says', async () => {
@@ -242,6 +244,62 @@ describe('downloading an update', () => {
   });
 });
 
+describe('installing an NSIS update (ADR-542)', () => {
+  // electron-updater 6.8.11's fallbacks when the installer won't start: elevate.exe from the app's
+  // resources on EACCES or UNKNOWN, Electron's shell.openPath on ENOENT. Both are planted here, so
+  // either one taken shows.
+  // eslint-disable-next-line no-restricted-syntax -- stubs electron for electron-updater's require; no network
+  const req = nodeModule.createRequire;
+  const fromUpdater = req(req(import.meta.url).resolve('electron-updater'));
+  const electronId = fromUpdater.resolve('electron');
+  const real = fromUpdater.cache[electronId];
+  const resources = mkdtempSync(join(tmpdir(), 'nusic-resources-'));
+  const elevated = join(resources, 'elevated');
+  writeFileSync(join(resources, 'elevate.exe'), `#!/bin/sh\ntouch '${elevated}'\n`, {
+    mode: 0o755,
+  });
+  const openPath = vi.fn(() => Promise.resolve(''));
+  afterEach(() => {
+    if (real) fromUpdater.cache[electronId] = real;
+    else Reflect.deleteProperty(fromUpdater.cache, electronId);
+    Reflect.deleteProperty(process, 'resourcesPath');
+  });
+
+  async function downloaded() {
+    Object.assign(process, { resourcesPath: resources });
+    fromUpdater.cache[electronId] = {
+      id: electronId,
+      filename: electronId,
+      loaded: true,
+      exports: { shell: { openPath } },
+    } as unknown as NodeJS.Module;
+    const s = setup({ files: { [SETUP]: exe } });
+    const files = [{ url: SETUP, sha512: b64(exe), size: exe.length }];
+    expect((await s.installer.download('v1.3.0', { version: '1.3.0', files }, () => {})).ok).toBe(
+      true,
+    );
+    return { ...s, file: join(s.userData, 'nusic-updater', 'pending', SETUP) };
+  }
+
+  it('runs nothing else when the installer will not start (EACCES or UNKNOWN), and says so', async () => {
+    // Not an executable: EACCES on POSIX, UNKNOWN or EFTYPE on Windows.
+    const s = await downloaded();
+    expect(await s.installer.install()).toBe(false);
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(existsSync(elevated)).toBe(false);
+    expect(openPath).not.toHaveBeenCalled();
+  });
+
+  it('never opens the file when the installer is missing (ENOENT), and says so', async () => {
+    const s = await downloaded();
+    rmSync(s.file);
+    expect(await s.installer.install()).toBe(false);
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(openPath).not.toHaveBeenCalled();
+    expect(existsSync(elevated)).toBe(false);
+  });
+});
+
 describe.skipIf(process.platform === 'win32')('installing an AppImage', () => {
   afterEach(() => {
     vi.unstubAllEnvs();
@@ -267,7 +325,7 @@ describe.skipIf(process.platform === 'win32')('installing an AppImage', () => {
     const s = await downloaded();
     expect(readFileSync(s.old, 'utf8')).toBe('old version');
     const path = process.env.PATH;
-    expect(s.installer.install()).toBe(true);
+    expect(await s.installer.install()).toBe(true);
     expect(existsSync(s.old)).toBe(false);
     expect(readFileSync(join(s.dir, NEW))).toEqual(image);
     // electron-updater's `mv` and the new file ran with only the system's PATH, then it is back.
@@ -290,7 +348,7 @@ describe.skipIf(process.platform === 'win32')('installing an AppImage', () => {
     expect(readFileSync(s.old, 'utf8')).toBe('old version');
     expect((await under).ok).toBe(false);
     for (const quit of s.quits) quit(0);
-    expect(s.installer.install()).toBe(false);
+    expect(await s.installer.install()).toBe(false);
     expect(readFileSync(s.old, 'utf8')).toBe('old version');
   });
 

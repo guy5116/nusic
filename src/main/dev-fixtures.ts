@@ -45,7 +45,7 @@ export function fakeUpdate(record: (row: NetLogRow) => void, isOffline: () => bo
     },
     install: () => {
       (globalThis as { updateInstalled?: boolean }).updateInstalled = true;
-      return true;
+      return Promise.resolve(true);
     },
   };
   return { http, installer };
