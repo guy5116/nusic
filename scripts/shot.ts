@@ -9,7 +9,7 @@
 //   [--panel queue|lyrics] [--song-menu] [--stage on|idle] [--stage-lyrics <seconds>]
 //   [--reduced-motion] [--follow] [--source] [--remote on|pair|phone]
 //   [--viz gated|alternate|random|tone|music] [--waveform <seconds> [--seek-hover <0–1>]]
-//   [--motion album|queue|notice|glow|skeleton [--at <0–1>]]
+//   [--motion album|queue|notice|glow|skeleton [--at <0–1>]] [--classic-skin]
 // Launches the app with the generated library (testing.md §7), opens each view and writes PNGs to
 // .artifacts/shots/. The library defaults to tests/fixtures/generated/library-2000 when present.
 import {
@@ -28,6 +28,7 @@ import type { ElectronApplication, Page } from '@playwright/test';
 import type { VizSignal } from '../src/shared/engine-protocol';
 import { MINI_LAYOUTS, MINI_SIZES, type MiniLayout } from '../src/shared/windows';
 import { launch, uiWindow, windowByUrl } from '../tests/e2e/launch';
+import { testSkin } from '../tests/e2e/wsz';
 import { reviewPages } from '../tests/fixtures/candidates';
 import { doctorLibrary, GONE } from '../tests/fixtures/doctor';
 import {
@@ -190,6 +191,8 @@ const { values, positionals } = parseArgs({
      */
     motion: { type: 'string' },
     at: { type: 'string', default: '0.5' },
+    /** Imports the generated Winamp skin (tests/e2e/wsz.ts) as the Classic skin (7.4). */
+    'classic-skin': { type: 'boolean', default: false },
   },
 });
 const sets = values.set.map((s) => {
@@ -434,6 +437,17 @@ try {
       value,
     ] as const);
     if (!r.ok) throw new Error(`--set ${id}: ${r.error.code}`);
+  }
+  if (values['classic-skin']) {
+    const file = join(mkdtempSync(join(tmpdir(), 'nusic-shot-skin-')), 'Test.wsz');
+    writeFileSync(file, testSkin());
+    await app.evaluate(({ dialog }, f) => {
+      dialog.showOpenDialog = () => Promise.resolve({ canceled: false, filePaths: [f] });
+    }, file);
+    const r = await page.evaluate(() =>
+      window.nusic.commands.dispatch({ id: 'skin.import', args: {}, origin: 'menu' }),
+    );
+    if (!r.ok) throw new Error(`--classic-skin: ${r.error.code}`);
   }
   if (values['art-color']) {
     await page.evaluate(
