@@ -1,7 +1,7 @@
 // Engine v2 (phase-4 §4.1, ADR-220–225): gapless joins, the element → buffer handoff, click →
 // audio at the start of a run, equal-power crossfades, skip silence, the fallback crossfade and
 // the decoded-buffer cap. Measured on the engine's worklet tap (testing.md §4, ADR-045).
-import { copyFileSync, mkdtempSync, readdirSync } from 'node:fs';
+import { copyFileSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test, type ElectronApplication, type Page } from '@playwright/test';
@@ -688,6 +688,95 @@ test('decoded buffers stay under the cap across a 20-track album run', async () 
     expect(s.peakBytes).toBeLessThanOrEqual(3e6);
     expect(Math.max(...seen.map((x) => x.bytes))).toBeLessThanOrEqual(3e6);
     expect(Math.max(...seen.map((x) => x.buffers))).toBeLessThanOrEqual(2);
+  } finally {
+    await runApp.close();
+  }
+});
+
+test('a file far longer than its header says is never decoded, and plays on the element', async () => {
+  // A mix joined after its first part keeps that part's Xing header (ADR-590): the library reads
+  // 3 s, and decodeAudioData would decode six minutes to the end. It is the next track of a run.
+  const dir = mkdtempSync(join(tmpdir(), 'nusic-e2e-stale-'));
+  const fixture = (f: string): Buffer => readFileSync(join(fixtureDir, f));
+  copyFileSync(join(fixtureDir, 'gapless-1.mp3'), join(dir, '01.mp3'));
+  const body = fixture('seek-vbr-noxing.mp3');
+  writeFileSync(join(dir, '02.mp3'), Buffer.concat([fixture('gapless-2.mp3'), body, body]));
+  const runApp = await launch({ env: { NUSIC_FIXTURE_DIR: dir } });
+  try {
+    const runUi = await uiWindow(runApp);
+    const runEngine = await engineWindow(runApp);
+    await seed(runApp, dir, [
+      { file: '01.mp3', album: [1, 1] },
+      { file: '02.mp3', album: [1, 2] },
+    ]);
+    const [a, b] = ['01.mp3', '02.mp3'].map(idIn(dir)) as [number, number];
+    await playAll(runUi, [a, b]);
+    const held: number[] = [];
+    await expect
+      .poll(
+        async () => {
+          const s = await engineState(runEngine);
+          held.push(...s.buffers);
+          return s.trackId;
+        },
+        { timeout: 10_000, intervals: [100] },
+      )
+      .toBe(b);
+    const s = await engineState(runEngine);
+    expect(held).not.toContain(b);
+    // Only the first track's 3 s were ever decoded (1.2 MB), not six minutes (140 MB).
+    expect(s.peakBytes).toBeLessThan(3e6);
+    expect(s.joins.findLast((j) => j.trackId === b)?.kind).toBe('fallback');
+    expect(s).toMatchObject({ deck: 'element', paused: false });
+  } finally {
+    await runApp.close();
+  }
+});
+
+test('a track a crashed engine was decoding is not decoded again by the next engine', async () => {
+  // A decode that runs the engine out of memory kills it; main makes a new one and resumes. The
+  // track in flight is in the origin's storage, which outlives the process (ADR-590).
+  const dir = mkdtempSync(join(tmpdir(), 'nusic-e2e-crashed-'));
+  for (const f of ['01.wav', '02.wav'])
+    copyFileSync(join(fixtureDir, 'gapless-1.wav'), join(dir, f));
+  const runApp = await launch({ env: { NUSIC_FIXTURE_DIR: dir } });
+  try {
+    const runUi = await uiWindow(runApp);
+    const first = await engineWindow(runApp);
+    await seed(runApp, dir, [
+      { file: '01.wav', album: [1, 1] },
+      { file: '02.wav', album: [1, 2] },
+    ]);
+    const [a, b] = ['01.wav', '02.wav'].map(idIn(dir)) as [number, number];
+    await first.evaluate((id) => {
+      localStorage.setItem('engine.decoding', JSON.stringify([id]));
+    }, b);
+    const replacement = runApp.waitForEvent('window');
+    await runApp.evaluate(({ webContents }) => {
+      const wc = webContents.getAllWebContents().find((w) => w.getURL().includes('/engine/'));
+      if (wc) process.kill(wc.getOSProcessId(), 'SIGKILL');
+    });
+    const runEngine = await replacement;
+    await runEngine.waitForURL(/\/engine\//);
+    await runEngine.waitForLoadState('load');
+    expect(await runEngine.evaluate(() => localStorage.getItem('engine.decoding'))).toBeNull();
+    await playAll(runUi, [a, b]);
+    const held: number[] = [];
+    await expect
+      .poll(
+        async () => {
+          const s = await engineState(runEngine);
+          held.push(...s.buffers);
+          return s.trackId;
+        },
+        { timeout: 10_000, intervals: [100] },
+      )
+      .toBe(b);
+    const s = await engineState(runEngine);
+    // Neither is decoded: without the second, the run has no gapless join to make.
+    expect(held).toEqual([]);
+    expect(s.joins.findLast((j) => j.trackId === b)?.kind).toBe('fallback');
+    expect(s).toMatchObject({ deck: 'element', paused: false });
   } finally {
     await runApp.close();
   }

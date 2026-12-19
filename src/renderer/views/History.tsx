@@ -6,13 +6,14 @@ import { t } from '../../shared/i18n';
 import type { HistoryState } from '../../shared/history';
 import { runCommand } from '../commands';
 import { Button } from '../ui/controls';
+import { formatDate } from '../ui/format';
 import styles from './History.module.css';
 
 /** The section `history.show` scrolls to. */
 export const HISTORY_SECTION = '[data-ui="history"]';
 
 const day = (ms: number): string =>
-  new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' }).format(ms);
+  formatDate(new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' }), ms);
 
 export function History(): React.JSX.Element | null {
   const [state, setState] = useState<HistoryState | null>(null);

@@ -5,6 +5,8 @@
  * cross-correlation, and that peak (1 = identical up to scale; 0 for silence). Direct form:
  * |template| × (to − from) multiply-adds, which is 4 M for 2048 frames at ±20 ms and 48 kHz.
  * Yields to the event loop every `slice` lags, so a widened window never blocks the engine.
+ * `second` is the best peak more than `apart` lags from the match: close to `peak`, the match
+ * isn't unique (music that repeats), and the handoff doesn't trust it.
  */
 export async function locate(
   template: Float32Array,
@@ -12,10 +14,12 @@ export async function locate(
   from: number,
   to: number,
   slice = 4096,
-): Promise<{ lag: number; peak: number }> {
+  apart = Infinity,
+): Promise<{ lag: number; peak: number; second: number }> {
   const n = template.length;
   const lo = Math.max(0, Math.floor(from));
   const hi = Math.min(haystack.length - n, Math.ceil(to));
+  const peaks = new Float32Array(Math.max(0, hi - lo + 1));
   let tt = 0;
   for (const v of template) tt += v * v;
   // Sliding energy of the haystack window.
@@ -30,12 +34,23 @@ export async function locate(
     for (let i = 0; i < n; i++) dot += (template[i] ?? 0) * (haystack[lag + i] ?? 0);
     const norm = Math.sqrt(tt * Math.max(hh, 0));
     const peak = norm > 1e-12 ? dot / norm : 0;
+    peaks[lag - lo] = peak;
     const tie = Math.abs(peak - best.peak) <= 1e-5;
     if ((!tie && peak > best.peak) || (tie && Math.abs(lag - mid) < Math.abs(best.lag - mid)))
       best = { lag, peak };
     if ((lag - lo) % slice === slice - 1) await new Promise((r) => setTimeout(r, 0));
   }
-  return best;
+  let second = 0;
+  for (let i = 0; i < peaks.length; i++)
+    if (Math.abs(lo + i - best.lag) > apart) second = Math.max(second, peaks[i] ?? 0);
+  return { ...best, second };
+}
+
+/** Root-mean-square level of a capture. */
+export function rms(x: Float32Array): number {
+  let sum = 0;
+  for (const v of x) sum += v * v;
+  return Math.sqrt(sum / Math.max(1, x.length));
 }
 
 /** The mean of a buffer's channels between two frames, as the tap captures it. */
@@ -48,7 +63,10 @@ export function monoSlice(channels: Float32Array[], from: number, to: number): F
   return out;
 }
 
-/** Decoded size (ADR-008): float32 at the context rate, budgeted as stereo before decoding. */
+/**
+ * Decoded size (ADR-008): float32 at the context rate, budgeted as stereo before decoding; the
+ * transport checks the real size once decoded (ADR-590).
+ */
 export function decodedBytes(seconds: number, rate: number, channels = 2): number {
   return Math.ceil(seconds * rate) * channels * 4;
 }

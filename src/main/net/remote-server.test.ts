@@ -215,6 +215,26 @@ describe('the remote server', () => {
     expect(await statuses(1, bearer(OWNER))).toEqual([200]);
   });
 
+  it('charges covers to a budget of their own, so they never starve a command', async () => {
+    const { port, commands } = await start(() => 1_000_000);
+    const cover = async () =>
+      (await call(port, { path: `/api/art/${HASH}/64`, headers: bearer(OWNER) })).status;
+    // More than the device's whole burst: the page opening, then a search.
+    const covers: number[] = [];
+    for (let i = 0; i <= LIMITS.art.capacity; i++) covers.push(await cover());
+    expect(LIMITS.art.capacity).toBeGreaterThan(LIMITS.device.capacity);
+    expect(covers.slice(0, -1).every((s) => s === 200)).toBe(true);
+    expect(covers.at(-1)).toBe(429);
+    const play = await call(port, {
+      method: 'POST',
+      path: '/api/command',
+      headers: { ...bearer(OWNER), 'Content-Type': 'application/json' },
+      body: '{"id":"playback.toggle","args":{}}',
+    });
+    expect(play.status).toBe(200);
+    expect(commands).toHaveLength(1);
+  });
+
   it('caps the URL and the body, and takes only JSON commands', async () => {
     const { port, commands } = await start();
     const post = (body: string, type = 'application/json') =>

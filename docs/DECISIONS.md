@@ -4808,3 +4808,45 @@ The script check's element prefixes now take non-ASCII names too (`<ñ:script>`)
 **Context.** `openExternalSafe` discarded `shell.openExternal`'s promise. On Windows (`ShellExecuteW` failing, say with no default browser) and macOS it rejects, and main treats an unhandled rejection as fatal: clicking About's repository link, a download's source or a sign-in page could quit Nusic mid-song. Linux only forks the opener and resolves (the audit's probe).
 **Decision.** `openExternalSafe` catches the rejection, logs it with the link's origin only, and calls a hook main sets to show a warning notice (`notice.openLinkFailed`). Every caller goes through this one function.
 **Consequences.** The rejection path is unit-tested with a mocked `shell`; the real Windows and macOS failure was not reproduced here.
+
+## ADR-590 — Gapless buffers are budgeted from what decodes, and a file larger than its length allows isn't decoded (ST2-1)
+
+**Context.** The run budget (ADR-008) trusted the library's duration and assumed stereo. `decodeAudioData` decodes every frame to the end whatever the header says, so an MP3 whose Xing header is stale (a mix joined after its first part) or crafted decoded 60× over its budget, and a 5.1 FLAC was held at 2.3× the cap for its whole track: only the next track was checked after decoding. A decode large enough to run the engine out of memory kills it; main recreates it and resumes, it decodes the same file again, and a second crash within 60 s leaves playback paused (architecture.md §10).
+**Decision.**
+- Each decode records the real size, channels × frames × 4 bytes, and every budget uses it from then on. After decoding the current track, and again after the next, a run that no longer fits the cap drops that buffer; the element plays on and the join falls back (ADR-223). A seek doesn't decode the same file again.
+- The file's audio bytes are held against its stated length: at most 48 kB a second (384 kbit/s) for MP3; 128 kB a second (1 Mbit/s) for AAC and Ogg; 6.1 MB a second (8 × 32-bit × 192 kHz) for FLAC, WAV, M4A (ALAC) and an unknown type; plus 256 kB. An MP3's ID3v2 tag (its cover art) isn't counted. `Content-Length` is checked first, with 16 MB more for a tag, so a grossly oversized file isn't even read. A file over is never decoded, for the session.
+- The ids being decoded (from before the body is read) sit in the origin's `localStorage` (`engine.decoding`). The browser process keeps it when the renderer dies, so the recreated engine reads it at start, clears it, and plays those tracks on the element only: one crash, not two, and no paused queue. It holds integer ids only and is read through `Number.isInteger`; the UI shares the origin, and the most it could do with the key is turn gapless off for chosen tracks.
+**Consequences.** This is a size check, not a parser: a crafted MP3 at the 8 kbit/s floor whose size fits its stated length still decodes to 48 × its budget plus 256 s (a 2 s header with 352 kB of frames: about 135 MB), and a long one can run the engine out of memory once; the crash guard stops a second. Free-format MP3 over 384 kbit/s, Ogg FLAC (`.oga`), Vorbis over 1 Mbit/s and short Ogg or AAC files with large embedded art are refused, and lose gapless only. Multichannel files are still budgeted as stereo before decoding, so a 5.1 file over the cap is decoded once (691 MB for 10 minutes) and then dropped: budgeting channels first needs `channels` on `PlayItem` from `tracks.channels`, main's side, left for a follow-up. A quit in the middle of a decode leaves that track on the element for the next launch's first engine.
+
+## ADR-591 — The handoff tries twice per seek and takes only a unique match (ST2-3)
+
+**Context.** After a seek on a long VBR MP3 or Vorbis file, a Xing TOC error wider than the ±3 s window never heals (ADR-018), and the handoff re-ran its 0.6 G multiply-add correlation every ~1.2 s until 2 s before the end: about 75% of the engine's main thread. On looped music a repeated bar inside the window matched at ≥ 0.9 when the true position was outside it, and the buffer started a bar or more away.
+**Decision.**
+- `locate` also returns `second`, the best peak more than 50 ms from the match. A match counts only at peak ≥ 0.9 and `second` more than 0.02 below it. Within the ±20 ms window nothing is 50 ms away, so an unseeked handoff is as before.
+- A capture under −60 dBFS RMS isn't correlated: the handoff waits for sound.
+- After a seek (or a load that starts past 0), each miss on audible audio counts on the element deck (`misses`), reset by every seek and load; at two the handoff stops, the element plays on, and the join falls back to the crossfade (ADR-223). The next seek tries again. Before any seek a miss is a tap glitch (testing.md §4) and the handoff retries as before, at ±20 ms a few milliseconds each.
+**Consequences.** After a seek, a long approximate file costs at most two wide correlations (about 1.8 s of main-thread work) per seek; CBR MP3, whose post-seek error can pass ±20 ms, stops retrying too. Music that repeats within the window plays on the element and joins with the fallback crossfade instead of a jump. A loop longer than the window with exactly one copy inside it can still match that copy: nothing in 2048 frames tells them apart.
+
+## ADR-592 — Error boundaries at the root and around the routed view (ST2-2)
+
+**Context.** React 19 unmounts the whole root on an uncaught render error. One throw in any view blanked the window until the database was fixed, and since the renderer stayed alive, main's crash reload (architecture.md §10) never ran.
+**Decision.** `ErrorBoundary` (src/renderer/ui) in two places: around the whole app, offering Reload, and around the routed view in the content sheet, offering Try again and clearing itself when the route changes. Both log to the console and show `data-ui="crash"` with `data-state` `app` or `view`, in tokens and i18n strings. The whole-window state can drag the window, as the title bar it replaced could. Non-release builds have `#/gallery/crash`, a view that throws, for tests and screenshots.
+**Consequences.** The sidebar, now-playing bar, right panel, Stage and dialogs sit outside the view boundary, so a throw there takes the root's Reload; in a frameless window that page has no window controls, only Reload (and it drags). Boundaries of their own for those, and for the mini player, are a follow-up: each needs a fallback that keeps its grid area. Render errors reach the console only: the UI has no log channel to main.
+
+## ADR-593 — Stored numbers are clamped or blanked when drawn (ST2-2)
+
+**Context.** A restored backup or portable library can hold any integer (ADR-372), and `TrackRowSchema` doesn't bound `rating`. `'☆'.repeat(5 - 6)` threw during render; `Intl.DateTimeFormat.format` throws for a time past ±8.64e15 ms.
+**Decision.** `src/renderer/ui/format.ts`: `stars()` and `starCount()` clamp a rating to 0–5 whole stars; `formatDate()` blanks a time a Date can't hold. The track table, the provenance dialog, linked playlists, history, import sessions and Privacy draw through them. Row checks at restore and open (the m-fix-files branch) reject such rows first; this is the second line.
+**Consequences.** A bad rating shows as 0 or 5 stars and a bad time as blank, rather than as an error state.
+
+## ADR-594 — A device that goes away while in use is switched away from (ST2 item 6)
+
+**Context.** `actualSink()` treated the context as already on the system default whenever the device it was made on wasn't listed, and no switch had been made (ADR-243). That is right for a device missing at start, which Chromium falls back from by itself. But when the device in use was unplugged later, the same test held, so main's `''` caused no `setSinkId` and the context stayed on a device that was gone.
+**Decision.** `Sinks` (src/engine/sink.ts) remembers whether the start device was missing from the first listing; only then does it count as fallen back. A device that disappears later is still where the context is, so the switch to `''` is made: a real change, never a no-op (ADR-011).
+**Consequences.** `[local]`: on real hardware, unplugging the chosen output device mid-song moves the sound to the system default. Untested on Windows.
+
+## ADR-595 — The remote page retries failed covers, which have a budget of their own (ST2-5)
+
+**Context.** The remote page cached each cover fetch, failures included, for the session, and covers took from the device's command budget (60, then 2/s). Opening the page (up to 31 covers) and one search (up to 50) spent the burst: the rest stayed blank, and a command pressed then got "slow down".
+**Decision.** `coverCache` (src/remote-web/covers.ts) keeps successes and 404s and forgets any other failure, so the next render asks again. `/api/art/` takes from its own per-device bucket, 120 then 10/s; commands, state and search keep theirs.
+**Consequences.** A paired device can fetch up to 10 covers a second beyond its other requests; covers are small WebP thumbnails from the cache, behind the same token. Blob URLs are still never revoked during a session.

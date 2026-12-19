@@ -81,3 +81,8 @@ export function Gallery(): React.JSX.Element {
     </div>
   );
 }
+
+/** Fails to render, to show and test a view's error state (#/gallery/crash, ADR-592). */
+export function CrashView(): React.JSX.Element {
+  throw new Error('a view that fails to render, on purpose');
+}

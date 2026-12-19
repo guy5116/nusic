@@ -55,6 +55,8 @@ export class MediaElementDeck implements Deck {
   /** Seeks so far, and when the last one was asked for (performance.now()). */
   seeks = 0;
   seekedAt = 0;
+  /** Handoff attempts since the last seek that found no match they could trust (ADR-591). */
+  misses = 0;
 
   constructor(ctx: AudioContext, into: AudioNode) {
     // Without this (and CORS on nusic-media) Web Audio hears silence.
@@ -99,6 +101,7 @@ export class MediaElementDeck implements Deck {
     this.seekedAway = (opts.startAt ?? 0) > 0;
     this.seeks += 1;
     this.seekedAt = performance.now();
+    this.misses = 0;
     if (!same) this.element.src = trackUrl(trackId);
     // The same track again: an element whose load failed (or never got metadata) loads again,
     // since the file may be back (a drive reconnected).
@@ -147,6 +150,7 @@ export class MediaElementDeck implements Deck {
     this.seekedAway = to > 0;
     this.seeks += 1;
     this.seekedAt = performance.now();
+    this.misses = 0;
     this.element.currentTime = to;
   }
 
