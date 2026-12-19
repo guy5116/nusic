@@ -153,8 +153,8 @@ export interface VizDebug {
    */
   record(place: 'stage' | 'bar', ms: number): Promise<{ t: number[]; tiles: number[][] }>;
   /**
-   * The beat glow (7.5) without its pace: a new level every frame, no glide. Applies to glows
-   * mounted after the call; the flash test shows it would fail them.
+   * The beat glow (7.5) without its pace: a new level every frame (the theme's glide stays).
+   * Applies to glows mounted after the call; the flash test shows it would fail them.
    */
   beatUnpaced(on: boolean): void;
 }

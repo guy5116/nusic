@@ -13,8 +13,8 @@ import { useFullMotion, type VisualizerPlace } from './Visualizer';
 import styles from './BeatGlow.module.css';
 
 /**
- * Tests only (`nusicVizDebug.beatUnpaced`, non-release builds): a new level every frame with no
- * glide, to show the flash test catches a glow without its pace.
+ * Tests only (`nusicVizDebug.beatUnpaced`, non-release builds): a new level every frame (the
+ * glide stays), to show the flash test catches a glow without its pace.
  */
 export const beatDebug = { unpaced: false };
 
@@ -48,7 +48,6 @@ function Glow({ live }: { live: boolean }): React.JSX.Element {
     const el = ref.current;
     if (!el) return;
     const unpaced = beatDebug.unpaced;
-    if (unpaced) el.style.transition = 'none';
     const meter = new BeatMeter();
     // Every level goes through the pace, the fade to nothing when it stops included.
     const write = paced(unpaced ? 0 : BEAT_PERIOD_MS, () => {

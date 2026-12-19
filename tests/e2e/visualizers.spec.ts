@@ -447,34 +447,42 @@ async function glowOver3(place: 'stage' | 'bar', label: string): Promise<string[
   return out;
 }
 
+/** A theme's glide for the glow (`--dur-beat`), or the default with null. */
+async function glide(value: string | null): Promise<void> {
+  await ui.evaluate((v) => {
+    if (v === null) document.documentElement.style.removeProperty('--dur-beat');
+    else document.documentElement.style.setProperty('--dur-beat', v);
+  }, value);
+}
+
 test('the beat glow changes its light no faster than 3 Hz, and the test catches one that does', async () => {
-  test.setTimeout(240_000);
+  test.setTimeout(300_000);
   await set('stage.idleSeconds', 0);
   await play();
   await set('appearance.beatGlow', true);
   await expect(glow('bar')).toHaveCount(1);
-  const failures = await glowOver3('bar', 'the bar');
-  await stage(true);
-  failures.push(...(await glowOver3('stage', 'Stage')));
-  await stage(false);
+  // With the default glide, and with none (a theme may set --dur-beat: 0ms): the pace holds alone.
+  const failures: string[] = [];
+  for (const value of [null, '0ms']) {
+    await glide(value);
+    const label = value === null ? '' : ` (--dur-beat ${value})`;
+    failures.push(...(await glowOver3('bar', `the bar${label}`)));
+    await stage(true);
+    failures.push(...(await glowOver3('stage', `Stage${label}`)));
+    await stage(false);
+  }
   expect(failures).toEqual([]);
 
-  // Without its pace (a new level every frame, no glide) the same measure fails.
+  // Without its pace (a new level every frame), under that theme, the same measure fails.
   await set('appearance.beatGlow', false);
   await ui.evaluate(() => {
     window.nusicVizDebug.beatUnpaced(true);
   });
   await set('appearance.beatGlow', true);
   await expect(glow('bar')).toHaveCount(1);
-  await ui.evaluate(() => {
-    window.nusicVizDebug.drive('gated', 10);
-  });
-  await ui.waitForTimeout(500);
-  const { t, tiles } = await recordGlow('bar', 2000);
-  expect(Math.max(...tiles.map((lum) => maxFlashesPerSecond(t, lum, GLOW_STEP)))).toBeGreaterThan(
-    3,
-  );
+  expect(await glowOver3('bar', 'unpaced')).not.toEqual([]);
 
+  await glide(null);
   await ui.evaluate(() => {
     window.nusicVizDebug.beatUnpaced(false);
     window.nusicVizDebug.drive(null);
