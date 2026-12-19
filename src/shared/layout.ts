@@ -99,9 +99,10 @@ export const ART_SHAPES = ['rounded', 'square', 'circle'] as const;
 export const ICON_WEIGHTS = ['thin', 'light', 'regular', 'bold', 'fill', 'duotone'] as const;
 /**
  * What holds the playing song's cover in Stage view and the now-playing bar (phase-7 §7.4,
- * ADR-490): the cover itself, a spinning record, a cassette, a CD, or the cover ringed by progress.
+ * ADR-490): the cover itself, a spinning record, a cassette, a CD, the cover ringed by progress,
+ * or an imported Winamp skin drawn by Webamp (ADR-494).
  */
-export const SKINS = ['cover', 'vinyl', 'cassette', 'cd', 'minimal'] as const;
+export const SKINS = ['cover', 'vinyl', 'cassette', 'cd', 'minimal', 'classic'] as const;
 /** `auto` follows the system's reduced-motion wish. */
 export const MOTIONS = ['auto', 'full', 'reduced', 'none'] as const;
 /** The built-in visualizers (phase-7 §7.2, ADR-470), Milkdrop presets (ADR-477), and `none`. */

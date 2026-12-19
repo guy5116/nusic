@@ -371,3 +371,23 @@
     top: 21cqi;
   }
 }
+
+/* Classic (ADR-495): the Winamp skin's main window, 275 × 116, across the box's width. Its frame
+   keeps the page's color scheme out, so it stays transparent around the skin. */
+.skin[data-skin='classic'] {
+  display: grid;
+  place-items: center;
+}
+
+.classic {
+  display: block;
+  width: 100%;
+  aspect-ratio: 275 / 116;
+  border: 0;
+  color-scheme: normal;
+  pointer-events: none;
+}
+
+.classic[data-interactive] {
+  pointer-events: auto;
+}

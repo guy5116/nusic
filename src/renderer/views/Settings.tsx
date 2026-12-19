@@ -76,6 +76,25 @@ function Control({ def }: { def: Setting }): React.JSX.Element {
   const schema: z.ZodType = def.schema;
   if (def.id === 'layout.sidebarItems') return <SidebarItemsSetting />;
   if (def.id === 'profiles.schedule') return <ScheduleSetting />;
+  // The skin is a file main imports (ADR-496): its button, never a field for the ID.
+  if (def.id === 'appearance.classicSkin')
+    return (
+      <>
+        <p className={styles.label}>{label}</p>
+        <p className={styles.desc}>
+          {desc} {t(value === null ? 'skin.none' : 'skin.imported')}
+        </p>
+        <div>
+          <Button
+            onPress={() => {
+              runCommand('skin.import', {});
+            }}
+          >
+            {t('skin.import')}
+          </Button>
+        </div>
+      </>
+    );
   if (def.id === 'appearance.fontUi' || def.id === 'appearance.fontDisplay')
     return <FontSetting key={String(value)} def={def} value={String(value)} />;
   if (schema instanceof z.ZodBoolean) {

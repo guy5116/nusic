@@ -8,6 +8,7 @@ import type { SKINS } from '../../shared/layout';
 import { usePlayer } from '../stores/player';
 import { useSetting } from '../stores/settings';
 import { Art } from '../ui/Art';
+import { ClassicSkin } from './ClassicSkin';
 import styles from './Skin.module.css';
 
 type SkinId = (typeof SKINS)[number];
@@ -20,10 +21,26 @@ const onVisibility = (changed: () => void): (() => void) => {
 };
 const visible = (): boolean => document.visibilityState === 'visible';
 
-/** The cover (`hash`, null for none) as the chosen skin shows it, at `size` from the pipeline. */
-export function Skin({ hash, size }: { hash: string | null; size: ArtSize }): React.JSX.Element {
+/**
+ * The cover (`hash`, null for none) as the chosen skin shows it, at `size` from the pipeline.
+ * `interactive`: the Classic skin's controls work (Stage view, ADR-494).
+ */
+export function Skin({
+  hash,
+  size,
+  interactive = false,
+}: {
+  hash: string | null;
+  size: ArtSize;
+  interactive?: boolean;
+}): React.JSX.Element {
   const skin = useSetting('appearance.skin');
-  if (skin === 'cover') return <Art hash={hash} size={size} />;
+  const classic = useSetting('appearance.classicSkin');
+  if (skin === 'classic' && classic !== null)
+    return (
+      <ClassicSkin key={classic} id={classic} hash={hash} size={size} interactive={interactive} />
+    );
+  if (skin === 'cover' || skin === 'classic') return <Art hash={hash} size={size} />;
   return <Media skin={skin} hash={hash} size={size} />;
 }
 
@@ -32,7 +49,7 @@ function Media({
   hash,
   size,
 }: {
-  skin: Exclude<SkinId, 'cover'>;
+  skin: Exclude<SkinId, 'cover' | 'classic'>;
   hash: string | null;
   size: ArtSize;
 }): React.JSX.Element {

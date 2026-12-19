@@ -73,7 +73,7 @@ export function Stage(): React.JSX.Element {
       <div className={styles.body}>
         <div className={styles.now}>
           <div className={styles.art} data-ui="stage-art" onDoubleClick={leave}>
-            <Skin hash={art} size={1024} />
+            <Skin hash={art} size={1024} interactive />
           </div>
           <div className={styles.info} data-ui="stage-info">
             {id === null ? (
