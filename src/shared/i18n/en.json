@@ -2453,6 +2453,7 @@
     "openSound": "Open Sound",
     "openSync": "Open Sync and export",
     "discordUnavailable": "Not available in this build: it needs a Discord application ID, which hasn’t been set up yet.",
+    "milkdropUnavailable": "Milkdrop isn’t included: its presets are the work of many artists, and none came with a license that lets {{app}} share them.",
     "chooseFolder": "Choose folder…",
     "restartNeeded": "This shows after {{app}} restarts.",
     "restartNow": "Restart now",

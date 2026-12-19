@@ -17,6 +17,7 @@ import type { CommandId } from '../../shared/commands';
 import { contains } from '../../shared/fuzzy';
 import { hasKey, t } from '../../shared/i18n';
 import { discordAvailable } from '../../shared/integrations';
+import { MILKDROP_PRESETS } from '../../shared/layout';
 import {
   ClockTimeSchema,
   DEFAULT_PROFILE,
@@ -49,10 +50,19 @@ const OWN_VIEWS: Readonly<Record<string, readonly [string, string]>> = {
   'remote.address': ['/remote', 'settings.openRemote'],
 };
 
-/** Switches this build can't offer, and why: Discord until it has an application ID (ADR-360). */
-const UNAVAILABLE: Readonly<Record<string, string>> = discordAvailable()
-  ? {}
-  : { 'integrations.discord': 'settings.discordUnavailable' };
+/**
+ * What this build can't offer, and why: Discord until it has an application ID (ADR-360), and
+ * Milkdrop while no preset ships (ADR-556). A switch is disabled; a choice lacks the option.
+ */
+const UNAVAILABLE: Readonly<Record<string, string>> = {
+  ...(discordAvailable() ? {} : { 'integrations.discord': 'settings.discordUnavailable' }),
+  ...(MILKDROP_PRESETS > 0
+    ? {}
+    : {
+        'visualizer.stage': 'settings.milkdropUnavailable',
+        'visualizer.bar': 'settings.milkdropUnavailable',
+      }),
+};
 
 /** A command offered beside a setting, and its button's text. */
 const ACTIONS: Readonly<Record<string, readonly [CommandId, string]>> = {
@@ -113,8 +123,8 @@ function Control({ def }: { def: Setting }): React.JSX.Element {
     );
   if (def.id === 'appearance.fontUi' || def.id === 'appearance.fontDisplay')
     return <FontSetting key={String(value)} def={def} value={String(value)} />;
+  const unavailable = UNAVAILABLE[def.id];
   if (schema instanceof z.ZodBoolean) {
-    const unavailable = UNAVAILABLE[def.id];
     const action = ACTIONS[def.id];
     return (
       <>
@@ -165,6 +175,11 @@ function Control({ def }: { def: Setting }): React.JSX.Element {
         />
         {(def.id === 'window.titlebar' || def.id === 'window.backdrop') && (
           <RestartNotice id={def.id} />
+        )}
+        {unavailable !== undefined && (
+          <p className={styles.unavailable} role="note" data-ui="setting-unavailable">
+            {t(unavailable)}
+          </p>
         )}
       </>
     );
@@ -432,7 +447,7 @@ export function Settings({ focus }: { focus?: string }): React.JSX.Element {
     setQuery('');
   }
   const shown = settingList
-    .filter((s) => !('hidden' in s && s.hidden))
+    .filter((s) => !('hidden' in s && s.hidden) && !('unlisted' in s && s.unlisted))
     .filter(
       (s) =>
         query.trim() === '' ||

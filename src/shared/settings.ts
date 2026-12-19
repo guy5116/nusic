@@ -30,9 +30,9 @@ import {
   ICON_WEIGHTS,
   MOTIONS,
   PanelViewsSchema,
-  VISUALIZERS,
   MILKDROP_CYCLE_MAX,
   MILKDROP_PRESETS,
+  OFFERED_VISUALIZERS,
   VIZ_FPS_MAX,
   VIZ_FPS_MIN,
   PINNED_MAX,
@@ -65,6 +65,8 @@ export interface SettingDef<Id extends string = string, S extends z.ZodType = z.
   readonly descriptionKey: string;
   /** Never sent to or set by a renderer: it holds file paths, or only main may set it (ADR-095, ADR-104). */
   readonly hidden?: boolean;
+  /** Settings and the palette don't list it: it does nothing in this build (ADR-556). */
+  readonly unlisted?: boolean;
   /**
    * Safe mode reads it as its default, whatever is stored (phase-6 §6.4, ADR-412): the theme and
    * its layers, the user's stylesheet, every integration, and the layout, fonts and window chrome
@@ -451,7 +453,8 @@ export const settingList = [
     // phase-7 §7.2: behind Stage view, and small in the now-playing bar (ADR-470). Reduced motion
     // turns both off; safe mode too, since they are the app's heaviest GPU work.
     id: 'visualizer.stage',
-    schema: z.enum(VISUALIZERS),
+    // Milkdrop only once a preset ships (ADR-556): a stored `milkdrop` reads as the default.
+    schema: z.enum(OFFERED_VISUALIZERS),
     default: 'none',
     scope: 'profile',
     category: 'appearance',
@@ -461,7 +464,7 @@ export const settingList = [
   }),
   defineSetting({
     id: 'visualizer.bar',
-    schema: z.enum(VISUALIZERS),
+    schema: z.enum(OFFERED_VISUALIZERS),
     default: 'none',
     scope: 'profile',
     category: 'appearance',
@@ -470,14 +473,17 @@ export const settingList = [
     offInSafeMode: true,
   }),
   defineSetting({
-    // The Milkdrop visualizer's preset (ADR-479), 1-based in the bundled pack's order.
+    // The Milkdrop visualizer's preset (ADR-479), 1-based in the bundled presets' order. A value
+    // past the last (stored before presets were cut, ADR-556) reads as the default. While none
+    // ship, it and the cycle aren't listed: they would do nothing.
     id: 'visualizer.milkdropPreset',
-    schema: z.number().int().min(1).max(MILKDROP_PRESETS),
+    schema: z.number().int().min(1).max(Math.max(1, MILKDROP_PRESETS)),
     default: 1,
     scope: 'profile',
     category: 'appearance',
     labelKey: 'set.vizPreset.label',
     descriptionKey: 'set.vizPreset.desc',
+    unlisted: MILKDROP_PRESETS === 0,
   }),
   defineSetting({
     // Seconds before Milkdrop moves to the next preset on its own; 0 holds it.
@@ -488,6 +494,7 @@ export const settingList = [
     category: 'appearance',
     labelKey: 'set.vizCycle.label',
     descriptionKey: 'set.vizCycle.desc',
+    unlisted: MILKDROP_PRESETS === 0,
   }),
   defineSetting({
     // Frames a second at most; the display's own rate caps it too (phase-7 §7.2). This machine's.

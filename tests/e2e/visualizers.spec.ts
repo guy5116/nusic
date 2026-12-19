@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import { expect, test, type ElectronApplication, type Page } from '@playwright/test';
 import { VIZ_ORIGIN } from '../../src/shared/constants';
 import type { VizSignal } from '../../src/shared/engine-protocol';
-import { VISUALIZERS, type VisualizerKind } from '../../src/shared/layout';
+import { OFFERED_VISUALIZERS, type VisualizerKind } from '../../src/shared/layout';
 import { maxFlashesPerSecond } from '../../src/renderer/viz/analysis';
 import { engineWindow, fixtureDir, launch, uiWindow } from './launch';
 
@@ -257,7 +257,8 @@ const signals: [VizSignal, number][] = [
   ['alternate', 6],
   ['random', 10],
 ];
-const kinds = VISUALIZERS.filter((k): k is VisualizerKind => k !== 'none');
+// Milkdrop only while a preset ships (ADR-556).
+const kinds = OFFERED_VISUALIZERS.filter((k): k is VisualizerKind => k !== 'none');
 
 /** `kind` drawing at `place`: Milkdrop once its frame is ready, or as bars where it can't be. */
 async function shows(place: 'stage' | 'bar', kind: VisualizerKind): Promise<void> {

@@ -196,7 +196,7 @@ export function staticEntries(
     });
   }
   for (const s of settingList) {
-    if ('hidden' in s && s.hidden) continue;
+    if (('hidden' in s && s.hidden) || ('unlisted' in s && s.unlisted)) continue;
     out.push({
       key: `set:${s.id}`,
       kind: 'setting',

@@ -121,7 +121,14 @@ export type VisualizerKind = Exclude<(typeof VISUALIZERS)[number], 'none'>;
 /** The frame-rate cap's range: "display rate up to 144" is its top (phase-7 §7.2). */
 export const VIZ_FPS_MIN = 15;
 export const VIZ_FPS_MAX = 144;
-/** Presets in butterchurn-presets' main pack, shown in its order (ADR-479); a test pins the count. */
-export const MILKDROP_PRESETS = 100;
+/**
+ * Milkdrop presets that ship: only those whose authors' terms are clear (ADR-556); a test pins the
+ * count. None are, so Milkdrop isn't offered.
+ */
+export const MILKDROP_PRESETS: number = 0;
+/** The visualizers offered: Milkdrop only with a preset to show (ADR-556). */
+export const OFFERED_VISUALIZERS = VISUALIZERS.filter(
+  (k) => k !== 'milkdrop' || MILKDROP_PRESETS > 0,
+);
 /** Auto-cycle: seconds per preset at most; 0 is off. */
 export const MILKDROP_CYCLE_MAX = 600;

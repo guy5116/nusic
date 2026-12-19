@@ -31,6 +31,7 @@ import {
   BAR_POSITIONS,
   BAR_PRESETS,
   DENSITIES,
+  MILKDROP_PRESETS,
   NavItemSchema,
   PANEL_POSITIONS,
   SKINS,
@@ -70,6 +71,8 @@ export function defineCommand<const Id extends string, A extends z.ZodType>(
 }
 
 const none = z.object({});
+/** `always` while a Milkdrop preset ships, never (`!always`) while none do (ADR-556). */
+const presetsWhen = MILKDROP_PRESETS > 0 ? 'always' : '!always';
 const jobId = z.object({ id: z.string().min(1).max(100) });
 const nav = z.object({
   view: z
@@ -1867,12 +1870,13 @@ export const commandList = [
     needsVisibleUi: false,
   }),
   defineCommand({
-    // The Milkdrop visualizer's next and previous preset (ADR-479), wrapping around.
+    // The Milkdrop visualizer's next and previous preset (ADR-479), wrapping around. The palette
+    // offers them only once a preset ships (ADR-556); until then they do nothing.
     id: 'view.nextPreset',
     titleKey: 'cmd.view.nextPreset',
     args: none,
     target: 'main',
-    when: 'always',
+    when: presetsWhen,
     needsVisibleUi: false,
   }),
   defineCommand({
@@ -1880,7 +1884,7 @@ export const commandList = [
     titleKey: 'cmd.view.previousPreset',
     args: none,
     target: 'main',
-    when: 'always',
+    when: presetsWhen,
     needsVisibleUi: false,
   }),
   defineCommand({
