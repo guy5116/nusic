@@ -1,0 +1,42 @@
+/* A view, or the window, that failed to draw: said plainly, anchored low and left like the
+   empty library, with one way on. */
+.crash {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: flex-end;
+  box-sizing: border-box;
+  min-height: 100%;
+  padding: calc(var(--space-unit) * 10);
+}
+
+/* The whole window: its title bar went with it, so the page moves the window instead. */
+.crash[data-state='app'] {
+  min-height: 100vh;
+  background: var(--surface-0);
+  color: var(--text-0);
+  app-region: drag;
+}
+
+.crash[data-state='app'] button {
+  app-region: no-drag;
+}
+
+.title {
+  max-width: 20em;
+  margin: 0 0 calc(var(--space-unit) * 4);
+  font-family: var(--font-display);
+  font-size: var(--font-size-display);
+  font-weight: var(--font-weight-regular);
+  line-height: 1;
+  letter-spacing: calc(-0.025em * var(--tracking));
+  text-wrap: balance;
+}
+
+.body {
+  max-width: 52ch;
+  margin: 0 0 calc(var(--space-unit) * 6);
+  color: var(--text-1);
+  font-size: var(--font-size-lg);
+  line-height: 1.55;
+}

@@ -21,6 +21,7 @@ import {
 import { runCommand } from '../commands';
 import { useSetting } from '../stores/settings';
 import { Button, Checkbox, Select, TextAreaField, TextField } from '../ui/controls';
+import { formatDate } from '../ui/format';
 import styles from './Imports.module.css';
 import { SourceCards } from './Sources';
 import { SpotifyCard } from './Spotify';
@@ -145,7 +146,7 @@ function SessionItem({ session: s }: { session: SessionRow }): React.JSX.Element
             ...((API_FORMATS as readonly string[]).includes(s.format)
               ? []
               : [s.source || t('import.files.pastedSource')]),
-            dateFormat.format(s.createdAt),
+            formatDate(dateFormat, s.createdAt),
           ].join(' · ')}
         </span>
         <span className={styles.sessionStatus} role="status">

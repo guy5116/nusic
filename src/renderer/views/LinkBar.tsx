@@ -7,6 +7,7 @@ import { runCommand } from '../commands';
 import { useLibraryData } from '../stores/library';
 import { usePlaylists } from '../stores/playlists';
 import { Button, Select, Switch } from '../ui/controls';
+import { formatDate } from '../ui/format';
 import styles from './LinkBar.module.css';
 
 const when = new Intl.DateTimeFormat(i18n.language, { dateStyle: 'medium', timeStyle: 'short' });
@@ -53,10 +54,10 @@ export function LinkBar({ id }: { id: number }): React.JSX.Element | null {
     : [
         link.checkedAt === null
           ? t('playlist.link.never')
-          : t('playlist.link.checked', { when: when.format(link.checkedAt) }),
+          : t('playlist.link.checked', { when: formatDate(when, link.checkedAt) }),
         ...(link.nextAt === null
           ? []
-          : [t('playlist.link.next', { when: when.format(link.nextAt) })]),
+          : [t('playlist.link.next', { when: formatDate(when, link.nextAt) })]),
       ].join(' · ');
   return (
     <section

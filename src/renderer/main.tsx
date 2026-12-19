@@ -15,6 +15,7 @@ import { App } from './app/App';
 import { settingsLoaded } from './stores/settings';
 import { themesLoaded } from './stores/themes';
 import { installVizDebug } from './viz/debug';
+import { ErrorBoundary } from './ui/ErrorBoundary';
 
 document.title = APP_NAME;
 if (__NUSIC_FLAVOR__ !== 'release') installVizDebug();
@@ -26,8 +27,10 @@ void Promise.all([settingsLoaded, themesLoaded, desktopPaletteLoaded, userCssLoa
   const root = document.getElementById('root');
   if (root)
     createRoot(root).render(
-      <IconWeight>
-        <App />
-      </IconWeight>,
+      <ErrorBoundary scope="app">
+        <IconWeight>
+          <App />
+        </IconWeight>
+      </ErrorBoundary>,
     );
 });

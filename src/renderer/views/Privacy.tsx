@@ -8,6 +8,7 @@ import type { RequestOutput } from '../../shared/ipc/contract';
 import { runCommand } from '../commands';
 import { setSetting, useSetting } from '../stores/settings';
 import { Button, Switch } from '../ui/controls';
+import { formatDate } from '../ui/format';
 import { bytes } from './Diagnostics';
 import styles from './Portability.module.css';
 import own from './Privacy.module.css';
@@ -67,7 +68,7 @@ export function Privacy(): React.JSX.Element {
                 <span className={styles.meta}>
                   {i.lastUsed === null
                     ? t('privacy.neverUsed')
-                    : t('privacy.lastUsed', { date: when.format(i.lastUsed) })}
+                    : t('privacy.lastUsed', { date: formatDate(when, i.lastUsed) })}
                 </span>
               </div>
               <span className={own.state}>
@@ -103,7 +104,7 @@ export function Privacy(): React.JSX.Element {
                 <span className={styles.meta}>
                   {s.lastUsed === null
                     ? t('privacy.neverUsed')
-                    : t('privacy.lastUsed', { date: when.format(s.lastUsed) })}
+                    : t('privacy.lastUsed', { date: formatDate(when, s.lastUsed) })}
                 </span>
               </div>
               <span className={own.state}>{t(s.on ? 'privacy.on' : 'privacy.off')}</span>
@@ -167,7 +168,7 @@ export function Privacy(): React.JSX.Element {
                 <tr key={`${s.host} ${s.purpose}`}>
                   <td className={own.host}>{s.host}</td>
                   <td>{purpose(s.purpose)}</td>
-                  <td>{when.format(s.last)}</td>
+                  <td>{formatDate(when, s.last)}</td>
                   <td className={own.num}>{s.count}</td>
                   <td className={own.num}>{bytes(s.bytesOut)}</td>
                   <td className={own.num}>{bytes(s.bytesIn)}</td>
@@ -206,7 +207,7 @@ export function Privacy(): React.JSX.Element {
             <tbody>
               {data.activity.map((r) => (
                 <tr key={r.id}>
-                  <td>{when.format(r.at)}</td>
+                  <td>{formatDate(when, r.at)}</td>
                   <td className={own.host}>{r.host}</td>
                   <td>{purpose(r.purpose)}</td>
                   <td className={own.num}>{bytes(r.bytesOut)}</td>

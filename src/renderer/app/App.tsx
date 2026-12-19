@@ -15,6 +15,7 @@ import { setSetting, useSetting } from '../stores/settings';
 import { useUi } from '../stores/ui';
 import { useEditor } from '../theme/editor';
 import { ContextMenuHost } from '../ui/ContextMenu';
+import { ErrorBoundary } from '../ui/ErrorBoundary';
 import { ScrollContext } from '../ui/scroll';
 import { About } from '../views/About';
 import {
@@ -38,7 +39,7 @@ import { Doctor } from '../views/Doctor';
 import { sourceCard } from '../views/Sources';
 import { HISTORY_SECTION } from '../views/History';
 import { SPOTIFY_FIELD } from '../views/Spotify';
-import { Gallery } from '../views/Gallery';
+import { CrashView, Gallery } from '../views/Gallery';
 import { LibraryFolders } from '../views/LibraryFolders';
 import { SyncView } from '../views/Portability';
 import { Privacy } from '../views/Privacy';
@@ -402,52 +403,58 @@ function Content(): React.JSX.Element {
       <SafeModeBar />
       <RemoteBar />
       <ScrollContext value={main}>
-        <Switch>
-          <Route path="/songs" component={Songs} />
-          <Route path="/albums" component={Albums} />
-          <Route path="/album/:id">{({ id }) => <AlbumPage key={id} id={Number(id)} />}</Route>
-          <Route path="/artists" component={Artists} />
-          <Route path="/artist/:id">{({ id }) => <ArtistPage key={id} id={Number(id)} />}</Route>
-          <Route path="/genres" component={Genres} />
-          <Route path="/genre/:code">{({ code }) => <GenrePage key={code} code={code} />}</Route>
-          <Route path="/playlist/:id">
-            {({ id }) => <PlaylistPage key={id} id={Number(id)} />}
-          </Route>
-          <Route path="/folder-tree" component={FolderTree} />
-          <Route path="/recent" component={Recent} />
-          <Route path="/search" component={Search} />
-          <Route path="/folders" component={LibraryFolders} />
-          <Route path="/sync" component={SyncView} />
-          <Route path="/diagnostics" component={Diagnostics} />
-          <Route path="/privacy" component={Privacy} />
-          <Route path="/backups" component={Backups} />
-          <Route path="/tools" component={Tools} />
-          <Route path="/downloads" component={Downloads} />
-          <Route path="/find" component={FindMusic} />
-          <Route path="/imports" component={Imports} />
-          <Route path="/review">{() => <Review session={null} />}</Route>
-          <Route path="/review/:session">
-            {({ session }) => <Review key={session} session={session} />}
-          </Route>
-          <Route path="/doctor" component={Doctor} />
-          <Route path="/about" component={About} />
-          <Route path="/settings">
-            <Settings />
-          </Route>
-          <Route path="/settings/*">
-            {(params) => <Settings focus={params['*'].replaceAll('/', '.')} />}
-          </Route>
-          <Route path="/shortcuts" component={Shortcuts} />
-          <Route path="/sound" component={Sound} />
-          <Route path="/stats" component={Stats} />
-          <Route path="/rewind" component={Rewind} />
-          <Route path="/scrobbling" component={Scrobbling} />
-          <Route path="/remote" component={Remote} />
-          {__NUSIC_FLAVOR__ !== 'release' && <Route path="/gallery" component={Gallery} />}
-          <Route>
-            <Redirect to="/songs" replace />
-          </Route>
-        </Switch>
+        {/* One view that fails to draw leaves the rest of the window (ADR-592). */}
+        <ErrorBoundary scope="view" resetOn={location}>
+          <Switch>
+            <Route path="/songs" component={Songs} />
+            <Route path="/albums" component={Albums} />
+            <Route path="/album/:id">{({ id }) => <AlbumPage key={id} id={Number(id)} />}</Route>
+            <Route path="/artists" component={Artists} />
+            <Route path="/artist/:id">{({ id }) => <ArtistPage key={id} id={Number(id)} />}</Route>
+            <Route path="/genres" component={Genres} />
+            <Route path="/genre/:code">{({ code }) => <GenrePage key={code} code={code} />}</Route>
+            <Route path="/playlist/:id">
+              {({ id }) => <PlaylistPage key={id} id={Number(id)} />}
+            </Route>
+            <Route path="/folder-tree" component={FolderTree} />
+            <Route path="/recent" component={Recent} />
+            <Route path="/search" component={Search} />
+            <Route path="/folders" component={LibraryFolders} />
+            <Route path="/sync" component={SyncView} />
+            <Route path="/diagnostics" component={Diagnostics} />
+            <Route path="/privacy" component={Privacy} />
+            <Route path="/backups" component={Backups} />
+            <Route path="/tools" component={Tools} />
+            <Route path="/downloads" component={Downloads} />
+            <Route path="/find" component={FindMusic} />
+            <Route path="/imports" component={Imports} />
+            <Route path="/review">{() => <Review session={null} />}</Route>
+            <Route path="/review/:session">
+              {({ session }) => <Review key={session} session={session} />}
+            </Route>
+            <Route path="/doctor" component={Doctor} />
+            <Route path="/about" component={About} />
+            <Route path="/settings">
+              <Settings />
+            </Route>
+            <Route path="/settings/*">
+              {(params) => <Settings focus={params['*'].replaceAll('/', '.')} />}
+            </Route>
+            <Route path="/shortcuts" component={Shortcuts} />
+            <Route path="/sound" component={Sound} />
+            <Route path="/stats" component={Stats} />
+            <Route path="/rewind" component={Rewind} />
+            <Route path="/scrobbling" component={Scrobbling} />
+            <Route path="/remote" component={Remote} />
+            {__NUSIC_FLAVOR__ !== 'release' && <Route path="/gallery" component={Gallery} />}
+            {__NUSIC_FLAVOR__ !== 'release' && (
+              <Route path="/gallery/crash" component={CrashView} />
+            )}
+            <Route>
+              <Redirect to="/songs" replace />
+            </Route>
+          </Switch>
+        </ErrorBoundary>
       </ScrollContext>
     </main>
   );

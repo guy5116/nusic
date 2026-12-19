@@ -40,6 +40,7 @@ import { ensureRows, rowOf, useLibrary } from '../stores/library';
 import { usePlayer } from '../stores/player';
 import { setSetting, useSetting } from '../stores/settings';
 import { Art } from '../ui/Art';
+import { formatDate, starCount, stars } from '../ui/format';
 import { openContextMenu, pointIn, type MenuEntry } from '../ui/ContextMenu';
 import { useScrollElement, useScrollMargin } from '../ui/scroll';
 import { keymapClaims } from '../keymap';
@@ -135,18 +136,20 @@ function cellText(r: TrackRow, c: ColumnId): string {
       return String(r.plays);
     case 'rating':
       // Symbols; `cellLabel` says them in words.
-      return '★'.repeat(r.rating) + '☆'.repeat(r.rating > 0 ? 5 - r.rating : 0);
+      return stars(r.rating);
     case 'loved':
       return r.loved ? '♥' : '';
     case 'added':
-      return dateFormat.format(r.addedAt);
+      return formatDate(dateFormat, r.addedAt);
   }
 }
 
 /** What a screen reader hears for a cell drawn with symbols. */
 function cellLabel(r: TrackRow, c: ColumnId): string | undefined {
-  if (c === 'rating')
-    return r.rating > 0 ? t('menu.stars', { count: r.rating }) : t('menu.noRating');
+  if (c === 'rating') {
+    const n = starCount(r.rating);
+    return n > 0 ? t('menu.stars', { count: n }) : t('menu.noRating');
+  }
   if (c === 'loved') return r.loved ? t('player.love') : undefined;
   return undefined;
 }

@@ -1752,6 +1752,18 @@
     },
     "queue": "Nothing queued. Songs you play line up here."
   },
+  "crash": {
+    "view": {
+      "title": "This view couldn’t be shown",
+      "body": "Something in it went wrong. The rest of {{app}} still works, and the music plays on.",
+      "retry": "Try again"
+    },
+    "app": {
+      "title": "{{app}} ran into a problem",
+      "body": "Something went wrong drawing the window. The music plays on. Reload the window to carry on.",
+      "reload": "Reload"
+    }
+  },
   "player": {
     "nothing": "Nothing playing",
     "play": "Play",

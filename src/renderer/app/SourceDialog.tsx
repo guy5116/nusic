@@ -7,6 +7,7 @@ import type { Provenance } from '../../shared/linked';
 import { runCommand } from '../commands';
 import { useUi } from '../stores/ui';
 import { Button, Dialog } from '../ui/controls';
+import { formatDate } from '../ui/format';
 import styles from './SourceDialog.module.css';
 
 const date = new Intl.DateTimeFormat(i18n.language, { dateStyle: 'medium', timeStyle: 'short' });
@@ -61,7 +62,7 @@ function Sources({ id, close }: { id: number; close: () => void }): React.JSX.El
             </dd>
             <dt>{t('provenance.date')}</dt>
             <dd>
-              {s.downloadedAt === null ? t('provenance.unknown') : date.format(s.downloadedAt)}
+              {s.downloadedAt === null ? t('provenance.unknown') : formatDate(date, s.downloadedAt)}
             </dd>
           </dl>
         ))
