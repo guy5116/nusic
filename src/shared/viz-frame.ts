@@ -3,7 +3,14 @@
 // that it is drawing or that it can't. Each side checks the other's origin and every message.
 import { z } from 'zod';
 import { VIZ_BINS } from './engine-protocol';
+import { VIZ_ORIGIN } from './constants';
 import { MILKDROP_CYCLE_MAX, MILKDROP_PRESETS } from './layout';
+
+/** The UI's iframe for the frame: its own origin, and of what a sandbox allows, scripts only. */
+export const VIZ_FRAME = {
+  src: `${VIZ_ORIGIN}/`,
+  sandbox: 'allow-scripts allow-same-origin',
+} as const;
 
 const samples = z.instanceof(Uint8Array).refine((a) => a.length === VIZ_BINS);
 

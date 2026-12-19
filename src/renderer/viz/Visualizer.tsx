@@ -3,9 +3,9 @@
 // is hidden, the canvas is off screen or (in the bar) Stage covers it. Then it stops, and so do
 // the engine's frames once no visualizer draws. Reduced motion turns it off (security.md §8).
 // Milkdrop draws in its own frame (milkdrop.ts); where it can't, Canvas2D bars stand in.
-import { useEffect, useRef, useState } from 'react';
-import { VIZ_ORIGIN } from '../../shared/constants';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { parseColor, toSrgb, type Rgb } from '../../shared/theme/color';
+import { VIZ_FRAME } from '../../shared/viz-frame';
 import type { VisualizerKind } from '../../shared/layout';
 import { useSetting, useSettings } from '../stores/settings';
 import { useUi } from '../stores/ui';
@@ -54,8 +54,13 @@ export function Visualizer({
   const kind = useSetting(place === 'stage' ? 'visualizer.stage' : 'visualizer.bar');
   const covered = useUi((s) => place === 'bar' && s.stage);
   const full = useFullMotion();
-  // A WebGL2 canvas that failed or lost its context gives way to a fresh Canvas2D one.
-  const [noGl, setNoGl] = useState(false);
+  // A WebGL2 canvas (or Milkdrop's frame) that failed or lost its context gives way to a fresh
+  // Canvas2D one, for that kind.
+  const [failed, setFailed] = useState<string | null>(null);
+  const noGl = failed === kind;
+  const onGlFailed = useCallback(() => {
+    setFailed(kind);
+  }, [kind]);
   if (kind === 'none' || !full) return null;
   const shown = kind === 'milkdrop' && noGl ? 'bars' : kind;
   return (
@@ -66,7 +71,7 @@ export function Visualizer({
       covered={covered}
       gl={!noGl}
       className={className}
-      onGlFailed={setNoGl}
+      onGlFailed={onGlFailed}
     />
   );
 }
@@ -100,7 +105,7 @@ function Canvas({
   covered: boolean;
   gl: boolean;
   className: string | undefined;
-  onGlFailed: (failed: true) => void;
+  onGlFailed: () => void;
 }): React.JSX.Element {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const frameRef = useRef<HTMLIFrameElement>(null);
@@ -119,7 +124,7 @@ function Canvas({
     const el = canvas ?? iframe;
     if (!el) return;
     const lost = (): void => {
-      onGlFailed(true);
+      onGlFailed();
     };
     let renderer: Renderer;
     try {
@@ -232,8 +237,8 @@ function Canvas({
   return kind === 'milkdrop' ? (
     <iframe
       ref={frameRef}
-      src={`${VIZ_ORIGIN}/`}
-      sandbox="allow-scripts allow-same-origin"
+      src={VIZ_FRAME.src}
+      sandbox={VIZ_FRAME.sandbox}
       referrerPolicy="no-referrer"
       tabIndex={-1}
       data-ui="visualizer"

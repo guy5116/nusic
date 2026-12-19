@@ -270,6 +270,11 @@ async function shows(place: 'stage' | 'bar', kind: VisualizerKind): Promise<void
     () => document.createElement('canvas').getContext('webgl2') !== null,
   );
   if (webgl2) await expect(viz(place)).toHaveAttribute('data-kind', 'milkdrop');
+  else
+    test.info().annotations.push({
+      type: 'milkdrop',
+      description: 'recorded as bars only: no WebGL2 on this machine',
+    });
 }
 
 test('no visualizer changes the light of any part of the screen faster than 3 Hz', async () => {

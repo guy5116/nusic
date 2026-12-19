@@ -6,7 +6,8 @@
 // than three times a second whatever the preset does (limiter.test.ts).
 //
 // WebGL2: the source canvas is uploaded as a texture each frame; the two stages live in half-float
-// textures, ping-ponged; one pass updates both (two outputs), a second writes sRGB to the canvas.
+// textures at the source's size, ping-ponged; one pass updates both (two outputs), a second scales
+// the result to the canvas and writes sRGB. Scaling is linear too, so it keeps the guarantee.
 
 /** Each stage's time constant, seconds: 0.17 is the least that holds every square wave to 3. */
 export const LIMIT_TAU_S = 0.2;
@@ -59,7 +60,7 @@ interface Side {
 
 export interface Limiter {
   /** Draws `source` (just rendered) through the limiter, `dt` seconds after the last frame. */
-  draw(source: TexImageSource, dt: number): void;
+  draw(source: HTMLCanvasElement, dt: number): void;
 }
 
 /** Throws when WebGL2, half-float targets or the shaders aren't available. */
@@ -130,13 +131,13 @@ export function createLimiter(canvas: HTMLCanvasElement): Limiter {
     gl.deleteTexture(s.t2);
   };
   // The newest state, and the one written next. Starting black, the first frames fade in.
-  let cur = side(canvas.width, canvas.height);
-  let next = side(canvas.width, canvas.height);
+  let cur = side(1, 1);
+  let next = side(1, 1);
 
   return {
     draw(source, dt) {
-      const w = canvas.width;
-      const h = canvas.height;
+      const w = source.width;
+      const h = source.height;
       // A new size: the old state is read scaled (by uv), so a resize never flashes.
       if (next.w !== w || next.h !== h) {
         drop(next);
@@ -158,8 +159,9 @@ export function createLimiter(canvas: HTMLCanvasElement): Limiter {
       [cur, next] = [next, cur];
 
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      gl.viewport(0, 0, canvas.width, canvas.height);
       gl.useProgram(out);
-      gl.uniform2f(at(out, 'size'), w, h);
+      gl.uniform2f(at(out, 'size'), canvas.width, canvas.height);
       gl.activeTexture(gl.TEXTURE0);
       gl.bindTexture(gl.TEXTURE_2D, cur.t2);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
