@@ -17,7 +17,6 @@ import { safeRelPath, writeZip } from '../tools/zip';
 import { writeFileAtomic } from '../util/atomic';
 import { logger } from '../util/logger';
 import { CUSTOM_CSS, filesOf, readPack, THEME_JSON } from './pack';
-import { moves } from './still';
 import { readCapped } from './watched';
 
 const log = logger('themes');
@@ -161,11 +160,6 @@ export function createThemes(
         staging = await mkdtemp(join(dir, STAGING));
         const r = await readPack(archive, staging);
         if (!r.ok) return r;
-        // ponytail: here, not in readPack, while pack.ts is another branch's. A backup's packs go
-        // through readPack alone, so only loadCss checks them (their CSS) until it moves (ADR-551).
-        for (const name of filesOf(r.value))
-          if (moves(name, await readFile(join(staging, name))))
-            return err('THEME_PACK_INVALID', 'error.themePack.motion', 'motion');
         const id = await freeId(r.value.name);
         await rename(staging, join(dir, id));
         user.set(id, r.value);

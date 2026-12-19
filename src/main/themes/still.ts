@@ -3,7 +3,6 @@
 // frames: no animated PNG or WebP, no SVG animation. Checked as a pack is imported, after
 // `readPack`'s checks.
 import { themeCssProblem } from '../../shared/theme/css';
-import { CUSTOM_CSS } from './pack';
 
 /** An animated PNG has an `acTL` chunk before its image data. */
 function animatedPng(b: Buffer): boolean {
@@ -50,7 +49,8 @@ function svgMoves(b: Buffer): boolean {
 
 /** Whether the pack file `name` could move once drawn. */
 export function moves(name: string, bytes: Buffer): boolean {
-  if (name === CUSTOM_CSS) return themeCssProblem(bytes.toString('utf8')) === 'motion';
+  // A pack's one stylesheet is custom.css (pack.ts's PACK_FILE allows no other).
+  if (name.endsWith('.css')) return themeCssProblem(bytes.toString('utf8')) === 'motion';
   if (name.endsWith('.png')) return animatedPng(bytes);
   if (name.endsWith('.webp')) return animatedWebp(bytes);
   if (name.endsWith('.svg')) return svgMoves(bytes);

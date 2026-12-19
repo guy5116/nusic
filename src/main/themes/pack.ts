@@ -9,6 +9,7 @@ import { err, ok, type Result } from '../../shared/result';
 import { cssProblem } from '../../shared/theme/css';
 import { ThemeFileSchema, type ThemeFile } from '../../shared/theme/theme';
 import { extractZip, listZip, type ZipLimits } from '../tools/zip';
+import { moves } from './still';
 
 /** security.md §7. */
 export const PACK_LIMITS = {
@@ -31,7 +32,7 @@ const PACK_FILE = /^(theme\.json|custom\.css|[a-z0-9][a-z0-9_-]{0,63}\.(png|jpg|
 
 /** Why a pack was refused; each has `error.themePack.<reason>`. */
 export type PackProblem =
-  'size' | 'archive' | 'path' | 'link' | 'type' | 'theme' | 'script' | 'image';
+  'size' | 'archive' | 'path' | 'link' | 'type' | 'theme' | 'script' | 'image' | 'motion';
 
 const refuse = (reason: PackProblem): Result<never> =>
   err('THEME_PACK_INVALID', `error.themePack.${reason}`, reason);
@@ -147,6 +148,9 @@ export async function readPack(archive: string, dest: string): Promise<Result<Th
           return refuse('image');
       }
     }
+    // Nothing a pack brings may move: the 3 Hz flash rule binds it (security.md §8, ADR-551).
+    for (const name of names)
+      if (moves(name, await readFile(join(dest, name)))) return refuse('motion');
     for (const name of names) if (!used.includes(name)) await rm(join(dest, name));
     return ok(parsed.data);
   } catch {

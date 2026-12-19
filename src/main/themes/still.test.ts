@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { makeZip, type ZipSpec } from '../tools/zip.fixture';
+import { readPack } from './pack';
 import { moves } from './still';
 import { createThemes } from './store';
 
@@ -133,6 +134,33 @@ describe('moves', () => {
     );
     expect(still).toMatchObject({ ok: true });
     expect(existsSync(join(base, 'themes', 'strobe', 'bg.png'))).toBe(true);
+    await rm(base, { recursive: true, force: true });
+  });
+
+  it('is checked by readPack itself, so packs restored from a backup are checked too', async () => {
+    const base = mkdtempSync(join(tmpdir(), 'nusic-still-'));
+    const archive = join(base, 'strobe.nusictheme');
+    writeFileSync(
+      archive,
+      makeZip([
+        {
+          name: 'theme.json',
+          data: JSON.stringify({
+            format: 1,
+            name: 'Strobe',
+            extends: 'nightshift',
+            css: 'custom.css',
+          }),
+        },
+        {
+          name: 'custom.css',
+          data: '@keyframes s { 50% { opacity: 0 } } body { animation: s 0.1s infinite }',
+        },
+      ]),
+    );
+    const dest = join(base, 'out');
+    const r = await readPack(archive, dest);
+    expect(r).toMatchObject({ ok: false, error: { code: 'THEME_PACK_INVALID', detail: 'motion' } });
     await rm(base, { recursive: true, force: true });
   });
 });
