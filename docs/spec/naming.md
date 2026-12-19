@@ -29,7 +29,7 @@ Applied to each path component, in this order:
 1. Unicode NFC. Remove C0 and C1 control characters and bidirectional controls (U+200E, U+200F, U+202A–U+202E, U+2066–U+2069).
 2. Replace `/ \ : * ? " < > |` with `_`.
 3. Trim whitespace and trailing dots; collapse inner whitespace.
-4. Windows reserved names (`CON`, `PRN`, `AUX`, `NUL`, `COM1`–`COM9`, `LPT1`–`LPT9`, with or without an extension) get a trailing `_`.
+4. Windows reserved names (`CON`, `PRN`, `AUX`, `NUL`, `COM0`–`COM9`, `COM¹`–`COM³`, `LPT0`–`LPT9`, `LPT¹`–`LPT³`, with or without an extension) get a trailing `_` (ADR-576).
 5. `.` and `..` are replaced; an empty component becomes `Unknown`.
 6. Truncate to 200 UTF-8 bytes at a grapheme boundary, leaving room for a collision suffix and the extension. Warn when a full path would exceed 240 characters on Windows.
 7. Detect collisions case-insensitively on every platform (libraries move between filesystems) and append ` (2)`, ` (3)`, ….

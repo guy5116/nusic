@@ -5,7 +5,7 @@ import { COMPONENT_MAX_BYTES, fileStem, sanitizeComponent, tagText } from './san
 
 // eslint-disable-next-line no-control-regex -- controls are what it finds
 const FORBIDDEN = /[/\\:*?"<>|\u0000-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2066-\u2069]/u;
-const RESERVED = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])\s*(\..*)?$/iu;
+const RESERVED = /^(con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³])\s*(\..*)?$/iu;
 const bytes = (s: string): number => new TextEncoder().encode(s).byteLength;
 
 const check = (out: string): void => {
@@ -31,6 +31,12 @@ describe('sanitizeComponent (naming.md §2)', () => {
     expect(sanitizeComponent('con.mp3')).toBe('con_.mp3');
     expect(sanitizeComponent('LPT9 .flac')).toBe('LPT9_ .flac');
     expect(sanitizeComponent('CONSOLE')).toBe('CONSOLE');
+    // Windows reads the Latin-1 superscripts as digits, and lists COM0 and LPT0 (ADR-576).
+    expect(sanitizeComponent('COM¹')).toBe('COM¹_');
+    expect(sanitizeComponent('com².mp3')).toBe('com²_.mp3');
+    expect(sanitizeComponent('LPT³ .flac')).toBe('LPT³_ .flac');
+    expect(sanitizeComponent('LPT0')).toBe('LPT0_');
+    expect(sanitizeComponent('COM⁴')).toBe('COM⁴');
     expect(sanitizeComponent('..')).toBe('Unknown');
     expect(sanitizeComponent('')).toBe('Unknown');
     expect(sanitizeComponent('trailing dot.')).toBe('trailing dot');

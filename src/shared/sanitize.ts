@@ -9,8 +9,11 @@ const CONTROLS = /[\u0000-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2066-\u2
 // eslint-disable-next-line no-control-regex -- removing controls is the point
 export const C0_C1 = /[\u0000-\u001f\u007f-\u009f]/gu;
 const FORBIDDEN = /[/\\:*?"<>|]/gu;
-/** Windows device names, alone or before an extension ("CON", "con.mp3", "LPT9 .flac"). */
-const RESERVED = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?=\s*(?:\.|$))/iu;
+/**
+ * Windows device names, alone or before an extension ("CON", "con.mp3", "LPT9 .flac"). Windows
+ * reads the Latin-1 superscripts ¹ ² ³ as digits too, and lists COM0 and LPT0 (ADR-576).
+ */
+const RESERVED = /^(con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³])(?=\s*(?:\.|$))/iu;
 
 export const COMPONENT_MAX_BYTES = 200;
 const segmenter = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
