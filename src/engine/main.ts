@@ -11,6 +11,7 @@ import { BufferDeck, MediaElementDeck, trackUrl } from './deck';
 import { createGraph, peakLevel, setBalance, setEq, Tap } from './graph';
 import { createAnchor, reportActions, showPlayback, showTrack } from './media-session';
 import { createPreviewDeck } from './preview';
+import { Sinks } from './sink';
 import tapModule from './tap.worklet?worker&url';
 import { queueAfter, Transport } from './transport';
 
@@ -220,14 +221,14 @@ window.nusic.on('player.output', (p) => {
 
 // Output devices (phase-4 §4.3): main resolves the user's choice and sends `output.apply`.
 // Labels need the `speaker-selection` check (ADR-011).
-let listed: string[] | null = null;
+const sinks = new Sinks(startSink);
 async function reportDevices(): Promise<void> {
   const all = await navigator.mediaDevices.enumerateDevices();
   const devices = all
     .filter((d) => d.kind === 'audiooutput')
     .slice(0, DEVICES_MAX)
     .map((d) => ({ id: d.deviceId, label: d.label, group: d.groupId }));
-  listed = devices.map((d) => d.id);
+  sinks.listed(devices.map((d) => d.id));
   await window.nusic.output.devices({ devices });
 }
 navigator.mediaDevices.addEventListener('devicechange', () => {
@@ -237,16 +238,7 @@ void reportDevices();
 
 let applied: OutputApply | null = null;
 let sinkSwitch = Promise.resolve();
-let sinkSwitches = 0;
-/**
- * Where the context plays. One made on a device that isn't connected falls back to the system
- * default by itself, though `ctx.sinkId` names that device until Chromium gets to it (ADR-243).
- */
-function actualSink(): string {
-  const s = typeof ctx.sinkId === 'string' ? ctx.sinkId : 'none';
-  const fellBack = sinkSwitches === 0 && s === startSink && listed?.includes(s) === false;
-  return fellBack ? '' : s;
-}
+const ctxSink = (): string => (typeof ctx.sinkId === 'string' ? ctx.sinkId : 'none');
 window.nusic.on('output.apply', (p) => {
   applied = p;
   setEq(graph, p.eq);
@@ -254,12 +246,11 @@ window.nusic.on('output.apply', (p) => {
   // One switch at a time, each to the latest sink, and only when the context is somewhere else:
   // a sink it already has would be a no-op setSinkId (ADR-011).
   sinkSwitch = sinkSwitch.then(async () => {
-    const want = applied?.sinkId ?? '';
     // Nothing to switch to before the engine has listed its devices (main resolves again once it
     // has), or to a device it doesn't list.
-    if (listed === null || (want !== '' && !listed.includes(want))) return;
-    if (actualSink() === want) return;
-    sinkSwitches += 1;
+    const want = sinks.target(applied?.sinkId ?? '', ctxSink());
+    if (want === null) return;
+    sinks.switches += 1;
     await ctx.setSinkId(want).catch((e: unknown) => {
       // Gone between the list and the switch: the next `devicechange` resolves again.
       console.error('[engine] output device switch failed', e);
@@ -415,9 +406,9 @@ if (__NUSIC_FLAVOR__ !== 'release') {
         loop: transport.loop,
         sleepGain: graph.sleep.gain.value,
         output: {
-          sinkId: actualSink(),
+          sinkId: sinks.actual(ctxSink()),
           applied,
-          switches: sinkSwitches,
+          switches: sinks.switches,
         },
         viz: { peers: [...vizPeers], posted: vizPosted },
       };
