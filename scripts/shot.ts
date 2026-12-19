@@ -903,10 +903,6 @@ async function waveformShot(app: ElectronApplication, page: Page, at: number): P
 }
 
 /**
- * Stage view (7.1) over the view. With `at`, the playing song first gets synced lyrics (a public
- * domain hymn, lines 0.3 s apart, each timed word by word) and pauses at `at` seconds.
- */
-/**
  * Starts a motion with `start`, waits for its animations (a view transition's, or the queue's
  * slides), then holds every animation running then at `at` of its length.
  */
@@ -1020,6 +1016,10 @@ async function motionShot(
   } else throw new Error(`--motion: unknown ${kind}`);
 }
 
+/**
+ * Stage view (7.1) over the view. With `at`, the playing song first gets synced lyrics (a public
+ * domain hymn, lines 0.3 s apart, each timed word by word) and pauses at `at` seconds.
+ */
 async function stageShot(page: Page, mode: string, at: string | undefined): Promise<void> {
   const send = (id: string, args: object = {}) =>
     page.evaluate(([i, a]) => window.nusic.commands.dispatch({ id: i, args: a, origin: 'menu' }), [

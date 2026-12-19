@@ -25,9 +25,9 @@ export function Skeleton({
       data-ui="skeleton"
       data-state={kind}
       role="status"
-      aria-label={t('browse.loading')}
       style={kind === 'tiles' ? ({ '--tile': `${String(size)}px` } as CSSProperties) : undefined}
     >
+      <span className={styles.srOnly}>{t('browse.loading')}</span>
       {kind === 'page' && (
         <div className={styles.hero}>
           <div className={styles.art} />

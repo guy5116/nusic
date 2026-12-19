@@ -36,7 +36,7 @@ export default {
         '/^(transition|animation)/': [
           /(^|[\s,(])[\d.]+m?s\b/,
           /(^|[\s,])(linear|ease|ease-in|ease-out|ease-in-out|step-start|step-end)($|[\s,])/,
-          /(cubic-bezier|steps)\(/,
+          /(cubic-bezier|steps|linear)\(/,
         ],
       },
       { message: 'Use a --dur-* or --ease-* token' },

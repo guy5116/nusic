@@ -169,8 +169,9 @@
   transform: translateY(-2px);
 }
 
-/* Pressed, the art gives a little under the pointer (7.5). */
-.tile:active > :first-child {
+/* Pressed, the art gives a little under the pointer (7.5); not when the press is its play
+   button's, which gives on its own. */
+.tile:active:not(:has(.tilePlay:active)) > :first-child {
   transform: translateY(-1px) scale(0.98);
 }
 
