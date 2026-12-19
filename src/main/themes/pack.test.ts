@@ -277,6 +277,8 @@ describe('importing a .nusictheme', () => {
         ['an <image> of inline data', '<svg><image href="data:image/png;base64,AAAA"/></svg>'],
         ['a <use> of a file next to it', "<svg><use href='other.svg#a'/></svg>"],
         ['a spaced href', '<svg><image href = "http://evil.example/t.png"/></svg>'],
+        ['a non-ASCII prefix', '<svg><image ñ:href="https://evil.example/t.png"/></svg>'],
+        ['a non-ASCII script prefix', '<svg><ñ:script>alert(1)</ñ:script></svg>'],
         [
           'a stylesheet processing instruction',
           '<?xml-stylesheet href="https://evil.example/s.css"?><svg/>',

@@ -54,7 +54,8 @@ function zipProblem(detail: string | undefined): PackProblem {
  */
 const SVG_SCRIPT = new RegExp(
   [
-    /<(?:[\w.-]+:)?(?:script|foreignobject|iframe|embed|object|handler|listener)[\s/>]/,
+    // Any prefix, in any script: XML names aren't ASCII only.
+    /<(?:[^\s<>/:"'=]+:)?(?:script|foreignobject|iframe|embed|object|handler|listener)[\s/>]/,
     /[\s"':]on[a-z]+\s*=/, // event handlers
     /script\s*:/, // javascript:, vbscript:
     /&#/,
@@ -73,7 +74,8 @@ const SVG_SCRIPT = new RegExp(
 const SVG_REMOTE = new RegExp(
   [
     // The spaces are inside the lookaheads, so no backtracking can skip one.
-    /(?:^|[\s"'])(?:[\w.-]+:)?(?:href|src)\s*=(?!\s*["']\s*#)/,
+    // Any attribute ending so, whatever its prefix.
+    /(?:href|src)\s*=(?!\s*["']\s*#)/,
     /url\s*\((?!\s*["']?\s*#)/,
     /image(?:-set)?\s*\(/,
     /@import/,
