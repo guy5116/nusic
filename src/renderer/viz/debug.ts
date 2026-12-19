@@ -10,6 +10,7 @@ import {
 import { parseColor, toSrgb, type Rgb } from '../../shared/theme/color';
 import { beatDebug } from './BeatGlow';
 import { drive } from './feed';
+import { lumaRecorder } from './luma';
 import { drawn } from './Visualizer';
 
 /** Fills `out` with random values from `lo` to `hi`. */
@@ -68,21 +69,6 @@ function surface(): Rgb {
   return c ? toSrgb(c) : [0, 0, 0];
 }
 
-/**
- * Recording: the canvas sampled on a 192 px square by nearest neighbour (so no averaging happens in
- * gamma-encoded sRGB), each sample's relative luminance in linear light, summed on a 6×6 grid of
- * cells; each window of 2×2 cells (a ninth of the canvas) at every cell offset is one area, 25 in
- * all, so a flashing area on a cell corner is still seen whole.
- */
-const CELLS = 6;
-const CELL = 32;
-const WINDOW = 2;
-/** sRGB byte → linear light. */
-const LINEAR = Array.from({ length: 256 }, (_, v) => {
-  const c = v / 255;
-  return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
-});
-
 export function installVizDebug(): void {
   const debug: VizDebug = {
     drive(signal, hz = 10) {
@@ -93,45 +79,16 @@ export function installVizDebug(): void {
       beatDebug.unpaced = on;
     },
     record(place, ms) {
-      const size = CELLS * CELL;
-      const tiny = new OffscreenCanvas(size, size).getContext('2d', { willReadFrequently: true });
-      if (!tiny) return Promise.reject(new Error('no 2d context'));
-      tiny.imageSmoothingEnabled = false;
       const [r, g, b] = surface().map((v) => Math.round(v * 255));
-      const bg = `rgb(${String(r)} ${String(g)} ${String(b)})`;
-      const t: number[] = [];
-      const span = CELLS - WINDOW + 1;
-      const tiles: number[][] = Array.from({ length: span * span }, () => []);
-      const cells = new Float64Array(CELLS * CELLS);
+      // A throw in here (no 2D context) rejects.
       return new Promise((resolve) => {
+        const rec = lumaRecorder(`rgb(${String(r)} ${String(g)} ${String(b)})`);
         const end = performance.now() + ms;
         drawn[place].hook = (canvas) => {
-          tiny.fillStyle = bg;
-          tiny.fillRect(0, 0, size, size);
-          tiny.drawImage(canvas, 0, 0, size, size);
-          const px = tiny.getImageData(0, 0, size, size).data;
-          cells.fill(0);
-          for (let y = 0; y < size; y++)
-            for (let x = 0; x < size; x++) {
-              const i = (y * size + x) * 4;
-              const cell = Math.floor(y / CELL) * CELLS + Math.floor(x / CELL);
-              cells[cell] =
-                (cells[cell] ?? 0) +
-                0.2126 * (LINEAR[px[i] ?? 0] ?? 0) +
-                0.7152 * (LINEAR[px[i + 1] ?? 0] ?? 0) +
-                0.0722 * (LINEAR[px[i + 2] ?? 0] ?? 0);
-            }
-          t.push(performance.now());
-          for (let wy = 0; wy < span; wy++)
-            for (let wx = 0; wx < span; wx++) {
-              let sum = 0;
-              for (let dy = 0; dy < WINDOW; dy++)
-                for (let dx = 0; dx < WINDOW; dx++) sum += cells[(wy + dy) * CELLS + wx + dx] ?? 0;
-              tiles[wy * span + wx]?.push(sum / (WINDOW * WINDOW * CELL * CELL));
-            }
+          rec.sample(canvas);
           if (performance.now() >= end) {
             drawn[place].hook = null;
-            resolve({ t, tiles });
+            resolve(rec.recording);
           }
         };
       });

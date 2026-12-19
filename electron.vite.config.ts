@@ -75,6 +75,8 @@ export default defineConfig(({ command }) => ({
           tasks: r('src/tasks/index.html'),
           // The LAN remote's page, served over HTTP by main, never loaded in a window (5.5).
           'remote-web': r('src/remote-web/index.html'),
+          // The Milkdrop frame, served by main over nusic-viz:// only (ADR-477).
+          viz: r('src/viz/index.html'),
         },
       },
     },
