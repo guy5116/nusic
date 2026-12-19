@@ -3739,6 +3739,8 @@ Short ADRs: context → decision → consequences. Add new ones at the bottom. W
 
 ## ADR-475 — Milkdrop through Butterchurn is not built: it is not an approved dependency
 
+_Superseded by ADR-477–479: the maintainer approved the packages (ADR-520)._
+
 **Context.** §7.2 asks for Milkdrop presets through Butterchurn in a `nusic-viz://` frame with its own CSP (`'unsafe-eval'`), no preload and no IPC, with a preset browser, favorites, auto-cycle and beat-triggered transitions. CLAUDE.md rule 8: ask before adding any runtime dependency outside the stack table. Butterchurn and its preset packs are not in the table.
 **Decision.** Stop that line. Nothing of the frame is built: no `nusic-viz` protocol handler, no frame page, no CSP change; the UI's existing `frame-src nusic-viz:` stays as it is. No user-supplied visualizer code runs anywhere.
 **Consequences.** Blocker for the maintainer: approve `butterchurn` (and a preset pack, whose license must be checked), then build the frame to security.md's rules. Exit criterion 1 (the frame's origin, no `window.nusic`, no network) stays open.
