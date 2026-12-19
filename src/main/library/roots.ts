@@ -69,16 +69,18 @@ export class Roots {
     );
   }
 
+  /** Prepared once: every track analyzed and every song played resolves through it. */
+  private trackQuery: Database.Statement | undefined;
+
   /** `nusic-media://track/<id>`: the file and the active root it must stay inside. */
   resolveTrack(id: string): MediaTarget | null {
     if (!/^\d{1,15}$/.test(id)) return null;
-    const row = this.db
-      .prepare(
-        `SELECT r.path AS root, t.rel_path AS rel FROM tracks t
-         JOIN library_roots r ON r.id = t.root_id
-         WHERE t.id = ? AND r.removed_at IS NULL`,
-      )
-      .get(Number(id)) as { root: string; rel: string } | undefined;
+    this.trackQuery ??= this.db.prepare(
+      `SELECT r.path AS root, t.rel_path AS rel FROM tracks t
+       JOIN library_roots r ON r.id = t.root_id
+       WHERE t.id = ? AND r.removed_at IS NULL`,
+    );
+    const row = this.trackQuery.get(Number(id)) as { root: string; rel: string } | undefined;
     return row ? { path: join(row.root, ...row.rel.split('/')), root: row.root } : null;
   }
 }

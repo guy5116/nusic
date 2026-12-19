@@ -7,8 +7,14 @@ import { win32 } from 'node:path';
 export const DETACHED = process.platform !== 'win32';
 
 export function killTree(child: ChildProcess): void {
-  const pid = child.pid;
-  if (pid === undefined) return;
+  if (child.pid !== undefined) killPid(child.pid);
+}
+
+/**
+ * The same by process ID, for a tool another process started: the analyzer utility's ffmpeg,
+ * left running if that process dies (ADR-535).
+ */
+export function killPid(pid: number): void {
   if (process.platform === 'win32') {
     const taskkill = win32.join(
       process.env.SystemRoot ?? 'C:\\Windows',

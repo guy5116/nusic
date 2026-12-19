@@ -2,8 +2,9 @@
 // true peak, silencedetect logs the silent stretches, and astats prints each 100 ms block's peak
 // (the waveform) to stdout, all in one decode. Two side branches feed the Library Doctor (4.8,
 // ADR-292): how often the audio hits 16-bit full scale (clipping), and a minute's energy above
-// 19.5 kHz against its whole band (a lossy source's cutoff). Main reads only ffmpeg's text; ffmpeg parses the
-// file in its own process, started through the downloads runner (security.md §3).
+// 19.5 kHz against its whole band (a lossy source's cutoff). The analyzer utility runs this, so
+// main never forks for a track (ADR-535): it reads only ffmpeg's text, and ffmpeg parses the file
+// in its own process, started through the downloads runner (security.md §3).
 //
 // security.md threat 5: the file's real path must be inside its library root and its first bytes
 // must look like the format its extension names, so a playlist posing as audio is refused before
@@ -269,6 +270,8 @@ export function logParser(): {
 export interface AnalyzeDeps {
   tools: Pick<ToolManager, 'resolve'>;
   userData: string;
+  /** The tool started: the analyzer utility tells main, which kills it if the utility dies. */
+  spawned?: (pid: number) => void;
 }
 
 /**
@@ -335,6 +338,7 @@ export async function analyzeFile(
       }
     },
   });
+  if (run.pid !== undefined) deps.spawned?.(run.pid);
   run.arm(STALL_MS);
   const { code, ending } = await run.done;
   if (ending !== 'exit') return { ok: false, error: ENDINGS[ending] };

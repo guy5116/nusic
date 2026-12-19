@@ -213,3 +213,9 @@ export function logger(scope: string): Logger {
 export function addLogSink(sink: Sink): void {
   sinks.push(sink);
 }
+
+/** A line the analyzer utility logged (ADR-535): redacted again, and written where main's go. */
+export function relayLog(line: string): void {
+  const out = redact(line);
+  for (const sink of sinks) sink(out);
+}

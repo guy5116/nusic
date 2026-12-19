@@ -26,7 +26,16 @@ export interface AnalysisDeps {
   paused: () => 'battery' | 'tool' | null;
   /** A track's results, its peaks among them, were just saved. */
   saved?: (trackId: number) => void;
+  /** At least this long between two starts (ADR-536); none when absent. */
+  gapMs?: number;
 }
+
+/**
+ * Main's share of a track (its pick, the tool check, the messages, the write) is about 1.5 ms of
+ * CPU however long the track is. Five starts a second keeps it under 1% of a core on a library
+ * of seconds-long clips; songs take seconds each to decode, so they never reach it (ADR-536).
+ */
+export const ANALYSIS_GAP_MS = 200;
 
 export interface AnalysisQueue {
   /** Something changed (tracks, the queue, settings, power): start what may start. */
@@ -90,6 +99,9 @@ export function createAnalysis(deps: AnalysisDeps): AnalysisQueue {
   let holds = 0;
   /** ffmpeg is missing or refused: wait for the next kick (the tools changed). */
   let noTool = false;
+  /** No start before this (`gapMs`), and the timer that looks again then. */
+  let notBefore = 0;
+  let later: NodeJS.Timeout | undefined;
 
   const save = sqlite.transaction((t: Todo, a: Analysis) => {
     const { peaks, ...values } = a;
@@ -151,9 +163,24 @@ export function createAnalysis(deps: AnalysisDeps): AnalysisQueue {
   }
 
   function pump(): void {
-    if (stopped || noTool || holds > 0 || deps.paused() !== null) return;
+    if (stopped || noTool || holds > 0 || deps.paused() !== null || later) return;
     const free = deps.workers() - running.size;
-    if (free > 0) for (const t of next(free)) start(t);
+    if (free <= 0) return;
+    const gap = deps.gapMs ?? 0;
+    const wait = notBefore - Date.now();
+    if (gap > 0 && wait > 0) {
+      later = setTimeout(() => {
+        later = undefined;
+        pump();
+      }, wait);
+      return;
+    }
+    const todo = next(gap > 0 ? 1 : free);
+    for (const t of todo) start(t);
+    if (gap > 0 && todo.length > 0) {
+      notBefore = Date.now() + gap;
+      if (free > 1) pump(); // the next worker waits its turn
+    }
   }
 
   return {
@@ -177,6 +204,7 @@ export function createAnalysis(deps: AnalysisDeps): AnalysisQueue {
     },
     stop() {
       stopped = true;
+      clearTimeout(later);
       for (const r of running.values()) r.ac.abort();
     },
     async writing(fn) {

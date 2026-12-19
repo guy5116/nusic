@@ -215,3 +215,23 @@ it('lets go of every file while Nusic writes one, then picks the canceled ones u
   expect(started).toEqual([6, 5, 6, 5]); // the canceled ones were never marked
   expect(row(sqlite, 6)).toMatchObject({ analysisError: null, analyzedMtime: null });
 });
+
+it("spaces starts by the gap, so main's share of each track stays small (ADR-536)", async () => {
+  const sqlite = db();
+  const { queue, started, finish } = setup(sqlite, { workers: () => 3, gapMs: 100 });
+  const t = Date.now();
+  queue.kick();
+  queue.kick(); // a kick doesn't jump the gap
+  expect(started).toEqual([6]);
+  await waitFor(() => {
+    expect(started).toEqual([6, 5, 4]);
+  });
+  expect(Date.now() - t).toBeGreaterThanOrEqual(190);
+  // A free worker waits for the gap too, then takes the next.
+  await finish(6);
+  await waitFor(() => {
+    expect(started).toEqual([6, 5, 4, 3]);
+  });
+  queue.stop();
+  sqlite.close();
+});

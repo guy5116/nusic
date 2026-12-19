@@ -44,6 +44,8 @@ export interface RunContext {
 type Ending = 'exit' | 'timeout' | 'canceled' | 'overflow' | 'spawn';
 
 interface Run {
+  /** The tool's process ID; undefined when it could not start. */
+  pid: number | undefined;
   /** (Re)starts the stage timer: the tree is killed unless the next arm comes within `ms`. */
   arm(ms: number): void;
   done: Promise<{ code: number | null; ending: Ending }>;
@@ -126,6 +128,7 @@ export function runTool(
     });
   });
   return {
+    pid: child.pid,
     arm(ms) {
       clearTimeout(stage);
       stage = setTimeout(() => {

@@ -1,8 +1,8 @@
 // A library file's chapters for the waveform seek bar (phase-7 §7.3, ADR-481): ffprobe lists them
 // (ID3v2 CHAP, MP4 chapter tracks and Nero lists, Ogg's CHAPTERxxx comments, Matroska) as JSON,
-// and main reads only that text. The file passes the analyzer's threat-5 check first (`vet`);
-// ffprobe gets the protocol whitelist and the forced demuxer. It has no -nostdin: runTool closes
-// its stdin instead.
+// in the analyzer utility (ADR-535), which reads only that text. The file passes the analyzer's
+// threat-5 check first (`vet`); ffprobe gets the protocol whitelist and the forced demuxer. It
+// has no -nostdin: runTool closes its stdin instead.
 import { z } from 'zod';
 import { CHAPTER_TITLE_MAX, CHAPTERS_MAX, type Chapter } from '../../shared/player';
 import { err, ok, type Result } from '../../shared/result';
@@ -93,6 +93,7 @@ export async function readChapters(
       else out.push(line);
     },
   });
+  if (run.pid !== undefined) deps.spawned?.(run.pid);
   const { code, ending } = await run.done;
   if (ending !== 'exit') return { ok: false, error: ENDINGS[ending] };
   if (code !== 0) return err('ANALYSIS_FAILED', 'error.analysis.failed');

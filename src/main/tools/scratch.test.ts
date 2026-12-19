@@ -21,6 +21,7 @@ vi.mock('../downloads/runner', async (original) => ({
     const muxers = args.includes('-muxers');
     if (muxers) ctx.onLine(' E  chromaprint     Chromaprint', 'out');
     return {
+      pid: undefined,
       arm: () => undefined,
       done: Promise.resolve({ code: muxers ? 0 : 1, ending: 'exit' as const }),
     };

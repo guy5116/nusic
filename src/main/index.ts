@@ -55,12 +55,11 @@ import { guessMap, PALETTE_ROLES } from '../shared/theme/desktop';
 import { DEFAULT_THEME } from '../shared/theme/theme';
 import type { UserCss } from '../shared/theme/css';
 import type { Chrome, WindowKind } from '../shared/windows';
-import { analyzeFile } from './analysis/analyze';
-import { readChapters } from './analysis/chapters';
+import { createAnalyzer } from './analysis/analyzer';
 import { applyRestore, PREVIOUS_DIR } from './backup/archive';
 import { createBackups } from './backup/service';
 import { resolveMode, trackGainDb } from './analysis/gain';
-import { createAnalysis, type AnalysisQueue } from './analysis/service';
+import { ANALYSIS_GAP_MS, createAnalysis, type AnalysisQueue } from './analysis/service';
 import { createWaveforms } from './analysis/waveform';
 import {
   clipboardLink,
@@ -866,17 +865,32 @@ async function start(): Promise<void> {
   const toolsReady = new Promise<void>((resolve) => {
     toolsStarted = resolve;
   });
-  // One ffmpeg pass per track, in the background (phase-4 §4.2, ADR-230, ADR-233).
+  // One ffmpeg pass per track, in the background, started from the analyzer utility (phase-4
+  // §4.2, ADR-233, ADR-535).
+  const analyzer = createAnalyzer({
+    spawn: () =>
+      utilityProcess.fork(join(import.meta.dirname, 'analyzer.js'), [], {
+        serviceName: `${APP_NAME} analyzer`,
+      }),
+  });
+  // Asked once: the queue asks for its worker count every time it looks for work (ADR-536).
+  const halfTheCores = Math.max(1, Math.floor(availableParallelism() / 2));
   const analysisQueue = createAnalysis({
     sqlite,
     analyze: async ({ id, durationMs, sampleRate }, signal) => {
       const target = lib.resolveTrack(String(id));
       if (!target) return err('ANALYSIS_MISSING', 'error.analysis.missing');
-      return analyzeFile(target, { tools, userData }, { signal, durationMs, sampleRate });
+      const ffmpeg = await tools.resolve('ffmpeg');
+      if (!ffmpeg.ok) return ffmpeg;
+      const { path, root } = target;
+      return analyzer.analyze(
+        { exe: ffmpeg.value, userData, path, root, durationMs, sampleRate },
+        signal,
+      );
     },
     priority: () => player.upNextTracks(),
-    workers: () =>
-      settings.get('analysis.workers') || Math.max(1, Math.floor(availableParallelism() / 2)),
+    workers: () => settings.get('analysis.workers') || halfTheCores,
+    gapMs: ANALYSIS_GAP_MS,
     paused: () =>
       !toolsUp
         ? 'tool'
@@ -893,9 +907,11 @@ async function start(): Promise<void> {
     sqlite,
     resolveTrack: (id) => lib.resolveTrack(id),
     // At launch the restored song is asked for before the tools are found (ADR-481).
-    chapters: async (target, durationMs) => {
+    chapters: async ({ path, root }, durationMs) => {
       await toolsReady;
-      return readChapters(target, { tools, userData }, durationMs);
+      const ffprobe = await tools.resolve('ffprobe');
+      if (!ffprobe.ok) return ffprobe;
+      return analyzer.chapters({ exe: ffprobe.value, userData, path, root, durationMs });
     },
     changed: (trackId) => {
       emit('waveform.changed', { trackId });
@@ -906,6 +922,7 @@ async function start(): Promise<void> {
   });
   app.on('will-quit', () => {
     analysisQueue.stop();
+    analyzer.stop();
   });
   analysisSetting = (id) => {
     if (id.startsWith('analysis.')) analysisQueue.kick();

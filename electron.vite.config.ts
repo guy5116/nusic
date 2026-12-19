@@ -33,6 +33,8 @@ export default defineConfig(({ command }) => ({
           parser: r('src/utility/parser.ts'),
           // The prober utility: the Library Doctor's audio hashes, seek headers and splices (ADR-291).
           prober: r('src/utility/prober.ts'),
+          // The analyzer utility: loudness analysis and chapter reads start their tools here (ADR-535).
+          analyzer: r('src/utility/analyzer.ts'),
           // The worker that runs slow reads (the Doctor's checks, stats, smart playlists) over a
           // read-only connection (ADR-465).
           'db-reader': r('src/main/db/reader.ts'),
