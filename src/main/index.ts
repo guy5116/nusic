@@ -87,7 +87,7 @@ import {
   openDatabase,
   type Opened,
 } from './db/database';
-import { readsOffThread } from './db/reader';
+import { readsFor } from './db/reader';
 import { playbackInfo, titleIsFileName, trackSummaries } from './db/summaries';
 import { createDesktop, launchCommandHere, type Desktop, type NowPlaying } from './desktop/shell';
 import { fakeUpdate, fixtureResolver } from './dev-fixtures';
@@ -97,6 +97,7 @@ import { createChildJob, createParser } from './import/parser';
 import { createReview } from './import/review';
 import { createLinked } from './import/linked';
 import { createImports } from './import/sessions';
+import { coverFile } from './library/covers';
 import { createListening } from './library/listening';
 import { createPlaylists, seedBuiltins } from './library/playlist-service';
 import { saveRewindCards } from './library/rewind';
@@ -544,6 +545,8 @@ async function start(): Promise<void> {
     backupsDir,
     appVersion: APP_VERSION,
     exclusive: portable?.network === true && !portable.readOnly,
+    // A portable library's database may come from anywhere (ADR-460, ADR-570).
+    foreign: portable !== null,
   });
   if (!opened.ok) {
     if (portable && !portable.readOnly) releaseLock(portable.dataDir, me);
@@ -959,7 +962,7 @@ async function start(): Promise<void> {
     player.activate({ kind: 'search', name: query }, tracks, 0);
     return ok({});
   });
-  const coverPalette = createCoverPalettes(join(userData, 'covers'), coverSwatches);
+  const coverPalette = createCoverPalettes(place.coversDir, coverSwatches);
   // Native, so no theme can restyle or hide it (security.md §7). Cancel is the default.
   const ask = async ({ message, detail, yes, checkbox }: Question) => {
     const ui = getWindow('ui');
@@ -986,7 +989,11 @@ async function start(): Promise<void> {
   seedBuiltins(sqlite);
   // Reads too slow for main (smart playlists, stats, the Doctor's checks) run on a worker over a
   // read-only connection (architecture.md §3, ADR-465).
-  const reads = readsOffThread(dbFile, join(import.meta.dirname, 'db-reader.js'));
+  const reads = readsFor(sqlite, {
+    dbFile,
+    workerFile: join(import.meta.dirname, 'db-reader.js'),
+    exclusive: portable?.network === true && !portable.readOnly,
+  });
   app.on('will-quit', () => {
     reads.stop();
   });
@@ -1157,8 +1164,9 @@ async function start(): Promise<void> {
         .prepare('SELECT mime FROM covers WHERE hash = ?')
         .pluck()
         .get(hash);
-      if (typeof mime !== 'string') return null;
-      const data = await readFile(join(userData, 'covers', hash)).catch(() => null);
+      const file = coverFile(place.coversDir, hash);
+      if (typeof mime !== 'string' || file === null) return null;
+      const data = await readFile(file).catch(() => null);
       return data && { data, mime };
     },
     enrich: (info, durationS, group) => musicbrainz.enrich(info, durationS, group),
@@ -2077,7 +2085,7 @@ async function start(): Promise<void> {
   // Integrations (phase-5 §5.6), each off until turned on in Settings › Integrations. Covers
   // reach them as JPEGs the tasks window encodes: cover.jpg, and a file the notification service
   // reads (ADR-363). Main decodes none.
-  const coversDir = join(userData, 'covers');
+  const { coversDir } = place;
   const presence = presenceFor(
     DISCORD_APP_ID,
     ipcPaths(process.platform, process.env),
@@ -2098,8 +2106,9 @@ async function start(): Promise<void> {
   const nowPlayingFile = nowPlayingWriter({
     folder: () => settings.get('integrations.nowPlayingFolder'),
     jpeg: async (hash) => {
-      const r = await squareArt(await readFile(join(coversDir, `${hash}.1024.webp`)));
-      return r.ok ? r.bytes : null;
+      const file = coverFile(coversDir, hash, '.1024.webp');
+      const r = file === null ? null : await squareArt(await readFile(file));
+      return r?.ok ? r.bytes : null;
     },
     problem: (p) => {
       notify({ level: 'warning', messageKey: `notice.nowPlaying.${p}` });
@@ -2111,8 +2120,9 @@ async function start(): Promise<void> {
     appName: APP_NAME,
     desktopEntry: APP_SLUG,
     artUrl: notificationArt(join(userData, 'cache', 'notify'), async (hash) => {
-      const r = await squareArt(await readFile(join(coversDir, `${hash}.256.webp`)));
-      return r.ok ? r.bytes : null;
+      const file = coverFile(coversDir, hash, '.256.webp');
+      const r = file === null ? null : await squareArt(await readFile(file));
+      return r?.ok ? r.bytes : null;
     }),
     current: () => player.currentTrack,
     open: () => void dispatch('window.show', {}, 'tray'),
