@@ -3839,3 +3839,68 @@ Three earlier runs, before the pacing fix (120 draws a second), at load average 
 
 The three renderer packages are devDependencies, since electron-vite bundles them, as with React. `electron-updater` is a dependency, externalized for main.
 **Consequences.** The update check stays off until onboarding discloses it (decision #12, ADR-375): approving the package doesn't turn checking on. `butterchurn-presets` pulls in `babel-runtime` 6 and core-js 2, which are deprecated; they stay inside the viz frame's bundle. CLAUDE.md's stack table lists all three.
+
+## ADR-521 — App update downloads go through the net client (5.7)
+
+**Context.** §5.7 names electron-updater for AppImage and NSIS installs (approved, ADR-520). Rule 11 and security.md §4 want every request in `src/main/net`: allowlisted hosts, Network Activity, offline mode. electron-updater 6.8.11's GitHub provider asks `github.com/<repo>/releases.atom`, `/releases/latest` and `latest.yml` itself, and downloads with its own executor on its own Electron session, past all three.
+**Decision.**
+- Nusic's own check (ADR-375) still finds the release, through the net client. For an AppImage or NSIS install with `updates.check` on, it then reads that release's `latest.yml` (Windows) or `latest-linux.yml` (`-arm64` and so on, as electron-builder names them) from `github.com/<repo>/releases/download/<tag>/`, through the net client (purpose `update-check`), with electron-updater's own reader (`parseUpdateInfo`, js-yaml's safe schema), then a strict zod schema (ADR-522).
+- electron-updater's `AppImageUpdater` or `NsisUpdater` is built directly, never the `autoUpdater` singleton (which would pick the deb or pacman updater from `package-type`). It gets a custom provider that returns that metadata and never fetches anything, and its internal `httpExecutor` is replaced by an object with one method, `download`, which streams through the net client (purpose `update-download`, capped at the metadata's size) and then checks the SHA-512. Differential downloads and web installers are off, so electron-updater calls nothing else; anything else would find no method and fail closed. None of its headers is sent, so its `x-user-staging-id` never leaves.
+- Its app adapter is Nusic's: the download waits in `userData/nusic-updater/pending` (security.md §9), not the OS cache. electron-updater also writes a random staging ID to `userData/.updaterId`, which is never sent.
+- electron-updater loads (dynamic `import()`) only when an update is to be downloaded.
+- The metadata is kept in `updates.json` (`pending`), so after a restart electron-updater finds the download again (it hashes it) without fetching anything.
+- No new host: `api.github.com`, `github.com` and the asset host `release-assets.githubusercontent.com` (ADR-090) were listed. The GitHub service gains the purpose `update-download`, labeled in Network Activity.
+- `updates.check` stays off by default (ADR-375, decision #12). With it off, nothing downloads; Check now asks and tells, with the release-page link.
+- E2E: in non-release builds, `NUSIC_TEST_UPDATE=1` makes a pretend AppImage install whose GitHub and download are scripted in main (`dev-fixtures.ts`).
+**Consequences.**
+- Two internals of the pinned 6.8.11 are relied on: the `httpExecutor` field and `out/providers/Provider.js`. The unit tests run electron-updater's own code against a scripted transport, so a version that changes either fails them.
+- A download shows as two Network Activity rows: github.com's redirect, then the asset host.
+- `ponytail:` the last NSIS installer stays in `userData/nusic-updater` until the next update replaces it. electron-builder's NSIS installer also keeps a copy of itself in `%LOCALAPPDATA%\nusic-updater`; that is the installer's doing, not Nusic's.
+
+## ADR-522 — What the update check proves: SHA-512 over HTTPS, no signature (5.7)
+
+**Context.** The SHA-512 in the release's `latest*.yml` must be checked before install. Windows builds are unsigned (STATUS decision #6), and AppImages carry no signature. ADR-376 asked for a signature check.
+**Decision.**
+- Nothing installs unless the downloaded file's SHA-512 equals the metadata's, its size is no more than the metadata's, and the metadata's version is the release tag's. Otherwise the file is deleted and a notice links the release page.
+- The metadata may name files only by plain names (no paths, no URLs) and must give each a SHA-512 and a size. Fields Nusic doesn't use are dropped before electron-updater sees them: web-installer packages, `isAdminRightsRequired` (so it never runs `elevate.exe`), staged rollouts and minimum OS versions.
+- Never older: Nusic's semver check, and electron-updater's own with `allowDowngrade` off.
+- **What this proves.** The file is the one the release's metadata describes, and both came over HTTPS, with Chromium's certificate checks, from github.com and its asset host. That catches corruption, truncation, and a tampered mirror or proxy.
+- **What it doesn't.** Whoever can publish to the repository's releases (a stolen maintainer account or token, a compromised CI job) can replace an installer and its metadata together, and Nusic will install it. On Windows no Authenticode check runs: electron-updater checks only when `app-update.yml` names a publisher, which unsigned builds don't. SmartScreen doesn't see the file either, since a file Nusic writes has no Mark of the Web. AppImages have no signature that Nusic checks.
+- This replaces ADR-376's signature requirement, as the maintainer accepted. Once builds are signed (#6), electron-builder writes `publisherName` into `app-update.yml` and electron-updater checks Authenticode before install, with no change here.
+**Consequences.** An update is as trustworthy as the account that publishes releases. For the maintainer: two-factor authentication and narrow release tokens matter; signing stays decision #6.
+
+## ADR-523 — Updates install only on the user's action (5.7)
+
+**Context.** §5.7: auto-install is opt-in. The maintainer: installing waits for an explicit action; nothing installs at quit unless a setting the user turned on says so, off by default.
+**Decision.**
+- A downloaded, checked update shows a notice and About's Restart to update (`app.installUpdate`, also in the palette). Only that command installs. It calls electron-updater's `install` (silent), then Nusic quits.
+- **AppImage.** electron-updater deletes the old file, moves the new one in (under the new version's name when the old name had a version), and runs it once with `APPIMAGE_EXIT_AFTER_INSTALL`, which makes electron-builder's AppRun exit at once. Nusic's `app.relaunch` then starts the new file after this process exits. Starting it at once, as electron-updater's own restart does, would race the single-instance lock.
+- **NSIS.** The installer runs silently (`--updated /S --force-run`) and starts Nusic when it is done.
+- `updates.installOnQuit` (app scope, off): electron-updater's quit handler goes through Nusic's adapter, which reads the setting at quit, not at download. When it is on, a downloaded update installs as Nusic quits, with no restart.
+- The portable build and macOS keep the release-page link. pacman and deb never check.
+**Consequences.**
+- On an AppImage, electron-updater runs `mv` by name from `PATH` (its code). AppRun puts the AppImage's own folder first; a user-writable folder earlier in `PATH` would already mean the account is compromised.
+- If the move fails after the delete (a copy across filesystems that runs out of space), the old AppImage is gone and the new one is still in `userData/nusic-updater/pending`. Nusic says the install failed. An unwritable folder fails before anything is deleted.
+- Windows installs are unverified on a real machine: a `[manual]` check.
+
+## ADR-524 — Pre-releases only on opt-in (5.7)
+
+**Context.** The maintainer: pre-releases only if the user opts in. GitHub's `releases/latest` leaves pre-releases and drafts out.
+**Decision.** `updates.prerelease` (app scope, off). Off: `releases/latest`, and any tag with a pre-release part is ignored, a saved one too. On: the newest 20 releases, drafts skipped, the highest by semver precedence (semver.org §11). Tags are `vX.Y.Z` with an optional `-id(.id)*` of up to five alphanumeric parts, no build metadata. For GitHub, electron-builder always names the metadata `latest*.yml`, so a pre-release's metadata has the usual names.
+**Consequences.** Turning the setting off never goes back to an older stable version: the user stays on the pre-release until a newer release.
+
+## ADR-525 — Release builds write update metadata; nothing is published unless asked (5.7)
+
+**Context.** electron-updater needs `app-update.yml` in the app's resources and `latest*.yml` beside each installer. electron-builder writes them only when `publish` is set, and once it is set it publishes by itself on CI, on a git tag, or from an npm script named `release`.
+**Decision.**
+- `publish: { provider: 'github', owner: APP_OWNER, repo: APP_SLUG }` for the release flavor; the e2e flavor keeps `null`.
+- electron-builder then writes `resources/app-update.yml` (with `updaterCacheDirName: nusic-updater`), `latest.yml` for NSIS (the portable build gets none) and `latest-linux.yml` for the AppImage. That file may also list the pacman and deb files, which Nusic never installs.
+- `scripts/package.mjs` passes `--publish never` unless the caller gives `--publish`. CI already passes it.
+- Checked with electron-builder 26's own schema validation (`validateConfiguration`, run once locally on both flavors) and a unit test over the config. No package was built.
+**Consequences.** For the maintainer: a release uploads each installer with its `latest*.yml` to the GitHub release tagged `v<version>`, by hand or with `npm run package -- --publish always` and a token. Unverified until the first packaged build: the generated files themselves.
+
+## ADR-526 — Offline mode stops a transfer under way (5.7)
+
+**Context.** security.md §4: offline mode stops all egress. The net client checked offline mode only before each attempt, so a 100 MB download started before the switch went on carried on.
+**Decision.** The net client checks before each chunk it reads. Once offline mode is on, it aborts the exchange (the transport aborts the request) and answers `NET_OFFLINE`. This applies to every caller, tool downloads included.
+**Consequences.** The caller deletes the partial file, as on any failure; electron-updater deletes its temporary file. An update download that offline mode stopped isn't a failure: the next check after offline mode is off tries again, with no notice.

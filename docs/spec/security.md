@@ -25,7 +25,7 @@ These rules are not negotiable. If one blocks a task, record a blocker in `docs/
 | 17 | Resource exhaustion | 5,000-item import, live stream, zip bomb | Concurrency caps; rate budget; disk-space floor; per-stage timeouts; live streams rejected; archive and image dimension limits |
 | 18 | Account or IP penalties | Bot checks; flagged account when using cookies | Hourly rate budget; backoff; cookies off by default with a warning; browser cookies never stored |
 | 19 | Playlist-file path abuse | M3U entry `/etc/passwd` or a URL | Imported playlist entries are only matched against known library tracks; they never add arbitrary paths or fetch URLs. Files are parsed in the parser utility; XML with a DOCTYPE or entity declaration is refused (ADR-150) |
-| 20 | Update tampering | Fake app update | electron-updater verification over HTTPS; package-manager installs never self-update |
+| 20 | Update tampering | Fake app update | Downloads only over HTTPS through the net client from the release; the SHA-512 in the release's metadata is checked before install (what that proves for unsigned builds: ADR-522); never an older version; installs only on the user's action; package-manager installs never self-update |
 
 ## 2. Electron hardening
 
@@ -95,7 +95,7 @@ Flipped with `@electron/fuses` in electron-builder's `afterPack`. `npm run fuses
 
 - `src/main/net` is the only HTTP client in main. Each integration declares its hosts (services.md). Renderers have `connect-src 'self'`.
 - HTTPS only, except the `127.0.0.1` OAuth callback listener and the LAN remote. Timeouts, jittered backoff, response-size caps, honest User-Agent `Nusic/<version> (+<repo-url>)`.
-- Child-process traffic (yt-dlp, Deno, electron-updater) does not pass through the client; log each invocation in Network Activity with tool and target host.
+- Child-process traffic (yt-dlp, Deno) does not pass through the client; log each invocation in Network Activity with tool and target host. electron-updater's requests do go through the client (ADR-521).
 - **Offline mode** disables all egress, including download jobs and update checks.
 - **Import URL screening:** scheme must be http or https; resolve the host and refuse loopback, private (RFC 1918, ULA), link-local, CGNAT and multicast addresses unless the user enabled local sources. Known extractors (services.md) run without extra prompts; anything else is "Other (experimental)" and needs a per-URL confirmation.
 - **No network before consent:** a URL arriving by deep link, clipboard or drag-and-drop is only displayed. Resolving it (which contacts the site) happens after the user confirms in the import sheet.
