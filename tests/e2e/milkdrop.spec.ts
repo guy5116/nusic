@@ -9,6 +9,7 @@ import type { AddressInfo } from 'node:net';
 import { expect, test, type ElectronApplication, type Frame, type Page } from '@playwright/test';
 import { VIZ_BINS } from '../../src/shared/engine-protocol';
 import { APP_ORIGIN, VIZ_ORIGIN } from '../../src/shared/constants';
+import { MILKDROP_PRESETS } from '../../src/shared/layout';
 import { VIZ_FRAME } from '../../src/shared/viz-frame';
 import { launch, uiWindow } from './launch';
 import { probeNetwork } from './network-probe';
@@ -138,7 +139,11 @@ test('the Milkdrop frame is another origin, without window.nusic, and cannot rea
   });
 });
 
+// Each needs a preset to draw. None ships (ADR-556); the next test covers that.
+const noPresets = 'no Milkdrop preset ships (ADR-556)';
+
 test('the frame hears only the UI, and the UI only the frame, and only well-formed messages', async () => {
+  test.skip(MILKDROP_PRESETS === 0, noPresets);
   test.skip(!(await webgl2()), 'no WebGL2 here: Milkdrop falls back at once');
   await ui.evaluate(() => {
     window.nusicVizDebug.drive('music');
@@ -242,6 +247,7 @@ test('the frame hears only the UI, and the UI only the frame, and only well-form
 });
 
 test('Milkdrop gives way to Canvas2D bars when its WebGL fails, and presets step around', async () => {
+  test.skip(MILKDROP_PRESETS === 0, noPresets);
   test.skip(!(await webgl2()), 'no WebGL2 here: Milkdrop falls back at once');
   await set('visualizer.bar', 'milkdrop');
   const viz = ui.locator('[data-ui="now-playing-viz"] [data-ui="visualizer"]');
@@ -275,4 +281,58 @@ test('Milkdrop gives way to Canvas2D bars when its WebGL fails, and presets step
   await ui.evaluate(() => {
     window.nusicVizDebug.drive(null);
   });
+});
+
+test('without a preset, Milkdrop is not offered, and its keys, settings and commands do nothing', async () => {
+  test.skip(MILKDROP_PRESETS > 0, 'presets ship');
+  // No profile can choose it.
+  for (const id of ['visualizer.stage', 'visualizer.bar']) {
+    const r = await ui.evaluate((i) => window.nusic.settings.set({ id: i, value: 'milkdrop' }), id);
+    expect(r.ok).toBe(false);
+  }
+  // ] and [ change nothing, and fail nothing.
+  for (const id of ['view.nextPreset', 'view.previousPreset']) {
+    const r = await ui.evaluate(
+      (i) => window.nusic.commands.dispatch({ id: i, args: {}, origin: 'menu' }),
+      id,
+    );
+    expect(r.ok).toBe(true);
+  }
+  // Settings offers every other visualizer, says why Milkdrop is missing, and hides its preset.
+  await ui.evaluate(() => {
+    window.location.hash = '#/settings';
+  });
+  for (const id of ['visualizer.stage', 'visualizer.bar']) {
+    const row = ui.locator(`[data-setting="${id}"]`);
+    await expect(row.getByRole('radio', { name: 'Particles' })).toHaveCount(1);
+    await expect(row.getByRole('radio', { name: 'Milkdrop' })).toHaveCount(0);
+    await expect(row.locator('[data-ui="setting-unavailable"]')).toContainText(
+      'Milkdrop isn’t included',
+    );
+  }
+  await expect(ui.locator('[data-setting="visualizer.milkdropPreset"]')).toHaveCount(0);
+  await expect(ui.locator('[data-setting="visualizer.milkdropCycle"]')).toHaveCount(0);
+
+  // Keyboard shortcuts offers no preset keys.
+  await ui.evaluate(() => {
+    window.location.hash = '#/shortcuts';
+  });
+  const shortcuts = ui.locator('[data-ui="shortcuts-view"]');
+  await expect(shortcuts.getByText('Next visualizer', { exact: true })).toHaveCount(1);
+  await expect(shortcuts.getByText(/Milkdrop/)).toHaveCount(0);
+
+  // Nor does the palette, as setting or command.
+  await ui.evaluate(() =>
+    window.nusic.commands.dispatch({ id: 'palette.open', args: {}, origin: 'menu' }),
+  );
+  const input = ui.locator('[data-ui="palette-input"]');
+  await expect(input).toBeFocused();
+  const options = ui.locator('[data-ui="palette-option"]');
+  await input.fill('visualizer');
+  await expect(options.filter({ hasText: 'Stage view: visualizer' })).toHaveCount(1);
+  await expect(options.filter({ hasText: 'Milkdrop' })).toHaveCount(0);
+  await input.fill('milkdrop preset');
+  await expect(options.filter({ hasText: 'Milkdrop' })).toHaveCount(0);
+  await ui.keyboard.press('Escape');
+  await expect(input).toHaveCount(0);
 });

@@ -1,6 +1,6 @@
-// The parts of butterchurn 2.6.7 and butterchurn-presets 2.4.7 the frame uses (ADR-520). Neither
-// ships types. A preset is data whose equations butterchurn compiles with `new Function`, which is
-// why both run only here, under the frame's own CSP.
+// The parts of butterchurn 2.6.7 the frame uses (ADR-520); it ships no types. A preset is data
+// whose equations butterchurn compiles with `new Function`, which is why it runs only here, under
+// the frame's own CSP. No preset ships (ADR-556).
 declare module 'butterchurn' {
   export interface AudioLevels {
     timeByteArray: Uint8Array;
@@ -29,10 +29,4 @@ declare module 'butterchurn' {
   };
   // eslint-disable-next-line no-restricted-syntax -- the package's own default export
   export default butterchurn;
-}
-
-declare module 'butterchurn-presets' {
-  const presets: { getPresets(): Record<string, object> };
-  // eslint-disable-next-line no-restricted-syntax -- the package's own default export
-  export default presets;
 }

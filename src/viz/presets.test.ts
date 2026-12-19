@@ -7,9 +7,9 @@ describe('Milkdrop presets', () => {
     expect(PRESETS.length).toBe(MILKDROP_PRESETS);
   });
 
-  it('cycle from the chosen one and wrap around', () => {
+  it.skipIf(MILKDROP_PRESETS === 0)('cycle from the chosen one and wrap around', () => {
     expect(presetAt(1, 0)).toBe(0);
     expect(presetAt(MILKDROP_PRESETS, 1)).toBe(0);
-    expect(presetAt(3, 2 * MILKDROP_PRESETS + 1)).toBe(3);
+    expect(presetAt(3, 2 * MILKDROP_PRESETS + 1)).toBe(3 % MILKDROP_PRESETS);
   });
 });

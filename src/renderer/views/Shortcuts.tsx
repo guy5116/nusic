@@ -3,7 +3,7 @@
 // `when` scope before saving; the user's changes can also be edited as JSON, checked by zod.
 import { useMemo, useState, type KeyboardEvent } from 'react';
 import { Label, TextArea, TextField as AriaTextField } from 'react-aria-components';
-import { commandList } from '../../shared/commands';
+import { commandById, commandList } from '../../shared/commands';
 import { fuzzy } from '../../shared/fuzzy';
 import { t } from '../../shared/i18n';
 import {
@@ -18,6 +18,7 @@ import {
   UserKeymapSchema,
   type Binding,
   type UserBinding,
+  whenOverlap,
 } from '../../shared/keymap';
 import { paletteArgs } from '../../shared/palette';
 import { bindingTitle, formatKeys, useKeymap } from '../keymap';
@@ -34,6 +35,10 @@ interface Action {
   title: string;
 }
 
+/** A command whose `when` can never hold isn't offered in this build (ADR-556). */
+const offered = (command: string): boolean =>
+  whenOverlap(commandById.get(command)?.when ?? 'always', 'always');
+
 /** Every command that runs without further input, plus whatever is bound with args. */
 function actionsOf(keymap: readonly Binding[]): Action[] {
   const out = new Map<string, Action>();
@@ -43,8 +48,9 @@ function actionsOf(keymap: readonly Binding[]): Action[] {
     if (!out.has(id))
       out.set(id, { id, command, ...(a ? { args: a } : {}), title: bindingTitle(command, a) });
   };
-  for (const def of commandList) for (const args of paletteArgs(def) ?? []) add(def.id, args);
-  for (const b of keymap) add(b.command, b.args);
+  for (const def of commandList)
+    if (offered(def.id)) for (const args of paletteArgs(def) ?? []) add(def.id, args);
+  for (const b of keymap) if (offered(b.command)) add(b.command, b.args);
   return [...out.values()];
 }
 

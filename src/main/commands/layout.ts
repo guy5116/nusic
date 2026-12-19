@@ -3,9 +3,9 @@
 import {
   MILKDROP_PRESETS,
   moveSidebarItem,
+  OFFERED_VISUALIZERS,
   PINNED_MAX,
   toggleSidebarItem,
-  VISUALIZERS,
 } from '../../shared/layout';
 import { err } from '../../shared/result';
 import type { SettingsStore } from '../settings/store';
@@ -53,10 +53,13 @@ export function registerLayoutCommands(
   );
   onMainCommand('view.setDensity', ({ density }) => settings.set('layout.density', density));
   onMainCommand('view.nextVisualizer', () => {
-    const at = VISUALIZERS.indexOf(settings.stored('visualizer.stage'));
-    return settings.set('visualizer.stage', VISUALIZERS[(at + 1) % VISUALIZERS.length] ?? 'none');
+    const kinds = OFFERED_VISUALIZERS;
+    const at = kinds.indexOf(settings.stored('visualizer.stage'));
+    return settings.set('visualizer.stage', kinds[(at + 1) % kinds.length] ?? 'none');
   });
   const preset = (by: number) => {
+    // No preset ships (ADR-556): nothing to step through.
+    if (MILKDROP_PRESETS === 0) return undefined;
     const at = settings.stored('visualizer.milkdropPreset') - 1 + by + MILKDROP_PRESETS;
     return settings.set('visualizer.milkdropPreset', (at % MILKDROP_PRESETS) + 1);
   };

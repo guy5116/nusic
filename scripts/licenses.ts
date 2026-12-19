@@ -2,10 +2,12 @@
 // bundled into main, preloads and renderers; production `dependencies` (shipped as node_modules
 // inside the asar) are added by walking package.json the way electron-builder does. The result
 // goes to resources/licenses/third-party.json, shipped as an extra resource and shown on About.
+// What a package's own files can't tell is kept by hand in licenses-inside.json (ADR-557).
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import type { Plugin } from 'vite';
+import kept from './licenses-inside.json';
 
 interface Pkg {
   name: string;
@@ -19,6 +21,22 @@ export interface Notices {
   packages: { name: string; version: string; license: string; text: number }[];
   texts: string[];
 }
+
+interface Kept {
+  /** The package's own license text, when its tarball ships none. */
+  text?: string;
+  /**
+   * What its build file has inside, which no module id reveals: packages (some bundled inside a
+   * bundled package), and code its own source says it took from elsewhere (`adaptedFrom`).
+   */
+  inside: { name: string; version: string; license: string; text: string; adaptedFrom?: string }[];
+}
+
+/** Hand-kept notices by `name@version` (ADR-557): a test checks them against the installed files. */
+export const KEPT: Readonly<Record<string, Kept>> = kept;
+
+const noFile = (name: string, license: string): string =>
+  `${name} is licensed under ${license}. The package ships no license file; the full text is at https://spdx.org/licenses/${license}.html`;
 
 const readPkg = (dir: string): Pkg =>
   JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8')) as Pkg;
@@ -80,9 +98,19 @@ export function collectNotices(dirs: Iterable<string>): Notices {
         : [],
     );
     const license = typeof pkg.license === 'string' ? pkg.license : 'UNKNOWN';
-    const text =
+    const extra = KEPT[`${pkg.name}@${pkg.version}`];
+    const own =
       files.map((f) => readFileSync(f, 'utf8').trim()).join('\n\n') ||
-      `${pkg.name} is licensed under ${license}. The package ships no license file; the full text is at https://spdx.org/licenses/${license}.html`;
+      extra?.text ||
+      noFile(pkg.name, license);
+    // Webamp and butterchurn each ship one file with others' work inside: their notices follow.
+    const text = [
+      own,
+      ...(extra?.inside ?? []).map(
+        (p) =>
+          `--- ${p.name} ${p.version}: ${p.license} ---${p.adaptedFrom ? `\n${p.adaptedFrom}` : ''}\n\n${p.text || noFile(p.name, p.license)}`,
+      ),
+    ].join('\n\n');
     const hash = createHash('sha256').update(text).digest('hex');
     const ref = index.get(hash) ?? texts.push(text) - 1;
     index.set(hash, ref);

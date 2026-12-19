@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { defineConfig } from 'electron-vite';
+import { butterchurnWithoutPhotos } from './scripts/butterchurn-texture';
 import { licenses } from './scripts/licenses';
 import { webampWithoutBaseSkin } from './scripts/webamp-base';
 import { DEV_STYLE_NONCE } from './src/shared/dev';
@@ -62,8 +63,8 @@ export default defineConfig(({ command }) => ({
     },
   },
   renderer: {
-    // Webamp's copy of Winamp's base skin is left out (ADR-497).
-    plugins: [licenses(r('.')), webampWithoutBaseSkin()],
+    // Webamp's copy of Winamp's base skin is left out (ADR-497), and butterchurn's photo (ADR-558).
+    plugins: [licenses(r('.')), webampWithoutBaseSkin(), butterchurnWithoutPhotos()],
     root: r('src'),
     // Test hooks and the component gallery are compiled out of release builds.
     define: { __NUSIC_FLAVOR__: flavor },

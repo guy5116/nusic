@@ -10,6 +10,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { INTEGRATIONS, NETWORK_SERVICES } from '../../shared/integrations';
+import { MILKDROP_PRESETS } from '../../shared/layout';
 import { PRIVACY_CHOICES } from '../../shared/onboarding';
 import { settingById, settingList } from '../../shared/settings';
 import { DEFAULT_THEME } from '../../shared/theme/theme';
@@ -185,6 +186,30 @@ describe('SettingsStore', () => {
     const { store } = fresh(dir);
     await store.load();
     expect(store.get('window.titlebar')).toBe('custom');
+  });
+
+  it('reads Milkdrop choices stored before its presets were cut as values in range (ADR-556)', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'nusic-settings-'));
+    const { store } = fresh(dir);
+    mkdirSync(join(dir, 'profiles'));
+    writeFileSync(
+      join(dir, 'profiles', 'Default.json'),
+      JSON.stringify({
+        schemaVersion: 1,
+        values: {
+          'visualizer.stage': 'milkdrop',
+          'visualizer.bar': 'milkdrop',
+          'visualizer.milkdropPreset': 57,
+        },
+      }),
+    );
+    await store.load();
+    expect(store.get('visualizer.stage')).toBe(MILKDROP_PRESETS > 0 ? 'milkdrop' : 'none');
+    expect(store.get('visualizer.bar')).toBe(MILKDROP_PRESETS > 0 ? 'milkdrop' : 'none');
+    expect(store.get('visualizer.milkdropPreset')).toBe(MILKDROP_PRESETS >= 57 ? 57 : 1);
+    // And none can be set while no preset ships.
+    expect((await store.set('visualizer.stage', 'milkdrop')).ok).toBe(MILKDROP_PRESETS > 0);
+    expect((await store.set('visualizer.milkdropPreset', 2)).ok).toBe(MILKDROP_PRESETS >= 2);
   });
 });
 
