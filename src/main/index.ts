@@ -148,6 +148,7 @@ import { cspFor, kindForPath } from './security/csp';
 import {
   installNavigationGuards,
   installPermissionHandlers,
+  onOpenExternalFailed,
   openExternalSafe,
   refuseWindowNetwork,
 } from './security/guards';
@@ -251,6 +252,10 @@ if (startupAnswers !== undefined) {
     asked.push(o);
     return answers.shift() ?? o.cancelId ?? 0;
   };
+  // An error box waits for a click no test can give before a window exists: it is printed.
+  dialog.showErrorBox = (title, content) => {
+    process.stderr.write(`error box: ${title}: ${content}\n`);
+  };
 }
 
 protocol.registerSchemesAsPrivileged([
@@ -269,6 +274,9 @@ protocol.registerSchemesAsPrivileged([
   // frame's CSP still allows it no fetch at all.
   { scheme: SCHEME_VIZ, privileges: { standard: true, secure: true, supportFetchAPI: true } },
 ]);
+// Read before enableSandbox, which removes the switch from what `hasSwitch` sees but not its
+// effect: the zygote has already started without the namespace sandbox (ADR-583).
+const sandboxSwitchedOff = app.commandLine.hasSwitch('no-sandbox');
 app.enableSandbox();
 app.setName(APP_NAME);
 if (process.platform === 'win32') app.setAppUserModelId(APP_ID);
@@ -283,6 +291,10 @@ installFatalHandlers();
 const smokeTest = process.argv.includes('--smoke-test');
 const ready = new Set<WindowKind>();
 const pending: Record<'ui' | 'engine', { id: string; args: unknown }[]> = { ui: [], engine: [] };
+/** An engine crashed and its successor is coming (ADR-584). */
+let engineDue = false;
+/** Windows is ending the session (ADR-585): quit, but start no installer it may cut off. */
+let sessionEnding = false;
 let settings: SettingsStore;
 let secrets: SecretStore;
 let database: Opened;
@@ -354,7 +366,9 @@ const statusOnly = wantsStatus(process.argv);
 const statusPath = join(app.getPath('userData'), STATUS_FILE);
 // The arguments go along as sent: the `argv` Chromium forwards has its switches moved ahead of
 // their values (ADR-330).
-if (!app.requestSingleInstanceLock({ argv: process.argv })) {
+if (sandboxSwitchedOff) {
+  refuseWithoutSandbox();
+} else if (!app.requestSingleInstanceLock({ argv: process.argv })) {
   if (statusOnly) printStatus(true);
   else app.quit();
 } else if (statusOnly) {
@@ -383,6 +397,23 @@ if (!app.requestSingleInstanceLock({ argv: process.argv })) {
       log.error('startup failed', e);
       app.exit(1);
     });
+}
+
+/**
+ * Chromium's sandbox is switched off (security.md §2, ADR-583): every renderer, the Milkdrop and
+ * skin frames and the parsing utilities would run with the user's full rights. The AppImage's
+ * AppRun adds `--no-sandbox` itself wherever `unshare -Ur` fails, so this is the only place that
+ * notices. Nusic says why, natively, and quits.
+ */
+function refuseWithoutSandbox(): void {
+  log.error('refusing to start: the Chromium sandbox is switched off (--no-sandbox)');
+  void app.whenReady().then(() => {
+    dialog.showErrorBox(
+      t('dialog.noSandbox.title'),
+      t(process.platform === 'linux' ? 'dialog.noSandbox.linux' : 'dialog.noSandbox.message'),
+    );
+    app.exit(1);
+  });
 }
 
 function printStatus(running: boolean): void {
@@ -502,6 +533,9 @@ async function start(): Promise<void> {
     safeMode = await offerSafeMode(launches.crashed);
   if (safeMode) log.warn('safe mode: default theme, no stylesheets, integrations off');
   installNavigationGuards();
+  onOpenExternalFailed(() => {
+    notify({ level: 'warning', messageKey: 'notice.openLinkFailed' });
+  });
   installPermissionHandlers(session.defaultSession);
   const dev = devServerUrl();
   if (dev) installDevCsp(session.defaultSession, new URL(dev).origin);
@@ -1617,6 +1651,7 @@ async function start(): Promise<void> {
           },
           // Read at quit: only what Restart to update would install, and only with checks on.
           installOnQuit: () =>
+            !sessionEnding &&
             settings.get('updates.installOnQuit') &&
             settings.get('updates.check') &&
             updates.isReady(),
@@ -1682,7 +1717,7 @@ async function start(): Promise<void> {
       sqlite.prepare(`SELECT count(*) FROM ${table}`).pluck().get() as number;
     return {
       versions: appInfo(),
-      secrets: { backend: secrets.backend, weak: secrets.weak },
+      secrets: { backend: secrets.backend, weak: secrets.weak, unreadable: secrets.unreadable },
       db: {
         schemaVersion: APP_SCHEMA_VERSION,
         minAppVersion: MIN_APP_VERSION,
@@ -1698,6 +1733,16 @@ async function start(): Promise<void> {
       errors: recentProblems().map((line) => (line.split('\n')[0] ?? '').slice(0, 500)),
     };
   };
+  // Saved sign-ins this launch can't read (ADR-582): only the user chooses to start over.
+  onMainCommand('secrets.setAside', async () => {
+    if (!secrets.unreadable) return ok({});
+    const yes = await confirm({
+      message: t('diagnostics.secretsSetAsideConfirm'),
+      detail: t('diagnostics.secretsSetAsideDetail'),
+      yes: t('diagnostics.secretsSetAside'),
+    });
+    return yes ? secrets.setAside() : ok({});
+  });
   onMainCommand('diagnostics.copyReport', async () => {
     const d = diagnostics();
     const a = d.analysis;
@@ -1707,7 +1752,10 @@ async function start(): Promise<void> {
       tools: (await tools.status()).tools,
       facts: [
         ['Safe mode', String(safeMode)],
-        ['Secret storage', `${d.secrets.backend}${d.secrets.weak ? ' (weak)' : ''}`],
+        [
+          'Secret storage',
+          `${d.secrets.backend}${d.secrets.weak ? ' (weak)' : ''}${d.secrets.unreadable ? ' (saved file unreadable)' : ''}`,
+        ],
         ['Database schema', d.db.schemaVersion],
         ['Database size (bytes)', d.db.sizeBytes],
         ['Journal mode', d.db.journalMode],
@@ -2338,11 +2386,17 @@ async function start(): Promise<void> {
     () => {
       const engine = createEngineWindow(output.sinkId());
       track('engine', engine);
+      engineDue = false;
       return engine;
     },
-    (repeated) => {
-      player.engineGone(repeated);
-      if (repeated) notify({ level: 'error', messageKey: 'notice.engine.crashed' });
+    ({ inARow, gaveUp }) => {
+      // Until the next engine loads, its commands wait for it (S1-1); after the last, none comes.
+      ready.delete('engine');
+      engineDue = !gaveUp;
+      if (gaveUp) pending.engine.length = 0;
+      player.engineGone(inARow > 1);
+      if (gaveUp) notify({ level: 'error', messageKey: 'notice.engine.gaveUp' });
+      else if (inARow === 2) notify({ level: 'error', messageKey: 'notice.engine.crashed' });
     },
   );
   openUi(shell.startMode());
@@ -2410,6 +2464,14 @@ function openUi(mode: Parameters<typeof createUiWindow>[1] = 'normal'): BrowserW
   ui.on('closed', () => {
     if (!quitting) app.quit();
   });
+  // Windows ends a session (shut down, restart, sign out) without before-quit or will-quit, and
+  // may end the process once this returns: quitting here runs before-quit's synchronous part
+  // (the listen recorded, the deck saved) before that (ADR-585). The hidden window doesn't
+  // block it: close-to-tray only answers a close.
+  ui.on('session-end', () => {
+    sessionEnding = true;
+    app.quit();
+  });
   ui.on('focus', () => void checkClipboard());
   return ui;
 }
@@ -2475,6 +2537,9 @@ function trayHostProbe(): (() => Promise<boolean>) | null {
 
 function track(kind: 'ui' | 'engine' | 'mini', win: BrowserWindow): void {
   const wc = win.webContents;
+  // A window tracked here hasn't loaded yet, and its first did-start-navigation fired inside
+  // loadURL, before this listener: a predecessor's readiness must not pass to it (audit S1-1).
+  ready.delete(kind);
   // A new document (load, reload, crash recovery) is not ready until it finishes loading.
   // Hash routing is same-document and must not clear readiness.
   wc.on('did-start-navigation', (details) => {
@@ -2821,8 +2886,9 @@ function notify(n: EventPayload<'app.notice'>): void {
 
 function forward(target: 'engine' | 'ui', id: string, args: unknown): boolean {
   const win = getWindow(target);
-  if (!win) return false;
-  if (ready.has(target)) win.webContents.send(EVENT_CHANNEL, 'commands.run', { id, args });
+  // A crashed engine's successor may be waiting out its backoff (ADR-584): the command waits too.
+  if (!win && !(target === 'engine' && engineDue)) return false;
+  if (win && ready.has(target)) win.webContents.send(EVENT_CHANNEL, 'commands.run', { id, args });
   else pending[target].push({ id, args });
   return true;
 }

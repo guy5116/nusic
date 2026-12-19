@@ -36,10 +36,19 @@ export function SpotifyCard(): React.JSX.Element {
   }, []);
   const state = status?.state ?? 'off';
   // Said before the Client ID is typed, so nobody connects without knowing.
-  const weak = status?.weakStorage && (
-    <p className={styles.warning} role="note">
-      {t('spotify.weakStorage')}
-    </p>
+  const weak = (
+    <>
+      {status?.weakStorage && (
+        <p className={styles.warning} role="note">
+          {t('spotify.weakStorage')}
+        </p>
+      )}
+      {status?.secretsUnreadable && (
+        <p className={styles.warning} role="note" data-ui="secrets-unreadable">
+          {t('error.secrets.unreadable')}
+        </p>
+      )}
+    </>
   );
   return (
     <section

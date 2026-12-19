@@ -180,6 +180,11 @@ export function Scrobbling(): React.JSX.Element {
           {t('scrobble.weakStorage')}
         </p>
       )}
+      {status?.secretsUnreadable && (
+        <p className={styles.warning} role="note" data-ui="secrets-unreadable">
+          {t('error.secrets.unreadable')}
+        </p>
+      )}
       {status?.services.map((s) => (
         <Service key={s.service} s={s} />
       ))}

@@ -74,6 +74,14 @@
   font-size: var(--font-size-sm);
 }
 
+.warning {
+  margin: 0;
+  padding: calc(var(--space-unit) * 3);
+  border-left: 3px solid var(--warning);
+  border-radius: var(--radius-1);
+  background: var(--surface-2);
+}
+
 /* Stays at the top of the content sheet while views scroll under it, like safe mode's. */
 .bar {
   position: sticky;

@@ -85,6 +85,8 @@ export class Player {
   private volume = 1;
   private muted = false;
   private resumeOnReady = false;
+  /** The track loaded when the engine crashed twice in a row: it isn't loaded again. */
+  private skipOnReady: number | null = null;
   private failures = 0;
   /** False until the engine page has loaded, and again after it dies. */
   private engineUp = false;
@@ -196,18 +198,34 @@ export class Player {
   engineReady(): void {
     this.engineUp = true;
     this.sendOutput(true);
+    const crashed = this.skipOnReady;
+    this.skipOnReady = null;
+    // It crashed again with this track loaded, which may be what crashes it (a damaged or hostile
+    // file): the new engine never gets it; the next waits, paused (ADR-584). A track chosen
+    // since is loaded as usual.
+    if (crashed !== null && crashed === this.deck.trackId) {
+      this.resumeOnReady = false;
+      const step = q.next(this.queue, { auto: false, rng: this.deps.rng });
+      this.setQueue(step.state, false);
+      this.load(step.state.current?.trackId ?? null, 0, false);
+      return;
+    }
     const play = this.resumeOnReady || this.deck.playing;
     this.resumeOnReady = false;
     this.load(this.queue.current?.trackId ?? null, this.deck.position, play);
   }
 
-  /** The engine died. A second crash within 60 s (`repeated`) stays paused. */
+  /**
+   * The engine died. A second crash within 60 s (`repeated`) stays paused, and the track it had
+   * loaded is skipped.
+   */
   engineGone(repeated: boolean): void {
     const { playing, trackId } = this.deck;
     this.deck = { ...this.deck, position: this.position(), playing: false };
     this.listens.tick(null, false);
     this.engineUp = false;
     this.resumeOnReady = playing && trackId !== null && !repeated;
+    this.skipOnReady = repeated ? trackId : null;
   }
 
   report(r: DeckReport): void {

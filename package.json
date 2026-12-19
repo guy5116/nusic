@@ -60,6 +60,11 @@
     "wouter": "^3.13.0",
     "zustand": "^5.1.0"
   },
+  "overrides": {
+    "electron-updater": {
+      "semver": "^7.8.6"
+    }
+  },
   "scripts": {
     "setup": "node node_modules/electron/install.js && electron-builder install-app-deps",
     "dev": "electron-vite dev",

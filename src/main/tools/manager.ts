@@ -257,9 +257,18 @@ export class ToolManager {
     this.deps.changed();
   }
 
+  /**
+   * What the update check found, kept for the next launch. A write that fails (a full disk) is
+   * logged and the session goes on with what it knows: the hourly timer calls `checkUpdates` with
+   * `void`, and a rejection there would end the app (ADR-581).
+   */
   private async saveUpdates(): Promise<void> {
-    await mkdir(this.toolsDir, { recursive: true });
-    await writeFileAtomic(this.updatesFile, `${JSON.stringify(this.updates)}\n`);
+    try {
+      await mkdir(this.toolsDir, { recursive: true });
+      await writeFileAtomic(this.updatesFile, `${JSON.stringify(this.updates)}\n`);
+    } catch (e) {
+      log.warn('tool update state not saved', e);
+    }
   }
 
   /**

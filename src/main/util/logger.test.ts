@@ -133,3 +133,40 @@ describe('recent problems (phase-5 §5.7)', () => {
     expect(recent.join('\n')).not.toContain(homedir());
   });
 });
+
+// Audit ST1-2 (ADR-581): logging never throws into its caller.
+describe('a log sink that fails', () => {
+  it('loses the line in that sink only, and never throws', () => {
+    const got: string[] = [];
+    addLogSink(() => {
+      throw Object.assign(new Error('ENOSPC: no space left on device, write'), { code: 'ENOSPC' });
+    });
+    addLogSink((line) => got.push(line));
+    const log = logger('full-disk');
+    expect(() => {
+      log.error('download failed');
+    }).not.toThrow();
+    expect(got.at(-1)).toContain('download failed');
+  });
+
+  it('a part that throws while formatted is dropped, not thrown', () => {
+    const hostile = new Error('x');
+    Object.defineProperty(hostile, 'stack', {
+      get() {
+        throw new Error('getter');
+      },
+    });
+    expect(() => {
+      logger('hostile').warn(hostile);
+    }).not.toThrow();
+  });
+
+  it('a closed stderr (EPIPE) is an error it handles, not an uncaught exception', () => {
+    const epipe = Object.assign(new Error('write EPIPE'), { code: 'EPIPE' });
+    // With no 'error' listener, emit throws: that is what becomes the uncaught exception.
+    expect(() => process.stderr.emit('error', epipe)).not.toThrow();
+    expect(() => {
+      logger('pipe').info('after the reader left');
+    }).not.toThrow();
+  });
+});

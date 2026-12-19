@@ -16,7 +16,7 @@ import {
   USER,
   type Reply,
 } from '../../../tests/fixtures/spotify';
-import { ok, type Result } from '../../shared/result';
+import { err, ok, type Result } from '../../shared/result';
 import type { SpotifyStatus } from '../../shared/spotify';
 import { createNetClient, type TransportRequest } from '../net/client';
 import type { Loopback } from '../net/loopback';
@@ -51,6 +51,7 @@ describe('Spotify import', () => {
   let sp: Spotify;
   /** While set, secret writes wait for it. */
   let gate: Promise<void> | null;
+  let deleteFails: boolean;
 
   addLogSink((line) => logs.push(line));
 
@@ -103,6 +104,7 @@ describe('Spotify import', () => {
       http,
       secrets: {
         weak: false,
+        unreadable: false,
         get: (n) => Promise.resolve(store.get(n)),
         set: async (n, v) => {
           if (gate) await gate;
@@ -110,8 +112,10 @@ describe('Spotify import', () => {
           return ok({});
         },
         delete: (n) => {
+          if (deleteFails)
+            return Promise.resolve(err('SECRETS_WRITE_FAILED', 'error.secrets.writeFailed'));
           store.delete(n);
-          return Promise.resolve();
+          return Promise.resolve(ok({}));
         },
       },
       openExternal: (url) => opened.push(url),
@@ -148,6 +152,7 @@ describe('Spotify import', () => {
     clock = 1_800_000_000_000;
     offline = false;
     store = new Map();
+    deleteFails = false;
     sent = [];
     route = (s) => spotifyAnswer(s.method, s.url.href);
     opened = [];
@@ -171,6 +176,7 @@ describe('Spotify import', () => {
         liked: false,
         hasClientId: false,
         weakStorage: false,
+        secretsUnreadable: false,
       });
       expect(sent).toEqual([]);
     });
@@ -586,6 +592,14 @@ describe('Spotify import', () => {
       expect(last()).toMatchObject({ state: 'off', hasClientId: false });
       expect(await sp.playlists()).toMatchObject({ ok: false });
       expect(sent).toEqual([]);
+    });
+
+    // The delete is a Result (ADR-581): a disconnect that left the sign-in on disk doesn't say done.
+    it('a disconnect whose sign-in stays on disk says so', async () => {
+      deleteFails = true;
+      notices = [];
+      await sp.disconnect();
+      expect(notices.map((n) => n.key)).toEqual(['notice.secrets.notForgotten']);
     });
 
     it('never writes a credential to the log', async () => {

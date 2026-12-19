@@ -283,6 +283,9 @@
     "diagnostics": {
       "copyReport": "Copy the debug report"
     },
+    "secrets": {
+      "setAside": "Set aside saved sign-ins that can’t be read"
+    },
     "network": {
       "setLocalSources": "Allow local network sources"
     },
@@ -994,7 +997,8 @@
     },
     "setting": {
       "unknown": "Unknown setting.",
-      "invalid": "That value is not allowed for this setting."
+      "invalid": "That value is not allowed for this setting.",
+      "saveFailed": "{{app}} couldn’t save that setting. The disk may be full or read-only."
     },
     "db": {
       "tooNew": "This library was created by a newer version of {{app}}. Update {{app}} to open it.",
@@ -1003,7 +1007,9 @@
       "foreign": "This library’s database holds entries {{app}} didn’t write, so it wasn’t opened. Nothing was changed."
     },
     "secrets": {
-      "unavailable": "Secure storage is not available on this system."
+      "unavailable": "Secure storage is not available on this system.",
+      "unreadable": "{{app}} can’t read the sign-ins it saved, so it won’t save new ones over them. Unlock the system keyring and restart {{app}}, or start over in Diagnostics.",
+      "writeFailed": "{{app}} couldn’t save the sign-in. The disk may be full or read-only."
     },
     "about": {
       "licensesMissing": "The license notices file is missing from this build."
@@ -1324,7 +1330,12 @@
       "reset": "The library database was damaged and no backup was found. {{app}} started a new one; your files are untouched."
     },
     "engine": {
-      "crashed": "The audio engine stopped unexpectedly twice. Playback is paused."
+      "crashed": "The audio engine stopped unexpectedly twice. Playback is paused, and the song it had open was skipped in case that file is what stops it.",
+      "gaveUp": "The audio engine keeps stopping, so {{app}} stopped restarting it. Restart {{app}} to play music again."
+    },
+    "openLinkFailed": "The link couldn’t be opened: no program on this computer is set to open it. Set a default browser or email app and try again.",
+    "secrets": {
+      "notForgotten": "Disconnected, but {{app}} couldn’t remove the saved sign-in: the disk may be full or read-only, or the saved sign-ins can’t be read. Disconnect again after the next start."
     },
     "player": {
       "unplayable": "{{app}} couldn’t play a track. The file may be missing, damaged or in a format this version doesn’t support.",
@@ -1572,6 +1583,11 @@
       "title": "{{app}} ran into a problem",
       "message": "{{app}} needs to close. Details are in the log file."
     },
+    "noSandbox": {
+      "title": "{{app}} can’t run safely here",
+      "message": "{{app}} was started with Chromium’s sandbox switched off, which would let a bad file or skin reach the rest of your computer, so it won’t run. Start it without the --no-sandbox option.",
+      "linux": "{{app}} was started with Chromium’s sandbox switched off, which would let a bad file or skin reach the rest of your computer, so it won’t run. The AppImage does this on systems that restrict unprivileged user namespaces (Ubuntu 23.10 and later, hardened kernels). Install the .deb or pacman package instead, which sets the sandbox up, or allow the AppImage through an AppArmor profile."
+    },
     "dbTooNew": {
       "title": "Newer library"
     },
@@ -1709,6 +1725,10 @@
     "storage": "Storage",
     "secretsBackend": "Secret storage",
     "secretsWeak": "Secrets are only obfuscated on this desktop. Install a Secret Service provider (GNOME Keyring or KWallet) to protect them.",
+    "secretsUnreadable": "{{app}} can’t read the sign-ins it saved (Spotify, scrobbling, paired phones). The system keyring may be locked, or have changed since they were saved. They are kept as they are, and nothing new is saved until they can be read: unlock the keyring and restart {{app}}. If they won’t come back, set them aside and connect again; the old file is kept beside the new one.",
+    "secretsSetAside": "Set aside and start over",
+    "secretsSetAsideConfirm": "Set aside the sign-ins {{app}} can’t read?",
+    "secretsSetAsideDetail": "The file is renamed and kept in {{app}}’s folder, not deleted. You’ll connect Spotify and scrobbling and pair your phones again.",
     "database": "Library database",
     "schema": "Schema version",
     "minApp": "Opens with {{app}}",

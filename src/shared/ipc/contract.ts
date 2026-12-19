@@ -156,7 +156,7 @@ export const AnalysisStatusSchema = z.object({
 
 export const DiagnosticsSchema = z.object({
   versions: AppInfoSchema,
-  secrets: z.object({ backend: z.string(), weak: z.boolean() }),
+  secrets: z.object({ backend: z.string(), weak: z.boolean(), unreadable: z.boolean() }),
   db: z.object({
     schemaVersion: z.number().int(),
     minAppVersion: z.string(),

@@ -6,11 +6,34 @@ import { siteOf } from '../../shared/import';
 type Level = 'debug' | 'info' | 'warn' | 'error';
 type Sink = (line: string) => void;
 
+/**
+ * stderr can go away under Nusic (`nusic | less`, then quit less): its EPIPE arrives as an
+ * 'error' event, which without a listener is an uncaught exception. Logging then stops there.
+ */
+let stderrOpen = true;
+process.stderr.on('error', () => {
+  stderrOpen = false;
+});
 const sinks: Sink[] = [
   (line) => {
-    if (!process.env.VITEST) process.stderr.write(`${line}\n`);
+    if (stderrOpen && !process.env.VITEST) process.stderr.write(`${line}\n`);
   },
 ];
+
+/**
+ * Logging never throws into its caller (ADR-581): a full disk, a log file another program holds or
+ * a closed stderr loses that line in that sink, and nothing else. Callers log from catch blocks
+ * and from the fatal handler itself.
+ */
+function toSinks(line: string): void {
+  for (const sink of sinks) {
+    try {
+      sink(line);
+    } catch {
+      // dropped: there is nowhere left to say so
+    }
+  }
+}
 
 // Each value pattern runs to the end of the value, so multi-word credentials ("Basic xyz",
 // "SID=a; HSID=b") are removed whole. The optional quotes match JSON-serialized objects too.
@@ -176,14 +199,19 @@ const recent: string[] = [];
 export const recentProblems = (): string[] => [...recent];
 
 function write(level: Level, scope: string, parts: unknown[]): void {
-  const line = redact(
-    `${new Date().toISOString()} ${level.toUpperCase()} [${scope}] ${parts.map(fmt).join(' ')}`,
-  );
+  let line: string;
+  try {
+    line = redact(
+      `${new Date().toISOString()} ${level.toUpperCase()} [${scope}] ${parts.map(fmt).join(' ')}`,
+    );
+  } catch {
+    return; // a part whose formatting throws (a hostile getter): the line is dropped, not thrown
+  }
   if (level === 'warn' || level === 'error') {
     recent.push(line);
     if (recent.length > RECENT_KEPT) recent.shift();
   }
-  for (const sink of sinks) sink(line);
+  toSinks(line);
 }
 
 export interface Logger {
@@ -224,7 +252,7 @@ export function relayLog(line: string): void {
     recent.push(out);
     if (recent.length > RECENT_KEPT) recent.shift();
   }
-  for (const sink of sinks) sink(out);
+  toSinks(out);
 }
 
 /** Drops the default stderr sink: a utility process's lines go to main instead (ADR-535). */

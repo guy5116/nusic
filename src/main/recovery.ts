@@ -9,26 +9,52 @@ const log = logger('recovery');
 
 /** Main hit an uncaught error: this launch didn't end cleanly, whatever runs after. */
 let fatalSeen = false;
+/** The app is quitting: nothing is recreated. */
+let quitting = false;
+
+/** Engine crashes in a row (each within 60 s of the one before) after which none is recreated. */
+export const ENGINE_CRASHES_MAX = 5;
+
+export interface EngineCrash {
+  /** Crashes in a row, this one included. From the second, playback stays paused. */
+  inARow: number;
+  /** The last one allowed: no new engine comes (ADR-584). */
+  gaveUp: boolean;
+}
 
 /**
- * Engine crash: recreate it. `onCrash` runs before the new window exists; `repeated` is a second
- * crash within 60 s, which stays paused and tells the user. The player restores queue and position.
+ * Engine crash: recreate it. `onCrash` runs before the new window exists; the player restores the
+ * queue and position. A crash within 60 s of the last stays paused and skips the track that was
+ * loaded, and each one waits longer before the next engine (1, 2, 4 s), so a file that crashes
+ * the engine as it loads can't spin a loop. After ENGINE_CRASHES_MAX in a row there is none.
  */
 export function watchEngine(
   create: () => BrowserWindow,
-  onCrash: (repeated: boolean) => void,
+  onCrash: (crash: EngineCrash) => void,
+  wait: (ms: number, fn: () => void) => void = (ms, fn) => {
+    setTimeout(fn, ms);
+  },
 ): void {
-  let lastCrash = 0;
+  let lastCrash = Number.NEGATIVE_INFINITY;
+  let inARow = 0;
   const attach = (win: BrowserWindow): void => {
     win.webContents.on('render-process-gone', (_e, details) => {
       if (details.reason === 'clean-exit') return;
       const now = Date.now();
-      const repeated = now - lastCrash < 60_000;
+      inARow = now - lastCrash < 60_000 ? inARow + 1 : 1;
       lastCrash = now;
-      log.error('engine process gone', details.reason, repeated ? '(repeated)' : '');
+      const gaveUp = inARow >= ENGINE_CRASHES_MAX;
+      log.error('engine process gone', details.reason, `(${String(inARow)} in a row)`);
       if (!win.isDestroyed()) win.destroy();
-      onCrash(repeated);
-      attach(create());
+      onCrash({ inARow, gaveUp });
+      if (gaveUp) return;
+      if (inARow === 1) {
+        attach(create());
+        return;
+      }
+      wait(1000 * 2 ** (inARow - 2), () => {
+        if (!quitting) attach(create());
+      });
     });
   };
   attach(create());
@@ -48,7 +74,6 @@ export function watchUi(win: BrowserWindow): void {
  * there is no one to tell, and a modal box would block the exit for good: log only.
  */
 export function installFatalHandlers(): void {
-  let quitting = false;
   app.on('before-quit', () => {
     quitting = true;
   });

@@ -1,4 +1,11 @@
-import { mkdtempSync, readFileSync, writeFileSync, readdirSync } from 'node:fs';
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  writeFileSync,
+  readdirSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -229,4 +236,55 @@ describe('SettingsStore write ordering', () => {
     expect(await next.load()).toEqual({ 'playback.crossfadeSeconds': 2 });
     expect(store.get('playback.crossfadeSeconds')).toBe(2);
   });
+});
+
+// Audit ST1-3 (ADR-581): a failed write rejected, and `void settings.set(…)` (the downloads'
+// disk-full branch, scrobbling's switch) turned that into main's fatal error.
+describe('a settings write that fails', () => {
+  it('resolves a failed Result and keeps the value in effect', async () => {
+    const changed: string[] = [];
+    const failing: ScopeBackend = {
+      load: () => Promise.resolve({}),
+      save: () =>
+        Promise.reject(Object.assign(new Error('ENOSPC: no space left'), { code: 'ENOSPC' })),
+    };
+    const store = new SettingsStore(
+      { app: failing, profile: memoryBackend(), library: memoryBackend(), device: memoryBackend() },
+      (id) => changed.push(id),
+    );
+    await store.load();
+    const set = await store.set('downloads.paused', true);
+    expect(set).toEqual({
+      ok: false,
+      error: { code: 'SETTING_SAVE_FAILED', messageKey: 'error.setting.saveFailed' },
+    });
+    expect(store.get('downloads.paused')).toBe(false);
+    expect((await store.reset('downloads.paused')).ok).toBe(false);
+    expect(changed).toEqual([]);
+    // Writes go on in turn: the next one, to another scope, still runs.
+    expect((await store.set('appearance.artColor', {})).ok).toBe(true);
+  });
+
+  // The audit's own probe, inverted: the folder settings.json lives in turns read-only.
+  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
+    'resolves a failed Result when settings.json cannot be written',
+    async () => {
+      const dir = mkdtempSync(join(tmpdir(), 'nusic-settings-'));
+      mkdirSync(join(dir, 'conf'));
+      const store = new SettingsStore({
+        app: jsonFileBackend(join(dir, 'conf', 'settings.json')),
+        profile: memoryBackend(),
+        library: memoryBackend(),
+        device: memoryBackend(),
+      });
+      await store.load();
+      chmodSync(join(dir, 'conf'), 0o500);
+      try {
+        expect((await store.set('downloads.paused', true)).ok).toBe(false);
+      } finally {
+        chmodSync(join(dir, 'conf'), 0o700);
+      }
+      expect((await store.set('downloads.paused', true)).ok).toBe(true);
+    },
+  );
 });

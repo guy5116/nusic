@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import type Database from 'better-sqlite3';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { planLibrary, planRecords } from '../../../scripts/lib/library-plan';
-import { ok } from '../../shared/result';
+import { err, ok } from '../../shared/result';
 import { isScrobble, type ScrobbleService, type ScrobbleStatus } from '../../shared/scrobble';
 import { openDatabase } from '../db/database';
 import { LibraryRepo } from '../library/repo';
@@ -57,6 +57,7 @@ describe('the scrobbler', () => {
   let timers: { at: number; fn: () => void }[];
   let settings: Record<ScrobbleService, boolean>;
   let store: Map<string, string>;
+  let deleteFails = false;
   let notices: string[];
   let opened: string[];
   let statuses: ScrobbleStatus[];
@@ -65,14 +66,17 @@ describe('the scrobbler', () => {
 
   const secrets: SecretsLike = {
     weak: false,
+    unreadable: false,
     get: (name) => Promise.resolve(store.get(name)),
     set: (name, value) => {
       store.set(name, value);
       return Promise.resolve(ok({}));
     },
     delete: (name) => {
+      if (deleteFails)
+        return Promise.resolve(err('SECRETS_WRITE_FAILED', 'error.secrets.writeFailed'));
       store.delete(name);
-      return Promise.resolve();
+      return Promise.resolve(ok({}));
     },
   };
   const make = (): Scrobbler => {
@@ -179,6 +183,7 @@ describe('the scrobbler', () => {
   };
 
   beforeEach(async () => {
+    deleteFails = false;
     dir = mkdtempSync(join(tmpdir(), 'nusic-scrobble-'));
     const o = openDatabase({
       file: join(dir, 'library.sqlite'),
@@ -405,6 +410,15 @@ describe('the scrobbler', () => {
     expect(settings.listenbrainz).toBe(false);
     expect(s.status().services[0]).toMatchObject({ state: 'off', user: null });
     expect(notices).toContain('notice.scrobble.listenbrainz.disconnected');
+  });
+
+  // The delete is a Result (ADR-581): a disconnect that left the sign-in on disk doesn't say done.
+  it('a disconnect whose sign-in stays on disk says so', async () => {
+    await signInLb();
+    deleteFails = true;
+    notices = [];
+    await s.disconnect('listenbrainz');
+    expect(notices).toEqual(['notice.secrets.notForgotten']);
   });
 
   describe('Last.fm', () => {

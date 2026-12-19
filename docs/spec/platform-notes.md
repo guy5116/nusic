@@ -30,7 +30,7 @@ Things that behave differently per OS, plus packaging and CI. Items marked *(ver
 
 **Sandbox and package formats**
 
-- The Chromium sandbox needs unprivileged user namespaces or a setuid helper. Arch-based systems allow user namespaces. Some distributions restrict them for unpackaged binaries, which breaks AppImages unless the user installs an AppArmor profile. Never tell users to pass `--no-sandbox`; point them to the deb or pacman package, which installs what the sandbox needs.
+- The Chromium sandbox needs unprivileged user namespaces or a setuid helper. Arch-based systems allow user namespaces. Some distributions restrict them for unpackaged binaries, which breaks AppImages unless the user installs an AppArmor profile. Never tell users to pass `--no-sandbox`; point them to the deb or pacman package, which installs what the sandbox needs. electron-builder's AppRun adds `--no-sandbox` itself wherever `unshare -Ur true` fails, so Nusic refuses to start with that switch and its error says the above (ADR-583).
 - AppImage also needs FUSE on the host.
 - Self-update is only for AppImage. pacman and deb installs are updated by the package manager.
 - `nusic://` deep links need a `.desktop` file with the scheme handler, which only installed packages provide.

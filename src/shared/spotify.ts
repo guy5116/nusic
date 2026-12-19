@@ -25,6 +25,8 @@ export const SpotifyStatusSchema = z.object({
   hasClientId: z.boolean(),
   /** The secret store only obfuscates (Linux `basic_text`): the connect screen warns. */
   weakStorage: z.boolean(),
+  /** Saved sign-ins can't be read this launch, so nothing new is saved (ADR-582). */
+  secretsUnreadable: z.boolean(),
 });
 export type SpotifyStatus = z.output<typeof SpotifyStatusSchema>;
 

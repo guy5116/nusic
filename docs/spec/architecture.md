@@ -264,7 +264,7 @@ Long work (scans, analysis, downloads, imports, syncs) runs through one schedule
 
 | Failure | Response |
 |---|---|
-| Engine `render-process-gone` | Recreate it, restore queue and position. If it was playing, resume once. A second crash within 60 s stays paused and notifies the user |
+| Engine `render-process-gone` | Recreate it, restore queue and position. If it was playing, resume once. A second crash within 60 s stays paused, skips the track it had loaded and notifies the user; each further crash in a row waits longer (1, 2, 4 s), and after five in a row no engine is made and the user is told to restart (ADR-584). Engine commands sent meanwhile wait for the new engine |
 | UI crash | Reload the window. Playback is unaffected |
 | Utility process dies | Restart with backoff and requeue the batch. A file in flight during two crashes is marked `scan_error` and skipped |
 | Tasks window dies | Recreate on next request; the image in flight is marked failed and falls back to a placeholder |

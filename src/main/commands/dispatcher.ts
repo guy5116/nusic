@@ -54,11 +54,30 @@ function isFailure(r: unknown): r is Result<never> & { ok: false } {
   return typeof r === 'object' && r !== null && 'ok' in r && r.ok === false;
 }
 
+/**
+ * Runs a command from any origin. A handler that throws or rejects is a failed Result, logged, as
+ * the IPC router does: the tray, global shortcuts, the CLI and the remote call `void dispatch(…)`,
+ * and a rejection there would end the app (ADR-581).
+ */
 export async function dispatch(
   id: string,
   args: unknown,
   origin: CommandOrigin,
   now = Date.now(),
+): Promise<Result<Record<string, never>>> {
+  try {
+    return await run(id, args, origin, now);
+  } catch (e) {
+    log.error('command failed', id, origin, e);
+    return err('INTERNAL', 'error.internal');
+  }
+}
+
+async function run(
+  id: string,
+  args: unknown,
+  origin: CommandOrigin,
+  now: number,
 ): Promise<Result<Record<string, never>>> {
   const def = commandById.get(id);
   if (!def) return err('CMD_UNKNOWN', 'error.cmd.unknown');
