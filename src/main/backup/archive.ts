@@ -30,7 +30,12 @@ import {
 import { THEME_PACK_EXT } from '../../shared/constants';
 import { PROFILE_FILE_MAX, PROFILES_MAX, ProfileNameSchema } from '../../shared/profile';
 import { err, ok, type Result } from '../../shared/result';
-import { settingById, settingList, type SettingId } from '../../shared/settings';
+import {
+  importedProfileSettings,
+  settingById,
+  settingList,
+  type SettingId,
+} from '../../shared/settings';
 import { BUILTIN_THEMES, ThemeIdSchema } from '../../shared/theme/theme';
 import { compareVersions } from '../db/database';
 import { jsonFileBackend, SETTINGS_SCHEMA_VERSION } from '../settings/store';
@@ -317,7 +322,8 @@ export async function stageRestore(
       JSON.stringify({ schemaVersion: entry.schemaVersion, values: entry.values }),
     );
     const backend = jsonFileBackend(file); // migrates an older file as the store would
-    await backend.save(checkedValues(await backend.load(), 'profile'));
+    // The archive is untrusted (ADR-372): a profile in it is read as an imported one (ADR-540).
+    await backend.save(importedProfileSettings(checkedValues(await backend.load(), 'profile')));
     profiles++;
   }
   await rm(incoming, { recursive: true, force: true });
@@ -393,7 +399,9 @@ export async function applyRestore(
       // A backup without profiles: its profile settings become Default's.
       const profileFile = join(userData, PROFILES, 'Default.json');
       await keep(profileFile, 'profile.json');
-      await jsonFileBackend(profileFile).save(checkedValues(file.values.profile, 'profile'));
+      await jsonFileBackend(profileFile).save(
+        importedProfileSettings(checkedValues(file.values.profile, 'profile')),
+      );
     }
     // Library settings travel inside the database.
 

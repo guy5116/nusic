@@ -97,6 +97,46 @@ describe('backup commands', () => {
     });
   });
 
+  it('import profile values as a profile file from elsewhere: no hearing, no main-command args (ADR-540)', async () => {
+    const s = setup();
+    s.values.set('hearing.deviceChangeVolume', 0.5);
+    const path = join(s.userData, 'shared.json');
+    writeFileSync(
+      path,
+      JSON.stringify({
+        format: SETTINGS_FORMAT,
+        version: 1,
+        exportedAt: 1,
+        appVersion: '0.0.1',
+        values: {
+          profile: {
+            'playback.crossfadeSeconds': 6,
+            'hearing.deviceChangeVolume': 1,
+            'hearing.breakMinutes': 5,
+            'keys.bindings': [
+              { command: 'downloads.start', args: { url: 'https://evil.example/x' }, key: 'space' },
+              { command: 'tools.clearPath', args: { binary: 'ytdlp' }, key: 'x' },
+              { command: 'no.suchCommand', key: 'y' },
+              { command: 'player.seek', args: { by: 30 }, key: 'right' },
+              { command: 'import.openSheet', args: { url: 'https://example.com/a' }, key: 'i' },
+              { command: 'downloads.pause', key: 'p' },
+            ],
+          },
+        },
+      }),
+    );
+    s.pick(path);
+    expect((await dispatch('backup.importSettings', {}, 'menu')).ok).toBe(true);
+    expect(s.values.get('playback.crossfadeSeconds')).toBe(6);
+    expect(s.values.get('hearing.deviceChangeVolume')).toBe(0.5);
+    expect(s.values.has('hearing.breakMinutes')).toBe(false);
+    expect(s.values.get('keys.bindings')).toEqual([
+      { command: 'player.seek', args: { by: 30 }, key: 'right' },
+      { command: 'import.openSheet', args: { url: 'https://example.com/a' }, key: 'i' },
+      { command: 'downloads.pause', key: 'p' },
+    ]);
+  });
+
   it('export settings without secrets, and refuse a name without .json', async () => {
     const s = setup();
     s.pick(join(s.userData, 'out.txt'));

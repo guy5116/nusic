@@ -8,7 +8,7 @@ import { APP_SLUG, BACKUP_EXT } from '../../shared/constants';
 import { i18n, t } from '../../shared/i18n';
 import type { EventPayload } from '../../shared/ipc/contract';
 import { err, ok, type Result } from '../../shared/result';
-import type { SettingId } from '../../shared/settings';
+import { importedProfileSettings, type SettingId } from '../../shared/settings';
 import { onMainCommand } from '../commands/dispatcher';
 import type { SettingsStore } from '../settings/store';
 import { writeFileAtomic } from '../util/atomic';
@@ -93,7 +93,8 @@ export function createBackups(deps: BackupDeps): void {
   });
 
   // Profile and library settings only: app settings (integrations, tools, network) change only
-  // through a full restore, which asks first (§5.7, phase-6 §6.6).
+  // through a full restore, which asks first (§5.7, phase-6 §6.6). A settings file may be someone
+  // else's, so its profile values go through a profile import's narrower check (ADR-430, ADR-540).
   onMainCommand('backup.importSettings', async () => {
     const path = await deps.openFile('settings');
     if (path === null) return ok({});
@@ -102,7 +103,8 @@ export function createBackups(deps: BackupDeps): void {
     let count = 0;
     let left = 0;
     for (const scope of FILE_SCOPES) {
-      const values = checkedValues(file.value.values[scope], scope);
+      const checked = checkedValues(file.value.values[scope], scope);
+      const values = scope === 'profile' ? importedProfileSettings(checked) : checked;
       if (scope === 'app') {
         left = Object.keys(values).length;
         continue;

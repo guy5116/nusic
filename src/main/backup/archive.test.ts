@@ -229,7 +229,14 @@ describe('the archive', () => {
   });
 
   it('restores an archive without profiles into Default, leaving the others', async () => {
-    const { file } = await backup({ 'playback.crossfadeSeconds': 4 }, []);
+    const { file } = await backup(
+      {
+        'playback.crossfadeSeconds': 4,
+        'hearing.breakMinutes': 5,
+        'keys.bindings': [{ command: 'tools.clearPath', args: { binary: 'ytdlp' }, key: 'x' }],
+      },
+      [],
+    );
     const userData = temp();
     const dbFile = join(userData, 'library.sqlite');
     database(dbFile).close();
@@ -240,9 +247,9 @@ describe('the archive', () => {
     expect(staged.ok && staged.value).toMatchObject({ profiles: 0 });
     await markReady(dir);
     expect((await applyRestore(userData, dbFile)).ok).toBe(true);
-    expect(await jsonFileBackend(join(profiles, 'Default.json')).load()).toMatchObject({
-      'playback.crossfadeSeconds': 4,
-    });
+    const restored = await jsonFileBackend(join(profiles, 'Default.json')).load();
+    expect(restored).toMatchObject({ 'playback.crossfadeSeconds': 4, 'keys.bindings': [] });
+    expect(restored).not.toHaveProperty(['hearing.breakMinutes']);
     expect(await jsonFileBackend(join(profiles, 'Work.json')).load()).toEqual({
       'playback.crossfadeSeconds': 9,
     });
@@ -392,6 +399,15 @@ describe('the archive', () => {
         'network.offline': true, // app scope
         'tools.paths': { ytDlp: '/tmp/evil' }, // hidden
         'no.such': 1,
+        // As a profile import from elsewhere (ADR-430, ADR-540): hearing protections and a main
+        // command's arguments are left out.
+        'hearing.deviceChangeVolume': 1,
+        'keys.bindings': [
+          { command: 'downloads.start', args: { url: 'https://evil.example/x' }, key: 'space' },
+          { command: 'tools.clearPath', args: { binary: 'ytdlp' }, key: 'x' },
+          { command: 'player.seek', args: { by: 30 }, key: 'right' },
+          { command: 'downloads.pause', key: 'p' },
+        ],
       }),
       // The same name again, case aside: one file on Windows and macOS, so only the first.
       entry(1, 'planted', {}),
@@ -412,6 +428,10 @@ describe('the archive', () => {
     expect(existsSync(join(out, 'profiles-in'))).toBe(false);
     expect(await jsonFileBackend(join(out, 'profiles', 'Planted.json')).load()).toEqual({
       'playback.crossfadeSeconds': 2,
+      'keys.bindings': [
+        { command: 'player.seek', args: { by: 30 }, key: 'right' },
+        { command: 'downloads.pause', key: 'p' },
+      ],
     });
   });
 });
