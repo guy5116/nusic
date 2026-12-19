@@ -1,8 +1,9 @@
 // The analysis queue (phase-4 §4.2, architecture.md §9). The playing track and Up Next go
 // first, then every other present track newest first, so recent additions and downloads come
-// before the older backlog (ADR-233), unless the backlog is turned off (ADR-562). Its state is `tracks.analyzed_mtime`: the queue resumes
-// after a restart, and a file that changed is analyzed again. Main writes each result; nothing
-// new starts while paused (on battery) or while ffmpeg can't run.
+// before the older backlog (ADR-233), unless the backlog is turned off (ADR-562). Its state is
+// `tracks.analyzed_mtime`: the queue resumes after a restart, and a file that changed is analyzed
+// again. Main writes each result; nothing new starts while paused (on battery) or while ffmpeg
+// can't run.
 import type Database from 'better-sqlite3';
 import type { RequestOutput } from '../../shared/ipc/contract';
 import type { Result } from '../../shared/result';

@@ -831,17 +831,17 @@
     "keepEngineAwake": {
       "label": "Keep audio ready while paused",
       "desc": "The audio engine keeps running while nothing plays, so Play starts at once. Off, it sleeps after a few seconds paused and wakes for the next Play.",
-      "perf": "Off saves the engine's running cost while paused, about 1.7% of one core; the first Play after it sleeps can take a moment longer to start."
+      "perf": "Off saves the engine's running cost while paused, about 1.6% of one core; the first Play after it sleeps can take a moment longer to start."
     },
     "stageDrift": {
       "label": "Stage view: moving background",
       "desc": "Stage view's blurred album art drifts slowly behind everything. Off when motion is reduced.",
-      "perf": "Off, the blurred background stands still, so Stage view redraws only what changes."
+      "perf": "Off, the blurred background stands still. In Stage view at 240 Hz that saved about 12% of the graphics card and 8% of one core."
     },
     "libraryWatch": {
       "label": "Notice changed files",
       "desc": "How library folders notice songs added, changed or removed: watched by the system, checked every 15 minutes, or only when {{app}} starts and when you choose Rescan.",
-      "perf": "Watching holds a watch on every folder and song, which takes memory and the system's watch slots. Checking every 15 minutes reads the folders instead; Rescan finds changes at once either way."
+      "perf": "Watching holds a watch on every folder and song: with 20,000 songs, about 65 MB more memory while starting and 10 MB after, and the system's watch slots. Checking every 15 minutes reads the folders instead; Rescan finds changes at once either way."
     }
   },
   "titlebar": {

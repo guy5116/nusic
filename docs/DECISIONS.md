@@ -4702,3 +4702,82 @@ The script check's element prefixes now take non-ASCII names too (`<ñ:script>`)
 **Context.** STATUS decision #3 left the repository unlicensed. The maintainer asked for a license that lets anyone use Nusic, or build their own app from it, for free, with credit.
 **Decision.** The MIT License (`LICENSE`, `"license": "MIT"` in package.json and the lockfile's root entry). Copyright holder: the maintainer's GitHub handle, guy5116. MIT is the shortest common license that grants use, modification and redistribution and requires only that the copyright and license notice travel with copies.
 **Consequences.** MIT also allows commercial use and closed-source forks; a license that forbids those would not be open source. The deb and pacman packages now carry `MIT` in their metadata. Third-party packages keep their own licenses, listed on the About page; the Milkdrop preset question (decision #15) is unchanged.
+
+## ADR-560 — Settings › Performance: every setting that makes Nusic lighter, in one place (decision #17)
+
+**Context.** Answering decision #17 (the idle-CPU budget), the maintainer asked: "Can you add options so users can turn off specific features to lower performance for them". The registry gives each setting one `category`, and the Settings page draws one section per category, so the switches that save CPU, GPU, memory, disk or battery were spread over Window, Playback, Appearance and Library, each described by what it does rather than what it costs.
+**Decision.**
+- `SettingDef.performanceKey`: the i18n key of what turning the setting off (or down) saves, with the measured figure where there is one. The Settings page adds a **Performance** section, last, listing every non-hidden setting that has one, in registry order, each with its own control and that description in place of its usual one. It is the same setting, not a copy: one stored value; either control changes it, and both show "Changed from default" and Reset. In its own section it keeps its own description.
+- Its rows carry `data-performance` instead of `data-setting`, so the palette's jump, themes (`setting`, THEMING.md) and tests still find one row per setting. The section is `settings-performance`. Search matches the label, the performance description or the word "Performance". The palette's **Go to Performance** (`settings/performance`) scrolls to it.
+- Only a cost someone measured, or can see, gets a key. Defaults are unchanged: nothing a user has today turns off by itself. Four switches are new (ADR-561–564); the rest existed.
+
+| Cost | Setting (default) | Off or down saves | Proof that it stops the cost |
+|---|---|---|---|
+| Stage and bar visualizers | `visualizer.stage`, `visualizer.bar` (none) | Bars: UI ≈ 13%, GPU ≈ 13% at 240 Hz; Milkdrop: frame ≈ 47% of a core, GPU ≈ 23% at 1440p (ADR-530, 539) | `visualizers.spec`: no rAF and no engine frames without one |
+| Their frame rate | `visualizer.maxFps` (144) | Fewer draws; Milkdrop is posted one message per draw, so it follows | `visualizers.spec`: the cap limits draws |
+| Stage's drifting background | `stage.drift` (on), new | ≈ 12% GPU and 8% of a core while Stage shows (ADR-561) | `stage.spec`: no animation on the layer |
+| Turning skins | `appearance.skin` (cover) | ≈ 25% of a core at 240 Hz while playing (ADR-539) | `skins.spec`: turns only while playing and shown; the cover has no animation |
+| Beat glow | `appearance.beatGlow` (off) | its engine frames | `visualizers.spec`: listens only while on |
+| Everything that loops | `appearance.motion` (auto) | all of the above at once | `visualizers.spec`, `skins.spec`, `stage.spec`, `motion.spec` |
+| Waveform seek bar | `layout.waveform` (on) | the peaks read and the chapter read (ffprobe) per song; too small to measure (ADR-539) | `waveform.test.ts` (new): no `waveform.get` while off |
+| Blur and materials | `window.backdrop` (solid) | solid is already the lightest | `layout.spec` |
+| Background analysis | `analysis.background` (on), new; `analysis.workers` (half the cores); `analysis.pauseOnBattery` (on) | no ffmpeg for the backlog (ADR-562) | `service.test.ts` |
+| Folder watching | `library.watch` (watch), new | at 20,000 songs, ≈ 65 MB while starting, 10 MB after (ADR-563) | `watch.test.ts` |
+| Gapless pre-decoding | `playback.bufferCapMb` (300) | 0 decodes nothing ahead | `gapless.spec`: no buffers at 0 |
+| The engine while paused | `playback.keepEngineAwake` (on), new | ≈ 1.6% of a core while paused (ADR-564) | `engine.spec`: the context suspends |
+
+- **Not in the section:**
+  - Album-art color (`appearance.artColor`): off by default and chosen per theme from the sidebar's theme menu, so its row would have no control here; its cost is one 64 px thumbnail decode per song change and a 0.6 s color transition.
+  - A theme's own blur (`--blur-1`, `--blur-2`: Vapor's popovers and dialogs): it costs only while one is open, and tokens are the theme's to set.
+  - The paused engine's position reports and the 5 s report to main: they run only while playing (ADR-537).
+**Consequences.**
+- Fifteen rows at the bottom of a long page; the palette entry and the search are the quick ways there. Registry order mixes visual and background costs; a new setting joins by adding a key.
+- `keys.test.ts` checks every `performanceKey` exists; `layout.spec` pins the section's list, that a change in it shows in the setting's own section, and the palette route.
+- Decision #17 is not answered by this: the budget's reading stays the maintainer's. These switches let a user trade features for cost.
+
+## ADR-561 — Stage's drifting background has its own switch
+
+**Context.** Stage's blurred art drifts on a 20 s+ CSS loop (phase-7 §7.1). Only reduced motion stopped it, which also stops every other animation.
+**Decision.** `stage.drift` (profile scope, on). Off, the backdrop carries `data-drift="off"` and its layers keep only their fade-in: the blur stays, nothing loops. Reduced motion still stops it as before.
+**Consequences.** With nothing else moving, Stage composites no frames for the backdrop. Measured with `perf-browse stage` (the 20,000-track library, 1440×900 on a 240 Hz display, % of one core, two runs each, load average 3–6; UI is the UI renderer):
+
+| Stage open | Drift | UI | GPU | main |
+|---|---|---|---|---|
+| One song, fast synced lyrics | on | 25.5, 28.4 | 17.9, 19.7 | 5.3, 5.9 |
+| | off | 19.7, 17.0 | 12.1, 7.3 | 3.9, 2.7 |
+| The cover changing every 2 s | on | 16.2, 20.8 | 20.3, 25.1 | 6.5, 6.2 |
+| | off | 12.6, 12.7 | 7.6, 7.1 | 2.0, 2.2 |
+
+  So off saves about 12 points of GPU and 8 of CPU (UI and main together) while Stage shows. `stage.spec` checks that no animation runs on the layer while it is off, and that it drifts again when on.
+
+## ADR-562 — Background analysis can be turned off; what plays is still analyzed
+
+**Context.** Phase-4 §4.2's analysis works through the whole library at the lowest priority, with half the cores by default (ADR-233, 536); on a large library that is hours of ffmpeg. The spec offers a worker count and a battery pause, not an off switch.
+**Decision.** `analysis.background` (app scope, on). Off, the queue takes only the first two of its priority list (the playing track and the next) and never reads the backlog, so with nothing new playing no ffmpeg starts. Normalization, skip-silence and the waveform keep working for what plays. Diagnostics shows the new state `upNext` ("Only songs about to play") while there is a backlog it isn't working on.
+**Consequences.** Doctor's checks and smart playlists that use loudness see only what was analyzed. Turning it back on resumes the backlog at once. `service.test.ts` covers: nothing to play starts nothing; only two of Up Next run; on again, the backlog runs.
+
+## ADR-563 — How library folders notice changes: watch, every 15 minutes, or only at start and on Rescan
+
+**Context.** Phase-1 §1.1 watches each root with chokidar and falls back to a 15-minute rescan on network mounts or when the watch limit is hit. A watch on every folder and file costs memory (ADR-051: chokidar's first walk is the transient excess at 20,000 tracks) and the system's watch slots.
+**Decision.** `library.watch` (app scope): `watch` (the default, as before), `rescan` (no watches: the periodic rescan every root already falls back to, reason `setting`), or `manual` (no watches and no timer: the scan at start and Rescan find changes). A change re-watches every root at once. The 30 s check for an unplugged drive stays in every mode. The library folders page and Diagnostics say which applies.
+**Consequences.** In `manual`, a song added while Nusic runs appears only after Rescan or a restart; downloads and imports index their own files as before. Measured with `perf-browse memory` on the 20,000-track library (PSS in MB, all processes, playing; analysis of the backlog off in both, so only the playing songs were analyzed; two runs each):
+
+| `library.watch` | Settled (~10 s): total, main | Steady (60 s): total, main |
+|---|---|---|
+| `watch` | 478, 207; 476, 201 | 355, 122; 328, 114 |
+| `rescan` | 410, 139; 423, 140 | 307, 105; 372, 109 |
+
+  Main holds about 65 MB less while starting and about 10 MB less after (the rest of each total moves with the UI's garbage collection). With `rescan`, the settled reading is under testing.md §8's 450 MB, which the default misses (ADR-051). `watch.test.ts` covers both modes, that no watcher is made in them, and switching live.
+
+## ADR-564 — With "Keep audio ready while paused" off, the engine sleeps
+
+**Context.** The engine's audio context runs from launch to quit; paused, the audio thread still renders silence through the graph (ADR-537: engine 1.3%, audio service 0.4% of a core, paused). The limiter and ceiling must stay in the path (security.md §8), so the graph can't be cut down; it can be stopped.
+**Decision.** `playback.keepEngineAwake` (app scope, on). Off, once neither the transport nor the preview deck has sounded for 5 s, the engine calls `ctx.suspend()`. Every play already resumes the context first (`Transport.play`, the preview's `load`), so nothing else changes; turning the setting back on resumes a context it put to sleep. A context the platform started suspended is left as it was.
+- **Measured** with `perf-browse idle <userData> 4` (Tones paused, % of one core, medians of 4 × 10 s, load average 3–6; the first round still holds 3 s awake):
+
+| Paused | engine | audio service | main | UI | GPU | Sum |
+|---|---|---|---|---|---|---|
+| Kept ready (default) | 1.39 | 0.3 | 0.1 | 0 | 0 | 1.8 |
+| Asleep | 0.1 | 0 | 0.2 | 0.1 | 0.1 | 0.5 |
+
+**Consequences.** The first Play after a sleep waits for `ctx.resume()`. On this machine (PipeWire) that added nothing measurable: from the play command to sound on the mix took 10–35 ms awake and 8–23 ms asleep (five each, load average 12–14). Other systems may take longer to reopen their audio stream, which would count against testing.md §8's click-to-audio budget; that is why it is opt-in. The 5 s grace keeps pause-and-play quick. `engine.spec` checks the default stays running past the grace, the context suspends when off, Play wakes it and sounds, and turning it back on wakes it. Unverified on Windows (WASAPI) and macOS.
