@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 vi.mock('electron', () => ({ ipcMain: { handle: vi.fn() }, app: { isPackaged: false } }));
 
 const { checkSender, parseInput } = await import('./router');
+const { requests } = await import('../../shared/ipc/contract');
 const allowed = new Set(['nusic-app://nusic']);
 
 describe('checkSender', () => {
@@ -237,5 +238,140 @@ describe('waveform.get (7.3)', () => {
       ok: true,
       value: { trackId: 1 },
     });
+  });
+});
+
+describe('drop.files, privacy.get and updates.get (5.3, 5.7)', () => {
+  const ui = { isMainFrame: true, origin: 'nusic-app://nusic', kind: 'ui' as const };
+  it.each(['drop.files', 'privacy.get', 'updates.get'] as const)(
+    '%s answers the UI main frame on an allowed origin only',
+    (channel) => {
+      expect(checkSender(ui, channel, allowed).ok).toBe(true);
+      for (const kind of ['engine', 'mini', 'tasks', undefined] as const)
+        expect(checkSender({ ...ui, kind }, channel, allowed).ok).toBe(false);
+      expect(checkSender({ ...ui, isMainFrame: false }, channel, allowed).ok).toBe(false);
+      expect(checkSender({ ...ui, origin: 'https://evil.example' }, channel, allowed).ok).toBe(
+        false,
+      );
+    },
+  );
+
+  it('privacy.get and updates.get take nothing from the page', () => {
+    for (const channel of ['privacy.get', 'updates.get'] as const) {
+      expect(parseInput(channel, {}).ok).toBe(true);
+      expect(parseInput(channel, 'x').ok).toBe(false);
+      expect(parseInput(channel, { path: '/etc' })).toEqual({ ok: true, value: {} });
+    }
+  });
+
+  it('drop.files takes 1 to 100 bounded paths and nothing else', () => {
+    expect(parseInput('drop.files', { paths: ['/music/a.flac'] })).toEqual({
+      ok: true,
+      value: { paths: ['/music/a.flac'] },
+    });
+    expect(parseInput('drop.files', { paths: ['/a'], url: 'https://x' })).toEqual({
+      ok: true,
+      value: { paths: ['/a'] },
+    });
+    for (const input of [
+      {},
+      { paths: [] },
+      { paths: '/etc/passwd' },
+      { paths: [42] },
+      { paths: ['x'.repeat(4097)] },
+      { paths: Array.from({ length: 101 }, (_, i) => `/m/${String(i)}.mp3`) },
+      'x',
+      null,
+    ])
+      expect(parseInput('drop.files', input)).toMatchObject({
+        ok: false,
+        error: { code: 'IPC_INVALID' },
+      });
+  });
+});
+
+/**
+ * The converse of "every action is a command" (CLAUDE.md, ADR-547): a request the UI may make
+ * either only reads (it may fill a derived cache, such as a waveform or a cover's palette), or
+ * changes state for a reason given here. A new request fails until it is put in one list.
+ */
+describe('requests open to the UI window', () => {
+  const READS = [
+    'app.info',
+    'settings.getAll',
+    'profiles.get',
+    'diagnostics.get',
+    'privacy.get',
+    'updates.get',
+    'themes.list',
+    'covers.palette',
+    'desktopPalette.get',
+    'customCss.get',
+    'about.licenses',
+    'player.snapshot',
+    'output.get',
+    'library.trackSummaries',
+    'library.roots',
+    'portability.state',
+    'remote.status',
+    'library.issues',
+    'library.list',
+    'library.rows',
+    'library.find',
+    'library.albums',
+    'library.album',
+    'library.artists',
+    'library.artist',
+    'library.genres',
+    'library.folders',
+    'library.search',
+    'playlists.list',
+    'tags.load',
+    'doctor.summary',
+    'doctor.findings',
+    'doctor.spectrum',
+    'lyrics.get',
+    'waveform.get',
+    'stats.get',
+    'rewind.get',
+    'history.list',
+    'scrobble.status',
+    'spotify.status',
+    // These three ask a service, as the page's own view of it; they change nothing here.
+    'spotify.playlists',
+    'listenbrainz.playlists',
+    'tags.lookup',
+    'playlists.get',
+    'playlists.link',
+    'tracks.provenance',
+    'playlists.preview',
+    'player.upNext',
+    'tools.status',
+    'downloads.list',
+    'downloads.log',
+    'imports.list',
+    'review.list',
+    'review.item',
+    'review.thumbs',
+  ];
+  const WRITES: Record<string, string> = {
+    'commands.dispatch': 'how every command runs; the dispatcher checks each one',
+    'settings.set':
+      'every option is a defineSetting; the store checks each value, and hidden ones refuse',
+    'settings.reset': 'as settings.set, back to the default',
+    'drop.files': 'only the preload can turn dropped files into paths; main asks natively first',
+    'scrobble.signIn':
+      'carries a token for the secret store; a command’s arguments can be saved in a key binding',
+    'spotify.signIn': 'carries a Client ID for the secret store, as scrobble.signIn',
+  };
+
+  it('each only reads, or changes state for a stated reason', () => {
+    const open = Object.entries(requests)
+      .filter(([, r]) => (r.windows as readonly string[]).includes('ui'))
+      .map(([id]) => id);
+    expect(open.filter((id) => !READS.includes(id) && !(id in WRITES))).toEqual([]);
+    // Nothing listed that the UI can't call, or listed twice.
+    expect([...READS, ...Object.keys(WRITES)].filter((id) => !open.includes(id))).toEqual([]);
+    expect(READS.filter((id) => id in WRITES)).toEqual([]);
   });
 });
