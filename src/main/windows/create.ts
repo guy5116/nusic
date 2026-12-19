@@ -53,6 +53,9 @@ export function createUiWindow(
     minWidth: 760,
     minHeight: 520,
     show: false,
+    // Started in the tray, the page is hidden until shown, so it draws and renders nothing; by
+    // default Electron paints a window made hidden and reports its page as visible (ADR-537).
+    paintWhenInitiallyHidden: mode !== 'hidden',
     ...windowChrome(chrome),
     webPreferences: hardenedPreferences('ui'),
   });

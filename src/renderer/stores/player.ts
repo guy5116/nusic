@@ -71,20 +71,47 @@ window.addEventListener('message', (e: MessageEvent<unknown>) => {
   port?.close();
   port = next;
   if (vizHandler) toEngine({ type: 'viz.subscribe' });
+  // Each message is parsed by the schema of its type alone: a failed parse costs more than a good
+  // one, and deck reports come five times a second (ADR-537).
   port.onmessage = (m: MessageEvent<unknown>) => {
-    if ((m.data as { type?: unknown } | null)?.type === 'viz') {
+    const type = (m.data as { type?: unknown } | null)?.type;
+    if (type === 'viz') {
       const frame = VizMessageSchema.safeParse(m.data);
       if (frame.success) vizHandler?.(frame.data);
-      return;
+    } else if (type === 'state') {
+      const parsed = DeckMessageSchema.safeParse(m.data);
+      if (parsed.success) report(parsed.data.state);
+    } else if (type === 'preview') {
+      const preview = PreviewMessageSchema.safeParse(m.data);
+      if (preview.success)
+        usePlayer.setState({
+          preview: { playing: preview.data.playing, failed: preview.data.failed },
+        });
     }
-    const parsed = DeckMessageSchema.safeParse(m.data);
-    if (parsed.success) usePlayer.setState({ deck: parsed.data.state });
-    const preview = PreviewMessageSchema.safeParse(m.data);
-    if (preview.success)
-      usePlayer.setState({
-        preview: { playing: preview.data.playing, failed: preview.data.failed },
-      });
   };
+});
+
+/** Whether `next` differs from `before` in its position alone. */
+export function onlyPositionMoved(before: DeckState, next: DeckState): boolean {
+  return JSON.stringify({ ...before, position: 0 }) === JSON.stringify({ ...next, position: 0 });
+}
+
+// While the page is hidden (in the tray, minimized), a report that only moves the position waits:
+// nothing would draw it, yet the seek bar would render five times a second. Any other change goes
+// through at once; the latest waiting one when the page shows (ADR-537).
+let held: DeckState | null = null;
+function report(deck: DeckState): void {
+  if (document.hidden && onlyPositionMoved(usePlayer.getState().deck, deck)) {
+    held = deck;
+    return;
+  }
+  held = null;
+  usePlayer.setState({ deck });
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden || !held) return;
+  usePlayer.setState({ deck: held });
+  held = null;
 });
 
 let changed = false;
