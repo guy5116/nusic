@@ -1,4 +1,4 @@
-import { mkdtempSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test, type ElectronApplication } from '@playwright/test';
@@ -50,6 +50,35 @@ test('Diagnostics shows versions, the secrets backend and the database', async (
     await expect(ui.getByTestId('diagnostics.journal')).toHaveText('wal');
     await expect(ui.getByTestId('diagnostics.secretsBackend')).not.toBeEmpty();
     await expect(ui.getByTestId('diagnostics.electron')).toHaveText(/^\d+\.\d+\.\d+/);
+  } finally {
+    await app.close();
+  }
+});
+
+// ADR-582: saved sign-ins this launch can't decrypt are kept, said so, and set aside only when the
+// user asks.
+test('unreadable saved sign-ins are kept, shown in Diagnostics, and set aside on request', async () => {
+  const userData = mkdtempSync(join(tmpdir(), 'nusic-e2e-secrets-'));
+  const junk = Buffer.from('not what safeStorage wrote, so it cannot be decrypted');
+  writeFileSync(join(userData, 'secrets.bin'), junk);
+  const app = await launch({ userData });
+  try {
+    const ui = await uiWindow(app);
+    await ui.evaluate(() => {
+      window.location.hash = '#/diagnostics';
+    });
+    const alert = ui.locator('[data-ui="secrets-unreadable"]');
+    await expect(alert).toBeVisible();
+    // Nothing that started with the app (Spotify, scrobbling, the remote) wrote over it.
+    expect(readFileSync(join(userData, 'secrets.bin'))).toEqual(junk);
+    await app.evaluate(({ dialog }) => {
+      dialog.showMessageBox = () => Promise.resolve({ response: 0, checkboxChecked: false });
+    });
+    await alert.getByRole('button').click();
+    await expect(alert).toHaveCount(0);
+    const aside = readdirSync(userData).filter((f) => f.startsWith('secrets.bin.unreadable-'));
+    expect(aside).toHaveLength(1);
+    expect(readFileSync(join(userData, aside[0] ?? ''))).toEqual(junk);
   } finally {
     await app.close();
   }

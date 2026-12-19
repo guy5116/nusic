@@ -113,7 +113,11 @@ export function Diagnostics(): React.JSX.Element {
         </p>
       )}
       {data.secrets.unreadable && (
-        <div className={styles.warning} role="alert" data-ui="secrets-unreadable">
+        <div
+          className={`${styles.warning} ${styles.warningBlock}`}
+          role="alert"
+          data-ui="secrets-unreadable"
+        >
           <p className={styles.warningText}>{t('diagnostics.secretsUnreadable')}</p>
           <Button
             onPress={() => {

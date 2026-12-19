@@ -25,6 +25,11 @@
   border-left: 3px solid var(--warning);
 }
 
+/* A warning with an action: a block, spaced as the paragraphs are. */
+.warningBlock {
+  margin-block: calc(var(--space-unit) * 4);
+}
+
 .warningText {
   margin: 0 0 calc(var(--space-unit) * 2);
 }
