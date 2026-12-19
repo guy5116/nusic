@@ -17,6 +17,7 @@ import {
   session,
   shell as osShell,
   utilityProcess,
+  type MessageBoxSyncOptions,
   type Session,
 } from 'electron';
 import {
@@ -236,6 +237,20 @@ const log = logger('main');
 // Tests and screenshots get a throwaway profile; release builds never honor this.
 if (FLAVOR !== 'release' && process.env.NUSIC_USER_DATA)
   app.setPath('userData', process.env.NUSIC_USER_DATA);
+// Startup's native questions (a portable library's stale lock, ADR-546) come before a test can
+// stub dialogs: test builds may answer them in order with NUSIC_TEST_STARTUP_ANSWERS (button
+// indices, then Cancel), keeping each question in `globalThis.startupAsked` for the test to read.
+const startupAnswers = FLAVOR !== 'release' ? process.env.NUSIC_TEST_STARTUP_ANSWERS : undefined;
+if (startupAnswers !== undefined) {
+  const answers = startupAnswers.split(',').map(Number);
+  const asked: MessageBoxSyncOptions[] = [];
+  Object.assign(globalThis, { startupAsked: asked });
+  dialog.showMessageBoxSync = (...args: unknown[]): number => {
+    const o = args.at(-1) as MessageBoxSyncOptions;
+    asked.push(o);
+    return answers.shift() ?? o.cancelId ?? 0;
+  };
+}
 
 protocol.registerSchemesAsPrivileged([
   { scheme: SCHEME_APP, privileges: { standard: true, secure: true, supportFetchAPI: true } },

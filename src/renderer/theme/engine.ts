@@ -6,7 +6,10 @@
 // theme's custom.css and the user's stylesheet (6.4, ADR-411), as text main checked and each
 // sheet's `replaceSync` takes (it drops @import). In safe mode main sends neither. The user's
 // fonts, type size, numerals and density (6.5) go into the theme's sheet after its tokens, and
-// `data-motion` on the root says how much moves (ADR-424, ADR-426).
+// `data-motion` on the root says how much moves (ADR-424, ADR-426). While a security prompt drawn
+// in the page shows, none of that applies but the user's type settings: the default theme, no
+// layers, no theme or user stylesheet (security.md §7, ADR-545).
+import { useLayoutEffect } from 'react';
 import { create } from 'zustand';
 import { SCHEME_MEDIA } from '../../shared/constants';
 import { DENSITY_FACTOR } from '../../shared/layout';
@@ -63,6 +66,28 @@ export interface Preview {
   scheme: Scheme | null;
 }
 
+/** Security prompts showing in the page (ADR-545); while any is, no theme or stylesheet applies. */
+let prompts = 0;
+
+/**
+ * Shows the default theme, without dynamic color, theme CSS or the user's stylesheet, while the
+ * calling component is mounted and `on`: a theme can then neither hide nor disguise the prompt it
+ * draws (security.md §7). Applied before the first paint.
+ */
+export function useUnthemed(on = true): void {
+  useLayoutEffect(() => {
+    if (!on) return;
+    prompts++;
+    apply();
+    applyUserCss();
+    return () => {
+      prompts--;
+      apply();
+      applyUserCss();
+    };
+  }, [on]);
+}
+
 /** The draft's key in the theme map; no theme ID can look like it. */
 const DRAFT = '#draft';
 let preview: Preview | null = null;
@@ -89,6 +114,7 @@ export function showing(): { schemes: Scheme[]; scheme: Scheme } {
 function current(): { themes: Map<string, ThemeFile>; id: string; chosen: string } {
   const themes = new Map(useThemes.getState().all);
   const chosen = useSettings.getState()['appearance.theme'];
+  if (prompts > 0) return { themes, id: DEFAULT_THEME, chosen: DEFAULT_THEME };
   if (preview) {
     themes.set(DRAFT, preview.file);
     return { themes, id: DRAFT, chosen };
@@ -114,7 +140,7 @@ export const userCssLoaded: Promise<void> = window.nusic.customCss
   .catch(() => undefined);
 let userCssText = '';
 const applyUserCss = (): void => {
-  const text = useUserCss.getState().css ?? '';
+  const text = prompts > 0 ? '' : (useUserCss.getState().css ?? '');
   if (text === userCssText) return;
   userCssText = text;
   userCssSheet.replaceSync(text);
@@ -208,7 +234,7 @@ let lastSwatches: readonly Swatch[] | null = null;
 
 /** The desktop palette's layer, then the art's, over the theme's tokens; memoized. */
 function dynamicLayers(theme: Tokens, scheme: Scheme, picked: string): Layers {
-  if (preview) return NO_LAYERS;
+  if (preview || prompts > 0) return NO_LAYERS;
   const s = useSettings.getState();
   const strength = s['appearance.artColor'][picked] ?? 'off';
   const hash = strength === 'off' ? null : coverHash();
@@ -240,7 +266,7 @@ function apply(): void {
   const { scheme: variant } = showing();
   const tokens: Record<string, string> = resolveTokens(id, variant, themes);
   // A pack's images, as URLs this builds from the theme's ID; never text from the theme.
-  const owner = preview ? preview.id : id;
+  const owner = prompts > 0 ? null : preview ? preview.id : id;
   const assets = themes.get(id)?.assets ?? {};
   for (const slot of ['background', 'grain'] as const)
     if (owner !== null && assets[slot] !== undefined)

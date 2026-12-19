@@ -3,6 +3,7 @@
 // stylesheet that breaks the window.
 import { execFileSync } from 'node:child_process';
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test, type ElectronApplication, type Page } from '@playwright/test';
@@ -70,6 +71,20 @@ const pick = (app: ElectronApplication, file: string) =>
   }, file);
 
 const overlay = (ui: Page) => ui.evaluate(() => getComputedStyle(document.body, '::after').content);
+
+/** A port the OS isn't using right now; other test runs may share this machine. */
+function freePort(): Promise<number> {
+  return new Promise((resolve) => {
+    const s = createServer();
+    s.listen(0, '127.0.0.1', () => {
+      const a = s.address();
+      const p = typeof a === 'object' && a ? a.port : 0;
+      s.close(() => {
+        resolve(p);
+      });
+    });
+  });
+}
 
 test.describe('security prompts under a hostile theme and stylesheet', () => {
   test.describe.configure({ mode: 'serial' });
@@ -238,6 +253,27 @@ test.describe('security prompts under a hostile theme and stylesheet', () => {
     await expectNext({ message: t('dialog.remoteEnable.message') });
     await run(ui, 'remote.pair', { role: 'owner' });
     await expectNext({ message: t('dialog.remoteEnable.message') });
+    // Letting import links reach this network (security.md threat 9): Cancel leaves it off.
+    await run(ui, 'network.setLocalSources', { on: true });
+    await expectNext({
+      message: t('privacy.localSources.confirm'),
+      detail: t('privacy.localSources.detail'),
+    });
+    const privacy = await ui.evaluate(() => window.nusic.privacy.get({}));
+    expect(privacy.ok && privacy.value.localSources).toBe(false);
+    // Restoring a backup, which replaces the library, the settings and the themes.
+    const archive = join(files, 'all.nusicbackup');
+    await app.evaluate(({ dialog }, f) => {
+      dialog.showSaveDialog = () => Promise.resolve({ canceled: false, filePath: f });
+    }, archive);
+    expect((await run(ui, 'backup.exportArchive')).ok).toBe(true);
+    await pick(app, archive);
+    await run(ui, 'backup.restoreArchive');
+    await expectNext({
+      message: t('backup.restoreConfirm', {
+        date: new Intl.DateTimeFormat('en', { dateStyle: 'long' }).format(Date.now()),
+      }),
+    });
 
     const shown = (await asked(app)).slice(before);
     shown.forEach((a, i) => {
@@ -252,6 +288,107 @@ test.describe('security prompts under a hostile theme and stylesheet', () => {
     expect(await ui.evaluate(() => document.documentElement.dataset.theme)).toBe('hostile');
     const after = await ui.evaluate(() => window.nusic.playlists.list({}));
     expect(after.ok && after.value.playlists.some((p) => p.name === 'Keep me')).toBe(true);
+  });
+
+  test('the pairing code and the privacy step show with no theme or stylesheet (ADR-545)', async () => {
+    /** What styles the window: the theme, the main text token, and the stylesheet's overlay. */
+    const styling = () =>
+      ui.evaluate(() => ({
+        theme: document.documentElement.dataset.theme,
+        text: getComputedStyle(document.documentElement).getPropertyValue('--text-0').trim(),
+        overlay: getComputedStyle(document.body, '::after').content,
+      }));
+    const expectPlain = async (): Promise<void> => {
+      const now = await styling();
+      expect(now.theme).toBe('nightshift');
+      expect(now.text).not.toBe('transparent');
+      expect(now.overlay).toBe('none');
+    };
+    const expectHostile = async (): Promise<void> => {
+      await expect.poll(() => overlay(ui)).toContain(HOSTILE_OVERLAY);
+      expect((await styling()).theme).toBe('hostile');
+    };
+    await expectHostile();
+
+    // The pairing code: the remote turns on over loopback, answered yes here.
+    const port = await freePort();
+    await ui.evaluate(async (p) => {
+      await window.nusic.settings.set({ id: 'remote.address', value: '127.0.0.1' });
+      await window.nusic.settings.set({ id: 'remote.port', value: p });
+    }, port);
+    await app.evaluate(({ dialog }) => {
+      dialog.showMessageBox = () => Promise.resolve({ response: 0, checkboxChecked: false });
+    });
+    await run(ui, 'remote.pair', { role: 'owner' });
+    const pairing = ui.locator('[data-ui="remote-pairing"]');
+    await expect(pairing).toBeVisible();
+    await expectPlain();
+    await expect(pairing.locator('[data-ui="remote-qr"]')).toBeVisible();
+    // Its plain-HTTP warning (security.md §6), in a color that shows.
+    const note = pairing.getByText(t('remote.pairing.note'));
+    await expect(note).toBeVisible();
+    expect(await note.evaluate((e) => getComputedStyle(e).color)).not.toMatch(
+      /transparent|rgba\(0, 0, 0, 0\)/,
+    );
+    await pairing.getByRole('button', { name: t('remote.pairing.done') }).click();
+    await expect(pairing).toHaveCount(0);
+    await expectHostile();
+    await run(ui, 'remote.disable');
+
+    // Onboarding's privacy step, as "Run setup again" reaches it.
+    const step = (value: string) =>
+      ui.evaluate((v) => window.nusic.settings.set({ id: 'onboarding.step', value: v }), value);
+    await step('privacy');
+    const privacy = ui.locator('[data-ui="onboarding"][data-state="privacy"]');
+    await expect(privacy).toBeVisible();
+    await expectPlain();
+    await expect(privacy.getByRole('switch')).toHaveCount(7);
+    for (const s of await privacy.getByRole('switch').all()) await expect(s).toBeVisible();
+    await expect(privacy.getByText(t('set.updatesCheck.desc'))).toBeVisible();
+    // The steps around it are not prompts: the theme is back.
+    await step('theme');
+    await expectHostile();
+    await step('done');
+    await recordDialogs(app);
+  });
+
+  test('a portable library’s stale lock is asked natively, before any window (ADR-546)', async () => {
+    await app.close();
+    const library = join(files, 'Portable');
+    mkdirSync(join(library, '.nusic'), { recursive: true });
+    const lockFile = join(library, '.nusic', 'lock.json');
+    const lock = JSON.stringify({
+      host: 'another-computer',
+      pid: 4242,
+      heartbeat: Date.now() - 3_600_000,
+    });
+    writeFileSync(lockFile, lock);
+    const settingsFile = join(userData, 'settings.json');
+    const saved = JSON.parse(readFileSync(settingsFile, 'utf8')) as {
+      values: Record<string, unknown>;
+    };
+    writeFileSync(
+      settingsFile,
+      JSON.stringify({ ...saved, values: { ...saved.values, 'library.portablePath': library } }),
+    );
+    // Cancel the takeover, then use this computer's library instead.
+    app = await launch({ userData, env: { NUSIC_TEST_STARTUP_ANSWERS: '1,1' } });
+    ui = await uiWindow(app);
+    const startup = await app.evaluate(
+      () => (globalThis as unknown as { startupAsked: Asked[] }).startupAsked,
+    );
+    expect(startup[0]).toMatchObject({
+      message: t('dialog.portableStale.title'),
+      buttons: [t('dialog.portableStale.yes'), t('dialog.cancel')],
+      defaultId: 1,
+      cancelId: 1,
+    });
+    expect(startup[1]).toMatchObject({ message: t('dialog.portable.title') });
+    // Cancel took nothing over: the other computer's lock is as it was.
+    expect(readFileSync(lockFile, 'utf8')).toBe(lock);
+    // The hostile theme and stylesheet were there all along, and no window existed to style.
+    await expect.poll(() => overlay(ui)).toContain(HOSTILE_OVERLAY);
+    await recordDialogs(app);
   });
 });
 

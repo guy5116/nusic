@@ -13,7 +13,7 @@ import { schemesOf } from '../../shared/theme/theme';
 import { runCommand } from '../commands';
 import { setSetting, useSetting } from '../stores/settings';
 import { themeName, useThemes } from '../stores/themes';
-import { useDesktopPalette } from '../theme/engine';
+import { useDesktopPalette, useUnthemed } from '../theme/engine';
 import { MARK_URL } from '../ui/brand';
 import { Button, Switch } from '../ui/controls';
 import { FolderSetup } from '../views/LibraryFolders';
@@ -37,6 +37,9 @@ export function Onboarding({ titlebar }: { titlebar: boolean }): React.JSX.Eleme
   const saved = useSetting('onboarding.step');
   const step: OnboardingStep = saved === 'done' ? 'welcome' : saved;
   const at = ONBOARDING_STEPS.indexOf(step);
+  // The privacy step is a consent screen (security.md §7): no theme or stylesheet applies while
+  // it shows (ADR-545).
+  useUnthemed(step === 'privacy');
   const heading = useRef<HTMLHeadingElement>(null);
   // Each step starts at its heading, so a screen reader reads where the user is.
   useEffect(() => {

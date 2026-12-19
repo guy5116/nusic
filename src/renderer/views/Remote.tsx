@@ -8,6 +8,7 @@ import { qrMatrix } from '../../shared/qr';
 import type { RemotePairing, RemoteStatus } from '../../shared/remote';
 import { runCommand } from '../commands';
 import { useSetting } from '../stores/settings';
+import { useUnthemed } from '../theme/engine';
 import { Button, Dialog, Select } from '../ui/controls';
 import styles from './Remote.module.css';
 
@@ -82,10 +83,14 @@ function QrCode({ text }: { text: string }): React.JSX.Element {
   );
 }
 
-/** The pairing link main sent, once: shown as a code until closed, then forgotten. */
+/**
+ * The pairing link main sent, once: shown as a code until closed, then forgotten. A security
+ * prompt (security.md §7): no theme or stylesheet applies while it shows (ADR-545).
+ */
 export function RemotePairingDialog(): React.JSX.Element {
   const [pairing, setPairing] = useState<RemotePairing | null>(null);
   useEffect(() => window.nusic.on('remote.pairing', setPairing), []);
+  useUnthemed(pairing !== null);
   return (
     <Dialog
       isOpen={pairing !== null}
