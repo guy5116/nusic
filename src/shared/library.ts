@@ -54,8 +54,6 @@ export function visibleColumns(c: TrackColumns): ColumnId[] {
   return order.filter((id) => id === 'title' || !c.hidden.includes(id));
 }
 
-/** A list of tracks. Only `all` (the Songs view) takes a sort; the others have a natural order. */
-/** Sorts whose order keeps each album's tracks together, so the list can group by album (ADR-422). */
 /**
  * How library folders notice changes (ADR-563): watched by the OS, rescanned every 15 minutes, or
  * only at launch and on Rescan.
@@ -63,6 +61,8 @@ export function visibleColumns(c: TrackColumns): ColumnId[] {
 export const LIBRARY_WATCH = ['watch', 'rescan', 'manual'] as const;
 export type LibraryWatch = (typeof LIBRARY_WATCH)[number];
 
+/** A list of tracks. Only `all` (the Songs view) takes a sort; the others have a natural order. */
+/** Sorts whose order keeps each album's tracks together, so the list can group by album (ADR-422). */
 export const ALBUM_SORTS: ReadonlySet<ColumnId> = new Set(['artist', 'album', 'track', 'year']);
 
 export const ListSourceSchema = z.discriminatedUnion('kind', [

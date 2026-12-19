@@ -197,7 +197,11 @@ export function createLibrary(deps: LibraryDeps): Library {
       watcher.close();
     },
     watchChanged() {
-      void watcher.rewatch(roots.active());
+      // Re-watching drops a pending debounced rescan, and `watch` notices nothing from before it.
+      const active = roots.active();
+      void watcher.rewatch(active).then(() => {
+        for (const r of active) void scanner.enqueue(r.id);
+      });
     },
     resolveTrack: (id) => roots.resolveTrack(id),
     addFolder: (path) => addRoot(path, 'watched'),
