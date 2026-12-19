@@ -37,6 +37,7 @@ const transport = new Transport(ctx, graph.mix, {
     post();
     report('state');
     syncSession();
+    syncSleep();
   },
   started: () => {
     report('started');
@@ -52,6 +53,7 @@ const transport = new Transport(ctx, graph.mix, {
   ended: () => {
     post();
     report('ended');
+    syncSleep();
   },
   failed,
 });
@@ -93,6 +95,41 @@ function send(m: FromEngine): void {
 // Find music's clips (ADR-143): the UI hears when one plays and stops.
 const preview = createPreviewDeck(ctx, graph, (playing, failed) => {
   send({ type: 'preview', playing, failed });
+  syncSleep();
+});
+
+/**
+ * With `playback.keepEngineAwake` off, the context sleeps once nothing has sounded for this long,
+ * so its audio thread and the system's audio stream stop (ADR-564). Every play resumes it first
+ * (`Transport.play`, the preview deck).
+ */
+const SLEEP_AFTER_MS = 5_000;
+let keepAwake = true;
+let slept = false;
+let sleepAt: ReturnType<typeof setTimeout> | undefined;
+/** The sleep timer's fade (`sleepFade`). */
+let sleepTimer: ReturnType<typeof setTimeout> | undefined;
+// Not mid sleep-timer fade either: its ramp runs on the context's clock, which a sleep would stop.
+const silent = (): boolean =>
+  !transport.playing && preview.element.paused && sleepTimer === undefined;
+function syncSleep(): void {
+  clearTimeout(sleepAt);
+  if (keepAwake) {
+    // Only a context this put to sleep: one the platform started suspended stays as it was.
+    if (slept) void ctx.resume();
+    slept = false;
+    return;
+  }
+  if (!silent()) return;
+  sleepAt = setTimeout(() => {
+    if (keepAwake || !silent()) return;
+    slept = true;
+    void ctx.suspend();
+  }, SLEEP_AFTER_MS);
+}
+void window.nusic.settings.getAll({}).then((r) => {
+  if (r.ok && r.value['playback.keepEngineAwake'] === false) keepAwake = false;
+  syncSleep();
 });
 window.nusic.on('preview.load', ({ url }) => {
   preview.load(url);
@@ -145,6 +182,7 @@ function failed(): void {
   report('error');
   transport.cur.pause();
   post();
+  syncSleep();
 }
 
 setInterval(() => {
@@ -159,7 +197,6 @@ setInterval(() => {
  * The sleep timer ran out (phase-4 §4.4): the whole mix fades out, then the transport pauses and
  * the mix comes back up for the next play. A transport command, or main (null), calls it off.
  */
-let sleepTimer: ReturnType<typeof setTimeout> | undefined;
 function sleepFade(seconds: number | null): void {
   clearTimeout(sleepTimer);
   sleepTimer = undefined;
@@ -176,6 +213,7 @@ function sleepFade(seconds: number | null): void {
     transport.pause();
     // Back up once the paused deck's last frames have left the graph.
     g.setValueAtTime(1, ctx.currentTime + 0.25);
+    syncSleep();
   }, seconds * 1000);
 }
 window.nusic.on('player.sleep', ({ fade }) => {
@@ -259,6 +297,10 @@ window.nusic.on('output.apply', (p) => {
 });
 
 window.nusic.on('settings.changed', ({ id, value }) => {
+  if (id === 'playback.keepEngineAwake') {
+    keepAwake = value !== false;
+    syncSleep();
+  }
   if (typeof value !== 'number') return;
   if (id === 'playback.bufferCapMb') transport.capMb = value;
   if (id !== 'device.volumeCap') return;
@@ -411,6 +453,7 @@ if (__NUSIC_FLAVOR__ !== 'release') {
           switches: sinks.switches,
         },
         viz: { peers: [...vizPeers], posted: vizPosted },
+        context: ctx.state,
       };
     },
     capture: async (frames) => {

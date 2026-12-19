@@ -79,7 +79,8 @@ function choicesOf(schema: z.ZodType): readonly (string | number)[] | null {
   return null;
 }
 
-function Control({ def }: { def: Setting }): React.JSX.Element {
+/** `again`: the setting's second row, under Performance; its live notices stay in the first. */
+function Control({ def, again = false }: { def: Setting; again?: boolean }): React.JSX.Element {
   const value = useSettings((s) => (s as Record<string, unknown>)[def.id]);
   const label = t(def.labelKey);
   const desc = t(def.descriptionKey);
@@ -173,7 +174,7 @@ function Control({ def }: { def: Setting }): React.JSX.Element {
             );
           }}
         />
-        {(def.id === 'window.titlebar' || def.id === 'window.backdrop') && (
+        {!again && (def.id === 'window.titlebar' || def.id === 'window.backdrop') && (
           <RestartNotice id={def.id} />
         )}
         {unavailable !== undefined && (
@@ -454,10 +455,29 @@ export function Settings({ focus }: { focus?: string }): React.JSX.Element {
         contains(query, `${t(s.labelKey)} ${t(s.descriptionKey)} ${categoryLabel(s.category)}`),
     );
   const categories = [...new Set(shown.map((s) => s.category))];
+  // Performance (ADR-560): settings from every section that make the app lighter, each described
+  // by what turning it off saves. The same setting, so either control changes both.
+  const lighter = settingList
+    .filter((s) => s.performanceKey !== undefined && !('hidden' in s && s.hidden))
+    .filter(
+      (s) =>
+        query.trim() === '' ||
+        contains(
+          query,
+          `${t(s.labelKey)} ${t(s.performanceKey ?? '')} ${categoryLabel('performance')}`,
+        ),
+    );
   const view = useRef<HTMLDivElement>(null);
   // The setting the palette chose: scrolled into view, its control focused.
   useEffect(() => {
     if (!focus) return;
+    // `settings/performance`: the section itself (the palette's Go to Performance).
+    if (focus === 'performance') {
+      view.current
+        ?.querySelector('[data-ui="settings-performance"]')
+        ?.scrollIntoView({ block: 'start' });
+      return;
+    }
     const row = view.current?.querySelector<HTMLElement>(`[data-setting="${CSS.escape(focus)}"]`);
     row?.scrollIntoView({ block: 'center' });
     // A field before its buttons: a number field's steppers come first and take no focus.
@@ -484,7 +504,7 @@ export function Settings({ focus }: { focus?: string }): React.JSX.Element {
           onChange={setQuery}
         />
       </div>
-      {categories.length === 0 && (
+      {categories.length === 0 && lighter.length === 0 && (
         <p className={styles.desc} role="status" data-ui="settings-empty">
           {t('settings.noMatch', { query: query.trim() })}
         </p>
@@ -510,6 +530,30 @@ export function Settings({ focus }: { focus?: string }): React.JSX.Element {
             ))}
         </section>
       ))}
+      {lighter.length > 0 && (
+        <section
+          className={styles.section}
+          aria-labelledby="settings-performance"
+          data-ui="settings-performance"
+        >
+          <h2 id="settings-performance" className={styles.sectionTitle}>
+            {categoryLabel('performance')}
+          </h2>
+          <p className={styles.desc}>{t('settings.performanceIntro')}</p>
+          {lighter.map((s) => (
+            <div
+              key={s.id}
+              className={styles.row}
+              data-ui="setting"
+              data-performance={s.id}
+              data-state="idle"
+            >
+              <Control def={{ ...s, descriptionKey: s.performanceKey ?? s.descriptionKey }} again />
+              <Changed def={s} />
+            </div>
+          ))}
+        </section>
+      )}
     </div>
   );
 }

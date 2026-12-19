@@ -125,7 +125,8 @@ export const RootInfoSchema = z.object({
   removed: int,
   available: z.boolean(),
   watch: z.enum(['native', 'periodic', 'off']),
-  watchReason: z.enum(['network', 'limit']).nullable(),
+  /** Why a root is checked on a timer, or (`setting`) not watched at all (ADR-563). */
+  watchReason: z.enum(['network', 'limit', 'setting']).nullable(),
   scan: ScanProgressSchema.nullable(),
   /** The last scan gave up after repeated scanner crashes. */
   scanFailed: z.boolean(),
@@ -150,8 +151,11 @@ export const AnalysisStatusSchema = z.object({
   failed: int,
   running: int,
   workers: int,
-  /** `battery`: paused on battery power; `tool`: ffmpeg is missing or refused. */
-  state: z.enum(['idle', 'running', 'battery', 'tool']),
+  /**
+   * `battery`: paused on battery power; `tool`: ffmpeg is missing or refused; `upNext`: the
+   * backlog is off and nothing about to play needs analysis (ADR-562).
+   */
+  state: z.enum(['idle', 'running', 'battery', 'tool', 'upNext']),
 });
 
 export const DiagnosticsSchema = z.object({
@@ -171,7 +175,9 @@ export const DiagnosticsSchema = z.object({
     roots: int,
     watched: int,
     /** Roots rescanned on a timer instead of watched, and why (phase-1 §1.1). */
-    periodic: z.array(z.object({ name: z.string(), reason: z.enum(['network', 'limit']) })),
+    periodic: z.array(
+      z.object({ name: z.string(), reason: z.enum(['network', 'limit', 'setting']) }),
+    ),
     /** Covers by thumbnail state (phase-1 §1.2). */
     covers: z.object({ ready: int, pending: int, failed: int }),
   }),

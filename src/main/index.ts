@@ -681,6 +681,7 @@ async function start(): Promise<void> {
       if (!settingById.get(id)?.hidden) emit('settings.changed', { id, value });
       downloadsSetting(id);
       analysisSetting(id);
+      if (id === 'library.watch') library?.watchChanged();
       if (PLAYBACK_SETTINGS.has(id)) player.playbackSettingsChanged();
       void desktop?.settingChanged(id);
       miniSetting(id);
@@ -907,6 +908,7 @@ async function start(): Promise<void> {
     },
     fallbackBlocked: () => ffmpegMissing,
     portable: portable !== null,
+    watch: () => settings.get('library.watch'),
     onChanged: (p) => {
       emit('library.changed', p);
       if (p.kinds.includes('tracks')) {
@@ -949,6 +951,7 @@ async function start(): Promise<void> {
     priority: () => player.upNextTracks(),
     workers: () => settings.get('analysis.workers') || halfTheCores,
     gapMs: ANALYSIS_GAP_MS,
+    backlog: () => settings.get('analysis.background'),
     paused: () =>
       !toolsUp
         ? 'tool'

@@ -74,6 +74,11 @@
   will-change: transform;
 }
 
+/* Still (`stage.drift` off, ADR-561): the art only fades in. */
+.backdrop[data-drift='off'] .layer {
+  animation: fade-in var(--dur-art) var(--ease-out);
+}
+
 /* No cover: the backdrop's own glow, fading in over the last cover. */
 .glow {
   position: absolute;

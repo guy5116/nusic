@@ -299,6 +299,15 @@ test('the background drifts unless motion is reduced, and glows without a cover'
   await expect.poll(animations).not.toMatch(/drift/);
   await ui.emulateMedia({ reducedMotion: 'no-preference' });
   await expect.poll(animations).toMatch(/drift/);
+  // Its own switch stills it too (ADR-561): no animation runs on the layer at all.
+  const still = (v: boolean) =>
+    ui.evaluate((on) => window.nusic.settings.set({ id: 'stage.drift', value: on }), v);
+  await still(false);
+  await expect(stage().locator('[data-ui="stage-backdrop"]')).toHaveAttribute('data-drift', 'off');
+  await expect.poll(animations).not.toMatch(/drift/);
+  await expect.poll(() => layer.evaluate((el) => el.getAnimations().length)).toBe(0);
+  await still(true);
+  await expect.poll(animations).toMatch(/drift/);
 
   // The song without a cover or lyrics: a plain glow, the cover's placeholder, no lyrics.
   await load(bare);

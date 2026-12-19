@@ -9,7 +9,7 @@ describe('i18n keys', () => {
   it('exist for every command and setting', () => {
     const keys = [
       ...commandList.map((c) => c.titleKey),
-      ...settingList.flatMap((s) => [s.labelKey, s.descriptionKey]),
+      ...settingList.flatMap((s) => [s.labelKey, s.descriptionKey, s.performanceKey ?? s.labelKey]),
     ];
     expect(keys.filter((k) => !hasKey(k))).toEqual([]);
   });

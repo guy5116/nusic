@@ -81,4 +81,39 @@ describe('RootWatcher', () => {
     expect(w.status(1)).toEqual({ mode: 'native' });
     w.close();
   });
+
+  it('library.watch: rescans on a timer, or watches nothing, and switches live (ADR-563)', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    try {
+      const root = { id: 1, path: folder() };
+      const onChange = vi.fn();
+      let wanted: 'watch' | 'rescan' | 'manual' = 'rescan';
+      const w = new RootWatcher(onChange, 60 * 60_000, () => wanted);
+      const before = watchers.length;
+      await w.sync([root]);
+      expect(w.status(1)).toEqual({ mode: 'periodic', reason: 'setting' });
+      expect(watchers.length).toBe(before); // no file watches
+      vi.advanceTimersByTime(15 * 60_000);
+      expect(onChange).toHaveBeenCalledTimes(1);
+
+      wanted = 'manual';
+      await w.rewatch([root]);
+      expect(w.status(1)).toEqual({ mode: 'off', reason: 'setting' });
+      vi.advanceTimersByTime(45 * 60_000);
+      expect(onChange).toHaveBeenCalledTimes(1); // the old timer went with the old mode
+      expect(watchers.length).toBe(before);
+
+      wanted = 'watch';
+      await w.rewatch([root]);
+      expect(w.status(1)).toEqual({ mode: 'native' });
+      expect(watchers.length).toBe(before + 1);
+      const chokidar = watchers.at(-1);
+      wanted = 'manual';
+      await w.rewatch([root]);
+      expect(chokidar?.close).toHaveBeenCalled();
+      w.close();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

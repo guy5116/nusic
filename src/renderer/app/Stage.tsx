@@ -1,7 +1,8 @@
 // Stage view (phase-7 §7.1, ADR-440): the playing song over the whole window. The art leads: large,
 // and again behind everything, blurred and drifting slowly. Synced lyrics scroll beside it, word
 // by word where enhanced LRC timed them. The controls and the pointer hide when idle. Reduced
-// motion stops the drift; global.css makes every transition instant.
+// motion stops the drift, and so does `stage.drift` (ADR-561); global.css makes every transition
+// instant.
 import { XIcon } from '@phosphor-icons/react';
 import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { artUrl } from '../../shared/covers';
@@ -158,6 +159,7 @@ function useIdle(): boolean {
  * what shows. The 64 px thumbnail is plenty under the blur and cheap to decode.
  */
 function Backdrop({ hash }: { hash: string | null | undefined }): React.JSX.Element {
+  const drift = useSetting('stage.drift');
   const [layers, setLayers] = useState(() => [{ key: 0, hash: hash ?? null }]);
   const top = layers[layers.length - 1] ?? { key: 0, hash: null };
   // The newest layer whose hold has passed.
@@ -200,6 +202,7 @@ function Backdrop({ hash }: { hash: string | null | undefined }): React.JSX.Elem
       className={styles.backdrop}
       data-ui="stage-backdrop"
       data-state={top.hash ? 'art' : 'plain'}
+      data-drift={drift ? 'on' : 'off'}
       aria-hidden
     >
       {/* Over the art, under the scrim (ADR-444); first, so the newest layer stays the last child. */}
