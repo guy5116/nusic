@@ -836,7 +836,7 @@
     "stageDrift": {
       "label": "Stage view: moving background",
       "desc": "Stage view's blurred album art drifts slowly behind everything. Off when motion is reduced.",
-      "perf": "Off, the blurred background stands still. In Stage view at 240 Hz that saved about 12% of the graphics card and 8% of one core."
+      "perf": "Off, the blurred background stands still. In Stage view at 240 Hz that saved about 12% of the graphics card and 10% of one core."
     },
     "libraryWatch": {
       "label": "Notice changed files",

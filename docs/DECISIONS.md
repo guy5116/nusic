@@ -4715,7 +4715,7 @@ The script check's element prefixes now take non-ASCII names too (`<ñ:script>`)
 |---|---|---|---|
 | Stage and bar visualizers | `visualizer.stage`, `visualizer.bar` (none) | Bars: UI ≈ 13%, GPU ≈ 13% at 240 Hz; Milkdrop: frame ≈ 47% of a core, GPU ≈ 23% at 1440p (ADR-530, 539) | `visualizers.spec`: no rAF and no engine frames without one |
 | Their frame rate | `visualizer.maxFps` (144) | Fewer draws; Milkdrop is posted one message per draw, so it follows | `visualizers.spec`: the cap limits draws |
-| Stage's drifting background | `stage.drift` (on), new | ≈ 12% GPU and 8% of a core while Stage shows (ADR-561) | `stage.spec`: no animation on the layer |
+| Stage's drifting background | `stage.drift` (on), new | ≈ 12% GPU and 10% of a core while Stage shows (ADR-561) | `stage.spec`: no animation on the layer |
 | Turning skins | `appearance.skin` (cover) | ≈ 25% of a core at 240 Hz while playing (ADR-539) | `skins.spec`: turns only while playing and shown; the cover has no animation |
 | Beat glow | `appearance.beatGlow` (off) | its engine frames | `visualizers.spec`: listens only while on |
 | Everything that loops | `appearance.motion` (auto) | all of the above at once | `visualizers.spec`, `skins.spec`, `stage.spec`, `motion.spec` |
@@ -4730,6 +4730,7 @@ The script check's element prefixes now take non-ASCII names too (`<ñ:script>`)
   - Album-art color (`appearance.artColor`): off by default and chosen per theme from the sidebar's theme menu, so its row would have no control here; its cost is one 64 px thumbnail decode per song change and a 0.6 s color transition.
   - A theme's own blur (`--blur-1`, `--blur-2`: Vapor's popovers and dialogs): it costs only while one is open, and tokens are the theme's to set.
   - The paused engine's position reports and the 5 s report to main: they run only while playing (ADR-537).
+  - The transcode cache (`playback.fallbackCacheMb`, 2 GB at most): it fills only with songs Chromium can't decode, and a smaller one trades disk for transcoding them again; it stays under Playback.
 **Consequences.**
 - Fifteen rows at the bottom of a long page; the palette entry and the search are the quick ways there. Registry order mixes visual and background costs; a new setting joins by adding a key.
 - `keys.test.ts` checks every `performanceKey` exists; `layout.spec` pins the section's list, that a change in it shows in the setting's own section, and the palette route.
@@ -4748,7 +4749,7 @@ The script check's element prefixes now take non-ASCII names too (`<ñ:script>`)
 | The cover changing every 2 s | on | 16.2, 20.8 | 20.3, 25.1 | 6.5, 6.2 |
 | | off | 12.6, 12.7 | 7.6, 7.1 | 2.0, 2.2 |
 
-  So off saves about 12 points of GPU and 8 of CPU (UI and main together) while Stage shows. `stage.spec` checks that no animation runs on the layer while it is off, and that it drifts again when on.
+  So off saves about 12 points of GPU and 10 of CPU (UI and main together: 10.9 with lyrics, 10.1 with covers) while Stage shows. `stage.spec` checks that no animation runs on the layer while it is off, and that it drifts again when on.
 
 ## ADR-562 — Background analysis can be turned off; what plays is still analyzed
 
@@ -4759,7 +4760,7 @@ The script check's element prefixes now take non-ASCII names too (`<ñ:script>`)
 ## ADR-563 — How library folders notice changes: watch, every 15 minutes, or only at start and on Rescan
 
 **Context.** Phase-1 §1.1 watches each root with chokidar and falls back to a 15-minute rescan on network mounts or when the watch limit is hit. A watch on every folder and file costs memory (ADR-051: chokidar's first walk is the transient excess at 20,000 tracks) and the system's watch slots.
-**Decision.** `library.watch` (app scope): `watch` (the default, as before), `rescan` (no watches: the periodic rescan every root already falls back to, reason `setting`), or `manual` (no watches and no timer: the scan at start and Rescan find changes). A change re-watches every root at once. The 30 s check for an unplugged drive stays in every mode. The library folders page and Diagnostics say which applies.
+**Decision.** `library.watch` (app scope): `watch` (the default, as before), `rescan` (no watches: the periodic rescan every root already falls back to, reason `setting`), or `manual` (no watches and no timer: the scan at start and Rescan find changes). A change re-watches every root at once and rescans them, so nothing changed meanwhile goes unseen. The 30 s check for an unplugged drive stays in every mode. The library folders page says which applies to each folder; Diagnostics lists the 15-minute ones (reason `setting`) and counts no watched folders in `manual`.
 **Consequences.** In `manual`, a song added while Nusic runs appears only after Rescan or a restart; downloads and imports index their own files as before. Measured with `perf-browse memory` on the 20,000-track library (PSS in MB, all processes, playing; analysis of the backlog off in both, so only the playing songs were analyzed; two runs each):
 
 | `library.watch` | Settled (~10 s): total, main | Steady (60 s): total, main |
