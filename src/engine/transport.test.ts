@@ -91,6 +91,8 @@ interface FakeFile {
   /** The file on disk: its size and type, as nusic-media sends them. */
   bytes?: number;
   type?: string;
+  /** The file's first bytes (an ID3v2 header); the id follows at byte 12. */
+  head?: number[];
 }
 
 let files: Record<number, FakeFile> = {};
@@ -127,7 +129,11 @@ beforeEach(() => {
       body: { cancel: () => Promise.resolve() },
       arrayBuffer: () => {
         read.push(id);
-        return Promise.resolve(Uint32Array.of(id).buffer);
+        // The file's bytes: the track id first, then an ID3v2 tag if it has one.
+        const body = new Uint8Array(f.bytes ?? 1000);
+        body.set(f.head ?? []);
+        new DataView(body.buffer).setUint32(f.head ? 12 : 0, id, true);
+        return Promise.resolve(body.buffer);
       },
     });
   });
@@ -150,7 +156,8 @@ function setup(sampleRate = 48_000): { t: Transport; during: string[] } {
     createMediaElementSource: () => new FakeNode(),
     resume: () => Promise.resolve(),
     decodeAudioData: (bytes: ArrayBuffer) => {
-      const id = new Uint32Array(bytes)[0] ?? 0;
+      const head = new Uint8Array(bytes, 0, 3);
+      const id = new DataView(bytes).getUint32(head[0] === 0x49 ? 12 : 0, true);
       decoded.push(id);
       during.push(storage.get('engine.decoding') ?? '');
       const f = files[id];
@@ -211,7 +218,7 @@ describe('the decoded-buffer cap (ADR-008, ADR-590)', () => {
     t.capMb = 300;
     t.load(item(1, 600), 0, true, gapless(item(2, 60)));
     await waitFor(() => {
-      expect(t.log.peakBytes).toBeGreaterThan(300e6); // it did decode: 691 MB
+      expect(decoded).toEqual([1]);
     });
     await settle();
     expect(t.held).toEqual([]);
@@ -254,13 +261,37 @@ describe('the decoded-buffer cap (ADR-008, ADR-590)', () => {
       expect(decoded).toEqual([2]);
     });
     await settle();
-    expect(read).toEqual([2]);
+    expect(read).toEqual([2, 3]); // read, its tag skipped, then refused: never decoded
     expect(t.held).toEqual([2]);
     // Lossless files may take far more per second.
     files[4] = { seconds: 5, channels: 2, bytes: 4_880_000, type: 'audio/flac' };
     t.load(item(2, 3), 0, true, gapless(item(4, 5)));
     await waitFor(() => {
       expect(decoded).toEqual([2, 4]);
+    });
+    // An MP3's ID3v2 tag isn't audio: a 3 s interlude with an 8 MB cover still decodes.
+    const tag = 8_000_000; // syncsafe: 7 bits a byte
+    files[5] = {
+      seconds: 3,
+      channels: 2,
+      bytes: tag + 10 + 60_000,
+      type: 'audio/mpeg',
+      head: [
+        0x49,
+        0x44,
+        0x33,
+        4,
+        0,
+        0,
+        (tag >> 21) & 127,
+        (tag >> 14) & 127,
+        (tag >> 7) & 127,
+        tag & 127,
+      ],
+    };
+    t.load(item(2, 3), 0, true, gapless(item(5, 3)));
+    await waitFor(() => {
+      expect(decoded).toEqual([2, 4, 5]);
     });
   });
 
@@ -324,6 +355,25 @@ describe('the element → buffer handoff (ADR-008, ADR-591)', () => {
     });
     expect(t.cur.kind).toBe('buffer');
     expect(vi.mocked(locate)).toHaveBeenCalledTimes(1);
+  });
+
+  it('before any seek, keeps trying past a miss or two (a tap glitch heals)', async () => {
+    const track = Float32Array.from({ length: SR * 60 }, noise);
+    files = { 1: { seconds: 60, channels: 1, samples: track }, 2: { seconds: 3, channels: 1 } };
+    const { t } = setup(SR);
+    // The first three captures are glitched (heard elsewhere); then the element is heard.
+    let captures = 0;
+    t.tap = {
+      capture: (n: number) => {
+        const at = (captures++ < 3 ? 40 : 0) * SR;
+        return Promise.resolve({ start: 0, data: track.slice(at, at + n) });
+      },
+    } as unknown as Transport['tap'];
+    t.load(item(1, 60), 0, true, gapless(item(2, 3)));
+    await waitFor(() => {
+      expect(t.log.handoffs).toHaveLength(1);
+    });
+    expect(vi.mocked(locate)).toHaveBeenCalledTimes(4);
   });
 
   it('tries twice per seek when the audio is outside the window, then stays on the element', async () => {

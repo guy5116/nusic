@@ -44,14 +44,19 @@ const SILENCE_RMS = 1e-3;
  */
 const MAX_MISSES = 2;
 /**
- * The most a second of audio takes in a file of each type, in bytes (ADR-590): lossy formats at
- * 1 Mbit/s, lossless ones (and M4A, which may hold ALAC) at 8 channels × 32 bits × 192 kHz. A file
- * larger than its length allows, plus TAG_SLACK for tags and cover art, has a stale or crafted
- * header, and could decode to gigabytes; it isn't decoded.
+ * The most a second of audio takes in a file of each type, in bytes (ADR-590): MP3 at 384 kbit/s
+ * (320 and a margin), other lossy formats at 1 Mbit/s, lossless ones (and M4A, which may hold
+ * ALAC) at 8 channels × 32 bits × 192 kHz. A file whose audio is larger than its length allows,
+ * plus TAG_SLACK, has a stale or crafted header and could decode to gigabytes; it isn't decoded.
+ * An MP3's ID3v2 tag (cover art) doesn't count; other formats' tags do.
  */
-const maxBytesPerSecond = (type: string): number =>
-  /flac|wav|mp4|octet-stream/.test(type) ? 6_144_000 : 128_000;
-const TAG_SLACK = 4_000_000;
+function maxBytesPerSecond(type: string): number {
+  if (type.startsWith('audio/mpeg')) return 48_000;
+  return /flac|wav|mp4|octet-stream/.test(type) ? 6_144_000 : 128_000;
+}
+const TAG_SLACK = 256_000;
+/** Before reading the body, the size is held against the allowance plus this much cover art. */
+const COVER_MAX = 16_000_000;
 /**
  * Tracks being decoded, in the origin's storage: one still listed when the engine starts again
  * took the last engine down with it, and is not decoded again (ADR-590).
@@ -446,18 +451,21 @@ export class Transport {
     const id = item.trackId;
     const r = await fetch(trackUrl(id));
     if (!r.ok) throw new Error(String(r.status));
-    const fileBytes = Number(r.headers.get('content-length'));
     const allowed =
       ((item.durationMs ?? 0) / 1000) * maxBytesPerSecond(r.headers.get('content-type') ?? '') +
       TAG_SLACK;
-    if (fileBytes > allowed) {
+    if (Number(r.headers.get('content-length')) > allowed + COVER_MAX) {
       void r.body?.cancel().catch(() => undefined);
       this.sizes.set(id, Infinity);
       return null;
     }
-    const bytes = await r.arrayBuffer();
     this.markDecoding(id, true);
     try {
+      const bytes = await r.arrayBuffer();
+      if (bytes.byteLength - id3Size(bytes) > allowed) {
+        this.sizes.set(id, Infinity);
+        return null;
+      }
       return await this.ctx.decodeAudioData(bytes);
     } finally {
       this.markDecoding(id, false);
@@ -522,9 +530,10 @@ export class Transport {
         const moved = el.seeks !== seeks || !el.playing || this.fading || !this.atUnity();
         if (gen !== this.gen || this.cur !== el || moved) continue;
         if (peak < MIN_PEAK || second > peak - UNIQUE) {
-          // A glitch, a seek error wider than the window, or music that repeats: a later window,
-          // up to MAX_MISSES since the seek; then the element plays on (ADR-591).
-          el.misses += 1;
+          // A glitch, a seek error wider than the window, or music that repeats: a later window.
+          // After a seek the error doesn't heal (ADR-018), so MAX_MISSES there; then the element
+          // plays on (ADR-591). Before any seek a miss is a tap glitch, cheap to retry.
+          if (el.seekedAway) el.misses += 1;
           await sleep(250);
           continue;
         }
@@ -743,6 +752,16 @@ const known = (item: PlayItem | null): number | null =>
 
 function bytesOf(b: AudioBuffer): number {
   return b.length * b.numberOfChannels * 4;
+}
+
+/** Bytes of an ID3v2 tag at the start of a file (its header and footer included); 0 for none. */
+export function id3Size(bytes: ArrayBuffer): number {
+  const b = new Uint8Array(bytes, 0, Math.min(10, bytes.byteLength));
+  if (b.length < 10 || b[0] !== 0x49 || b[1] !== 0x44 || b[2] !== 0x33) return 0;
+  // A syncsafe size: 7 bits a byte.
+  const size = (b[6] ?? 0) * 2 ** 21 + (b[7] ?? 0) * 2 ** 14 + (b[8] ?? 0) * 2 ** 7 + (b[9] ?? 0);
+  const footer = ((b[5] ?? 0) & 0x10) !== 0 ? 10 : 0;
+  return Math.min(bytes.byteLength, 10 + size + footer);
 }
 
 /** Tracks a crashed engine was decoding (ADR-590); read once, at start, and cleared. */
