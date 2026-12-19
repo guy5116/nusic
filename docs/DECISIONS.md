@@ -3156,6 +3156,7 @@ A `REACHED_BY` entry is either a per-item palette entry (`palette: …`), or the
 - While no baseline exists, the test skips unless Playwright runs with `--update-snapshots`. Once any exists, a missing one fails the test.
 - A new `snapshots` input on the CI workflow's manual dispatch records the baselines on Ubuntu and uploads them as the `theme-snapshots` artifact, to be committed in `tests/e2e/themes.spec.ts-snapshots/`.
 - Here, recording and then comparing passed, so the views render stably. Those local baselines were deleted, not committed.
+- Amended (p567 review, finding 10): the views are now Songs, Albums, an album page, Settings and Stage (30 shots). Stage is shot still: `appearance.motion` none, `visualizer.stage` none, controls kept, a song with its own cover paused at 0:00. The test waits for every cover the library plan has, so no shot races the cover job, and parks the pointer before each shot (leaving Stage's full screen can hand the window the desktop's pointer). Recorded here and compared over five runs, alone and after the other theme tests; deleted again.
 **Consequences.** The criterion stays unticked until the maintainer runs the workflow with `snapshots` and commits the PNGs. After that, a theme change that moves pixels fails CI until the baselines are recorded again the same way.
 
 ## ADR-388 — Milestone 6.1 was built ahead of 2.5–5.7
@@ -4362,15 +4363,19 @@ The three renderer packages are devDependencies, since electron-vite bundles the
 ## ADR-530 — Stage with Milkdrop holds the display's 240 Hz at 1440p (7.2)
 
 **Context.** The `[local]` criterion: "Stage view with a visualizer sustains at least 60 fps at 1440p", measured at the display's native rate (ADR-476 did the built-in kinds). Milkdrop adds a second renderer process (the frame is another site, so out of process), Butterchurn at up to 1920×1080 and the limiter at full size.
-**Decision.** `npx tsx scripts/perf-browse.ts stage-viz <userData> 2560x1440 bars,milkdrop`, as ADR-476 (synced lyrics, 10 s per kind, `visualizer.maxFps` 144); perf-browse now also counts the frame's own draws. Same machine (240 Hz, AMD GPU), with other agents running (load average 16–21):
+**Decision.** `npx tsx scripts/perf-browse.ts stage-viz <userData> 2560x1440 bars,milkdrop`, as ADR-476 (synced lyrics, 10 s per kind, `visualizer.maxFps` 144); perf-browse now also counts the frame's own draws. Same machine (240 Hz, AMD GPU, 8 cores).
 
-| Visualizer | Backend | Display fps (median) | UI posts / s | Frame draws / s | Late frames / 10 s | Work p50 / p99 / max | CPU renderer / frame / GPU process |
-|---|---|---|---|---|---|---|---|
-| none | — | 238 | 0 | 0 | 12 | 0.5 / 4.8 / 11.1 ms | 1.5 / — / 0.3 % |
-| bars | canvas2d | 238 | 144 | — | 2 | 0.6 / 2.5 / 27.8 ms | 2.4 / — / 2.0 % |
-| milkdrop | webgl2 | 238 | 144 | 144 | 1 | 0.4 / 1.7 / 32.6 ms | 1.2 / 5.9 / 2.5 % |
+**Amended (p567 review, 2026-12-19).** The first figures here were measured before perf-browse's CPU unit was fixed (ADR-468), so they were shares of all eight cores (the frame's 5.9% was 47% of one core). Measured again on `b486a46` with the current script, twice, when the machine was quietest (load average 1.1–1.5 throughout); CPU in % of one core, the two runs as `first, second`:
 
-**Consequences.** Met with room: the UI keeps 238 fps and Milkdrop draws 144 a second (the cap), costing about 6% of a core in the frame's process. Not measured: Windows, a 60 Hz display, an idle machine, the GPU's own load (the GPU process's CPU is not it), and presets other than 1.
+| Visualizer | Backend | Display fps (median) | UI posts / s | Frame draws / s | Late frames / 10 s | Work p50 / p99 / max | CPU UI renderer | CPU frame | CPU GPU process | CPU main |
+|---|---|---|---|---|---|---|---|---|---|---|
+| none | — | 238 | 0 | 0 | 1, 1 | 0.3–0.4 / 1.2–1.4 / 12.7–18.9 ms | 6.6, 7.0 | — | 1.6, 1.6 | 0.2, 0.3 |
+| bars | canvas2d | 238 | 144 | — | 1, 2 | 0.3–0.4 / 1.3–1.4 / 26.1–39.4 ms | 13.5, 13.6 | — | 13.0, 13.0 | 2.8, 2.8 |
+| milkdrop | webgl2 | 238 | 144 | 144 | 4, 3 | 0.3–0.4 / 1.4–2.0 / 32.6–44.8 ms | 11.7, 10.6 | 47.4, 46.5 | 24.9, 22.9 | 6.2, 5.7 |
+
+The engine was 1.5–2.8% throughout. The first run's frame-draw and post figures were 143.9 and 143.7 a second.
+
+**Consequences.** Met with room on frames: the UI keeps 238 fps and Milkdrop draws 144 a second (the cap). It costs about **47% of one core** in the frame's process, about 23% in the GPU process and 6% in main (the UI's posts), against bars' 13% (UI) and 13% (GPU). The figures before the amendment understated it eightfold. No CPU budget in testing.md covers a visualizer that is showing, so nothing fails; the maintainer may want `visualizer.maxFps` lower by default for Milkdrop. Not measured: Windows, a 60 Hz display, the GPU's own load (the GPU process's CPU is not it), and presets other than 1.
 
 ## ADR-531 — Windows get no UDP and a proxy that refuses, because CSP does not cover WebRTC (7.2)
 
