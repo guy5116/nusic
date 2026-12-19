@@ -4727,3 +4727,9 @@ The script check's element prefixes now take non-ASCII names too (`<ñ:script>`)
 **Consequences.**
 - butterchurn's own notice was right (its MIT text, Jordan Berg); it now also carries `ecma-proposal-math-extensions` (MIT, no licence file, so the SPDX pointer the generator gives such packages). Its embedded photograph is ADR-558.
 - The licence texts were fetched by hand; nothing in the build goes to the network.
+
+## ADR-558 — butterchurn's one photograph is left out of the build
+
+**Context.** Checking butterchurn's notice (ADR-557) found that its built file embeds a 128×128 JPEG, the `clouds2` texture some presets sample. Its EXIF says a Canon camera took it on 2002-01-19; it is one of the textures MilkDrop shipped (projectM's texture pack keeps it with them), and nothing says who owns it or under what terms. butterchurn's MIT licence is Jordan Berg's, as with the presets (ADR-556).
+**Decision.** Take the safer reading, as ADR-497 did for Webamp's base skin: a Vite transform (`scripts/butterchurn-texture.ts`) replaces every inline JPEG in butterchurn's module with the 1×1 GIF butterchurn already uses for its empty sampler. A unit test runs it over both installed builds and finds the one JPEG gone and no large inline image left.
+**Consequences.** No preset ships, so nothing samples it today. A preset added later that samples `clouds2` gets a blank texture (WebGL may log an error for the size mismatch; it draws on).
