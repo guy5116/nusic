@@ -20,7 +20,7 @@
 // it with no other Electron app open; `anonMb` does not depend on that.
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { tmpdir } from 'node:os';
+import { availableParallelism, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { _electron as electron, type ElectronApplication, type Page } from '@playwright/test';
 import { fixtureDir, launch, uiWindow } from '../tests/e2e/launch';
@@ -48,6 +48,28 @@ function rollup(pid: number): { pss: number; anon: number; file: number; shmem: 
   return { pss: mb('Pss'), anon: mb('Pss_Anon'), file: mb('Pss_File'), shmem: mb('Pss_Shmem') };
 }
 const pss = (pid: number): number => rollup(pid).pss;
+
+/**
+ * CPU per process since the last call, in % of one core: testing.md §8's unit. Electron's
+ * `percentCPUUsage` is a share of all cores (it divides by their count), so it is scaled back
+ * (ADR-468): one core flat out reads 100 here.
+ */
+const cpuOf = (app: ElectronApplication): Promise<Record<string, number>> =>
+  app.evaluate(({ app: a, webContents }, cores) => {
+    const pages = new Map(
+      webContents
+        .getAllWebContents()
+        .map(
+          (w) => [w.getOSProcessId(), new URL(w.getURL()).pathname.split('/')[1] ?? ''] as const,
+        ),
+    );
+    const out: Record<string, number> = {};
+    for (const m of a.getAppMetrics()) {
+      const kind = m.type === 'Browser' ? 'main' : (pages.get(m.pid) ?? m.name ?? m.type);
+      out[kind] = +((out[kind] ?? 0) + m.cpu.percentCPUUsage * cores).toFixed(2);
+    }
+    return out;
+  }, availableParallelism());
 
 async function open(args: string[] = []): Promise<{ app: ElectronApplication; ui: Page }> {
   const app = await launch({ userData: userData ?? '', args });
@@ -438,23 +460,7 @@ async function analysis(): Promise<void> {
         origin: 'palette',
       });
     }, all.value.ids[0] ?? 0);
-    const cpu = (): Promise<Record<string, number>> =>
-      app.evaluate(({ app: a, webContents }) => {
-        const pages = new Map(
-          webContents
-            .getAllWebContents()
-            .map(
-              (w) =>
-                [w.getOSProcessId(), new URL(w.getURL()).pathname.split('/')[1] ?? ''] as const,
-            ),
-        );
-        const out: Record<string, number> = {};
-        for (const m of a.getAppMetrics()) {
-          const kind = m.type === 'Browser' ? 'main' : (pages.get(m.pid) ?? m.name ?? m.type);
-          out[kind] = (out[kind] ?? 0) + m.cpu.percentCPUUsage;
-        }
-        return out;
-      });
+    const cpu = (): Promise<Record<string, number>> => cpuOf(app);
     const status = async () => {
       const d = await ui.evaluate(() => window.nusic.diagnostics.get({}));
       if (!d.ok) throw new Error(d.error.code);
@@ -528,22 +534,7 @@ function meter(app: ElectronApplication, ui: Page) {
     };
   };
   const counters = tasks();
-  const cpu = (): Promise<Record<string, number>> =>
-    app.evaluate(({ app: a, webContents }) => {
-      const pages = new Map(
-        webContents
-          .getAllWebContents()
-          .map(
-            (w) => [w.getOSProcessId(), new URL(w.getURL()).pathname.split('/')[1] ?? ''] as const,
-          ),
-      );
-      const out: Record<string, number> = {};
-      for (const m of a.getAppMetrics()) {
-        const kind = m.type === 'Browser' ? 'main' : (pages.get(m.pid) ?? m.type);
-        out[kind] = +((out[kind] ?? 0) + m.cpu.percentCPUUsage).toFixed(1);
-      }
-      return out;
-    });
+  const cpu = (): Promise<Record<string, number>> => cpuOf(app);
   return async () => {
     const read = await counters;
     const before = await read();
@@ -734,23 +725,7 @@ async function skins(): Promise<void> {
     );
     const first = (rows.ok ? rows.value.rows.find((r) => r.art !== null)?.id : undefined) ?? 1;
     const send = sender(ui);
-    const cpu = (): Promise<Record<string, number>> =>
-      app.evaluate(({ app: a, webContents }) => {
-        const pages = new Map(
-          webContents
-            .getAllWebContents()
-            .map(
-              (w) =>
-                [w.getOSProcessId(), new URL(w.getURL()).pathname.split('/')[1] ?? ''] as const,
-            ),
-        );
-        const out: Record<string, number> = {};
-        for (const m of a.getAppMetrics()) {
-          const kind = m.type === 'Browser' ? 'main' : (pages.get(m.pid) ?? m.type);
-          out[kind] = +((out[kind] ?? 0) + m.cpu.percentCPUUsage).toFixed(1);
-        }
-        return out;
-      });
+    const cpu = (): Promise<Record<string, number>> => cpuOf(app);
     const measure = async (): Promise<Record<string, number>> => {
       await cpu();
       await ui.waitForTimeout(10_000);
