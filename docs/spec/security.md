@@ -124,7 +124,7 @@ Flipped with `@electron/fuses` in electron-builder's `afterPack`. `npm run fuses
 
 - Themes are data: JSON, images, and CSS without `@import`. Never JavaScript.
 - A theme file sets design tokens only. It is validated with `ThemeFileSchema`: known tokens, OKLCH colors, values from a character and function allowlist (no `url()`, escapes or declaration breaks), and strict objects. Values are applied one property at a time through the CSSOM (ADR-382).
-- `.nusictheme` is a zip. Limits: 20 MB compressed, 60 MB expanded, 200 entries, images up to 8192 px a side. Reject absolute paths, `..`, symlinks and file types outside the allowlist (`json`, `css`, `png`, `jpg`, `webp`, `svg` served only as images).
+- `.nusictheme` is a zip. Limits: 20 MB compressed, 60 MB expanded, 200 entries, images up to 8192 px a side. Reject absolute paths, `..`, symlinks and file types outside the allowlist (`json`, `css`, `png`, `jpg`, `webp`, `svg` served only as images; an SVG that refers to anything outside itself is refused, ADR-548).
 - User and theme CSS load as constructable stylesheets adopted on `document`.
 - **Security prompts are immune to styling.** Consent screens, the cookie warning, deep-link and local-source confirmations, remote pairing and delete confirmations use native `dialog.showMessageBox`, or render inside a closed shadow root with `all: initial` and their own stylesheet, or show while no theme, theme CSS or user stylesheet applies (ADR-545). A theme must not be able to hide or disguise them (tested with a hostile theme fixture).
 - Safe mode (`--safe-mode`, or offered after repeated crashes) loads the default theme with no custom CSS.

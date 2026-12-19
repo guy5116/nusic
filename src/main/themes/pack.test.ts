@@ -44,7 +44,8 @@ const SVG =
   'xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#" width="4" height="4">' +
   '<metadata><rdf:Description/></metadata>' +
   '<linearGradient id="g" gradientUnits="objectBoundingBox"/>' +
-  '<rect font-family="x" fill="url(#g)"/></svg>';
+  '<rect id="r" font-family="x" fill="url(#g)" style="stroke: url( \'#g\' )"/>' +
+  '<use href="#r"/><use xlink:href="#r"/></svg>';
 
 // Main moves a deleted theme to the OS trash; here it goes.
 const trash = (path: string): Promise<void> => rm(path, { recursive: true, force: true });
@@ -267,6 +268,48 @@ describe('importing a .nusictheme', () => {
       ],
       'script',
     ],
+    // An SVG that refers outside itself (ADR-548): remote, protocol-relative, data and file
+    // references, by attribute, by CSS, and escaped.
+    ...(
+      [
+        ['a remote <image> in an SVG', '<svg><image href="https://evil.example/t.png"/></svg>'],
+        ['a protocol-relative <use>', '<svg><use xlink:href="//evil.example/s.svg#a"/></svg>'],
+        ['an <image> of inline data', '<svg><image href="data:image/png;base64,AAAA"/></svg>'],
+        ['a <use> of a file next to it', "<svg><use href='other.svg#a'/></svg>"],
+        ['a spaced href', '<svg><image href = "http://evil.example/t.png"/></svg>'],
+        [
+          'a stylesheet processing instruction',
+          '<?xml-stylesheet href="https://evil.example/s.css"?><svg/>',
+        ],
+        [
+          'a remote url() in a style',
+          '<svg><rect style="fill:url(https://evil.example/f)"/></svg>',
+        ],
+        [
+          'a remote url() in <style>',
+          '<svg><style>rect{fill:url("//evil.example/f")}</style></svg>',
+        ],
+        [
+          'an @import in <style>',
+          '<svg><style>@import "https://evil.example/s.css";</style></svg>',
+        ],
+        [
+          'image-set() in <style>',
+          '<svg><style>a{b:image-set("https://e.example/x" 1x)}</style></svg>',
+        ],
+        [
+          'an escaped url() in <style>',
+          '<svg><style>rect{fill:u\\72l(https://e.example/f)}</style></svg>',
+        ],
+      ] as const
+    ).map(([label, svg]): [string, ZipSpec[], PackProblem] => [
+      label,
+      [
+        { name: 'theme.json', data: theme({ assets: { grain: 'grain.svg' } }) },
+        { name: 'grain.svg', data: svg },
+      ],
+      'script',
+    ]),
     [
       'an escaped @import in CSS',
       [

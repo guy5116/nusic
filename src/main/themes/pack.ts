@@ -64,6 +64,25 @@ const SVG_SCRIPT = new RegExp(
     .join('|'),
   'i',
 );
+/**
+ * An SVG that refers to anything outside itself (ADR-548): an `href` or `src` (with any prefix,
+ * `<?xml-stylesheet?>` included) whose value isn't a `#fragment`, a CSS `url()` that isn't one,
+ * `image()` or `image-set()`, `@import`, and backslashes, which could escape any of those in a
+ * `<style>`. Drawn as a CSS image, Chromium loads none of it anyway; this keeps the file plain.
+ */
+const SVG_REMOTE = new RegExp(
+  [
+    // The spaces are inside the lookaheads, so no backtracking can skip one.
+    /(?:^|[\s"'])(?:[\w.-]+:)?(?:href|src)\s*=(?!\s*["']\s*#)/,
+    /url\s*\((?!\s*["']?\s*#)/,
+    /image(?:-set)?\s*\(/,
+    /@import/,
+    /\\/,
+  ]
+    .map((r) => r.source)
+    .join('|'),
+  'i',
+);
 /** Each image type's signature, so a file is the type its name says (a GIF is none of them). */
 const MAGIC: Record<string, (b: Buffer) => boolean> = {
   png: (b) =>
@@ -112,7 +131,7 @@ export async function readPack(archive: string, dest: string): Promise<Result<Th
       const bytes = await readFile(join(dest, name));
       if (name.endsWith('.svg')) {
         const text = bytes.toString('utf8');
-        if (SVG_SCRIPT.test(text)) return refuse('script');
+        if (SVG_SCRIPT.test(text) || SVG_REMOTE.test(text)) return refuse('script');
         // Entities can expand without bound; the playlist parser refuses them too (ADR-150).
         if (!/<svg[\s>]/i.test(text) || /<!doctype|<!entity/i.test(text)) return refuse('image');
       } else if (name === CUSTOM_CSS) {
