@@ -281,6 +281,9 @@ export interface AnalyzeDeps {
 const STALL_MS = 5 * 60_000;
 /** Kept for the log when ffmpeg fails: its last lines on stderr. */
 const KEPT = 5;
+/** The longest one ffmpeg run may take: three times the song, at least 10 min (an hour if unknown). */
+export const analysisLimitMs = (durationMs: number | null): number =>
+  Math.max(10 * 60_000, 3 * (durationMs ?? 3_600_000));
 
 /**
  * A library file ffmpeg may open (threat 5): its real path inside its root, its first bytes the
@@ -328,7 +331,7 @@ export async function analyzeFile(
     env: toolEnv({ userData: deps.userData, tmpDir: scratch, toolDirs: [] }),
     signal: o.signal,
     background: true,
-    totalMs: Math.max(10 * 60_000, 3 * (o.durationMs ?? 3_600_000)),
+    totalMs: analysisLimitMs(o.durationMs),
     onLine: (line, stream) => {
       run.arm(STALL_MS);
       parser.line(line, stream);

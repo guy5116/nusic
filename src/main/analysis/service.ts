@@ -31,7 +31,7 @@ export interface AnalysisDeps {
 }
 
 /**
- * Main's share of a track (its pick, the tool check, the messages, the write) is about 1.5 ms of
+ * Main's share of a track (its pick, the tool check, the messages, the write) is about 1 ms of
  * CPU however long the track is. Five starts a second keeps it under 1% of a core on a library
  * of seconds-long clips; songs take seconds each to decode, so they never reach it (ADR-536).
  */
@@ -167,7 +167,7 @@ export function createAnalysis(deps: AnalysisDeps): AnalysisQueue {
     const free = deps.workers() - running.size;
     if (free <= 0) return;
     const gap = deps.gapMs ?? 0;
-    const wait = notBefore - Date.now();
+    const wait = notBefore - performance.now();
     if (gap > 0 && wait > 0) {
       later = setTimeout(() => {
         later = undefined;
@@ -178,7 +178,7 @@ export function createAnalysis(deps: AnalysisDeps): AnalysisQueue {
     const todo = next(gap > 0 ? 1 : free);
     for (const t of todo) start(t);
     if (gap > 0 && todo.length > 0) {
-      notBefore = Date.now() + gap;
+      notBefore = performance.now() + gap;
       if (free > 1) pump(); // the next worker waits its turn
     }
   }

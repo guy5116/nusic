@@ -7,30 +7,39 @@ import { win32 } from 'node:path';
 export const DETACHED = process.platform !== 'win32';
 
 export function killTree(child: ChildProcess): void {
-  if (child.pid !== undefined) killPid(child.pid);
+  if (child.pid !== undefined) void killPid(child.pid);
 }
 
 /**
  * The same by process ID, for a tool another process started: the analyzer utility's ffmpeg,
- * left running if that process dies (ADR-535).
+ * left running if that process dies (ADR-535). Settles once the kill is done: on Windows when
+ * taskkill exits, which it does after the tree is terminated.
  */
-export function killPid(pid: number): void {
+export function killPid(pid: number): Promise<void> {
   if (process.platform === 'win32') {
     const taskkill = win32.join(
       process.env.SystemRoot ?? 'C:\\Windows',
       'System32',
       'taskkill.exe',
     );
-    spawn(taskkill, ['/pid', String(pid), '/T', '/F'], {
-      shell: false,
-      windowsHide: true,
-      stdio: 'ignore',
-    }).on('error', () => undefined);
-    return;
+    return new Promise((resolve) => {
+      spawn(taskkill, ['/pid', String(pid), '/T', '/F'], {
+        shell: false,
+        windowsHide: true,
+        stdio: 'ignore',
+      })
+        .on('error', () => {
+          resolve();
+        })
+        .on('exit', () => {
+          resolve();
+        });
+    });
   }
   try {
     process.kill(-pid, 'SIGKILL');
   } catch {
     // the whole group is already gone
   }
+  return Promise.resolve();
 }

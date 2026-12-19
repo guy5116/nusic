@@ -73,7 +73,7 @@ it('returns the stored peaks at once; the chapters follow, read once per file ve
   sqlite.close();
 });
 
-it('a file ffprobe fails on shows no markers and is not read again; no ffprobe yet is', async () => {
+it('a file ffprobe fails on shows no markers and is not read again; no ffprobe yet, or a crash, is', async () => {
   const sqlite = db();
   let code = 'ANALYSIS_FAILED';
   const chapters = vi.fn(() =>
@@ -103,6 +103,16 @@ it('a file ffprobe fails on shows no markers and is not read again; no ffprobe y
   await new Promise((r) => setTimeout(r, 0));
   w.get(2);
   expect(chapters).toHaveBeenCalledTimes(3);
+
+  // The analyzer utility died during the read (ADR-535): asked again next time.
+  code = 'CANCELED';
+  w.get(3);
+  await vi.waitFor(() => {
+    expect(chapters).toHaveBeenCalledTimes(4);
+  }, 20_000);
+  await new Promise((r) => setTimeout(r, 0));
+  w.get(3);
+  expect(chapters).toHaveBeenCalledTimes(5);
   expect(changed).not.toHaveBeenCalled();
   sqlite.close();
 });

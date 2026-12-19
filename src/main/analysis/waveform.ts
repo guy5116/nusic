@@ -52,8 +52,9 @@ export function createWaveforms(deps: WaveformDeps): { get(trackId: number): Wav
       .catch(() => ({ ok: true as const, value: [] }))
       .then((r) => {
         if (kept.get(id) !== entry) return;
-        // No ffprobe yet (tools still starting, or not installed): ask again next time.
-        if (!r.ok && r.error.code.startsWith('TOOL_')) {
+        // No ffprobe yet (tools still starting, or not installed), or the analyzer utility died
+        // during the read: ask again next time.
+        if (!r.ok && (r.error.code.startsWith('TOOL_') || r.error.code === 'CANCELED')) {
           kept.delete(id);
           return;
         }

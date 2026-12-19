@@ -29,6 +29,8 @@ export function chapterArgs(demuxer: string, file: string): string[] {
 
 /** More JSON than this is not a chapter list ffprobe would print for CHAPTERS_MAX chapters. */
 const OUTPUT_MAX = 1024 * 1024;
+/** The longest one ffprobe run may take. */
+export const CHAPTERS_LIMIT_MS = 30_000;
 
 const ProbeSchema = z.object({
   chapters: z
@@ -85,7 +87,7 @@ export async function readChapters(
     cwd: scratch,
     env: toolEnv({ userData: deps.userData, tmpDir: scratch, toolDirs: [] }),
     signal: ac.signal,
-    totalMs: 30_000,
+    totalMs: CHAPTERS_LIMIT_MS,
     onLine: (line, stream) => {
       if (stream !== 'out') return;
       size += line.length + 1;

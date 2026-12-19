@@ -138,21 +138,48 @@ describe('main checks the utility', () => {
     sampleRate: null,
   };
 
-  it('fails a result that is not an analysis, and ignores messages that are not answers', async () => {
-    const child = fakeChild();
-    const analyzer = createAnalyzer({ spawn: () => child });
-    const run = analyzer.analyze(target, new AbortController().signal);
-    const id = child.sent[0]?.id;
-    child.reply({ id, pid: -1 });
-    child.reply({ id: 'x', result: { ok: true, value: {} } });
-    child.reply({ id, result: { ok: false, error: { code: 'rm -rf', messageKey: 'x' } } });
-    child.reply({ id, result: { ok: true, value: { lufs: 'loud' } } });
-    expect(await run).toMatchObject({ ok: false, error: { code: 'ANALYSIS_FAILED' } });
+  it('fails a result that is not an analysis; a message that is not an answer ends the utility', async () => {
+    const children: ReturnType<typeof fakeChild>[] = [];
+    const analyzer = createAnalyzer({
+      spawn: () => {
+        const c = fakeChild();
+        children.push(c);
+        return c;
+      },
+      backoffMs: 1,
+    });
+    const first = analyzer.analyze(target, new AbortController().signal);
+    const a = children[0];
+    a?.reply({ id: a.sent[0]?.id, result: { ok: true, value: { lufs: 'loud' } } });
+    expect(await first).toMatchObject({ ok: false, error: { code: 'ANALYSIS_FAILED' } });
+    for (const bad of [
+      { id: 0, pid: -1 },
+      { id: 'x', result: { ok: true, value: {} } },
+      { id: 0, result: { ok: false, error: { code: 'rm -rf', messageKey: 'x' } } },
+      { log: 'x'.repeat(5000) },
+    ]) {
+      const run = analyzer.analyze(target, new AbortController().signal);
+      const c = children.at(-1);
+      c?.reply(bad);
+      // Ended as if it had crashed: the job runs again later.
+      expect(await run).toMatchObject({ ok: false, error: { code: 'CANCELED' } });
+      expect(children.at(-1)).toBe(c);
+      const next = analyzer.analyze(target, new AbortController().signal);
+      await waitFor(() => {
+        expect(children.at(-1)?.sent).toHaveLength(1);
+        expect(children.at(-1)).not.toBe(c);
+      });
+      const d = children.at(-1);
+      d?.reply({ id: d.sent[0]?.id, result: { ok: false, error: { code: 'X', messageKey: 'y' } } });
+      expect(await next).toMatchObject({ ok: false, error: { code: 'X' } });
+    }
+    analyzer.stop();
   });
 
-  it('kills what a dead utility left running; a file in flight twice is failed', async () => {
+  it('kills what a dead utility left running before the job settles; alone twice, a file fails', async () => {
     const children: ReturnType<typeof fakeChild>[] = [];
-    const kill = vi.fn();
+    let killed: () => void = () => undefined;
+    const kill = vi.fn(() => new Promise<void>((r) => (killed = r)));
     const analyzer = createAnalyzer({
       spawn: () => {
         const c = fakeChild();
@@ -160,19 +187,131 @@ describe('main checks the utility', () => {
         return c;
       },
       kill,
+      backoffMs: 1,
     });
     for (const n of [0, 1]) {
       const run = analyzer.analyze(target, new AbortController().signal);
+      await waitFor(() => {
+        expect(children[n]?.sent).toHaveLength(1);
+      });
       const c = children[n];
       c?.reply({ id: c.sent[0]?.id, pid: 4242 });
       c?.kill(); // as if it crashed
-      const r = await run;
-      // The first time it runs again; the second time it is failed.
-      expect(r).toMatchObject({ ok: false, error: { code: n ? 'ANALYSIS_FAILED' : 'CANCELED' } });
-      expect(kill).toHaveBeenCalledTimes(n + 1);
+      const settled = vi.fn();
+      void run.then(settled);
+      await waitFor(() => {
+        expect(kill).toHaveBeenCalledTimes(n + 1);
+      });
       expect(kill).toHaveBeenLastCalledWith(4242);
+      await new Promise((r) => setTimeout(r, 20));
+      expect(settled).not.toHaveBeenCalled(); // ffmpeg may still hold the file
+      killed();
+      // The first time it runs again; the second time it is failed.
+      expect(await run).toMatchObject({
+        ok: false,
+        error: { code: n ? 'ANALYSIS_FAILED' : 'CANCELED' },
+      });
     }
     expect(children).toHaveLength(2);
+    analyzer.stop();
+  });
+
+  it('blames no file for a utility that dies before its tool starts, and gives up after five', async () => {
+    const children: ReturnType<typeof fakeChild>[] = [];
+    const analyzer = createAnalyzer({
+      spawn: () => {
+        const c = fakeChild();
+        children.push(c);
+        setImmediate(() => c.kill()); // dies at once
+        return c;
+      },
+      backoffMs: 1,
+    });
+    const codes: string[] = [];
+    for (let i = 0; i < 6; i++) {
+      const r = await analyzer.analyze(target, new AbortController().signal);
+      codes.push(r.ok ? 'ok' : r.error.code);
+    }
+    // Never ANALYSIS_FAILED: the files are not at fault. The queue waits on a TOOL_ code.
+    expect(codes).toEqual([
+      'CANCELED',
+      'CANCELED',
+      'CANCELED',
+      'CANCELED',
+      'TOOL_ANALYZER_CRASHED',
+      'TOOL_ANALYZER_CRASHED',
+    ]);
+    expect(children).toHaveLength(5);
+    analyzer.stop();
+  });
+
+  it("counts a song's chapter read and analysis as one file; after a crash, one job at a time", async () => {
+    const children: ReturnType<typeof fakeChild>[] = [];
+    const analyzer = createAnalyzer({
+      spawn: () => {
+        const c = fakeChild();
+        children.push(c);
+        return c;
+      },
+      backoffMs: 1,
+    });
+    const other = { ...target, path: '/m/b.mp3' };
+    const runs = [
+      analyzer.analyze(target, new AbortController().signal),
+      analyzer.chapters(target),
+    ];
+    const a = children[0];
+    for (const m of a?.sent ?? []) a?.reply({ id: m.id, pid: 4000 + m.id });
+    a?.kill();
+    expect(await Promise.all(runs)).toMatchObject([
+      { ok: false, error: { code: 'CANCELED' } },
+      { ok: false, error: { code: 'CANCELED' } },
+    ]);
+    // Two jobs again: only the first is sent until it is answered.
+    const again = [
+      analyzer.analyze(target, new AbortController().signal),
+      analyzer.analyze(other, new AbortController().signal),
+    ];
+    await waitFor(() => {
+      expect(children[1]?.sent).toHaveLength(1);
+    });
+    const b = children[1];
+    b?.reply({ id: b.sent[0]?.id, result: { ok: false, error: { code: 'X', messageKey: 'y' } } });
+    await waitFor(() => {
+      expect(b?.sent).toHaveLength(2);
+    });
+    expect(b?.sent[1]).toMatchObject({ path: '/m/b.mp3' });
+    // Answered: back to side by side, and a.mp3's earlier crash is forgotten.
+    b?.reply({ id: b.sent[1]?.id, result: { ok: false, error: { code: 'X', messageKey: 'y' } } });
+    await Promise.all(again);
+    const side = [
+      analyzer.analyze(target, new AbortController().signal),
+      analyzer.analyze(other, new AbortController().signal),
+    ];
+    await waitFor(() => {
+      expect(b?.sent).toHaveLength(4);
+    });
+    for (const m of b?.sent.slice(2) ?? [])
+      b?.reply({ id: m.id, result: { ok: false, error: { code: 'X', messageKey: 'y' } } });
+    await Promise.all(side);
+    analyzer.stop();
+  });
+
+  it('ends a utility that leaves a job unanswered past its limit', async () => {
+    const children: ReturnType<typeof fakeChild>[] = [];
+    const analyzer = createAnalyzer({
+      spawn: () => {
+        const c = fakeChild();
+        children.push(c);
+        return c;
+      },
+      limitMs: () => 30,
+      backoffMs: 1,
+    });
+    const run = analyzer.analyze(target, new AbortController().signal);
+    expect(await run).toMatchObject({ ok: false, error: { code: 'CANCELED' } });
+    expect(children).toHaveLength(1);
+    analyzer.stop();
   });
 
   it('closes when idle and starts again for the next job', async () => {

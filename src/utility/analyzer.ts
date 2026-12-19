@@ -3,7 +3,7 @@
 // after 60 s idle. Log lines go to main's log.
 import { constants, setPriority } from 'node:os';
 import type { AnalyzerMessage } from '../main/analysis/analyzer';
-import { addLogSink } from '../main/util/logger';
+import { replaceLogSinks } from '../main/util/logger';
 import { analyzerPort } from './analyze-core';
 
 // Background work, like the tools it starts (ADR-234): reading their output waits for idle time.
@@ -13,8 +13,10 @@ try {
 } catch {
   // not permitted: normal priority
 }
-addLogSink((line) => {
-  process.parentPort.postMessage({ log: line });
+// Main writes these lines where its own go; not to stderr here too. Main takes up to 4,000
+// characters a line.
+replaceLogSinks((line) => {
+  process.parentPort.postMessage({ log: line.slice(0, 4000) });
 });
 const take = analyzerPort((m) => {
   process.parentPort.postMessage(m);

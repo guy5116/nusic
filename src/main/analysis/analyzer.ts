@@ -7,15 +7,20 @@
 // its stall and total timeouts and the tree kill on cancel all hold as they did in main.
 //
 // The process starts on demand and closes after 60 s idle. It tells main each tool's process ID,
-// so if it dies main kills what it left running: an orphaned ffmpeg would hold the file
-// (ADR-449). A file in flight during two of its crashes is failed; once, it runs again
-// (architecture.md §10).
+// so if it dies main kills what it left running before anything settles: an orphaned ffmpeg
+// would hold the file (ADR-449). After a crash it starts again with backoff, what was in flight
+// runs again, and jobs go one at a time until one is answered, so a file that crashes it ends up
+// alone. A file is suspected only when alone in flight with its tool started, and failed on its
+// second such crash (architecture.md §10). Five crashes in a row with no answer between: it is
+// broken for the session, and analysis waits as it does for a missing tool. A job unanswered past
+// its tool's own time limit, or any malformed message, ends the process the same way.
 import { z } from 'zod';
 import { ChapterSchema, CHAPTERS_MAX, type Chapter } from '../../shared/player';
 import { err, ok, type Result } from '../../shared/result';
 import { killPid } from '../tools/kill';
 import { logger, relayLog } from '../util/logger';
-import type { Analysis } from './analyze';
+import { analysisLimitMs, type Analysis } from './analyze';
+import { CHAPTERS_LIMIT_MS } from './chapters';
 
 const log = logger('analysis');
 
@@ -35,8 +40,11 @@ export type AnalyzerMessage =
 export type AnalyzerReply =
   { id: number; pid: number } | { id: number; result: Result<unknown> } | { log: string };
 
-/** Ten hours of 100 ms blocks: more is not a waveform the analyzer printed. */
-const PEAKS_MAX = 360_000;
+/**
+ * 48 hours of 100 ms blocks: more than the runner's 64 MB output cap lets ffmpeg print, so no
+ * real result is refused; only a bound on what a broken utility could send.
+ */
+const PEAKS_MAX = 1_728_000;
 const AnalysisSchema = z.object({
   lufs: z.number().nullable(),
   truePeak: z.number().nullable(),
@@ -81,16 +89,30 @@ export interface Analyzer {
 
 const CANCELED = err('CANCELED', 'error.download.canceled');
 const FAILED = err('ANALYSIS_FAILED', 'error.analysis.failed');
+/** A `TOOL_` code: the queue waits as it does for a missing ffmpeg (service.ts). */
+const BROKEN = err('TOOL_ANALYZER_CRASHED', 'error.analysis.failed');
+/** Crashes in a row, with no answer between, before the utility counts as broken. */
+const MAX_RESTARTS = 4;
+/** What a job may take beyond its tool's own limit before main ends the utility. */
+const GRACE_MS = 60_000;
 
 export function createAnalyzer(deps: {
   spawn: () => AnalyzerChild;
-  kill?: (pid: number) => void;
+  kill?: (pid: number) => Promise<void> | void;
   idleMs?: number;
+  /** The first restart's wait; each crash in a row doubles it. */
+  backoffMs?: number;
+  /** How long a job may go unanswered (tests shorten it). */
+  limitMs?: (m: AnalyzerMessage & { kind: 'analyze' | 'chapters' }) => number;
 }): Analyzer {
   const kill = deps.kill ?? killPid;
+  const limitMs =
+    deps.limitMs ??
+    ((m) => (m.kind === 'chapters' ? CHAPTERS_LIMIT_MS : analysisLimitMs(m.durationMs)) + GRACE_MS);
   interface Pending {
     path: string;
     pids: number[];
+    watchdog: NodeJS.Timeout;
     done: (r: Result<unknown>) => void;
   }
   interface Utility {
@@ -101,12 +123,53 @@ export function createAnalyzer(deps: {
   let nextId = 0;
   let idle: NodeJS.Timeout | undefined;
   let stopped = false;
-  /** Files in flight when the utility died, and how often. */
-  const crashes = new Map<string, number>();
+  /** Crashes in a row with no answer between, and no start again before `restartAt`. */
+  let crashes = 0;
+  let restartAt = 0;
+  let broken = false;
+  /** Files that were alone in flight, their tool started, when the utility died once. */
+  const suspects = new Set<string>();
+  /** Jobs waiting for the one in flight, while crashes isolate the file. */
+  let waiters: (() => void)[] = [];
+  const wake = (): void => {
+    const now = waiters;
+    waiters = [];
+    for (const w of now) w();
+  };
 
   const retire = (u: Utility): void => {
     if (current === u) current = null;
     u.child.kill();
+  };
+
+  const crashed = async (u: Utility, code: number): Promise<void> => {
+    if (current === u) current = null;
+    const jobs = [...u.pending.values()];
+    u.pending.clear();
+    if (jobs.length === 0) return;
+    if (!stopped) log.warn('the analyzer exited during a run', code);
+    for (const p of jobs) clearTimeout(p.watchdog);
+    // Its tools are gone before anything settles, so a hold (ADR-449) can write at once.
+    await Promise.all(jobs.flatMap((p) => p.pids.map(async (pid) => kill(pid))));
+    // A chapter read and the analysis of one song are one file in flight. A utility that dies
+    // before its tool starts is broken, not the file.
+    const paths = new Set(jobs.map((p) => p.path));
+    const [alone] = paths;
+    const suspect = paths.size === 1 && jobs.some((p) => p.pids.length > 0) ? alone : undefined;
+    const blamed = suspect !== undefined && suspects.has(suspect);
+    if (suspect !== undefined) {
+      if (blamed) suspects.delete(suspect);
+      else suspects.add(suspect);
+    }
+    if (blamed) log.warn('the analyzer crashed twice on one file; skipping it');
+    crashes++;
+    restartAt = performance.now() + (deps.backoffMs ?? 500) * 2 ** (crashes - 1);
+    if (crashes > MAX_RESTARTS && !broken) {
+      broken = true;
+      log.error('the analyzer keeps crashing; analysis waits until Nusic restarts');
+    }
+    for (const p of jobs) p.done(stopped ? CANCELED : blamed ? FAILED : broken ? BROKEN : CANCELED);
+    wake();
   };
 
   const utility = (): Utility => {
@@ -115,7 +178,9 @@ export function createAnalyzer(deps: {
     u.child.on('message', (raw) => {
       const m = ReplySchema.safeParse(raw);
       if (!m.success) {
-        log.warn('ignored a malformed analyzer message');
+        // Not something the utility says: end it, as if it had crashed.
+        log.warn('a malformed analyzer message; restarting it');
+        retire(u);
         return;
       }
       const r = m.data;
@@ -130,7 +195,12 @@ export function createAnalyzer(deps: {
         return;
       }
       u.pending.delete(r.id);
+      clearTimeout(p.watchdog);
+      // It answered: it works, and this file did not crash it.
+      crashes = 0;
+      suspects.delete(p.path);
       p.done(r.result);
+      wake();
       if (current === u && u.pending.size === 0) {
         clearTimeout(idle);
         idle = setTimeout(() => {
@@ -140,37 +210,45 @@ export function createAnalyzer(deps: {
       }
     });
     u.child.on('exit', (code) => {
-      if (current === u) current = null;
-      if (u.pending.size > 0 && !stopped) log.warn('the analyzer exited during a run', code);
-      for (const p of u.pending.values()) {
-        for (const pid of p.pids) kill(pid);
-        const n = (crashes.get(p.path) ?? 0) + 1;
-        crashes.set(p.path, n);
-        p.done(n >= 2 ? FAILED : CANCELED);
-      }
-      u.pending.clear();
+      void crashed(u, code);
     });
     current = u;
     return u;
   };
 
-  function send<T>(
-    job: AnalyzerMessage & { path: string },
+  async function send<T>(
+    job: AnalyzerMessage & { kind: 'analyze' | 'chapters' },
     schema: z.ZodType<T>,
     signal?: AbortSignal,
   ): Promise<Result<T>> {
-    if (stopped || signal?.aborted) return Promise.resolve(CANCELED);
+    const wait = restartAt - performance.now();
+    if (wait > 0 && !current) await new Promise((r) => setTimeout(r, wait));
+    // Nothing awaits from here to the send, so one job at a time really is one.
+    while (crashes > 0 && (current?.pending.size ?? 0) > 0)
+      await new Promise<void>((r) => waiters.push(r));
+    if (broken) return BROKEN;
+    if (stopped || signal?.aborted) return CANCELED;
     clearTimeout(idle);
     const u = utility();
     return new Promise((resolve) => {
       // The answer comes once the tool has exited, so a hold (ADR-449) waits for it.
       const onAbort = (): void => {
-        u.child.postMessage({ id: job.id, kind: 'cancel' });
+        try {
+          u.child.postMessage({ id: job.id, kind: 'cancel' });
+        } catch {
+          // it just died: its exit settles the job
+        }
       };
       signal?.addEventListener('abort', onAbort, { once: true });
+      const watchdog = setTimeout(() => {
+        log.warn('the analyzer did not answer in time; restarting it');
+        retire(u);
+      }, limitMs(job));
+      watchdog.unref();
       u.pending.set(job.id, {
         path: job.path,
         pids: [],
+        watchdog,
         done: (r) => {
           signal?.removeEventListener('abort', onAbort);
           if (!r.ok) {
@@ -195,8 +273,9 @@ export function createAnalyzer(deps: {
       clearTimeout(idle);
       const u = current;
       if (!u) return;
-      for (const p of u.pending.values()) for (const pid of p.pids) kill(pid);
+      for (const p of u.pending.values()) for (const pid of p.pids) void kill(pid);
       retire(u);
+      wake();
     },
   };
 }

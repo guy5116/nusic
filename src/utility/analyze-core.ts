@@ -5,7 +5,10 @@
 import type { AnalyzerMessage, AnalyzerReply } from '../main/analysis/analyzer';
 import { analyzeFile } from '../main/analysis/analyze';
 import { readChapters } from '../main/analysis/chapters';
+import { logger } from '../main/util/logger';
 import { err, ok, type Result } from '../shared/result';
+
+const log = logger('analysis');
 
 export function analyzerPort(post: (m: AnalyzerReply) => void): (m: AnalyzerMessage) => void {
   const running = new Map<number, AbortController>();
@@ -33,7 +36,10 @@ export function analyzerPort(post: (m: AnalyzerReply) => void): (m: AnalyzerMess
           })
         : readChapters(target, deps, m.durationMs);
     void run
-      .catch(() => err('ANALYSIS_FAILED', 'error.analysis.failed'))
+      .catch((e: unknown) => {
+        log.error('analysis failed', e);
+        return err('ANALYSIS_FAILED', 'error.analysis.failed');
+      })
       .then((result) => {
         running.delete(m.id);
         post({ id: m.id, result });

@@ -232,6 +232,7 @@ it("spaces starts by the gap, so main's share of each track stays small (ADR-536
   await waitFor(() => {
     expect(started).toEqual([6, 5, 4, 3]);
   });
+  expect(Date.now() - t).toBeGreaterThanOrEqual(290); // 4 started at 200 at the earliest
   queue.stop();
   sqlite.close();
 });

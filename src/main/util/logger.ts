@@ -214,8 +214,20 @@ export function addLogSink(sink: Sink): void {
   sinks.push(sink);
 }
 
-/** A line the analyzer utility logged (ADR-535): redacted again, and written where main's go. */
+/**
+ * A line the analyzer utility logged (ADR-535): redacted again, and written where main's go;
+ * its warnings and errors join Diagnostics' recent problems.
+ */
 export function relayLog(line: string): void {
   const out = redact(line);
+  if (/^\S+ (WARN|ERROR) /.test(out)) {
+    recent.push(out);
+    if (recent.length > RECENT_KEPT) recent.shift();
+  }
   for (const sink of sinks) sink(out);
+}
+
+/** Drops the default stderr sink: a utility process's lines go to main instead (ADR-535). */
+export function replaceLogSinks(sink: Sink): void {
+  sinks.splice(0, sinks.length, sink);
 }

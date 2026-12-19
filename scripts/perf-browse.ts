@@ -950,6 +950,8 @@ async function untraced(rounds: number): Promise<Record<string, number>> {
     stdio: 'ignore',
     detached: true,
   });
+  const root = child.pid;
+  if (root === undefined) throw new Error(`could not start ${cmd.exe}`);
   const ticks = (pid: number): number => {
     try {
       const f =
@@ -966,9 +968,13 @@ async function untraced(rounds: number): Promise<Record<string, number>> {
       const argv = readFileSync(`/proc/${String(pid)}/cmdline`, 'utf8').split(/[\0 ]/);
       const flag = (name: string): string =>
         argv.find((a) => a.startsWith(`--${name}=`))?.split('=')[1] ?? '';
+      // A tool the app started (ffmpeg, ffprobe) goes by its own name.
+      if (pid !== root && !flag('type'))
+        return readFileSync(`/proc/${String(pid)}/comm`, 'utf8').trim();
       const type = flag('type') || 'main';
       if (type === 'utility') return flag('utility-sub-type').split('.').pop() ?? type;
       if (type !== 'renderer') return type;
+      // Every renderer but the engine's: the UI, and the tasks or mini window if one is open.
       const threads = readdirSync(`/proc/${String(pid)}/task`).map((t) =>
         readFileSync(`/proc/${String(pid)}/task/${t}/comm`, 'utf8'),
       );
@@ -980,11 +986,17 @@ async function untraced(rounds: number): Promise<Record<string, number>> {
   const tree = (): number[] => {
     const kids = new Map<number, number[]>();
     for (const d of readdirSync('/proc').filter((x) => /^\d+$/.test(x))) {
-      const ppid = Number(/\) \S+ (\d+)/.exec(readFileSync(`/proc/${d}/stat`, 'utf8'))?.[1]);
+      let stat: string;
+      try {
+        stat = readFileSync(`/proc/${d}/stat`, 'utf8');
+      } catch {
+        continue; // it exited meanwhile
+      }
+      const ppid = Number(/\) \S+ (\d+)/.exec(stat)?.[1]);
       kids.set(ppid, [...(kids.get(ppid) ?? []), Number(d)]);
     }
     const out: number[] = [];
-    for (let todo = [child.pid ?? -1]; todo.length;) {
+    for (let todo = [root]; todo.length;) {
       const pid = todo.pop() ?? -1;
       out.push(pid);
       todo = [...todo, ...(kids.get(pid) ?? [])];
@@ -1012,7 +1024,7 @@ async function untraced(rounds: number): Promise<Record<string, number>> {
     const keys = new Set(rs.flatMap((r) => Object.keys(r)));
     return Object.fromEntries([...keys].map((k) => [k, median(rs.map((r) => r[k] ?? 0))]));
   } finally {
-    process.kill(-(child.pid ?? 0), 'SIGTERM');
+    process.kill(-root, 'SIGTERM');
     await new Promise((r) => setTimeout(r, 3000));
   }
 }

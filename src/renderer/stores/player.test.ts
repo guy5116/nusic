@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest';
-import { PORT_MESSAGE_TYPE } from '../../shared/engine-protocol';
+import { PORT_MESSAGE_TYPE, PreviewMessageSchema } from '../../shared/engine-protocol';
 import type { DeckState } from '../../shared/player';
 
 const listeners = new Map<string, (e: unknown) => void>();
@@ -49,8 +49,11 @@ it('holds position-only reports while the page is hidden, and shows the latest w
   const send = (state: DeckState): void => port.onmessage?.({ data: { type: 'state', state } });
   const position = (): number => usePlayer.getState().deck.position;
 
+  // A deck report is parsed as one, never also as a preview message.
+  const previewParse = vi.spyOn(PreviewMessageSchema, 'safeParse');
   send(deck);
   expect(position()).toBe(10);
+  expect(previewParse).not.toHaveBeenCalled();
   page.hidden = true;
   send({ ...deck, position: 10.2 });
   send({ ...deck, position: 10.4 });
@@ -68,5 +71,6 @@ it('holds position-only reports while the page is hidden, and shows the latest w
   // A preview message is not a deck report.
   port.onmessage?.({ data: { type: 'preview', playing: true, failed: false } });
   expect(usePlayer.getState().preview).toEqual({ playing: true, failed: false });
+  expect(previewParse).toHaveBeenCalledTimes(1);
   expect(position()).toBe(11);
 });
