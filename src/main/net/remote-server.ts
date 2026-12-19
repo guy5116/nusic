@@ -69,6 +69,11 @@ export const LIMITS = {
   streams: 32,
   /** Each device: bursts of 60, then 2 requests a second (a search per keystroke pause). */
   device: { capacity: 60, perSecond: 2 },
+  /**
+   * Each device's cover thumbnails, a budget of their own so covers never starve a command: the
+   * page opens with up to 31 and a search adds up to 50 (ADR-595).
+   */
+  art: { capacity: 120, perSecond: 10 },
   /** Unauthenticated requests per address, refusals included: the page, then little else. */
   anonymous: { capacity: 20, perSecond: 0.5 },
   heartbeatMs: 15_000,
@@ -179,6 +184,7 @@ export function startRemoteServer(opts: {
   const now = opts.now ?? Date.now;
   const anonymous = new Buckets(LIMITS.anonymous.capacity, LIMITS.anonymous.perSecond);
   const devices = new Buckets(LIMITS.device.capacity, LIMITS.device.perSecond);
+  const arts = new Buckets(LIMITS.art.capacity, LIMITS.art.perSecond);
   const streams = new Set<{ device: RemoteDevice; res: ServerResponse }>();
   let host = '';
   let port = 0;
@@ -251,7 +257,7 @@ export function startRemoteServer(opts: {
       refuse(res, anonymous.take(ip, now()) ? 401 : 429, path);
       return;
     }
-    if (!devices.take(device.id, now())) {
+    if (!(path.startsWith(API.art) ? arts : devices).take(device.id, now())) {
       refuse(res, 429, path);
       return;
     }

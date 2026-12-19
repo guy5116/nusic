@@ -12,6 +12,7 @@ import {
   type WireState,
   type WireTrack,
 } from './api';
+import { coverCache } from './covers';
 
 const root = document.getElementById('app') as HTMLElement;
 let strings: Record<string, string> = {};
@@ -48,7 +49,7 @@ function button(
 }
 
 // Cover thumbnails come through authorized fetches, shown as blob: URLs.
-const arts = new Map<string, Promise<string | null>>();
+const cover = coverCache((key) => fetch(`${API.art}${key}`, { headers: auth() }));
 function art(hash: string | null, size: 64 | 256): HTMLElement {
   const img = el('img', {
     alt: '',
@@ -56,15 +57,7 @@ function art(hash: string | null, size: 64 | 256): HTMLElement {
     'data-ui': 'remote-art',
   });
   if (!hash) return img;
-  const key = `${hash}/${String(size)}`;
-  let url = arts.get(key);
-  if (!url) {
-    url = fetch(`${API.art}${key}`, { headers: auth() })
-      .then(async (r) => (r.ok ? URL.createObjectURL(await r.blob()) : null))
-      .catch(() => null);
-    arts.set(key, url);
-  }
-  void url.then((u) => {
+  void cover(`${hash}/${String(size)}`).then((u) => {
     if (u) img.setAttribute('src', u);
   });
   return img;
