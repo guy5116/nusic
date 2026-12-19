@@ -161,3 +161,21 @@ describe('originAllows', () => {
     }
   });
 });
+
+// Audit ST1-3 (ADR-581): the tray, global shortcuts, the CLI and the remote call
+// `void dispatch(…)`, so a handler that threw or rejected became main's fatal error.
+describe('a handler that fails', () => {
+  it('is a failed Result, whatever the origin', async () => {
+    onMainCommand('downloads.pause', () => Promise.reject(new Error('ENOSPC')));
+    onMainCommand('downloads.resume', () => {
+      throw new Error('boom');
+    });
+    onMainCommand('queue.next', () => Promise.reject(new Error('EACCES')));
+    const failed = { ok: false, error: { code: 'INTERNAL', messageKey: 'error.internal' } };
+    for (const origin of ['tray', 'keybinding', 'menu'] as const)
+      expect(await dispatch('downloads.pause', {}, origin)).toEqual(failed);
+    for (const origin of ['cli', 'remote'] as const)
+      expect(await dispatch('queue.next', {}, origin)).toEqual(failed);
+    expect(await dispatch('downloads.resume', {}, 'palette')).toEqual(failed);
+  });
+});

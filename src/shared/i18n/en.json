@@ -283,6 +283,9 @@
     "diagnostics": {
       "copyReport": "Copy the debug report"
     },
+    "secrets": {
+      "setAside": "Set aside saved sign-ins that can’t be read"
+    },
     "network": {
       "setLocalSources": "Allow local network sources"
     },
@@ -994,14 +997,17 @@
     },
     "setting": {
       "unknown": "Unknown setting.",
-      "invalid": "That value is not allowed for this setting."
+      "invalid": "That value is not allowed for this setting.",
+      "saveFailed": "{{app}} couldn’t save that setting. The disk may be full or read-only."
     },
     "db": {
       "tooNew": "This library was created by a newer version of {{app}}. Update {{app}} to open it.",
       "openFailed": "The library database could not be opened."
     },
     "secrets": {
-      "unavailable": "Secure storage is not available on this system."
+      "unavailable": "Secure storage is not available on this system.",
+      "unreadable": "{{app}} can’t read the sign-ins it saved, so it won’t save new ones over them. Unlock the system keyring and restart {{app}}, or start over in Diagnostics.",
+      "writeFailed": "{{app}} couldn’t save the sign-in. The disk may be full or read-only."
     },
     "about": {
       "licensesMissing": "The license notices file is missing from this build."
@@ -1706,6 +1712,10 @@
     "storage": "Storage",
     "secretsBackend": "Secret storage",
     "secretsWeak": "Secrets are only obfuscated on this desktop. Install a Secret Service provider (GNOME Keyring or KWallet) to protect them.",
+    "secretsUnreadable": "{{app}} can’t read the sign-ins it saved (Spotify, scrobbling, paired phones). The system keyring may be locked, or have changed since they were saved. They are kept as they are, and nothing new is saved until they can be read: unlock the keyring and restart {{app}}. If they won’t come back, set them aside and connect again; the old file is kept beside the new one.",
+    "secretsSetAside": "Set aside and start over",
+    "secretsSetAsideConfirm": "Set aside the sign-ins {{app}} can’t read?",
+    "secretsSetAsideDetail": "The file is renamed and kept in {{app}}’s folder, not deleted. You’ll connect Spotify and scrobbling and pair your phones again.",
     "database": "Library database",
     "schema": "Schema version",
     "minApp": "Opens with {{app}}",

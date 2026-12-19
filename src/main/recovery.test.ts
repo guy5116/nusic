@@ -2,8 +2,14 @@
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
-import { launchGuard } from './recovery';
+import { describe, expect, it, vi } from 'vitest';
+import { addLogSink } from './util/logger';
+
+const app = { on: vi.fn(), isReady: () => true, quit: vi.fn() };
+const dialog = { showErrorBox: vi.fn() };
+vi.mock('electron', () => ({ app, dialog }));
+
+const { installFatalHandlers, launchGuard } = await import('./recovery');
 
 describe('launchGuard', () => {
   it('counts launches that never finished starting, and starts over when one does', () => {
@@ -24,5 +30,24 @@ describe('launchGuard', () => {
     const file = join(mkdtempSync(join(tmpdir(), 'nusic-launch-')), 'launches.json');
     writeFileSync(file, '{"unfinished":-4}');
     expect(launchGuard(file).crashed).toBe(0);
+  });
+});
+
+// Audit ST1-2 (ADR-581): the fatal handler logged first, so a log that threw (a full disk) threw
+// inside the handler, and Node ended the process with code 7: no dialog, no clean quit.
+describe('installFatalHandlers', () => {
+  it('tells the user and quits even when every log sink throws', () => {
+    const on = vi.spyOn(process, 'on').mockImplementation(() => process);
+    installFatalHandlers();
+    const fatal = on.mock.calls.find(([event]) => event === 'unhandledRejection')?.[1] as
+      ((e: unknown) => void) | undefined;
+    on.mockRestore();
+    addLogSink(() => {
+      throw Object.assign(new Error('ENOSPC'), { code: 'ENOSPC' });
+    });
+    expect(fatal).toBeDefined();
+    expect(() => fatal?.(new Error('settings write failed'))).not.toThrow();
+    expect(dialog.showErrorBox).toHaveBeenCalledOnce();
+    expect(app.quit).toHaveBeenCalledOnce();
   });
 });

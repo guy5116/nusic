@@ -1320,7 +1320,11 @@ export function createDownloads(deps: DownloadsDeps): Downloads {
       }
       if (e.code === 'DISK_FULL') {
         deps.notify({ level: 'error', messageKey: 'notice.download.diskFull' });
-        void settings.set('downloads.paused', true);
+        // settings.json is often on the same full disk: then the queue isn't paused, and each
+        // job left fails the same way, but the app goes on (ADR-581).
+        void settings.set('downloads.paused', true).then((r) => {
+          if (!r.ok) log.warn('downloads not paused: the setting was not saved', r.error.code);
+        });
       }
       save({ ...idle, status: 'failed', ...patch, error: e, attempts: job.attempts + 1 });
       if (patch.status === undefined) log.warn('download failed', e.code);

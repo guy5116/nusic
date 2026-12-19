@@ -152,11 +152,8 @@ export class SettingsStore {
     if (!def) return err('SETTING_UNKNOWN', 'error.setting.unknown');
     const parsed = def.schema.safeParse(value);
     if (!parsed.success) return err('SETTING_INVALID', 'error.setting.invalid');
-    await this.serial(async () => {
-      const scoped = { ...(this.values.get(def.scope) ?? {}), [id]: parsed.data };
-      await this.backends[def.scope].save(scoped);
-      this.values.set(def.scope, scoped);
-    });
+    const saved = await this.save(def.scope, (scoped) => ({ ...scoped, [id]: parsed.data }));
+    if (!saved.ok) return saved;
     this.onChange(def.id, this.get(def.id));
     return ok({});
   }
@@ -164,12 +161,31 @@ export class SettingsStore {
   async reset(id: string): Promise<Result<Record<string, never>>> {
     const def = settingById.get(id);
     if (!def) return err('SETTING_UNKNOWN', 'error.setting.unknown');
-    await this.serial(async () => {
-      const { [id]: _removed, ...scoped } = this.values.get(def.scope) ?? {};
-      await this.backends[def.scope].save(scoped);
-      this.values.set(def.scope, scoped);
-    });
+    const saved = await this.save(def.scope, ({ [id]: _removed, ...scoped }) => scoped);
+    if (!saved.ok) return saved;
     this.onChange(def.id, def.default);
     return ok({});
+  }
+
+  /**
+   * Writes one scope's changed values, in turn with other writes. A write that fails (a full disk,
+   * a read-only profile folder) is a failed Result and the value in effect stays as it was: a
+   * rejection here ended the app from every `void settings.set(…)` (ADR-581).
+   */
+  private async save(
+    scope: SettingScope,
+    change: (scoped: Record<string, unknown>) => Record<string, unknown>,
+  ): Promise<Result<Record<string, never>>> {
+    try {
+      await this.serial(async () => {
+        const scoped = change(this.values.get(scope) ?? {});
+        await this.backends[scope].save(scoped);
+        this.values.set(scope, scoped);
+      });
+      return ok({});
+    } catch (e) {
+      log.warn('setting not saved', scope, e);
+      return err('SETTING_SAVE_FAILED', 'error.setting.saveFailed');
+    }
   }
 }

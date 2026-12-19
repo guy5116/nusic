@@ -368,6 +368,23 @@ describe.skipIf(!POSIX)('tool manager: install, verify, update, rollback', () =>
     expect(notices).toEqual([]);
   });
 
+  // Audit S2-4 (ADR-581): the hourly timer runs `void checkUpdates(false)`, so a failed write of
+  // updates.json (a full disk, a read-only profile) rejected into main's fatal handler.
+  it('goes on when updates.json cannot be written', async () => {
+    ytdlpRelease('2026.12.12');
+    const m = harness();
+    await m.install('yt-dlp');
+    // A folder with something in it where the file goes: the write's rename fails.
+    rmSync(join(tools(), 'updates.json'));
+    mkdirSync(join(tools(), 'updates.json', 'held'), { recursive: true });
+    ytdlpRelease('2026.12.20');
+    notices = [];
+    clock += DAY_MS;
+    expect(await m.checkUpdates(false)).toEqual({ ok: true, value: undefined });
+    expect(notices.map((n) => n.messageKey)).toEqual(['notice.tools.available']);
+    expect((await m.status()).tools[0]?.available).toBe('2026.12.20');
+  });
+
   it('checks for updates at most daily, notifies once, installs only with auto-update', async () => {
     ytdlpRelease('2026.12.12');
     const m = harness();
