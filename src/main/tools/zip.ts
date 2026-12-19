@@ -143,6 +143,17 @@ export async function listZip(archive: string, limits: ZipLimits): Promise<Resul
   }
 }
 
+/** What extracting every entry would write: their declared sizes, which extraction holds to. */
+export async function zipBytes(archive: string, limits: ZipLimits): Promise<Result<number>> {
+  const fh = await open(archive, 'r');
+  try {
+    const listed = await readEntries(fh, (await fh.stat()).size, limits);
+    return listed.ok ? ok(listed.value.entries.reduce((n, e) => n + e.usize, 0)) : listed;
+  } finally {
+    await fh.close();
+  }
+}
+
 /** A zip of these files, deflated, with no folders, made on Unix with 0644 permissions. */
 export function writeZip(files: readonly { name: string; data: Uint8Array }[]): Buffer {
   const parts: Buffer[] = [];

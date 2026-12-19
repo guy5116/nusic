@@ -11,8 +11,8 @@
 // as a theme import would), asks, then swaps it in at the next start, before anything is opened.
 // What it replaced goes to userData/restore-previous.
 import { existsSync } from 'node:fs';
-import { copyFile, mkdir, readdir, readFile, rename, rm, stat } from 'node:fs/promises';
-import { basename, join } from 'node:path';
+import { copyFile, mkdir, readdir, readFile, rename, rm, stat, statfs } from 'node:fs/promises';
+import { basename, dirname, join } from 'node:path';
 import Database from 'better-sqlite3';
 import { z } from 'zod';
 import {
@@ -38,10 +38,11 @@ import {
 } from '../../shared/settings';
 import { BUILTIN_THEMES, ThemeIdSchema } from '../../shared/theme/theme';
 import { compareVersions } from '../db/database';
+import { foreignProblem, hasSchemaCode } from '../db/foreign';
 import { jsonFileBackend, SETTINGS_SCHEMA_VERSION } from '../settings/store';
-import { readPack } from '../themes/pack';
+import { PACK_LIMITS, readPack } from '../themes/pack';
 import { readCapped } from '../themes/watched';
-import { extractZip, writeZip } from '../tools/zip';
+import { extractZip, writeZip, zipBytes } from '../tools/zip';
 import { writeFileAtomic } from '../util/atomic';
 import { logger } from '../util/logger';
 
@@ -54,6 +55,11 @@ const SETTINGS = 'settings.json';
 const DB = 'library.db';
 /** Written once the user agreed; the next start applies the restore. */
 const READY = 'ready';
+/**
+ * Written as a start begins applying the restore: the staged entries it found. A start that
+ * finds it was cut short, and `restore-previous` holds the only copy of what it replaced.
+ */
+const APPLYING = 'applying';
 const THEME_ENTRY = /^themes\/([a-z0-9][a-z0-9-]{0,63})\.nusictheme$/;
 const PROFILES = 'profiles';
 /** Profile entries are numbered: the zip reader takes ASCII names only, profile names aren't. */
@@ -189,7 +195,8 @@ export interface Staged {
 
 /**
  * The database file as Nusic would open it: whole (quick_check), not from a newer Nusic, and
- * Nusic's (a meta table and the tables counted). Opened here like a portable library's (ADR-372).
+ * Nusic's (a meta table, the tables counted, and every row as Nusic writes it: ADR-570). Opened
+ * here like a portable library's (ADR-372).
  */
 function checkDatabase(
   file: string,
@@ -204,12 +211,8 @@ function checkDatabase(
     probe.pragma('cell_size_check = ON');
     const check = probe.pragma('quick_check') as { quick_check: string }[];
     if (check.length !== 1 || check[0]?.quick_check !== 'ok') return invalid('database');
-    // Nusic's schema has none: a trigger or view would run SQL on Nusic's own writes (ADR-460).
-    const extra = probe
-      .prepare("SELECT count(*) FROM sqlite_schema WHERE type IN ('trigger', 'view')")
-      .pluck()
-      .get() as number;
-    if (extra > 0) return invalid('database');
+    // A trigger or view would run SQL on Nusic's own writes (ADR-460): read nothing through one.
+    if (hasSchemaCode(probe)) return invalid('database');
     const meta = new Map(
       (probe.prepare('SELECT key, value FROM meta').all() as { key: string; value: string }[]).map(
         (r) => [r.key, r.value],
@@ -222,6 +225,11 @@ function checkDatabase(
       compareVersions(meta.get('min_app_version') ?? '0.0.0', appVersion) > 0
     )
       return err('BACKUP_TOO_NEW', 'error.backup.tooNew');
+    const bad = foreignProblem(probe);
+    if (bad !== null) {
+      log.warn('a backup database holds a row Nusic would not write, in', bad);
+      return invalid('database');
+    }
     const count = (table: string): number =>
       probe?.prepare(`SELECT count(*) FROM ${table}`).pluck().get() as number;
     return ok({ tracks: count('tracks'), playlists: count('playlists') });
@@ -232,11 +240,16 @@ function checkDatabase(
   }
 }
 
-/** Checks `archive` into `dir` (emptied first). On failure the caller removes `dir`. */
+/**
+ * Checks `archive` into `dir` (emptied first). On failure the caller removes `dir`. Everything
+ * it writes there, the archive's entries and each theme pack as it expands, stays within
+ * `BACKUP_ARCHIVE_MAX` and leaves `floorBytes` free on the disk (security.md §8, ADR-571): each
+ * part's declared size is counted before it is written.
+ */
 export async function stageRestore(
   archive: string,
   dir: string,
-  app: { schemaVersion: number; version: string },
+  app: { schemaVersion: number; version: string; floorBytes: number },
 ): Promise<Result<Staged>> {
   try {
     if ((await stat(archive)).size > BACKUP_ARCHIVE_MAX)
@@ -244,8 +257,6 @@ export async function stageRestore(
   } catch {
     return err('BACKUP_UNREADABLE', 'error.backup.unreadable');
   }
-  await rm(dir, { recursive: true, force: true });
-  await mkdir(dir, { recursive: true });
   const wanted = (p: string): string | null => {
     if (p === META || p === SETTINGS || p === DB || THEME_ENTRY.test(p)) return p;
     const n = PROFILE_ENTRY.exec(p)?.[1];
@@ -256,6 +267,20 @@ export async function stageRestore(
     totalBytes: BACKUP_ARCHIVE_MAX,
     fileBytes: BACKUP_ARCHIVE_MAX,
   };
+  const disk = await statfs(dirname(dir)).catch(() => null);
+  const room = disk ? disk.bavail * disk.bsize - app.floorBytes : 0;
+  const budget = Math.min(BACKUP_ARCHIVE_MAX, room);
+  const over = (): Result<never> =>
+    room < BACKUP_ARCHIVE_MAX
+      ? err('BACKUP_NO_SPACE', 'error.backup.noSpace')
+      : err('BACKUP_TOO_LARGE', 'error.backup.tooLarge');
+  const outer = await zipBytes(archive, limits).catch(() => invalid('archive'));
+  if (!outer.ok) return invalid('archive');
+  let used = outer.value;
+  if (used > budget) return over();
+
+  await rm(dir, { recursive: true, force: true });
+  await mkdir(dir, { recursive: true });
   const x = await extractZip(archive, dir, wanted, limits).catch(() => invalid('archive'));
   if (!x.ok) return invalid('archive');
 
@@ -282,6 +307,15 @@ export async function stageRestore(
     const pack = join(dir, 'themes', name);
     const id = name.slice(0, -THEME_PACK_EXT.length);
     const dest = join(dir, 'themes', id);
+    // A pack's every entry counts, as readPack writes them all before keeping the used ones; a
+    // pack whose listing fails is refused by readPack before it writes anything.
+    const expands = await zipBytes(pack, {
+      entries: PACK_LIMITS.entries,
+      totalBytes: PACK_LIMITS.expandedBytes,
+      fileBytes: PACK_LIMITS.expandedBytes,
+    }).catch(() => null);
+    used += expands?.ok ? expands.value : 0;
+    if (used > budget) return over();
     const good =
       ThemeIdSchema.safeParse(id).success &&
       !BUILTIN_THEMES.has(id) &&
@@ -364,24 +398,52 @@ export async function applyRestore(
   try {
     const meta = BackupMetaSchema.parse(JSON.parse(await readFile(join(dir, META), 'utf8')));
     const file = SettingsFileSchema.parse(JSON.parse(await readFile(join(dir, SETTINGS), 'utf8')));
-    await rm(prev, { recursive: true, force: true });
-    await mkdir(prev, { recursive: true });
+    // A start killed part-way through (ADR-572): `prev` holds what that start replaced, the only
+    // copy of the user's own library, so it stays, and each step below skips what was done.
+    const applying = join(dir, APPLYING);
+    const rerun = existsSync(applying);
+    const staged = rerun
+      ? z.array(z.string()).parse(JSON.parse(await readFile(applying, 'utf8')))
+      : [DB, PROFILES, 'themes'].filter((n) => existsSync(join(dir, n)));
+    if (!rerun) {
+      await rm(prev, { recursive: true, force: true });
+      await mkdir(prev, { recursive: true });
+      await writeFileAtomic(applying, JSON.stringify(staged));
+    }
+    /** Moves `from` into `prev`, unless an earlier start already put the original there. */
     const aside = async (from: string, name = basename(from)): Promise<void> => {
-      if (!existsSync(from)) return;
+      if (!existsSync(from) || existsSync(join(prev, name))) return;
       await rename(from, join(prev, name));
       undo.push(async () => {
         await rm(from, { recursive: true, force: true });
         await rename(join(prev, name), from);
       });
     };
-    /** Keeps a copy of a settings file that is about to be rewritten. */
+    /** Keeps a copy of a settings file that is about to be rewritten (the first copy, on a rerun). */
     const keep = async (from: string, name: string): Promise<void> => {
+      if (existsSync(join(prev, name))) return;
       const had = existsSync(from);
       if (had) await copyFile(from, join(prev, name));
       undo.push(() => (had ? copyFile(join(prev, name), from) : rm(from, { force: true })));
     };
-    for (const ext of ['', '-wal', '-shm']) await aside(dbFile + ext);
-    await rename(join(dir, DB), dbFile);
+    /**
+     * Puts the staged `name` in place of `to`. A staged entry already moved in by a start cut
+     * short is left as it is; with nothing staged, `to` only goes aside.
+     */
+    const swap = async (name: string, to: string, asides = [to]): Promise<void> => {
+      if (!staged.includes(name)) {
+        for (const a of asides) await aside(a);
+        return;
+      }
+      if (!existsSync(join(dir, name))) return;
+      for (const a of asides) await aside(a);
+      await rename(join(dir, name), to);
+    };
+    await swap(
+      DB,
+      dbFile,
+      ['', '-wal', '-shm'].map((ext) => dbFile + ext),
+    );
 
     const appFile = join(userData, 'settings.json');
     await keep(appFile, 'settings.json');
@@ -390,11 +452,10 @@ export async function applyRestore(
       Object.entries(await app.load()).filter(([id]) => settingById.get(id)?.hidden === true),
     );
     await app.save({ ...checkedValues(file.values.app, 'app'), ...kept });
-    if (existsSync(join(dir, PROFILES))) {
+    if (staged.includes(PROFILES)) {
       // Every profile, in place of this computer's. `profiles.active` is hidden, so it stays; a
       // profile it names that the backup lacks gives way to Default at launch (6.6).
-      await aside(join(userData, PROFILES));
-      await rename(join(dir, PROFILES), join(userData, PROFILES));
+      await swap(PROFILES, join(userData, PROFILES));
     } else {
       // A backup without profiles: its profile settings become Default's.
       const profileFile = join(userData, PROFILES, 'Default.json');
@@ -405,9 +466,7 @@ export async function applyRestore(
     }
     // Library settings travel inside the database.
 
-    await aside(join(userData, 'themes'));
-    if (existsSync(join(dir, 'themes')))
-      await rename(join(dir, 'themes'), join(userData, 'themes'));
+    await swap('themes', join(userData, 'themes'));
     // Up Next and resume points name tracks by the old database's IDs.
     await aside(join(userData, 'session'));
     await rm(dir, { recursive: true, force: true });
