@@ -38,6 +38,14 @@ test('About lists third-party notices and opens the repository externally', asyn
     await options.filter({ has: ui.getByText('zod', { exact: true }) }).click();
     await expect(text).toContainText('MIT License');
     await ui.keyboard.press('Escape');
+    // Webamp's own copyright, and the packages inside its one file (ADR-557).
+    await options.filter({ has: ui.getByText('webamp', { exact: true }) }).click();
+    await expect(text).toContainText('Copyright (c) [2015] [Jordan Eldredge]');
+    await expect(text).toContainText('--- jszip 3.10.1: (MIT OR GPL-3.0-or-later) ---');
+    await ui.keyboard.press('Escape');
+    await options.filter({ has: ui.getByText('butterchurn', { exact: true }) }).click();
+    await expect(text).toContainText('--- ecma-proposal-math-extensions 0.0.2: MIT ---');
+    await ui.keyboard.press('Escape');
 
     await ui.getByRole('link', { name: 'Source code' }).click();
     await expect

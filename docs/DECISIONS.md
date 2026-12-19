@@ -4716,3 +4716,14 @@ The script check's element prefixes now take non-ASCII names too (`<ñ:script>`)
 - For the maintainer: Milkdrop is gone from the product until a preset with clear terms is found, for example by asking its authors (Flexi, martin and others are reachable) or by writing presets for Nusic. `docs/milkdrop-presets.md` says how to add one and credit it.
 - ADR-478's photosensitivity survey and ADR-479's 1–100 range now describe a pack that doesn't ship; the limiter still guards any preset added later.
 - `butterchurn-presets` stays a devDependency only so a cleared preset's converted JSON can be imported; nothing from it is bundled. Dropping it changes the lockfile, which several branches touch, so it is left to the maintainer.
+
+## ADR-557 — Hand-kept notices for what's inside Webamp's and butterchurn's built files (ADR-497)
+
+**Context.** ADR-497's release blocker: the third-party notices give `webamp` a generic MIT text, because its npm package ships no licence file, and they miss the packages Webamp bundles into its one file, which no module id reveals. butterchurn's built file is the same: it inlines `ecma-proposal-math-extensions`.
+**Decision.**
+- `scripts/licenses-inside.json`, keyed by `name@version`, keeps what a package's own files can't tell: Webamp's licence text from its repository at the `v2.3.1` tag ("Copyright (c) [2015] [Jordan Eldredge]", verbatim), and for Webamp and butterchurn the packages inside, each with its licence field and licence files taken from its npm tarball at the exact version. Webamp holds 34 (React, ReactDOM, Redux, JSZip, music-metadata, lodash and others; react-is twice, at two versions).
+- `collectNotices` uses the kept text when a package has no licence file, and appends each inside package's notice to the outer one's text under a `--- name version: license ---` line. So About lists one row per shipped package, and Webamp's row reads Webamp's licence and then all 34.
+- Tests read the installed files: the packages in Webamp's source map (pnpm paths carry name and version) must equal the kept list exactly, and the packages in butterchurn's webpack module comments must be the kept ones. An upgrade of either fails until its notices are kept again. `about.spec.ts` opens both notices.
+**Consequences.**
+- butterchurn's own notice was right (its MIT text, Jordan Berg); it now also carries `ecma-proposal-math-extensions` (MIT, no licence file, so the SPDX pointer the generator gives such packages). Its embedded photograph is ADR-558.
+- The licence texts were fetched by hand; nothing in the build goes to the network.
