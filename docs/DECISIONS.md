@@ -4254,7 +4254,7 @@ No regression: nothing 7.5 adds runs per row or per frame while Songs scrolls, a
 
 **Context.** About must list licenses generated at build time, including electron-updater, butterchurn, butterchurn-presets and webamp.
 **Decision.** Keep scripts/licenses.ts (0.5). It records every bundled module's package plus the production dependency closure, read from node_modules, which `npm ci` installs exactly as the lockfile says. After `electron-vite build`, third-party.json lists electron-updater (production closure), butterchurn and butterchurn-presets (bundled into the viz frame): 58 packages. about.spec.ts now checks those three.
-**Consequences.** webamp is listed once the skins branch bundles it. It is in package.json but not imported on this branch, and the generator lists what ships, not what is installed. No change to the generator is needed.
+**Consequences.** webamp is listed once the skins branch bundles it. It is in package.json but not imported on this branch, and the generator lists what ships, not what is installed. No change to the generator is needed. (Since the skins branch was stacked below 7.6, webamp is listed and about.spec.ts checks it too. The packages Webamp bundles inside its own build are not seen by the generator: ADR-497's release blocker.)
 
 ## ADR-519 — E2E profiles start past onboarding unless a test asks (7.6)
 

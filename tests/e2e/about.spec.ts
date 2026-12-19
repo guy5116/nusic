@@ -27,6 +27,7 @@ test('About lists third-party notices and opens the repository externally', asyn
       'electron-updater',
       'butterchurn',
       'butterchurn-presets',
+      'webamp',
     ]) {
       await expect(options.filter({ has: ui.getByText(name, { exact: true }) })).toHaveCount(1);
     }
