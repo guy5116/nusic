@@ -9,6 +9,7 @@
 //   [--panel queue|lyrics] [--song-menu] [--stage on|idle] [--stage-lyrics <seconds>]
 //   [--reduced-motion] [--follow] [--source] [--remote on|pair|phone]
 //   [--viz gated|alternate|random|tone|music] [--waveform <seconds> [--seek-hover <0–1>]]
+//   [--motion album|queue|notice|glow|skeleton [--at <0–1>]]
 // Launches the app with the generated library (testing.md §7), opens each view and writes PNGs to
 // .artifacts/shots/. The library defaults to tests/fixtures/generated/library-2000 when present.
 import {
@@ -180,6 +181,15 @@ const { values, positionals } = parseArgs({
     remote: { type: 'string' },
     /** Drives the visualizers with a made-up signal (7.2); choose one with --set visualizer.*. */
     viz: { type: 'string' },
+    /**
+     * Catches a motion of 7.5 part way, every running animation held at --at of its length (0.5):
+     * `album` opens the view's first album with a cover (albums view); `queue` moves the first of
+     * five queued songs down (opens Up Next); `notice` shows a notice as an older one goes;
+     * `glow` turns the beat glow on over a made-up song (use --play); `skeleton` holds back the
+     * album page's data, so its skeleton shows (album/<id> view).
+     */
+    motion: { type: 'string' },
+    at: { type: 'string', default: '0.5' },
   },
 });
 const sets = values.set.map((s) => {
@@ -719,6 +729,7 @@ try {
       await page.locator('[data-ui="history-import"]').first().waitFor();
     }
     if (values.stage !== undefined) await stageShot(page, values.stage, values['stage-lyrics']);
+    if (values.motion !== undefined) await motionShot(app, page, values.motion, Number(values.at));
     if (values.remote !== undefined) await remoteShot(app, page, values.remote);
     if (values['seek-hover'] !== undefined) {
       const seek = page.locator('[data-ui="now-playing-seek"]:visible').last();
@@ -730,7 +741,9 @@ try {
         );
     }
     await page.waitForTimeout(800);
-    const stageName = values.stage === undefined ? '' : `-stage-${values.stage}`;
+    const stageName =
+      (values.stage === undefined ? '' : `-stage-${values.stage}`) +
+      (values.motion === undefined ? '' : `-motion-${values.motion}`);
     const name = (suffix: string): string =>
       join(
         outDir,
@@ -893,6 +906,120 @@ async function waveformShot(app: ElectronApplication, page: Page, at: number): P
  * Stage view (7.1) over the view. With `at`, the playing song first gets synced lyrics (a public
  * domain hymn, lines 0.3 s apart, each timed word by word) and pauses at `at` seconds.
  */
+/**
+ * Starts a motion with `start`, waits for its animations (a view transition's, or the queue's
+ * slides), then holds every animation running then at `at` of its length.
+ */
+async function holdPartWay(
+  page: Page,
+  start: () => Promise<void>,
+  at: number,
+  kind: 'view-transition' | 'slide',
+): Promise<void> {
+  await start();
+  await page.waitForFunction(
+    (k) =>
+      document
+        .getAnimations()
+        .some((a) =>
+          k === 'slide'
+            ? a.id === 'slide'
+            : (a.effect as KeyframeEffect | null)?.pseudoElement?.startsWith('::view-transition'),
+        ),
+    kind,
+    { polling: 5, timeout: 5000 },
+  );
+  await page.evaluate((f) => {
+    for (const a of document.getAnimations()) {
+      const timing = a.effect?.getComputedTiming();
+      if (a.playState !== 'running' || !timing || timing.iterations === Infinity) continue;
+      a.pause();
+      a.currentTime = ((timing.delay ?? 0) + Number(timing.duration)) * f;
+    }
+  }, at);
+}
+
+/** --motion: one of 7.5's motions, caught part way. */
+async function motionShot(
+  app: ElectronApplication,
+  page: Page,
+  kind: string,
+  at: number,
+): Promise<void> {
+  const dispatch = (id: string, args: unknown = {}) =>
+    page.evaluate(([i, a]) => window.nusic.commands.dispatch({ id: i, args: a, origin: 'menu' }), [
+      id,
+      args,
+    ] as const);
+  if (kind === 'album') {
+    const tile = page.locator('[data-ui="album-tile"]:has(img[data-ui="art"])').first();
+    await tile.waitFor();
+    await holdPartWay(page, () => tile.click(), at, 'view-transition');
+  } else if (kind === 'queue') {
+    const ids = await page.evaluate(async () => {
+      const r = await window.nusic.library.list({
+        source: { kind: 'all', sort: { by: 'title', desc: false } },
+      });
+      // Five songs with different titles: every 300th.
+      return r.ok ? r.value.ids.filter((_, i) => i % 300 === 0).slice(0, 5) : [];
+    });
+    await dispatch('queue.add', { trackIds: ids });
+    if ((await page.locator('[data-ui="right-panel"]').count()) === 0)
+      await dispatch('view.toggleQueue');
+    const first = page
+      .locator('[data-ui="queue-section"][data-state="manual"] [role="row"]')
+      .first();
+    await first.click();
+    await holdPartWay(page, () => page.keyboard.press('Alt+ArrowDown'), at, 'slide');
+  } else if (kind === 'notice') {
+    const notice = (messageKey: string, level = 'info') =>
+      app.evaluate(
+        ({ BrowserWindow }, n) => {
+          for (const w of BrowserWindow.getAllWindows())
+            if (w.webContents.getURL().includes('/renderer/'))
+              w.webContents.send('nusic:event', 'app.notice', n);
+        },
+        { level, messageKey },
+      );
+    await notice('notice.engine.crashed', 'warning');
+    await notice('notice.undo.nothing');
+    await notice('notice.undo.invalid');
+    await page.waitForTimeout(600);
+    // The newest goes: the others move down into its place.
+    const close = page.locator('[data-ui="notices"] button[aria-label]').last();
+    await holdPartWay(page, () => close.click(), at, 'slide');
+  } else if (kind === 'glow') {
+    // The generated songs last about 2 s: on repeat, so the song still plays.
+    await dispatch('player.repeat', { mode: 'one' });
+    await dispatch('playback.play');
+    await page.evaluate(async () => {
+      await window.nusic.settings.set({ id: 'appearance.beatGlow', value: true });
+      window.nusicVizDebug.drive('music');
+    });
+    await page.locator('[data-ui="beat-glow"]').first().waitFor();
+    await page.waitForTimeout(1500);
+  } else if (kind === 'skeleton') {
+    await page.evaluate(() => {
+      window.location.hash = '#/albums';
+    });
+    await app.evaluate(({ ipcMain }) => {
+      // Test-only: Electron keeps invoke handlers in this map (checked against Electron 45).
+      const handlers = (ipcMain as unknown as { _invokeHandlers: Map<string, unknown> })
+        ._invokeHandlers;
+      const real = handlers.get('library.album') as (...a: unknown[]) => Promise<unknown>;
+      handlers.set('library.album', async (...a: unknown[]) => {
+        await new Promise((r) => setTimeout(r, 4000));
+        return real(...a);
+      });
+    });
+    await page.evaluate(() => {
+      window.location.hash = '#/album/1';
+    });
+    await page.locator('[data-ui="skeleton"]').waitFor();
+    await page.waitForTimeout(700);
+  } else throw new Error(`--motion: unknown ${kind}`);
+}
+
 async function stageShot(page: Page, mode: string, at: string | undefined): Promise<void> {
   const send = (id: string, args: object = {}) =>
     page.evaluate(([i, a]) => window.nusic.commands.dispatch({ id: i, args: a, origin: 'menu' }), [
