@@ -417,6 +417,19 @@ test('each side hears only the other, and only what parses; the bar’s skin is 
     parent.postMessage({ type: 'play' }, '*');
   });
   await expect.poll(async () => (await deck()).paused).toBe(false);
+
+  // What Webamp would do on its own stays undone: the wheel over it (its volume jumps by the raw
+  // delta, louder scrolling down) and its × (a stop on the way out).
+  const volume = (await deck()).volume;
+  const box = await stageSkin().locator('iframe').boundingBox();
+  if (!box) throw new Error('no skin');
+  await ui.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await ui.mouse.wheel(0, 100);
+  await ui.mouse.wheel(0, -100);
+  await stageFrame().locator('#close').click();
+  await ui.waitForTimeout(1000);
+  expect((await deck()).volume).toBe(volume);
+  expect((await deck()).paused).toBe(false);
 });
 
 test('its visualizer stays off; reduced motion and the covered bar hold it still', async () => {

@@ -82,10 +82,10 @@ export function watchFile<V>(
 }
 
 /**
- * A regular file's text, read through one handle and never past `max` bytes (it may grow while
- * read); null when it is over. A pipe or a device throws before it is opened.
+ * A regular file's bytes, read through one handle and never past `max` (it may grow while read);
+ * null when it is over. A pipe or a device throws before it is opened.
  */
-export async function readCapped(path: string, max: number): Promise<string | null> {
+export async function readCappedBytes(path: string, max: number): Promise<Buffer | null> {
   if (!(await stat(path)).isFile()) throw new Error('not a file');
   const fh = await open(path, 'r');
   try {
@@ -94,10 +94,15 @@ export async function readCapped(path: string, max: number): Promise<string | nu
     if (info.size > max) return null;
     const buf = Buffer.alloc(max + 1);
     const { bytesRead } = await fh.read(buf, 0, buf.length, 0);
-    return bytesRead > max ? null : buf.toString('utf8', 0, bytesRead);
+    return bytesRead > max ? null : buf.subarray(0, bytesRead);
   } finally {
     await fh.close();
   }
+}
+
+/** `readCappedBytes` as UTF-8 text. */
+export async function readCapped(path: string, max: number): Promise<string | null> {
+  return (await readCappedBytes(path, max))?.toString('utf8') ?? null;
 }
 
 export const NO_USER_CSS: UserCss = { name: null, css: null, problem: null };

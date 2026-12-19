@@ -81,9 +81,8 @@ function Control({ def }: { def: Setting }): React.JSX.Element {
     return (
       <>
         <p className={styles.label}>{label}</p>
-        <p className={styles.desc}>
-          {desc} {t(value === null ? 'skin.none' : 'skin.imported')}
-        </p>
+        <p className={styles.desc}>{desc}</p>
+        <p className={styles.desc}>{t(value === null ? 'skin.none' : 'skin.imported')}</p>
         <div>
           <Button
             onPress={() => {

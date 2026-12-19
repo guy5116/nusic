@@ -3,10 +3,11 @@
 // `userData/skins` named by its SHA-256; it never reads the original again. Only Webamp, in its
 // own frame (ADR-495), unpacks it and decodes its bitmaps.
 import { createHash } from 'node:crypto';
-import { mkdir, open, readdir, rename, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { err, ok, type Result } from '../shared/result';
 import { SkinIdSchema } from '../shared/skin-frame';
+import { readCappedBytes } from './themes/watched';
 import { listZip, type ZipLimits } from './tools/zip';
 
 /** Real skins are tens to hundreds of KB; the largest few MB. */
@@ -18,29 +19,11 @@ export type SkinProblem = 'size' | 'archive' | 'notSkin' | 'write';
 const refuse = (reason: SkinProblem): Result<never> =>
   err('SKIN_INVALID', `error.skin.${reason}`, reason);
 
-/** A regular file's bytes through one handle, never past `max` (it may grow while read). */
-async function readBounded(path: string, max: number): Promise<Buffer | null> {
-  const fh = await open(path, 'r');
-  try {
-    const info = await fh.stat();
-    if (!info.isFile()) throw new Error('not a file');
-    if (info.size > max) return null;
-    const buf = Buffer.alloc(max + 1);
-    const { bytesRead } = await fh.read(buf, 0, buf.length, 0);
-    return bytesRead > max ? null : buf.subarray(0, bytesRead);
-  } finally {
-    await fh.close();
-  }
-}
-
-/**
- * Checks the `.wsz` at `source` and copies it into `dir` as `<sha256>.wsz`, removing the skin it
- * replaces. Returns the new skin's ID.
- */
+/** Checks the `.wsz` at `source` and copies it into `dir` as `<sha256>.wsz`. Returns its ID. */
 export async function importSkin(source: string, dir: string): Promise<Result<string>> {
   let bytes: Buffer | null;
   try {
-    bytes = await readBounded(source, SKIN_MAX_BYTES);
+    bytes = await readCappedBytes(source, SKIN_MAX_BYTES);
   } catch {
     return refuse('archive');
   }
@@ -60,14 +43,18 @@ export async function importSkin(source: string, dir: string): Promise<Result<st
     }
     if (!listed.value.some((n) => /(^|\/)main\.bmp$/i.test(n))) return refuse('notSkin');
     await rename(staged, join(dir, name));
-    for (const f of await readdir(dir))
-      if (f !== name) await rm(join(dir, f), { force: true, recursive: true });
     return ok(id);
   } catch {
     return refuse('write');
   } finally {
     await rm(staged, { force: true });
   }
+}
+
+/** Removes every file in `dir` but skin `keep`: once the setting names it, the old one goes. */
+export async function pruneSkins(dir: string, keep: string): Promise<void> {
+  for (const f of await readdir(dir))
+    if (f !== `${keep}.wsz`) await rm(join(dir, f), { force: true, recursive: true });
 }
 
 /** The copy of skin `id` in `dir`, or null for anything that isn't a skin ID. */

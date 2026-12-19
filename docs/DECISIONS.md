@@ -3914,6 +3914,8 @@ Three earlier runs, before the pacing fix (120 draws a second), at load average 
 
 ## ADR-492 — Webamp's `.wsz` skins wait for the maintainer's approval of the dependency (7.4)
 
+_Superseded by ADR-494–499: the maintainer approved the package (ADR-520). Main checks the zip without unpacking it, and Webamp decodes the skin in its own frame, not the tasks window._
+
 **Context.** §7.4's stretch goal: classic Winamp `.wsz` skins through Webamp (MIT), with "an ADR on driving it from Nusic's engine before building". Webamp is not in the approved stack (rule 8). It is a whole player: its own audio, playlist and equalizer. A `.wsz` file is a zip of bitmaps and text: untrusted bytes, which Nusic decodes only in the tasks window (architecture.md).
 **Decision.** Not built, and no dependency added. If the maintainer approves it, the plan to check against Webamp's then-current API:
 
@@ -3970,10 +3972,12 @@ So it can be driven without playing anything.
 - **Webamp's `<style>` tags** are refused by `style-src 'self'`; there is no `'unsafe-inline'` and no nonce. Instead, the frame copies each tag's text into a constructed stylesheet (`adoptedStyleSheets`), in order, whenever the tags change. CSP doesn't govern those sheets, and they can't `@import`. That text includes data from the skin: the data URIs Webamp makes for its sprites and cursors, and the skin's region and colour values. A hostile skin could therefore at most restyle its own frame, and its `url()`s can only load `data:` and `blob:`.
 - **The iframe** has `sandbox="allow-scripts allow-same-origin"`, `referrerPolicy="no-referrer"` and `tabIndex=-1`. The sandbox allows no forms, popups, top navigation or downloads. Same-origin is needed for the frame's own fetch, and the frame is another origin than the UI's anyway.
 - **Messages** (`src/shared/skin-frame.ts`): both sides check `source`, origin and a strict zod schema. The UI sends the deck and the song (ADR-494). The frame can say `ready`, `failed` or one of seven transport intents. The UI acts on intents only where the skin is interactive (ADR-499).
-- **Files.** Webamp's other ways to take files are closed:
+- **What Webamp would do on its own is closed off:**
   - its open dialogs click a detached file input, and `click()` on a file input does nothing in the frame;
   - drops are cancelled in the capture phase;
-  - its context menu doesn't open.
+  - its menus don't open: right-click is cancelled, and the menu button takes no pointer;
+  - the wheel is cancelled, because Webamp adds the raw wheel delta to the volume, a jump of 50 points or more per notch, louder when scrolling down (security.md §8, hearing);
+  - its × button (and its menu's Exit) would stop playback on the way out, so the middleware cancels the close.
 
   A skin comes only through main's import (ADR-496).
 - **Its window stays put.** Before Webamp renders, the main window is placed at the frame's corner with absolute positions. That makes Webamp skip centring it by `#stage`'s laid-out size, which is 0 while the frame isn't shown and pushed the window off-centre in E2E. The middleware also drops window dragging and the "keep the windows on screen" step Webamp runs on every resize.
@@ -3996,21 +4000,21 @@ So it can be driven without playing anything.
 
 **Decision.**
 
-- **Reading.** `skin.import` (main) opens the file dialog on `.wsz` files. Main reads the chosen file once, through one handle. It must be a regular file of at most 16 MiB, and the read stops one byte past the cap in case the file grew.
+- **Reading.** `skin.import` (main) opens the file dialog on `.wsz` files. Imports run one at a time. Main reads the chosen file once, through one handle. It must be a regular file of at most 16 MiB, and the read stops one byte past the cap in case the file grew.
 - **Checking.** Main hashes the bytes (SHA-256) and writes them to a staged file in `userData/skins`. The theme packs' zip reader (`listZip`) checks the staged copy, not the original:
   - at most 500 entries, 64 MiB unpacked and 16 MiB per file;
   - no links, special files, encrypted entries or unsafe names;
   - a `main.bmp` somewhere, in any folder and any case.
 
   Main never unpacks the skin or decodes its bitmaps.
-- **Keeping.** The staged copy becomes `<sha256>.wsz`, and every other file in the folder is removed: one skin at a time.
+- **Keeping.** The staged copy becomes `<sha256>.wsz`. Once the setting names it, every other file in the folder is removed: one skin at a time, and never a setting naming a file already gone.
 - **The setting.** `appearance.classicSkin` (an app-scope `defineSetting`: a 64-hex ID, or null) names the skin. After an import:
   - the setting names the new skin;
   - `appearance.skin` switches to `classic`;
   - a notice names the file: its base name, control characters removed, at most 100 characters, never a path.
 
   A refusal is a warning notice with the reason (`error.skin.size`, `archive`, `notSkin` or `write`).
-- **In Settings,** the setting shows as its status and an "Import skin…" button, never as an editable ID. An ID with no file, such as one in a profile from elsewhere, shows the cover.
+- **In Settings,** the setting shows as its status and an "Import skin…" button, never as an editable ID. An ID with no file, such as one from a restored backup's settings, shows the cover.
 
 **Consequences.**
 
@@ -4033,7 +4037,7 @@ A unit test runs the transform over both installed bundles and finds no base64 i
 **Consequences.**
 
 - For the maintainer: if Webamp's base skin turns out to be redistributable, remove the plugin, and Classic can show it without an import.
-- Nusic's third-party notices list `webamp` (MIT). They don't list the packages Webamp bundles into its single file (React, Redux, JSZip and others), because the licence plugin can't see inside it. Adding their notices is a release-checklist item.
+- Nusic's third-party notices list `webamp` (MIT), but with a generic MIT text: the package ships no LICENSE file, so Webamp's copyright line is missing. They also don't list the packages Webamp bundles into its single file (React, Redux, JSZip, a BMP decoder and others), because the licence plugin can't see inside it. Both need hand-kept notices before a release; this is recorded as a release blocker for the maintainer (STATUS.md).
 
 ## ADR-498 — The classic skin's motion: no visualizer, still under reduced motion, nothing flashes (7.4)
 
@@ -4066,7 +4070,7 @@ A skin can also have animated cursors, which run while hovered.
 - **Focus.** When a click in the skin moves focus into the frame, the UI takes focus back, so Space, Escape and every other binding keep working. Webamp's own hotkeys stay off, which is its default.
 - **No focus stealing.** Webamp refocuses its window whenever the window's contents change while nothing in the frame has focus, which would happen at every marquee step. So in the frame, `focus()` works only while the frame already has focus.
 
-**Consequences.** Nothing in the skin is reachable by keyboard or screen reader. Each of its actions is already a Nusic command, with a binding and a button in Stage view. The skin is therefore decorative there: `aria-hidden` on its box, and a `title` on the frame.
+**Consequences.** Webamp's own tooltips (Play, Close, …) are English and outside i18n; its English marquee messages (the seek and volume readouts while dragging) are dropped, so the marquee always shows the song. Nothing in the skin is reachable by keyboard or screen reader. Each of its actions is already a Nusic command, with a binding and a button in Stage view. The skin is therefore decorative there: `aria-hidden` on its box, and a `title` on the frame.
 
 ## ADR-500 — The motion pass: one motion per interaction, every duration and easing a token (7.5)
 

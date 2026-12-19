@@ -190,7 +190,7 @@ import {
   type DesktopPaletteSync,
 } from './themes/dynamic';
 import { createThemes, type Themes, type UserTheme } from './themes/store';
-import { importSkin, skinFile } from './skins';
+import { importSkin, pruneSkins, skinFile } from './skins';
 import { createUserCss, NO_USER_CSS, type WatchedFile } from './themes/watched';
 import { createTools } from './tools/app';
 import type { ToolManager } from './tools/manager';
@@ -2399,7 +2399,14 @@ const skinsDir = (): string => join(app.getPath('userData'), 'skins');
 
 /** A Winamp skin from the open dialog becomes the classic skin (phase-7 §7.4, ADR-496). */
 function registerSkinCommands(): void {
-  onMainCommand('skin.import', async () => {
+  // One import at a time: each removes the skins it replaces.
+  let last: Promise<unknown> = Promise.resolve();
+  onMainCommand('skin.import', () => {
+    const run = last.then(importOne, importOne);
+    last = run;
+    return run;
+  });
+  async function importOne(): Promise<Result<Record<string, never>>> {
     const ui = getWindow('ui');
     const opts = {
       properties: ['openFile' as const],
@@ -2415,11 +2422,12 @@ function registerSkinCommands(): void {
     }
     const set = await settings.set('appearance.classicSkin', r.value);
     if (!set.ok) return set;
+    await pruneSkins(skinsDir(), r.value).catch(() => undefined);
     // The file's name, as text: never a path.
     const name = basename(file, extname(file)).replace(/\p{C}/gu, '').slice(0, 100);
     notify({ level: 'info', messageKey: 'notice.skin.imported', params: { name } });
     return settings.set('appearance.skin', 'classic');
-  });
+  }
 }
 
 /** The theme editor's and packs' commands (phase-6 §6.2, ADR-392). */

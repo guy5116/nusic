@@ -21,12 +21,12 @@ These rules are not negotiable. If one blocks a task, record a blocker in `docs/
 | 13 | Privacy leaks | A service learns listening habits | Opt-in integrations; Network Activity; no telemetry; tool update checks disabled in child env |
 | 14 | Theme abuse | Pack with zip-slip, tracking `url()`, or CSS that hides a warning | Data-only themes; schema and size limits; no `@import`; CSP blocks remote loads; security prompts are immune to user CSS (§7); safe mode |
 | 15 | Visualizer preset code | Malicious Milkdrop preset | Butterchurn only inside the `nusic-viz://` frame: own CSP, no preload, no IPC |
-| 21 | Classic skin file | Hostile `.wsz`: zip bomb, links, crafted bitmaps, CSS in its text files | Main reads it once, capped, checks the zip without unpacking and keeps a copy named by its hash (ADR-496); Webamp unpacks and decodes it only in the `nusic-viz://skin` frame: own origin and process, own CSP without `'unsafe-eval'`, no preload, no IPC, zod-checked messages (ADR-495) |
 | 16 | Data loss | Bad bulk rename or tag write | Previews; undo log; OS trash; atomic writes; WAL; backups; watched roots never reorganized without explicit action |
 | 17 | Resource exhaustion | 5,000-item import, live stream, zip bomb | Concurrency caps; rate budget; disk-space floor; per-stage timeouts; live streams rejected; archive and image dimension limits |
 | 18 | Account or IP penalties | Bot checks; flagged account when using cookies | Hourly rate budget; backoff; cookies off by default with a warning; browser cookies never stored |
 | 19 | Playlist-file path abuse | M3U entry `/etc/passwd` or a URL | Imported playlist entries are only matched against known library tracks; they never add arbitrary paths or fetch URLs. Files are parsed in the parser utility; XML with a DOCTYPE or entity declaration is refused (ADR-150) |
 | 20 | Update tampering | Fake app update | Downloads only over HTTPS through the net client from the release; the SHA-512 in the release's metadata is checked before install (what that proves for unsigned builds: ADR-522); never an older version; installs only on the user's action; package-manager installs never self-update |
+| 21 | Classic skin file | Hostile `.wsz`: zip bomb, links, crafted bitmaps, CSS in its text files | Main reads it once, capped, checks the zip without unpacking and keeps a copy named by its hash (ADR-496); Webamp unpacks and decodes it only in the `nusic-viz://skin` frame: own origin and process, own CSP without `'unsafe-eval'`, no preload, no IPC, zod-checked messages (ADR-495) |
 
 ## 2. Electron hardening
 

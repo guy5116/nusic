@@ -9,7 +9,7 @@ import { SKIN_ORIGIN } from './constants';
 /** An imported skin's name in `userData/skins`: the SHA-256 of its bytes (ADR-496). */
 export const SkinIdSchema = z.string().regex(/^[0-9a-f]{64}$/);
 
-/** The UI's iframe: its own origin, and of what a sandbox allows, scripts only (as ADR-477). */
+/** The UI's iframe: its own origin; the sandbox allows scripts and same-origin (ADR-495). */
 export const SKIN_FRAME = {
   src: (id: string): string => `${SKIN_ORIGIN}/?skin=${id}`,
   sandbox: 'allow-scripts allow-same-origin',

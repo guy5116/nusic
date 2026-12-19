@@ -44,18 +44,20 @@ const say = (m: FromSkin): void => {
 
 // Webamp takes files by its open dialogs (a detached input it clicks) and by drops. A skin comes
 // only through main's import (ADR-496), songs only from Nusic: both are refused here. Its
-// context menu offers little else (files, skins, a link), so it doesn't open.
+// context menus offer little else (files, skins, a link, Exit), so they don't open (skin.css
+// covers the menu button). Its wheel handler adds the wheel's raw delta to the volume, a jump of
+// 50 or more a notch, louder scrolling down: refused (security.md §8, hearing).
 HTMLInputElement.prototype.click = function (this: HTMLInputElement): void {
   if (this.type !== 'file') HTMLElement.prototype.click.call(this);
 };
-for (const type of ['dragenter', 'dragover', 'drop', 'contextmenu'] as const)
+for (const type of ['dragenter', 'dragover', 'drop', 'contextmenu', 'wheel'] as const)
   addEventListener(
     type,
     (e) => {
       e.preventDefault();
       e.stopPropagation();
     },
-    true,
+    { capture: true, passive: false },
   );
 
 // Webamp refocuses its window whenever the window's contents change while nothing in the frame has
@@ -116,8 +118,6 @@ const LOCAL = new Set([
   'SET_FOCUS',
   'UNSET_FOCUS',
   'SET_SCRUB_POSITION',
-  'SET_USER_MESSAGE',
-  'UNSET_USER_MESSAGE',
   'SET_FOCUSED_WINDOW',
   'SET_VOLUME',
   'SEEK_TO_PERCENT_COMPLETE',
@@ -135,6 +135,8 @@ const middleware =
       return next(action);
     // Webamp found nothing before the song: its previous button (ADR-494).
     if (action.type === 'IS_STOPPED' && hasTrack) say({ type: 'previous' });
+    // Its × button would stop Nusic on the way out; there is no out.
+    if (action.type === 'CLOSE_REQUESTED') (action.cancel as () => void)();
     return undefined;
   };
 

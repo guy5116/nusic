@@ -13,7 +13,7 @@ import { join } from 'node:path';
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { makeZip } from './tools/zip.fixture';
-import { importSkin, SKIN_MAX_BYTES, skinFile } from './skins';
+import { importSkin, pruneSkins, SKIN_MAX_BYTES, skinFile } from './skins';
 
 const base = mkdtempSync(join(tmpdir(), 'nusic-skins-'));
 let n = 0;
@@ -42,7 +42,11 @@ describe('importSkin', () => {
     const other = makeZip([{ name: 'main.bmp', data: 'BM2' }]);
     const r2 = await importSkin(source(other), dir);
     expect(r2.ok).toBe(true);
-    expect(readdirSync(dir)).toEqual([`${createHash('sha256').update(other).digest('hex')}.wsz`]);
+    // Both stay until the setting names the new one; then the old goes.
+    expect(readdirSync(dir)).toHaveLength(2);
+    const next = createHash('sha256').update(other).digest('hex');
+    await pruneSkins(dir, next);
+    expect(readdirSync(dir)).toEqual([`${next}.wsz`]);
   });
 
   it.each([
@@ -71,6 +75,7 @@ describe('importSkin', () => {
     const r2 = await importSkin(base, fresh());
     expect(r2.ok ? null : r2.error.detail).toBe('archive');
     if (process.platform === 'win32') return; // no /dev/zero, and links need privileges
+    // A device (or a pipe) is refused before it is opened: opening a pipe would wait forever.
     const link = join(base, 'link.wsz');
     symlinkSync('/dev/zero', link);
     const r3 = await importSkin(link, fresh());
