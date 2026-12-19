@@ -283,7 +283,7 @@ test('Milkdrop gives way to Canvas2D bars when its WebGL fails, and presets step
   });
 });
 
-test('without a preset, Milkdrop is not offered, and its keys and settings do nothing', async () => {
+test('without a preset, Milkdrop is not offered, and its keys, settings and commands do nothing', async () => {
   test.skip(MILKDROP_PRESETS > 0, 'presets ship');
   // No profile can choose it.
   for (const id of ['visualizer.stage', 'visualizer.bar']) {
@@ -312,4 +312,27 @@ test('without a preset, Milkdrop is not offered, and its keys and settings do no
   }
   await expect(ui.locator('[data-setting="visualizer.milkdropPreset"]')).toHaveCount(0);
   await expect(ui.locator('[data-setting="visualizer.milkdropCycle"]')).toHaveCount(0);
+
+  // Keyboard shortcuts offers no preset keys.
+  await ui.evaluate(() => {
+    window.location.hash = '#/shortcuts';
+  });
+  const shortcuts = ui.locator('[data-ui="shortcuts-view"]');
+  await expect(shortcuts.getByText('Next visualizer', { exact: true })).toHaveCount(1);
+  await expect(shortcuts.getByText(/Milkdrop/)).toHaveCount(0);
+
+  // Nor does the palette, as setting or command.
+  await ui.evaluate(() =>
+    window.nusic.commands.dispatch({ id: 'palette.open', args: {}, origin: 'menu' }),
+  );
+  const input = ui.locator('[data-ui="palette-input"]');
+  await expect(input).toBeFocused();
+  const options = ui.locator('[data-ui="palette-option"]');
+  await input.fill('visualizer');
+  await expect(options.filter({ hasText: 'Stage view: visualizer' })).toHaveCount(1);
+  await expect(options.filter({ hasText: 'Milkdrop' })).toHaveCount(0);
+  await input.fill('milkdrop preset');
+  await expect(options.filter({ hasText: 'Milkdrop' })).toHaveCount(0);
+  await ui.keyboard.press('Escape');
+  await expect(input).toHaveCount(0);
 });

@@ -19,7 +19,7 @@ export const ToVizSchema = z.strictObject({
   type: z.literal('levels'),
   timeL: samples,
   timeR: samples,
-  /** The preset, 1-based (`visualizer.milkdropPreset`). */
+  /** The preset, 1-based (`visualizer.milkdropPreset`). While none ships, nothing passes (ADR-556). */
   preset: z.number().int().min(1).max(MILKDROP_PRESETS),
   /** Seconds before the next preset; 0 holds it (`visualizer.milkdropCycle`). */
   cycle: z.number().int().min(0).max(MILKDROP_CYCLE_MAX),
