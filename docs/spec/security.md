@@ -88,7 +88,7 @@ Flipped with `@electron/fuses` in electron-builder's `afterPack`. `npm run fuses
 
 - Spawn only managed or user-approved binaries, by absolute path, with arg arrays and `shell: false`, `windowsHide: true`.
 - **Exception: app updates (ADR-523).** electron-updater, in main, runs the downloaded update only after its SHA-512 is checked and only on the user's action: the NSIS installer by absolute path; for an AppImage, `mv` (found with `PATH` set to `/usr/bin:/bin` for the call) and the new file by absolute path. It replaces the AppImage the user runs, outside `userData`.
-- Only `src/main/tools` and the downloads runner may import `child_process` (lint rule).
+- Only `src/main/tools` and the downloads runner may import `child_process` (lint rule). The analyzer utility process starts ffmpeg and ffprobe through that same runner, with the tool path main resolved and checked (ADR-535).
 - Scrubbed environment (ytdlp-runner.md §2): app-owned home and config directories so user configs and plugins never load; no secrets; tool update checks disabled.
 - `cwd` is the job's staging directory. A run with no job (analysis, chapters, fingerprints, device sync, version checks) uses `userData/toolhome/tmp` (`toolScratch`), and the Doctor and the fallback transcode their own folders under `userData`; never a library folder (ADR-464).
 - Stage-aware timeouts and process-tree kill on cancel (POSIX: own process group, signal `-pid`; Windows: `taskkill /T /F`).

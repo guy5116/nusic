@@ -3688,6 +3688,24 @@ Short ADRs: context → decision → consequences. Add new ones at the bottom. W
 - **Not fixed here.** The fix is to start ffmpeg from a small process, not main: architecture.md §1 already puts audio analysis in utility processes. An analysis utility would run `analyzeFile` and post each `Analysis`, which main checks with zod and writes, so main's cost per track becomes one message. It changes where a declared child process starts (security.md §3), so it is the maintainer's to schedule.
 **Consequences.** The `[local]` criterion stays open, failing. The fixture's tracks are a few seconds long, so the per-track cost dominates. Real 4-minute tracks run at about 1.3 a second, so they would add ≈ 0.7% of one core to main. Every CPU figure recorded with `perf-browse` before this ADR is its one-core value divided by the measuring machine's core count, so ×8 here: ADR-234, the Stage, visualizer, waveform and skin figures (ADR-470 onward), and STATUS.md's. They need measuring again. The idle-playback figures above (engine 1.9–2.3, UI 2.7–3.0, with the waveform seek bar showing) are at or over < 2% per process. They were measured on a busy machine, so they need an idle one before that counts as a failure.
 
+## ADR-469 — Background analysis measured again after the fix: main under 2% of one core
+
+**Context.** ADR-468 failed phase-4 §4.2's `[local]` criterion: analyzing the 20,000-track fixture in the background must not break testing.md §8's idle-CPU budget (< 2% of one core). Main read 17–22.5%. ADR-535 moved ffmpeg's starts to a utility process and ADR-536 paces them. Measured again on 2026-12-19, built from `84beacf`.
+**Decision.**
+- `perf-browse analysis <copy of the scanned 20k profile> 1500`: Tones (180 s) playing on repeat, 4 workers, a 25-minute sample of the 20,000-track queue. Load average 0.7–2.0.
+- Result: 7,492 tracks in 1,505 s (5.0 a second, the pace's cap), none failed. Mean CPU during the run, % of one core:
+
+| main | analyzer utility | engine | UI | audio service | GPU |
+|---|---|---|---|---|---|
+| 0.86 | 1.09 | 1.46 | 0.80 | 0.27 | 0.23 |
+
+- For comparison, unpaced through the utility (ADR-536): main 7.6, utility 13.4 at 66 tracks a second. ADR-468, before both: main 17–22.5.
+- The full fixture at this pace takes about 67 minutes. A full run was cut off at 20 minutes by the script's own timeout, at the same rate; the figures above are the sample's means.
+**Consequences.**
+- **Per process,** every process stays under 2% of one core while the 20,000-track fixture is analyzed in the background: **pass**.
+- **Summed** (ADR-537's safer reading), Nusic's processes take 4.7%, against 3.1–3.5% for idle playback alone, so the criterion fails on that reading as idle playback already does. Which reading applies is the maintainer's choice (ADR-537).
+- ffmpeg's own decoding, at the lowest priority, is not counted: it is the work itself.
+
 ## ADR-470 — Built-in visualizers: seven kinds, behind Stage and in the bar (7.2)
 
 **Context.** §7.2 asks for bars, mirrored, radial, oscilloscope, Lissajous, a spectrogram and particles, in theme colors, behind Stage view or small in the now-playing bar, stopping when hidden. 7.1 left Stage a seam for them (ADR-444). Milestones in Phases 2–6 are still open; the maintainer allowed parallel milestones (rule 2).
@@ -4360,3 +4378,196 @@ The three renderer packages are devDependencies, since electron-vite bundles the
 - `milkdrop.spec.ts` also tries STUN (a local UDP socket) and TURN over TCP (the local HTTP server), from the frame and from an `about:blank` child it makes: neither hears anything. Each half alone fails it (tested: the proxy alone lets UDP out, the policy alone TCP).
 - It covers every window, in files outside 7.2's (guards.ts, index.ts). Not chosen: running Butterchurn in a Worker, which has no `RTCPeerConnection`; it needs shims for Butterchurn's images and 2D canvas, and leaves the other windows open.
 - A window that needs the network goes through main (rule 11), never through a proxy exception.
+
+## ADR-535 — The analyzer is a utility process; main never forks for a track (supersedes ADR-230)
+
+**Context.** ADR-468: during background analysis of the 20,000-track fixture, main used 17–22.5% of one core against testing.md §8's < 2%. Two thirds of that was `child_process.spawn` forking main for each ffmpeg. architecture.md §1 already lists an analyzer utility process; ADR-230 ran the tools from main instead.
+**Decision.**
+- A `utilityProcess` (`src/utility/analyzer.ts`, its core in `analyze-core.ts`) runs `analyzeFile` and `readChapters` unchanged, so ffmpeg and ffprobe start from it.
+- Main (`src/main/analysis/analyzer.ts`) resolves the tool with the tool manager, so its integrity and ownership checks stay in main and run for every job. It sends `{ exe, path, root, durationMs, sampleRate }` and checks every answer with zod before the queue writes it in one transaction. Main stays the only database writer.
+- The same functions run, so what ADR-230 and later ADRs guaranteed is unchanged:
+  - the threat-5 vet (real path inside the root, then magic bytes) before any tool sees the file, now done in the utility;
+  - `-nostdin`, `-protocol_whitelist file,pipe`, the forced demuxer and `-map 0:a:0`;
+  - `toolScratch` as `cwd` and `TMPDIR` (ADR-464);
+  - `background: true`, the lowest CPU priority (ADR-234);
+  - the stall and total timeouts, and the tree kill on cancel (the runner).
+
+  The lint rule is untouched: the utility imports the downloads runner, never `child_process`.
+- **ADR-449's hold.** A cancel is a message. The utility aborts the job, the runner kills the tree, and the answer goes back only once the tool has exited. Main's promise settles on that answer, so `writing()` still waits for ffmpeg to let go of the file.
+- **If the utility dies** (architecture.md §10: restart with backoff, requeue the batch):
+  - It reports each tool's process ID when the tool starts. When the utility exits, main kills those trees (`killPid`, `src/main/tools/kill.ts`, which on Windows waits for `taskkill` to finish) and only then settles the jobs, so an orphaned ffmpeg can't hold a file during a hold.
+  - What was in flight answers `CANCELED` and the queue runs it again. The next start waits 0.5 s, doubling with each crash in a row. Until a job is answered, jobs go one at a time, so a file that crashes the utility ends up alone in flight.
+  - A file is suspected only when it was alone in flight and its tool had started; its second such crash marks it failed (`ANALYSIS_FAILED`). A chapter read and the analysis of one song count as one file. A utility that dies before any tool starts is broken, not the file, so no file is blamed for it. Any answer clears its file's suspicion and the crash count.
+  - Five crashes in a row with no answer between: the utility is broken for the session. Jobs answer `TOOL_ANALYZER_CRASHED`, and the queue waits as it does for a missing ffmpeg (Diagnostics shows analysis paused for the tool) until Nusic restarts.
+  - A chapter read cut short by a crash is asked for again the next time the song is shown.
+- **A utility that stops answering.** Each job has a watchdog: its tool's own limit (ADR-230's total time for ffmpeg, 30 s for ffprobe) plus a minute. Past it, main ends the utility, which counts as a crash. Any message that fails the zod check also ends it, so no job waits forever and `writing()` is never stuck.
+- **Results.** Peaks are capped at 48 hours of 100 ms blocks, more than the runner's 64 MB output cap lets ffmpeg print, so no result `analyzeFile` can produce is refused.
+- **Lifetime.** One process serves every worker. It starts on demand, closes after 60 s idle, and is killed with its tools at quit. Its log lines go to main only (not also to its own stderr), at most 4,000 characters each, and are redacted again (`relayLog`); its warnings and errors join Diagnostics' recent problems.
+- **Priority.** The utility lowers its own priority at start, like the tools it starts: reading their output can wait for idle time.
+- **Missing tool.** Main finds a tool missing before it sends anything. A hostile file with ffmpeg missing now waits for the tool instead of being marked unsupported; it is refused when the tool arrives.
+**Consequences.**
+- Main's cost per track is the queue's pick, the tool check, two messages and the write: about 1 ms (ADR-536).
+- ffprobe's chapter reads for the seek bar also run at the lowest priority, so on a loaded machine the chapter marks can arrive later.
+- `[auto]`: `analyzer.test.ts` covers:
+  - results through the utility code with the real ffmpeg;
+  - a hostile file starting no tool;
+  - a cancel answering only after ffmpeg exited;
+  - malformed answers, and a message that is not an answer ending the utility;
+  - a dead utility's tools killed before the job settles;
+  - a file failed only after crashing twice alone;
+  - no file blamed for a utility that can't start, and the give-up after five;
+  - one job at a time after a crash;
+  - the watchdog;
+  - the idle close.
+
+  `waveform.test.ts` covers the chapter retry. The analysis and waveform E2E tests run through the real process.
+- Unverified on Windows: that a utility process may start ffmpeg there; `killPid` (`taskkill /T /F`) for a dead utility's tools; and the utility's lowered priority (IDLE_PRIORITY_CLASS, inherited by its children there).
+
+## ADR-536 — Analysis starts at most five tracks a second
+
+**Context.** With ADR-535, the 20,000-track fixture ran at 66 tracks a second (4 workers; load average 0.9–4.9). During the run, in % of one core: main 7.6, the analyzer utility 13.4, engine 2.3, UI 3.3. A V8 profile of main put its share at about 1 ms a track, spread thin:
+- the queue's next pick (SQLite);
+- `resolveTrack` preparing its statement for every call;
+- `os.availableParallelism()` read for every pick;
+- the system binary's ownership walk (`checkSystemBinary`, run for every resolve by design);
+- zod, the messages and the save transaction.
+
+The fixture's songs are a few seconds long; a real 4-minute song takes seconds of decoding, so only short files reach these rates.
+**Decision.**
+- The queue starts one track at a time, at least `ANALYSIS_GAP_MS` (200 ms) apart, up to the worker count in flight (`gapMs`, `src/main/analysis/service.ts`). The playing track and Up Next still go first.
+- `resolveTrack` prepares its statement once; the default worker count reads the core count once.
+- Measured over 90 s at each gap (Tones playing on repeat), in % of one core:
+
+| Gap | Tracks/s | main | analyzer | engine | UI | Load average |
+|---|---|---|---|---|---|---|
+| none | 66 | 7.6 | 13.4 | 2.3 | 3.3 | 0.9–4.9 |
+| 100 ms | 9.9 | 1.7 | 2.4 | 1.6 | 1.0 | 1.3–3 |
+| 200 ms | 5 | 1.2 | 1.3 | 1.6 | 1.0 | 2.1–2.7 |
+
+  Main idles at about 0.75% in this setup, which includes `perf-browse`'s own polling.
+**Consequences.**
+- A library of short files takes longer to analyze: the 20,000-track fixture takes about 67 minutes instead of 5.
+- Real songs never reach the cap: 4-minute MP3s ran at about 1.3 a second (ADR-468).
+- For the maintainer: confirm the trade of time for CPU.
+
+## ADR-537 — Idle playback: nothing renders for a hidden page; summed over processes, the budget still fails
+
+**Context.** testing.md §8: idle CPU while playing, no visualizer, < 2% of one core. ADR-468 read engine 1.9–2.3% and UI 2.7–3.0% on a busy machine, with a short clip restarting and a rAF meter running in the UI. Measured again here with Tones, a 180 s song, on repeat (ADR-538), the waveform seek bar showing.
+
+What each process does every second while a song plays and nothing animates (per-thread CPU from `/proc`, and a trace over a plain DevTools connection):
+- **Engine.** The audio render thread takes 11.5–12.5 ms a second. It runs the graph: the decks, the always-on limiter (security.md §8), the ceiling, three analysers and the tap. Output and media threads add about 2 ms each, the page's own thread 1–2 ms (position reports every 200 ms, a report to main every 5 s). Chromium's audio service adds about 3 ms.
+- **UI, shown.** The main thread takes 5.5–6.5 ms a second. Over 10 s, 66 port messages cost 26 ms, about 0.4 ms each (zod, then React rendering the seek bar), and 23 frames cost 20 ms.
+- **UI, wasted.**
+  - Each deck report was parsed as a preview message too. That parse fails, and zod's failure path builds an error object.
+  - While the page was hidden, every position report still rendered the seek bar.
+  - A window started in the tray (`window.startMinimized`) was never shown, yet Electron reports its page as visible and paints it (`paintWhenInitiallyHidden` defaults to true). Without anyone seeing it, it kept rendering, compositing and using the GPU process.
+
+No CSS animation, timer or rAF loop runs while nothing moves.
+**Decision.**
+- The UI parses each engine message with the schema of its `type` only.
+- While `document.hidden`, a deck report that moves only the position is held; the latest held one is applied when the page shows. Any other change (track, play state, volume, loop…) goes through at once (`onlyPositionMoved`, `src/renderer/stores/player.ts`).
+- A UI window started in the tray is made with `paintWhenInitiallyHidden: false`, so its page is hidden until shown.
+- **Not changed.**
+  - The engine graph: the limiter is a security rule, the tap makes gapless joins, and the analysers feed visualizers and tests. Connecting them on demand would save about 1 ms a second of the audio thread and change their first frames.
+  - The 200 ms position reports: a seek bar that moves less often looks different.
+  - The session anchor: no measurable cost.
+- **Measured** without DevTools (`perf-browse idle`'s untraced runs; medians of 6 × 10 s, % of one core):
+
+| | engine | UI | audio service | main | GPU | Sum | Load average |
+|---|---|---|---|---|---|---|---|
+| Shown, before | 1.70 | 0.70 | 0.35 | 0.30 | 0.20 | 3.25 | 8.2 |
+| Shown, after | 1.80 | 0.90 | 0.40 | 0.25 | 0.20 | 3.55 | 4.9 |
+| In the tray, before | 1.70 | 0.60 | 0.35 | 0.25 | 0.30 | 3.20 | 4.5 |
+| In the tray, after | 1.70 | 0.15 | 0.30 | 0.15 | 0.00 | 2.30 | 2.8–4.3 |
+
+  The shown rows differ by less than their spread: single rounds of the UI ranged from 0.6 to 1.3.
+- **Measured again** with the committed `perf-browse idle <userData> 4`, at load average 1.8–3.6. Medians of 4 × 10 s, % of one core:
+
+| | engine | UI | audio service | main | GPU | Sum |
+|---|---|---|---|---|---|---|
+| Playing, through Playwright | 1.69 | 0.8 | 0.4 | 0.3 | 0.3 | 3.5 |
+| Paused, through Playwright | 1.3 | 0 | 0.4 | 0 | 0 | 1.7 |
+| Shown, no DevTools | 1.5 | 0.9 | 0.3 | 0.2 | 0.2 | 3.1 |
+| In the tray, no DevTools | 1.6 | 0.1 | 0.3 | 0.1 | 0 | 2.1 |
+
+  Through Playwright, the UI's main thread took 5.0 ms a second while playing (script 2.6, style 0.2, layout 0.3); before these changes it took 4.5 (ADR-538's first run).
+**Consequences.**
+- **Per process,** idle playback meets < 2% of one core. The engine is the highest, at 1.7–1.8.
+- **Summed over Nusic's processes,** it does not: 3.3–3.6 shown, 2.3 in the tray. The engine and Chromium's audio service, about 2.1 of that, run whatever the UI does.
+- testing.md §8 doesn't say which reading applies. Rule 7's safer reading is the sum, so the criterion stays **failing**; this is a choice for the maintainer.
+- **Paused,** the engine still takes 1.3% of one core: the audio context keeps rendering silence through the graph. That is outside this budget and unchanged here. Suspending the context while paused would save it, but a resume could then delay the first sound (testing.md §8, click → audio). For the maintainer.
+- Opening Nusic from the tray now paints the page when it shows, not before. The window's background color matches the theme's surface, so there is no white flash, but the first frame can come a moment later. `[manual]`: start in the tray, open it, check it appears at once.
+- `[auto]`: `player.test.ts` (the hold and the type dispatch).
+
+## ADR-538 — How idle playback is measured: a real song, and no DevTools for the tray
+
+**Context.** Two flaws in how `perf-browse` measured playback CPU:
+- **The song.** It played the first fixture clip, a few seconds long, on repeat. Every restart loaded, decoded and announced a track, which is not idle playback.
+- **The tray.** A window sent to the tray (`hide()`) measured *more* than a shown one. The cause is Playwright: it turns on DevTools focus emulation (`Emulation.setFocusEmulationEnabled`), which keeps the page visible and compositing at the display's rate while hidden. In the trace the cc scheduler ran at 240 Hz with nothing to draw, about 4% of one core across the renderer and GPU processes. A bare Electron window shows the same under Playwright and is quiet without it.
+**Decision.**
+- `perf-browse` adds "Tones", the generated 180 s seek fixture (changing tones), for `analysis`, `stage-viz` and `idle`, played on repeat. `stage` and `skins` still play from the library they are given, as they did (the 20,000-track fixture's clips are a few seconds long).
+- New mode `perf-browse idle <userData> [rounds]`. Each reading is per process, % of one core, the median of `rounds` × 10 s:
+  - Through Playwright: Tones playing, then paused. Each reading adds the UI's main-thread time (Chromium's TaskDuration, Script, RecalcStyle and Layout, in ms per second).
+  - Then, on Linux, with no DevTools attached: the dev build is started with `--play Tones`, once shown and once in the tray (`window.startMinimized` in the scratch profile). Start-up gets 35 s to settle, then each process's CPU is read from `/proc`.
+- `analysis <userData> [s]` can stop after `s` seconds, and prints what is still pending.
+**Consequences.**
+- Figures taken through Playwright for a hidden window, or for one on another workspace, overstate it; ADR-537's tray figures come from the untraced runs.
+- The untraced runs need Linux. Elsewhere, measure the tray by hand with the OS's process monitor.
+- Untraced figures still depend on the machine's load, so each is recorded with its load average.
+
+## ADR-539 — Stage, visualizers, skins and the waveform, measured again in one core's terms
+
+**Context.** ADR-468 found every CPU figure `perf-browse` printed before it to be a share of all 8 cores, 8× too low: ADR-476 (visualizers), ADR-486 (waveform), ADR-491 (skins) and Stage's. Measured again on 2026-12-19 with the corrected tool, at a quieter hour than ADR-468. The machine: 8 cores, 240 Hz display, AMD GPU, other agents' work still running (load average given per run). Built from this branch, before the Milkdrop and Webamp work.
+
+How to read the figures:
+- `stage`, `stage-viz` and `waveform` measure frames with a rAF loop that runs at the display's 240 Hz, and that loop is in their CPU figures: 4–9% of the UI. Their "closed", "none" and "off" rows are the baseline to compare against. `skins` runs no loop.
+- CPU is % of one core; frame work is p50 / p99 / max in ms; a late frame is one over 1.5 times the median interval.
+- `stage` and `skins` play the 20,000-track fixture, whose clips last a few seconds. Stage's lyrics run and the skins repeat one clip, so it restarts every few seconds; Stage's covers run plays through the library. Their figures include those restarts and track changes. `stage-viz` and `waveform` play songs of 180 s and 90 s.
+**Decision.** Record these figures and change nothing here. No budget is loosened.
+
+- **Stage** (`stage <20k analyzed profile> 1440x900`, load average 1.8–2.6). The lyrics run is the stress case: a word every 20 ms. The covers run changes cover every 2 s.
+
+| | fps | Late / 10 s | Work p50 / p99 | UI | GPU | main | engine |
+|---|---|---|---|---|---|---|---|
+| Lyrics, Stage closed | 238 | 13 | 0.4 / 4.3 | 9.1 | 2.2 | 1.3 | 2.1 |
+| Lyrics, Stage open | 238 | 21 | 0.7 / 7.2 | 28.3 | 19.4 | 5.4 | 2.2 |
+| Covers, Stage closed | 238 | 8 | 0.3 / 1.3 | 7.4 | 2.6 | 2.9 | 2.3 |
+| Covers, Stage open | 238 | 10 | 0.6 / 2.1 | 17.4 | 20.8 | 5.1 | 2.2 |
+
+- **Visualizers in Stage** (`stage-viz <userData> 2560x1440 <all seven>`, `visualizer.maxFps` 144, load average 2.5–3.4). The display held 238 fps with each kind, so ADR-476's `[local]` criterion (≥ 60 fps at 1440p) still holds:
+
+| Kind | Backend | Draws / s | Late / 10 s | Work p50 / p99 / max | UI | GPU | engine |
+|---|---|---|---|---|---|---|---|
+| none | — | 0 | 82 | 0.4 / 11.8 / 58 | 9.6 | 2.5 | 1.7 |
+| bars | canvas2d | 132 | 156 | 0.8 / 11.7 / 53 | 19.2 | 18.7 | 3.1 |
+| mirrored | canvas2d | 142 | 50 | 0.5 / 6.2 / 34 | 18.0 | 18.4 | 3.0 |
+| radial | canvas2d | 144 | 1 | 0.3 / 1.3 / 17 | 14.0 | 14.1 | 2.4 |
+| oscilloscope | canvas2d | 144 | 13 | 0.7 / 2.1 / 24 | 19.2 | 19.3 | 2.5 |
+| lissajous | canvas2d | 144 | 3 | 0.7 / 1.7 / 20 | 19.9 | 19.4 | 2.4 |
+| spectrogram | webgl2 | 144 | 3 | 0.3 / 1.3 / 23 | 13.4 | 12.6 | 2.3 |
+| particles | canvas2d | 144 | 1 | 0.3 / 1.3 / 20 | 13.1 | 12.7 | 2.3 |
+
+  "none" and "bars" were measured first and had the most late frames. "none" draws nothing, so its late frames come from something else: the machine's load, or Stage still settling.
+- **Skins** (`skins <20k analyzed profile>`, load average 3.4–4.2), UI / GPU, each reading 10 s starting 1 s after the change (the cover's first second of loading is in the bar figures):
+
+| Skin | Playing, bar | Playing, Stage | Paused |
+|---|---|---|---|
+| cover | 3.8 / 0.7 | 7.8 / 14.6 | 0.9 / 0.2 |
+| vinyl | 9.2 / 14.1 | 13.1 / 22.8 | 0.1 / 0 |
+| cassette | 10.1 / 15.2 | 12.4 / 22.4 | 0 / 0.1 |
+| cd | 9.5 / 17.4 | 10.7 / 23.3 | 0.2 / 0.3 |
+| minimal | 4.0 / 1.6 | 10.0 / 20.9 | 0.3 / 0.4 |
+
+- **Waveform seek bar** (`waveform <userData> 5`, load average 2.9–4.2), medians of five rounds, off → on:
+
+| | Work p50 / p95 / p99 | Busy (ms/s) | Style + layout (ms/s) | Late of ~2,390 | UI |
+|---|---|---|---|---|---|
+| Bar | 0.3/0.4/1.0 → 0.2/0.4/1.0 | 30.9 → 30.0 | 0.4 → 0.5 | 1 → 1 | 5.0 → 4.9 |
+| Stage | 0.3/0.6/1.5 → 0.3/0.6/1.4 | 44.3 → 44.7 | 1.2 → 1.5 | 1 → 1 | 7.1 → 7.1 |
+
+**Consequences.**
+- ADR-476's frame-rate criterion holds. Its CPU column, and ADR-491's table, are replaced by the figures here.
+- The waveform still adds no measurable cost (ADR-486).
+- A turning skin (vinyl, cassette, CD) playing in the bar costs about 9–10% of one core in the UI and 14–17% in the GPU process, at 240 Hz. That is about 25% together, where ADR-491 recorded "about 3%". There is no budget for it, but it is a large share for a small picture, so it is flagged for the maintainer; a lower frame rate for the turning would cut it. A display at 60 Hz would cost less: not measured.
+- A visualizer in Stage costs 13–20% of one core in the UI and as much again in the GPU process at 144 draws a second, a 240 Hz display and 1440p.
+- Not measured: Windows, a 60 Hz display, an idle machine.
