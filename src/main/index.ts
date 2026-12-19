@@ -2373,6 +2373,7 @@ async function start(): Promise<void> {
     () => {
       const engine = createEngineWindow(output.sinkId());
       track('engine', engine);
+      engineDue = false;
       return engine;
     },
     ({ inARow, gaveUp }) => {
