@@ -264,6 +264,8 @@ function flashesPerSecond(series: readonly number[], fps: number): number {
 }
 
 test('no part of a turning skin flashes faster than 3 Hz (frame by frame)', async () => {
+  // 180 captured frames (three skins, two seconds at 30 fps): slow on CI's Linux runner.
+  test.setTimeout(240_000);
   expect(flashesPerSecond([0, 0.5, 0, 0.5, 0, 0.5, 0, 0.5, 0], 8)).toBe(4);
   expect(flashesPerSecond([0, 0.05, 0, 0.05, 0, 0.05], 6)).toBe(0);
   await load(30);
