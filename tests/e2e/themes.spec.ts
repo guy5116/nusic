@@ -8,11 +8,14 @@ import { existsSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test, type ElectronApplication, type Page } from '@playwright/test';
+import { planLibrary } from '../../scripts/lib/library-plan';
 import { APP_NAME } from '../../src/shared/constants';
 import { launch, uiWindow } from './launch';
 
 const repo = join(import.meta.dirname, '../..');
 const TRACKS = 60;
+/** The views each theme is snapshotted on: lists, a page, Settings and Stage. */
+const VIEWS = ['songs', 'albums', 'album', 'settings', 'stage'];
 /** The built-in themes (theme.test.ts asserts the same list against BUILTIN_THEMES). */
 const THEMES = ['nightshift', 'paper', 'terminal', 'vapor', 'oxide', 'follow-system'];
 const userData = mkdtempSync(join(tmpdir(), 'nusic-e2e-themes-'));
@@ -27,6 +30,11 @@ const shown = () =>
     theme: document.documentElement.dataset.theme,
     scheme: document.documentElement.dataset.scheme,
   }));
+const dispatch = (id: string, args: unknown = {}): Promise<unknown> =>
+  ui.evaluate(([i, a]) => window.nusic.commands.dispatch({ id: i, args: a, origin: 'menu' }), [
+    id,
+    args,
+  ] as const);
 const setTheme = (id: string) =>
   ui.evaluate(
     (theme) =>
@@ -156,7 +164,7 @@ test('every built-in theme matches its snapshot on the main views (Linux)', asyn
   test.skip(process.platform !== 'linux', 'Linux CI is the reference renderer');
   const record = ['all', 'changed', 'missing'].includes(test.info().config.updateSnapshots);
   const shots = THEMES.flatMap((theme) =>
-    ['songs', 'albums'].map((view) => ({ theme, view, name: `${view}-${theme}.png` })),
+    VIEWS.map((view) => ({ theme, view, name: `${view}-${theme}.png` })),
   );
   const missing = shots.filter(
     (s) => !existsSync(test.info().snapshotPath(s.name, { kind: 'screenshot' })),
@@ -170,13 +178,61 @@ test('every built-in theme matches its snapshot on the main views (Linux)', asyn
   await ui.setViewportSize({ width: 1280, height: 800 });
   await ui.emulateMedia({ colorScheme: 'light' });
   await ui.mouse.move(1, 1);
+  // Stage still: no motion (no drift), no visualizer, its controls never hiding; a song loaded.
+  for (const [id, value] of [
+    ['appearance.motion', 'none'],
+    ['visualizer.stage', 'none'],
+    ['stage.idleSeconds', 0],
+  ] as const)
+    await ui.evaluate(([i, v]) => window.nusic.settings.set({ id: i, value: v }), [
+      id,
+      value,
+    ] as const);
+  await expect(ui.locator(':root')).toHaveAttribute('data-motion', 'none');
+  // Every cover in first (they come in after the scan), so no shot races one.
+  const plan = planLibrary(TRACKS);
+  const albums = () => ui.evaluate(() => window.nusic.library.albums({}));
+  await expect
+    .poll(async () => {
+      const r = await albums();
+      return r.ok ? r.value.albums.filter((a) => a.art !== null).length : 0;
+    })
+    .toBe(plan.filter((a) => a.withCover).length);
+  const listed = await albums();
+  const album = listed.ok ? listed.value.albums.find((a) => a.art !== null)?.id : undefined;
+  if (album === undefined) throw new Error('no album');
+  // A song with its own cover, so Stage shows art in front and behind: gen-library embeds one in
+  // the first song of each album with art, but every third album's (a folder image).
+  const title = plan.find((a, i) => a.withCover && (i + 1) % 3 !== 0)?.tracks[0]?.tags.title;
+  const songs = await ui.evaluate(() =>
+    window.nusic.library.list({ source: { kind: 'all', sort: { by: 'title', desc: false } } }),
+  );
+  const summaries = await ui.evaluate(
+    (ids) => window.nusic.library.trackSummaries({ ids }),
+    songs.ok ? songs.value.ids : [],
+  );
+  const song = summaries.ok ? summaries.value.tracks.find((x) => x.title === title) : undefined;
+  if (song?.art == null) throw new Error(`no ${String(title)} with its cover`);
+  await dispatch('playback.playTrack', { trackId: song.id });
+  await dispatch('playback.pause');
+  await expect(ui.locator('[data-ui="now-playing"]')).toHaveAttribute('data-state', 'paused');
+  await dispatch('player.seek', { to: 0 });
   for (const { theme, view, name } of shots) {
     await setTheme(theme);
     await expect.poll(shown).toMatchObject({ theme });
-    await ui.evaluate((v) => {
-      window.location.hash = `#/${v}`;
-    }, view);
-    await ui.locator(`[data-ui="${view}-view"]`).waitFor();
+    if (view === 'stage') {
+      await dispatch('view.toggleStage');
+      await expect(ui.locator('[data-ui="stage"]')).toBeVisible();
+    } else {
+      const path = view === 'album' ? `album/${String(album)}` : view;
+      await ui.evaluate((v) => {
+        window.location.hash = `#/${v}`;
+      }, path);
+      await ui.locator(`[data-ui="${view}-view"]`).waitFor();
+    }
+    // Leaving Stage's full screen can hand the window the desktop's real pointer: park it again.
+    await ui.mouse.move(1, 1);
     await expect(ui).toHaveScreenshot(name, { maxDiffPixelRatio: 0.002 });
+    if (view === 'stage') await dispatch('view.closeStage');
   }
 });
