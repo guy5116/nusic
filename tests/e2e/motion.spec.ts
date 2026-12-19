@@ -192,7 +192,17 @@ test('notices rise in, and one that goes fades out before the rest close up', as
     .poll(css)
     .toEqual([expect.stringContaining('notice-in'), expect.stringContaining('notice-in')]);
   // The newest goes: it plays its way out, then leaves, and the other slides into its place.
-  await ui.waitForTimeout(400);
+  // First both entrances finish: under load one can start late, after a fixed wait.
+  await expect
+    .poll(() =>
+      shown.evaluateAll(
+        (els) =>
+          els
+            .flatMap((e) => e.getAnimations({ subtree: true }))
+            .filter((a) => a.playState !== 'finished').length,
+      ),
+    )
+    .toBe(0);
   await clearLog();
   await shown.last().locator('button[aria-label]').click();
   await expect.poll(css).toEqual([expect.stringContaining('notice-out')]);
