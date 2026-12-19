@@ -321,7 +321,7 @@ nusic/
 │  ├─ tasks/                  # image worker page
 │  ├─ renderer/               # React UI: app/ views/ components/ stores/ theme/ i18n/
 │  ├─ viz/                    # sandboxed visualizer page (Phase 7)
-│  ├─ skin/                   # classic-skin frame: Webamp in a nusic-viz://skin iframe, no preload or IPC (7.4, ADR-494)
+│  ├─ skin/                   # classic-skin frame: Webamp in a nusic-viz://skin iframe, no preload or IPC (7.4, ADR-495)
 │  ├─ remote-web/             # LAN remote page (Phase 5)
 │  └─ shared/                 # constants, ipc contract, commands, settings, schemas, types, path sanitizer
 ├─ resources/                 # fonts/ icons/ themes/ licenses/

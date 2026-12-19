@@ -2,6 +2,7 @@
 // network. NSIS downloads run on every OS; the AppImage install needs a POSIX shell.
 import { createHash } from 'node:crypto';
 import {
+  chmodSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -298,6 +299,19 @@ describe('installing an NSIS update (ADR-542)', () => {
     rmSync(s.file);
     expect(await s.installer.install()).toBe(false);
     await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(openPath).not.toHaveBeenCalled();
+    expect(existsSync(elevated)).toBe(false);
+  });
+
+  it.skipIf(process.platform === 'win32')('says the install started when it did', async () => {
+    const s = await downloaded();
+    const ran = `${s.file}.ran`;
+    writeFileSync(s.file, `#!/bin/sh\ntouch '${ran}'\n`);
+    chmodSync(s.file, 0o755);
+    expect(await s.installer.install()).toBe(true);
+    await vi.waitFor(() => {
+      expect(existsSync(ran)).toBe(true);
+    });
     expect(openPath).not.toHaveBeenCalled();
     expect(existsSync(elevated)).toBe(false);
   });
