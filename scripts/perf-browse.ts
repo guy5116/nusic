@@ -13,18 +13,28 @@
 //   npx tsx scripts/perf-browse.ts stage-viz <userData> [WxH] [kind,…]  the same with visualizers
 //   npx tsx scripts/perf-browse.ts waveform <userData> [rounds]  the waveform seek bar, off and on in turn
 //   npx tsx scripts/perf-browse.ts skins  <userData>         CPU per skin: bar, Stage, paused
-//   npx tsx scripts/perf-browse.ts idle   <userData> [rounds]  idle playback: CPU per process, UI busy
+//   npx tsx scripts/perf-browse.ts idle   <userData> [rounds]  idle playback: CPU per process, UI busy;
+//                                                            then shown and in the tray, untraced
 //
 // Frame work is main-thread time per frame: from the rAF timestamp to a MessageChannel task
 // that runs after the paint. Every userData is a scratch profile; never point it at your own.
 // Memory: file-backed PSS is split with every process mapping the same Electron binary, so run
 // it with no other Electron app open; `anonMb` does not depend on that.
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { spawn } from 'node:child_process';
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  writeFileSync,
+} from 'node:fs';
 import { createRequire } from 'node:module';
 import { availableParallelism, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { _electron as electron, type ElectronApplication, type Page } from '@playwright/test';
-import { fixtureDir, launch, uiWindow } from '../tests/e2e/launch';
+import { appCommand, fixtureDir, launch, uiWindow } from '../tests/e2e/launch';
 import { WAVE_TITLE, waveformSong } from '../tests/fixtures/waveform';
 
 const [mode, userData, arg] = process.argv.slice(2);
@@ -841,8 +851,8 @@ async function waveform(rounds: number): Promise<void> {
  * Idle playback (testing.md §8: < 2% of one core, no visualizer): a 180 s song (the seek fixture)
  * on repeat in the bar with the default settings, once analysis has nothing left, and nothing
  * asking for frames. CPU per process and the UI renderer's main-thread time (CDP's counters, ms a
- * second) over `rounds` windows of 10 s each, then the same with the window hidden (close to
- * tray) and paused; the median of each.
+ * second) over `rounds` windows of 10 s each, then the same paused; the median of each. Then, on
+ * Linux, shown and in the tray with no DevTools attached (`untraced`).
  */
 async function idle(rounds: number): Promise<void> {
   const { app, ui } = await open();
@@ -897,13 +907,6 @@ async function idle(rounds: number): Promise<void> {
     const out: Record<string, unknown> = {};
     const phases: [string, () => Promise<unknown>][] = [
       ['playing', () => Promise.resolve()],
-      [
-        'hidden',
-        () =>
-          app.evaluate(({ BrowserWindow }) => {
-            for (const w of BrowserWindow.getAllWindows()) if (w.isVisible()) w.hide();
-          }),
-      ],
       ['paused', () => send('playback.pause')],
     ];
     for (const [name, setup] of phases) {
@@ -916,6 +919,101 @@ async function idle(rounds: number): Promise<void> {
     console.log(JSON.stringify(out, null, 1));
   } finally {
     await app.close();
+  }
+  if (process.platform !== 'linux') return;
+  // Shown and in the tray, with no DevTools attached (ADR-538).
+  for (const [name, tray] of [
+    ['shown, no DevTools', false],
+    ['tray, no DevTools', true],
+  ] as const) {
+    // A fresh profile has no settings file until a setting changes.
+    const file = join(userData ?? '', 'settings.json');
+    const settings = (
+      existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : { schemaVersion: 1, values: {} }
+    ) as { values: Record<string, unknown> };
+    settings.values['window.startMinimized'] = tray;
+    writeFileSync(file, JSON.stringify(settings));
+    console.log(JSON.stringify({ [name]: await untraced(rounds) }, null, 1));
+  }
+}
+
+/**
+ * Idle playback with no DevTools attached: Playwright's focus emulation keeps a hidden page
+ * visible and compositing at the display's rate, so a window in the tray can't be measured
+ * through it (ADR-538). Starts the dev build with `--play Tones`, lets start-up settle for 35 s,
+ * then reads each process's CPU from /proc (Linux) for `rounds` × 10 s: medians, % of one core.
+ */
+async function untraced(rounds: number): Promise<Record<string, number>> {
+  const cmd = appCommand(['--play', 'Tones']);
+  const child = spawn(cmd.exe, cmd.args, {
+    env: { ...process.env, NUSIC_USER_DATA: userData ?? '' },
+    stdio: 'ignore',
+    detached: true,
+  });
+  const ticks = (pid: number): number => {
+    try {
+      const f =
+        readFileSync(`/proc/${String(pid)}/stat`, 'utf8')
+          .split(') ')[1]
+          ?.split(' ') ?? [];
+      return Number(f[11]) + Number(f[12]);
+    } catch {
+      return NaN; // exited meanwhile
+    }
+  };
+  const kindOf = (pid: number): string => {
+    try {
+      const argv = readFileSync(`/proc/${String(pid)}/cmdline`, 'utf8').split(/[\0 ]/);
+      const flag = (name: string): string =>
+        argv.find((a) => a.startsWith(`--${name}=`))?.split('=')[1] ?? '';
+      const type = flag('type') || 'main';
+      if (type === 'utility') return flag('utility-sub-type').split('.').pop() ?? type;
+      if (type !== 'renderer') return type;
+      const threads = readdirSync(`/proc/${String(pid)}/task`).map((t) =>
+        readFileSync(`/proc/${String(pid)}/task/${t}/comm`, 'utf8'),
+      );
+      return threads.some((t) => t.startsWith('Realtime AudioW')) ? 'engine' : 'renderer';
+    } catch {
+      return 'gone';
+    }
+  };
+  const tree = (): number[] => {
+    const kids = new Map<number, number[]>();
+    for (const d of readdirSync('/proc').filter((x) => /^\d+$/.test(x))) {
+      const ppid = Number(/\) \S+ (\d+)/.exec(readFileSync(`/proc/${d}/stat`, 'utf8'))?.[1]);
+      kids.set(ppid, [...(kids.get(ppid) ?? []), Number(d)]);
+    }
+    const out: number[] = [];
+    for (let todo = [child.pid ?? -1]; todo.length;) {
+      const pid = todo.pop() ?? -1;
+      out.push(pid);
+      todo = [...todo, ...(kids.get(pid) ?? [])];
+    }
+    return out;
+  };
+  const tick = 100; // USER_HZ on every Linux build Electron supports
+  try {
+    await new Promise((r) => setTimeout(r, 35_000));
+    const rs: Record<string, number>[] = [];
+    for (let i = 0; i < rounds; i++) {
+      const pids = tree();
+      const before = new Map(pids.map((p) => [p, ticks(p)]));
+      await new Promise((r) => setTimeout(r, 10_000));
+      const r: Record<string, number> = {};
+      for (const p of pids) {
+        const used = ticks(p) - (before.get(p) ?? NaN);
+        if (!Number.isFinite(used)) continue;
+        const k = kindOf(p);
+        r[k] = +((r[k] ?? 0) + (used / tick / 10) * 100).toFixed(2);
+      }
+      rs.push(r);
+    }
+    const median = (xs: number[]) => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)] ?? 0;
+    const keys = new Set(rs.flatMap((r) => Object.keys(r)));
+    return Object.fromEntries([...keys].map((k) => [k, median(rs.map((r) => r[k] ?? 0))]));
+  } finally {
+    process.kill(-(child.pid ?? 0), 'SIGTERM');
+    await new Promise((r) => setTimeout(r, 3000));
   }
 }
 
