@@ -278,7 +278,8 @@ async function shows(place: 'stage' | 'bar', kind: VisualizerKind): Promise<void
 }
 
 test('no visualizer changes the light of any part of the screen faster than 3 Hz', async () => {
-  test.setTimeout(300_000);
+  // Milkdrop's 120 steps take half a minute a signal on software WebGL2.
+  test.setTimeout(600_000);
   await dispatch('playback.pause');
   const failures: string[] = [];
   const check = async (place: 'stage' | 'bar', label: string): Promise<void> => {
@@ -293,7 +294,11 @@ test('no visualizer changes the light of any part of the screen faster than 3 Hz
       const frame = ui.frames().find((f) => f.url().startsWith(`${VIZ_ORIGIN}/`));
       const { t, tiles } =
         (await viz(place).getAttribute('data-kind')) === 'milkdrop' && frame
-          ? await frame.evaluate(() => window.nusicVizFrameDebug.record(2000))
+          ? // 2 s at 60 fps on the frame's own clock: software WebGL2 (CI) draws a few a second.
+            await frame.evaluate(([s, h]) => window.nusicVizFrameDebug.step(s, h, 120, 1 / 60), [
+              signal,
+              hz,
+            ] as const)
           : await ui.evaluate((p) => window.nusicVizDebug.record(p, 2000), place);
       expect(t.length, `${label} drew`).toBeGreaterThan(30);
       for (const [k, lum] of tiles.entries()) {

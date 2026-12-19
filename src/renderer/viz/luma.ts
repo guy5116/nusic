@@ -17,9 +17,12 @@ export interface Recording {
   tiles: number[][];
 }
 
-/** `sample` each frame right after it is drawn, painted over `background` (a CSS color). */
+/**
+ * `sample` each frame right after it is drawn, painted over `background` (a CSS color), at `t` ms
+ * (by default now; the Milkdrop frame's stepping passes its own clock).
+ */
 export function lumaRecorder(background: string): {
-  sample(canvas: HTMLCanvasElement): void;
+  sample(canvas: HTMLCanvasElement, t?: number): void;
   readonly recording: Recording;
 } {
   const size = CELLS * CELL;
@@ -31,7 +34,7 @@ export function lumaRecorder(background: string): {
   const cells = new Float64Array(CELLS * CELLS);
   return {
     recording,
-    sample(canvas) {
+    sample(canvas, t = performance.now()) {
       tiny.fillStyle = background;
       tiny.fillRect(0, 0, size, size);
       tiny.drawImage(canvas, 0, 0, size, size);
@@ -47,7 +50,7 @@ export function lumaRecorder(background: string): {
             0.7152 * (LINEAR[px[i + 1] ?? 0] ?? 0) +
             0.0722 * (LINEAR[px[i + 2] ?? 0] ?? 0);
         }
-      recording.t.push(performance.now());
+      recording.t.push(t);
       for (let wy = 0; wy < span; wy++)
         for (let wx = 0; wx < span; wx++) {
           let sum = 0;

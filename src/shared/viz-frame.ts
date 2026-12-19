@@ -2,7 +2,7 @@
 // untrusted: it gets audio levels and which bundled preset to show, nothing else, and may only say
 // that it is drawing or that it can't. Each side checks the other's origin and every message.
 import { z } from 'zod';
-import { VIZ_BINS } from './engine-protocol';
+import { VIZ_BINS, type VizSignal } from './engine-protocol';
 import { VIZ_ORIGIN } from './constants';
 import { MILKDROP_CYCLE_MAX, MILKDROP_PRESETS } from './layout';
 
@@ -34,6 +34,15 @@ export type FromViz = z.output<typeof FromVizSchema>;
 export interface VizFrameDebug {
   /** Frames drawn so far. */
   frames(): number;
-  /** As `VizDebug.record`, on the frame's own output (the UI can't read a cross-origin frame). */
-  record(ms: number): Promise<{ t: number[]; tiles: number[][] }>;
+  /**
+   * Draws `steps` frames of `signal` on a clock of `dt` seconds a step, whatever the real frame
+   * rate (software WebGL2 may draw a few a second), and records each as `VizDebug.record` does,
+   * with `t` on that clock. The UI's frames are ignored meanwhile.
+   */
+  step(
+    signal: VizSignal,
+    hz: number,
+    steps: number,
+    dt: number,
+  ): Promise<{ t: number[]; tiles: number[][] }>;
 }

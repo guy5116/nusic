@@ -7,6 +7,7 @@ import butterchurn, { type Visualizer } from 'butterchurn';
 import { VIZ_BINS } from '../shared/engine-protocol';
 import { ToVizSchema, type FromViz, type ToViz, type VizFrameDebug } from '../shared/viz-frame';
 import { lumaRecorder } from '../renderer/viz/luma';
+import { signalFrame } from '../renderer/viz/signal';
 import { createLimiter, type Limiter } from './limiter';
 import { PRESETS, presetAt } from './presets';
 import './viz.css';
@@ -35,7 +36,8 @@ let frames = 0;
 let shown = -1;
 /** Seconds drawn since the preset setting last changed, for auto-cycle. */
 let held = 0;
-let hook: ((canvas: HTMLCanvasElement) => void) | null = null;
+/** The test hook is stepping its own frames, so the UI's are ignored. */
+let stepping = false;
 
 function fail(): void {
   if (!viz) return;
@@ -56,14 +58,11 @@ function size(): void {
   viz?.setRendererSize(source.width, source.height);
 }
 
-function draw(now: number): void {
-  raf = 0;
-  if (!viz || !limiter || !levels) return;
-  // Seconds since the last frame; a gap (paused, hidden) counts as a tenth.
-  const dt = last ? Math.min(0.1, (now - last) / 1000) : 1 / 60;
-  last = now;
+/** Draws `input`, `dt` seconds after the last frame, through the limiter. False if it can't. */
+function render(input: ToViz, dt: number): boolean {
+  if (!viz || !limiter) return false;
   held += dt;
-  const want = presetAt(levels.preset, levels.cycle ? Math.floor(held / levels.cycle) : 0);
+  const want = presetAt(input.preset, input.cycle ? Math.floor(held / input.cycle) : 0);
   const preset = PRESETS[want];
   if (want !== shown && preset) {
     shown = want;
@@ -74,13 +73,13 @@ function draw(now: number): void {
     }
   }
   for (let i = 0; i < VIZ_BINS; i++)
-    mono[i] = ((levels.timeL[i] ?? 128) + (levels.timeR[i] ?? 128)) >> 1;
+    mono[i] = ((input.timeL[i] ?? 128) + (input.timeR[i] ?? 128)) >> 1;
   try {
     viz.render({
       audioLevels: {
         timeByteArray: mono,
-        timeByteArrayL: levels.timeL,
-        timeByteArrayR: levels.timeR,
+        timeByteArrayL: input.timeL,
+        timeByteArrayR: input.timeR,
       },
       elapsedTime: dt,
     });
@@ -88,10 +87,19 @@ function draw(now: number): void {
     limiter.draw(source, Math.min(1 / 30, dt));
   } catch {
     fail();
-    return;
+    return false;
   }
   frames += 1;
-  hook?.(out);
+  return true;
+}
+
+function draw(now: number): void {
+  raf = 0;
+  if (!levels || stepping) return;
+  // Seconds since the last frame; a gap (paused, hidden) counts as a tenth.
+  const dt = last ? Math.min(0.1, (now - last) / 1000) : 1 / 60;
+  last = now;
+  render(levels, dt);
 }
 
 addEventListener('message', (e: MessageEvent<unknown>) => {
@@ -122,17 +130,30 @@ try {
 if (__NUSIC_FLAVOR__ !== 'release') {
   const debug: VizFrameDebug = {
     frames: () => frames,
-    record: (ms) =>
-      new Promise((resolve) => {
-        const rec = lumaRecorder('black');
-        const end = performance.now() + ms;
-        hook = (canvas) => {
-          rec.sample(canvas);
-          if (performance.now() < end) return;
-          hook = null;
-          resolve(rec.recording);
-        };
-      }),
+    async step(signal, hz, steps, dt) {
+      const rec = lumaRecorder('black');
+      stepping = true;
+      try {
+        for (let i = 0; i < steps; i++) {
+          const t = i * dt * 1000;
+          const { timeL, timeR } = signalFrame(signal, hz, t);
+          const input: ToViz = {
+            type: 'levels',
+            timeL,
+            timeR,
+            preset: levels?.preset ?? 1,
+            cycle: levels?.cycle ?? 0,
+          };
+          if (!render(input, dt)) throw new Error('the frame is not drawing');
+          rec.sample(out, t);
+          // A task a step, so the frame's process stays responsive.
+          await new Promise((r) => setTimeout(r));
+        }
+      } finally {
+        stepping = false;
+      }
+      return rec.recording;
+    },
   };
   Object.assign(window, { nusicVizFrameDebug: debug });
 }
