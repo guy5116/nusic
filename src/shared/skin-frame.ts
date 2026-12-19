@@ -45,4 +45,11 @@ export type FromSkin = z.output<typeof FromSkinSchema>;
 export interface SkinFrameDebug {
   /** Webamp's own view of the deck, and its visualizer (-1 before it starts). */
   state(): { status: string; volume: number; visualizer: number; marqueeStep: number };
+  /**
+   * Puts the frame on a fixed clock from now (ADR-553): Webamp's intervals (the marquee), its CSS
+   * animations and the song's time advance only by `step`, and the UI's messages are ignored.
+   */
+  fix(): void;
+  /** Advances the fixed clock by `ms`. */
+  step(ms: number): void;
 }

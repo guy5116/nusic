@@ -183,8 +183,11 @@ function render(state: ToSkin): void {
   });
 }
 
+/** Tests' fixed clock (non-release builds, ADR-553): ms since it was fixed; null, the wall clock. */
+let fixed: number | null = null;
+
 addEventListener('message', (e: MessageEvent<unknown>) => {
-  if (e.source !== parent || e.origin !== parentOrigin || !ready) return;
+  if (e.source !== parent || e.origin !== parentOrigin || !ready || fixed !== null) return;
   const m = ToSkinSchema.safeParse(e.data);
   if (m.success) render(m.data);
 });
@@ -240,12 +243,48 @@ async function start(): Promise<void> {
   ready = true;
   say({ type: 'ready' });
 }
-start().catch(() => {
-  say({ type: 'failed' });
-});
 
+// Before Webamp starts, so its intervals go through the tests' clock.
 if (__NUSIC_FLAVOR__ !== 'release') {
+  // The flash test steps the frame on a fixed clock, as Milkdrop's steps its own (ADR-478,
+  // ADR-553): every interval keeps running on the wall clock until `fix`, then only by `step`.
+  const timers = new Map<number, { run: () => void; every: number; due: number }>();
+  const setLive = window.setInterval.bind(window);
+  const clearLive = window.clearInterval.bind(window);
+  window.setInterval = ((handler: TimerHandler, every = 0, ...args: unknown[]): number => {
+    const run = (): void => {
+      if (typeof handler === 'function') (handler as (...a: unknown[]) => void)(...args);
+    };
+    const id = setLive(() => {
+      if (fixed === null) run();
+    }, every);
+    timers.set(id, { run, every: Math.max(every, 1), due: (fixed ?? 0) + every });
+    return id;
+  }) as typeof window.setInterval;
+  window.clearInterval = (id?: number): void => {
+    if (id !== undefined) timers.delete(id);
+    clearLive(id);
+  };
   const debug: SkinFrameDebug = {
+    fix: () => {
+      fixed = 0;
+      for (const t of timers.values()) t.due = t.every;
+      for (const a of document.getAnimations()) a.pause();
+    },
+    step: (ms) => {
+      if (fixed === null) return;
+      const now = (fixed += ms);
+      for (const t of [...timers.values()]) for (; t.due <= now; t.due += t.every) t.run();
+      for (const a of document.getAnimations()) {
+        a.pause();
+        a.currentTime = (Number(a.currentTime) || 0) + ms;
+      }
+      const media = webamp?.media;
+      if (media instanceof NusicMedia && store?.getState().media.status === 'PLAYING') {
+        media.elapsed += ms / 1000;
+        media.emit('timeupdate');
+      }
+    },
     state: () => {
       const s = store?.getState();
       return {
@@ -258,3 +297,6 @@ if (__NUSIC_FLAVOR__ !== 'release') {
   };
   Object.assign(window, { nusicSkinFrameDebug: debug });
 }
+start().catch(() => {
+  say({ type: 'failed' });
+});

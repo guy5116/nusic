@@ -538,23 +538,56 @@ test('no part of the playing skin flashes faster than 3 Hz', async () => {
     width: Math.round(box.width),
     height: Math.round(box.height),
   };
-  // Three seconds as captured, the title scrolling and the time counting.
-  const frames: number[][] = [];
-  const at: number[] = [];
-  const start = Date.now();
-  while (Date.now() - start < 3000) {
-    frames.push(await luminance(rect));
-    at.push(Date.now() - start);
-  }
-  expect(frames.length).toBeGreaterThan(10);
-  for (let region = 0; region < 5; region++)
-    expect(
+  // Three seconds at 30 fps on the frame's fixed clock (ADR-553), however slowly the machine
+  // captures: the title scrolling and the time counting, a capture after each step.
+  const frame = await frameOf(stageSkin().locator('iframe'));
+  await frame.evaluate(() => {
+    window.nusicSkinFrameDebug.fix();
+  });
+  const fps = 30;
+  const at = Array.from({ length: fps * 3 }, (_, f) => (f * 1000) / fps);
+  const record = async (): Promise<number[][]> => {
+    const frames: number[][] = [];
+    for (let f = 0; f < at.length; f++) {
+      await frame.evaluate(async (ms) => {
+        window.nusicSkinFrameDebug.step(ms);
+        await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+      }, 1000 / fps);
+      frames.push(await luminance(rect));
+    }
+    return frames;
+  };
+  const flashes = (frames: number[][]): number[] =>
+    [0, 1, 2, 3, 4].map((region) =>
       flashesPerSecond(
         frames.map((l) => l[region] ?? 0),
         at,
       ),
-      `region ${String(region)}`,
-    ).toBeLessThanOrEqual(3);
+    );
+  const from = (await webamp(frame)).marqueeStep;
+  const playing = await record();
+  // Webamp's 220 ms marquee ran on the clock: 13 steps in the 3 s.
+  expect((await webamp(frame)).marqueeStep - from).toBe(13);
+  flashes(playing).forEach((n, region) => {
+    expect(n, `region ${String(region)}`).toBeLessThanOrEqual(3);
+  });
+  // The measure catches what is too fast: the whole skin turning black and white 5 times a
+  // second, on the same clock, fails it.
+  await frame.evaluate(() => {
+    const strobe = document.createElement('div');
+    strobe.id = 'strobe';
+    Object.assign(strobe.style, {
+      position: 'fixed',
+      inset: '0',
+      zIndex: '99',
+      background: '#fff',
+    });
+    document.body.append(strobe);
+    setInterval(() => {
+      strobe.style.background = strobe.style.background === 'black' ? '#fff' : 'black';
+    }, 100);
+  });
+  expect(Math.max(...flashes(await record()))).toBeGreaterThan(3);
   await dispatch('view.closeStage');
 });
 
