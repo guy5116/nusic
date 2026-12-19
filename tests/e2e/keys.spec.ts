@@ -1,13 +1,32 @@
 // Milestone 5.2 (phase-5-desktop-integration.md): the command palette, remappable keybindings
 // with chords, conflict warnings and `when` contexts, and Vim mode (keybindings.md).
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync } from 'node:fs';
+import { mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test, type ElectronApplication, type Locator, type Page } from '@playwright/test';
+import i18next from 'i18next';
+import { APP_NAME } from '../../src/shared/constants';
+import { VIEWS } from '../../src/renderer/nav-views';
 import { launch, uiWindow } from './launch';
 
 const repo = join(import.meta.dirname, '../..');
+
+// The app's own words, as src/shared/i18n builds them (Playwright can't import its JSON module).
+const i18n = i18next.createInstance();
+void i18n.init({
+  lng: 'en',
+  resources: {
+    en: {
+      translation: JSON.parse(
+        readFileSync(join(repo, 'src/shared/i18n/en.json'), 'utf8'),
+      ) as object,
+    },
+  },
+  initAsync: false,
+  interpolation: { escapeValue: false, defaultVariables: { app: APP_NAME } },
+});
+const t = (key: string, options: Record<string, unknown> = {}): string => i18n.t(key, options);
 const TRACKS = 60;
 
 let app: ElectronApplication;
@@ -411,6 +430,21 @@ test('Vim d d removes from Up Next, and / searches from a list', async () => {
 
 const CONTENT = '[data-ui="content"]';
 
+/** How many elements in or matching `selector` Tab could stop on. */
+const focusable = (selector: string): Promise<number> =>
+  ui.evaluate(
+    (sel) =>
+      [...document.querySelectorAll<HTMLElement>(sel)]
+        .flatMap((el) => [
+          el,
+          ...el.querySelectorAll<HTMLElement>(
+            'a[href], button, input, select, textarea, [tabindex]',
+          ),
+        ])
+        .filter((x) => x.tabIndex >= 0 && !x.matches(':disabled') && x.checkVisibility()).length,
+    selector,
+  );
+
 /** Tab until focus is inside `selector`; fails if focus falls to the page or sticks. */
 async function tabInto(where: string, selector: string, max = 40): Promise<void> {
   const seen: string[] = [];
@@ -430,6 +464,9 @@ async function tabInto(where: string, selector: string, max = 40): Promise<void>
     expect(at, `${where}: focus fell to the page after ${String(i + 1)} Tabs`).not.toBeNull();
     if (!at) return;
     expect(at.id, `${where}: Tab stuck on ${at.id}`).not.toBe(seen.at(-1));
+    // Round the whole window and back: done when the view has nothing to focus (Rewind with no
+    // plays: its one button is disabled). Otherwise it may still be loading: go on.
+    if (seen.includes(at.id) && (await focusable(selector)) === 0) return;
     seen.push(at.id);
     if (at.in) return;
   }
@@ -460,23 +497,11 @@ test('keyboard only: every view, Up Next and the import sheet', async () => {
   await expect(bar).toHaveAttribute('data-state', 'playing');
   await ui.keyboard.press('Space');
   await expect(bar).toHaveAttribute('data-state', 'paused');
-  const views: [hash: string, name: string][] = [
-    ['songs', 'Songs'],
-    ['albums', 'Albums'],
-    ['artists', 'Artists'],
-    ['genres', 'Genres'],
-    ['folder-tree', 'Folders'],
-    ['recent', 'Recently added'],
-    ['downloads', 'Downloads'],
-    ['folders', 'Library folders'],
-    ['tools', 'Download tools'],
-    ['diagnostics', 'Diagnostics'],
-    ['settings', 'Settings'],
-    ['shortcuts', 'Keyboard shortcuts'],
-    ['about', 'About Nusic'],
-  ];
-  for (const [path, name] of views) {
-    await fromPalette(`go to ${name}`, `Go to ${name}`);
+  // Every view `nav.go` knows, so a new one joins the walk.
+  expect(VIEWS.length).toBeGreaterThanOrEqual(24);
+  for (const [path, key] of VIEWS) {
+    const name = t(key);
+    await fromPalette(`go to ${name}`, t('palette.goTo', { view: name }));
     await expect.poll(hash).toBe(`#/${path}`);
     await tabInto(path, CONTENT);
   }

@@ -1,0 +1,28 @@
+// The views `nav.go` reaches by name, and their titles' keys. Nothing is imported here, so the
+// keyboard walkthrough (tests/e2e/keys.spec.ts) can walk every one, new ones included.
+export const VIEWS: readonly [path: string, titleKey: string][] = [
+  ['songs', 'nav.songs'],
+  ['albums', 'nav.albums'],
+  ['artists', 'nav.artists'],
+  ['genres', 'nav.genres'],
+  ['folder-tree', 'nav.folderTree'],
+  ['recent', 'nav.recent'],
+  ['stats', 'nav.stats'],
+  ['rewind', 'nav.rewind'],
+  ['downloads', 'nav.downloads'],
+  ['imports', 'import.files.title'],
+  ['review', 'review.title'],
+  ['doctor', 'nav.doctor'],
+  ['folders', 'nav.folders'],
+  ['sync', 'nav.sync'],
+  ['tools', 'nav.tools'],
+  ['backups', 'nav.backups'],
+  ['privacy', 'nav.privacy'],
+  ['diagnostics', 'nav.diagnostics'],
+  ['sound', 'nav.sound'],
+  ['scrobbling', 'nav.scrobbling'],
+  ['remote', 'nav.remote'],
+  ['settings', 'nav.settings'],
+  ['shortcuts', 'nav.shortcuts'],
+  ['about', 'nav.about'],
+];
