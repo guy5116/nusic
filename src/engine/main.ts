@@ -106,7 +106,11 @@ const SLEEP_AFTER_MS = 5_000;
 let keepAwake = true;
 let slept = false;
 let sleepAt: ReturnType<typeof setTimeout> | undefined;
-const silent = (): boolean => !transport.playing && preview.element.paused;
+/** The sleep timer's fade (`sleepFade`). */
+let sleepTimer: ReturnType<typeof setTimeout> | undefined;
+// Not mid sleep-timer fade either: its ramp runs on the context's clock, which a sleep would stop.
+const silent = (): boolean =>
+  !transport.playing && preview.element.paused && sleepTimer === undefined;
 function syncSleep(): void {
   clearTimeout(sleepAt);
   if (keepAwake) {
@@ -192,7 +196,6 @@ setInterval(() => {
  * The sleep timer ran out (phase-4 §4.4): the whole mix fades out, then the transport pauses and
  * the mix comes back up for the next play. A transport command, or main (null), calls it off.
  */
-let sleepTimer: ReturnType<typeof setTimeout> | undefined;
 function sleepFade(seconds: number | null): void {
   clearTimeout(sleepTimer);
   sleepTimer = undefined;
@@ -209,6 +212,7 @@ function sleepFade(seconds: number | null): void {
     transport.pause();
     // Back up once the paused deck's last frames have left the graph.
     g.setValueAtTime(1, ctx.currentTime + 0.25);
+    syncSleep();
   }, seconds * 1000);
 }
 window.nusic.on('player.sleep', ({ fade }) => {

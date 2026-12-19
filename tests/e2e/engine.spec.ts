@@ -71,6 +71,21 @@ test('with audio not kept ready, the paused engine sleeps; Play and the setting 
     await expect.poll(level, { timeout: 10_000 }).toBeGreaterThan(0.1);
     expect((await engine.evaluate(() => window.nusicEngineDebug.state())).paused).toBe(false);
 
+    // Never during the sleep timer's fade, whose ramp runs on the context's clock; after it, yes.
+    await run('playback.pause');
+    await app.evaluate(({ BrowserWindow }) => {
+      const w = BrowserWindow.getAllWindows().find((x) =>
+        x.webContents.getURL().includes('/engine/'),
+      );
+      w?.webContents.send('nusic:event', 'player.sleep', { fade: 8 });
+    });
+    await engine.waitForTimeout(6_500);
+    expect(await context()).toBe('running');
+    await expect.poll(context, { timeout: 15_000 }).toBe('suspended');
+    await run('playback.play');
+    await expect.poll(level, { timeout: 10_000 }).toBeGreaterThan(0.1);
+    expect((await engine.evaluate(() => window.nusicEngineDebug.state())).sleepGain).toBe(1);
+
     await run('playback.pause');
     await expect.poll(context, { timeout: 15_000 }).toBe('suspended');
     await keep(true);
