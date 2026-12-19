@@ -95,6 +95,7 @@ Flipped with `@electron/fuses` in electron-builder's `afterPack`. `npm run fuses
 ## 4. Network policy
 
 - `src/main/net` is the only HTTP client in main. Each integration declares its hosts (services.md). Renderers have `connect-src 'self'`.
+- CSP does not cover WebRTC, so every webContents has UDP off (`disable_non_proxied_udp`) and the windows' session has a proxy that refuses every connection, loopback included (ADR-531). Renderers reach no host.
 - HTTPS only, except the `127.0.0.1` OAuth callback listener and the LAN remote. Timeouts, jittered backoff, response-size caps, honest User-Agent `Nusic/<version> (+<repo-url>)`.
 - Child-process traffic (yt-dlp, Deno) does not pass through the client; log each invocation in Network Activity with tool and target host. electron-updater's requests do go through the client (ADR-521).
 - **Offline mode** disables all egress, including download jobs and update checks.

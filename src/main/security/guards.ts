@@ -28,6 +28,8 @@ export function installNavigationGuards(): void {
         log.warn('blocked navigation to', originOf(url));
       }
     };
+    // CSP does not cover WebRTC (ADR-531): no UDP, and TCP only through the session's proxy.
+    wc.setWebRTCIPHandlingPolicy('disable_non_proxied_udp');
     wc.on('will-navigate', guard);
     wc.on('will-redirect', guard);
     wc.on('will-attach-webview', (e) => {
@@ -74,4 +76,17 @@ export function installPermissionHandlers(ses: Session): void {
     isPermissionAllowed(kindOf(wc), permission, 'check', originOf(requestingOrigin)),
   );
   ses.setDevicePermissionHandler(() => false);
+}
+
+/**
+ * Windows reach the network only through the net client's own partition (rule 11), so their
+ * session gets a proxy that refuses every connection: with UDP off, WebRTC's TURN over TCP
+ * goes there and fails (ADR-531). Port 1 is tcpmux, which nothing serves. `<-loopback>` drops
+ * Chromium's implicit loopback bypass; `devHost` is the dev server's host:port, if any.
+ */
+export async function refuseWindowNetwork(ses: Session, devHost?: string): Promise<void> {
+  await ses.setProxy({
+    proxyRules: 'http://127.0.0.1:1',
+    proxyBypassRules: ['<-loopback>', ...(devHost ? [devHost] : [])].join(';'),
+  });
 }

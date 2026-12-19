@@ -3,18 +3,23 @@
 // to `window.nusic`, and cannot make network requests. Then: each side hears only the other's
 // well-formed messages; the frame draws only while the UI feeds it, so it stops when hidden; and
 // it gives way to Canvas2D when its WebGL fails. Its flash test is in visualizers.spec.ts.
+import { createSocket, type Socket } from 'node:dgram';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { expect, test, type ElectronApplication, type Frame, type Page } from '@playwright/test';
 import { VIZ_BINS } from '../../src/shared/engine-protocol';
 import { APP_ORIGIN, VIZ_ORIGIN } from '../../src/shared/constants';
+import { VIZ_FRAME } from '../../src/shared/viz-frame';
 import { launch, uiWindow } from './launch';
 
 let app: ElectronApplication;
 let ui: Page;
 let server: Server;
+let udp: Socket;
+/** Requests and bare TCP connections the server saw, and datagrams the UDP socket got. */
 const hits: string[] = [];
 let target = '';
+let udpPort = 0;
 
 test.describe.configure({ mode: 'serial' });
 
@@ -24,8 +29,14 @@ test.beforeAll(async () => {
     hits.push(`${req.method ?? ''} ${req.url ?? ''}`);
     res.end('ok');
   });
+  server.on('connection', () => hits.push('tcp connection'));
   await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
   target = `http://127.0.0.1:${String((server.address() as AddressInfo).port)}`;
+  // WebRTC's STUN goes over UDP; CSP doesn't cover WebRTC (ADR-531).
+  udp = createSocket('udp4');
+  udp.on('message', () => hits.push('udp datagram'));
+  await new Promise<void>((done) => udp.bind(0, '127.0.0.1', done));
+  udpPort = udp.address().port;
   app = await launch();
   ui = await uiWindow(app);
   await ui.setViewportSize({ width: 960, height: 600 });
@@ -43,6 +54,7 @@ test.beforeAll(async () => {
 test.afterAll(async () => {
   await app.close();
   server.close();
+  udp.close();
 });
 
 async function set(id: string, value: unknown): Promise<void> {
@@ -64,15 +76,15 @@ const webgl2 = (): Promise<boolean> =>
   ui.evaluate(() => document.createElement('canvas').getContext('webgl2') !== null);
 
 test('the Milkdrop frame is another origin, without window.nusic, and cannot reach the network', async () => {
-  // A frame like the visualizer's, held by the test, so this runs with or without WebGL2 (without
-  // it the visualizer drops its frame for Canvas2D at once).
-  await ui.evaluate((src) => {
+  // The visualizer's frame, held by the test, so this runs with or without WebGL2 (without it the
+  // visualizer drops its frame for Canvas2D at once).
+  await ui.evaluate(({ src, sandbox }) => {
     const f = document.createElement('iframe');
     f.id = 'probe';
     f.src = src;
-    f.sandbox.add('allow-scripts', 'allow-same-origin');
+    f.setAttribute('sandbox', sandbox);
     document.body.append(f);
-  }, `${VIZ_ORIGIN}/`);
+  }, VIZ_FRAME);
   const frame = await vizFrame();
 
   // A different origin: neither side can reach into the other.
@@ -104,52 +116,73 @@ test('the Milkdrop frame is another origin, without window.nusic, and cannot rea
   ).toEqual({ own: false, parents: 'blocked', doc: 'blocked' });
 
   // No network, by any door: fetch, beacon, socket, events, script, style, image, frame, form,
-  // popup or leaving for another page. CSP violations are counted; the server must hear nothing.
-  const errors = await frame.evaluate(async (url) => {
-    let violations = 0;
-    document.addEventListener('securitypolicyviolation', () => {
-      violations += 1;
-    });
-    const failed: string[] = [];
-    const attempt = async (name: string, run: () => Promise<unknown>): Promise<void> => {
+  // popup, WebRTC (here and in a fresh about:blank realm) or leaving for another page. CSP
+  // violations are counted; the servers must hear nothing.
+  const errors = await frame.evaluate(
+    async ([url, stun]) => {
+      let violations = 0;
+      document.addEventListener('securitypolicyviolation', () => {
+        violations += 1;
+      });
+      const failed: string[] = [];
+      const attempt = async (name: string, run: () => Promise<unknown>): Promise<void> => {
+        try {
+          await run();
+        } catch {
+          failed.push(name);
+        }
+      };
+      await attempt('fetch', () => fetch(`${url}/fetch`));
+      await attempt('media fetch', () => fetch('nusic-media://track/1'));
+      await attempt('import', () => import(/* @vite-ignore */ `${url}/import.js`));
+      navigator.sendBeacon(`${url}/beacon`, 'x');
       try {
-        await run();
+        new WebSocket(`${url.replace('http', 'ws')}/socket`);
       } catch {
-        failed.push(name);
+        failed.push('socket');
       }
-    };
-    await attempt('fetch', () => fetch(`${url}/fetch`));
-    await attempt('media fetch', () => fetch('nusic-media://track/1'));
-    await attempt('import', () => import(/* @vite-ignore */ `${url}/import.js`));
-    navigator.sendBeacon(`${url}/beacon`, 'x');
-    try {
-      new WebSocket(`${url.replace('http', 'ws')}/socket`);
-    } catch {
-      failed.push('socket');
-    }
-    try {
-      new EventSource(`${url}/events`);
-    } catch {
-      failed.push('events');
-    }
-    const img = new Image();
-    img.src = `${url}/image.png`;
-    const style = document.createElement('link');
-    style.rel = 'stylesheet';
-    style.href = `${url}/style.css`;
-    const script = document.createElement('script');
-    script.src = `${url}/script.js`;
-    const inner = document.createElement('iframe');
-    inner.src = `${url}/frame`;
-    const form = document.createElement('form');
-    form.action = `${url}/form`;
-    form.method = 'post';
-    document.body.append(style, script, inner, form);
-    form.submit();
-    const popup = window.open(`${url}/popup`);
-    await new Promise((r) => setTimeout(r, 1000));
-    return { violations, failed, popup: popup === null };
-  }, target);
+      try {
+        new EventSource(`${url}/events`);
+      } catch {
+        failed.push('events');
+      }
+      const img = new Image();
+      img.src = `${url}/image.png`;
+      const style = document.createElement('link');
+      style.rel = 'stylesheet';
+      style.href = `${url}/style.css`;
+      const script = document.createElement('script');
+      script.src = `${url}/script.js`;
+      const inner = document.createElement('iframe');
+      inner.src = `${url}/frame`;
+      const form = document.createElement('form');
+      form.action = `${url}/form`;
+      form.method = 'post';
+      document.body.append(style, script, inner, form);
+      form.submit();
+      const popup = window.open(`${url}/popup`);
+      const blank = document.createElement('iframe');
+      document.body.append(blank);
+      for (const realm of [window, blank.contentWindow]) {
+        const Peer = (realm as unknown as { RTCPeerConnection?: typeof RTCPeerConnection } | null)
+          ?.RTCPeerConnection;
+        if (!Peer) continue;
+        await attempt('webrtc', async () => {
+          const pc = new Peer({
+            iceServers: [
+              { urls: `stun:127.0.0.1:${String(stun)}` },
+              { urls: `turn:${new URL(url).host}?transport=tcp`, username: 'u', credential: 'p' },
+            ],
+          });
+          pc.createDataChannel('x');
+          await pc.setLocalDescription(await pc.createOffer());
+        });
+      }
+      await new Promise((r) => setTimeout(r, 2000));
+      return { violations, failed, popup: popup === null };
+    },
+    [target, udpPort] as const,
+  );
   expect(errors.failed).toEqual(expect.arrayContaining(['fetch', 'media fetch', 'import']));
   expect(errors.violations).toBeGreaterThanOrEqual(8);
   expect(errors.popup).toBe(true);

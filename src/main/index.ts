@@ -140,6 +140,7 @@ import {
   installNavigationGuards,
   installPermissionHandlers,
   openExternalSafe,
+  refuseWindowNetwork,
 } from './security/guards';
 import {
   createMediaProtocolHandler,
@@ -470,6 +471,7 @@ async function start(): Promise<void> {
   installPermissionHandlers(session.defaultSession);
   const dev = devServerUrl();
   if (dev) installDevCsp(session.defaultSession, new URL(dev).origin);
+  await refuseWindowNetwork(session.defaultSession, dev ? new URL(dev).host : undefined);
 
   protocol.handle(SCHEME_APP, createAppProtocolHandler(join(import.meta.dirname, '../renderer')));
   protocol.handle(SCHEME_MEDIA, createMediaProtocolHandler(mediaResolver(), allowedOrigins));
