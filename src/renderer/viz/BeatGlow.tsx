@@ -13,7 +13,7 @@ import { useFullMotion, type VisualizerPlace } from './Visualizer';
 import styles from './BeatGlow.module.css';
 
 /**
- * Tests only (`nusicVizDebug.beatUnpaced`, non-release builds): a new level every frame (the
+ * Tests only (the UI's visualizer test hooks, non-release builds): a new level every frame (the
  * glide stays), to show the flash test catches a glow without its pace.
  */
 export const beatDebug = { unpaced: false };
