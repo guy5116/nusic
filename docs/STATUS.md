@@ -23,7 +23,7 @@ _Last updated: 2026-12-18_
 - **Phase 4:** 4.1–4.9 are built (ADR-220–306). The whole-phase review passed with findings, fixed except the analysis CPU budget (ADR-468, being built).
 - **Phase 5:** 5.1–5.7 are built (ADR-310–379).
 - **Phase 6:** 6.1–6.6 are built (ADR-380–436).
-- **Phase 7:** 7.1 (Stage view) is built; 7.2 (visualizers, with Milkdrop) is built; 7.3 (waveform seek bar), 7.4 (now-playing skins, with classic Winamp skins) and 7.5 (motion pass) are built.
+- **Phase 7:** 7.1–7.6 are built: Stage view, visualizers with Milkdrop, the waveform seek bar, now-playing skins with classic Winamp skins, the motion pass, and onboarding, Rewind and branding. The Phase 5, 6 and 7 whole-phase reviews are next.
 - **Parallel tracks:** the maintainer allowed anything that speeds things up. Phase 4's review fixes are being made; each merges only on green CI.
 
 ## Decisions for the maintainer
@@ -36,14 +36,14 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
 | 2   | Scope: personal and non-commercial, possibly open-sourced later                         | Yes                                                                              | —                              |
 | 3   | Repository license                                                                      | None yet; add before publishing                                                  | Before any public release      |
 | 4   | Default download format                                                                 | MP3 V0 (Original available)                                                      | —                              |
-| 5   | SponsorBlock trimming                                                                   | Asked in onboarding, off until answered                                          | —                              |
+| 5   | SponsorBlock trimming                                                                   | Asked in onboarding, off until answered (ADR-512)                                | Done                           |
 | 6   | Windows code signing                                                                    | None (SmartScreen will warn)                                                     | Before distributing installers |
 | 7   | Final tagline wording                                                                   | "The new way to listen to music"                                                 | —                              |
 | 8   | Who labels the matcher golden set (150+ items)                                          | The maintainer, in milestone 3.2                                                 | **3.2 gate**                   |
 | 9   | Last.fm scrobbling with user-supplied key, or ListenBrainz only                         | Both offered                                                                     | —                              |
 | 10  | Should F11 also make the window full screen, besides opening Stage view (ADR-440)?      | No: Stage fills the window; the window manager's own full screen still works     | —                              |
 | 11  | App updates: add `electron-updater`                                                     | **Answered 2026-12-18: yes** (ADR-520); auto-install built (ADR-521–526)         |
-| 12  | Update check on by default (§5.7) or off until onboarding discloses it (security.md §9) | Off until 7.6's onboarding (ADR-375)                                             | 7.6                            |
+| 12  | Update check on by default (§5.7) or off until onboarding discloses it (security.md §9) | Off, asked in 7.6's onboarding (ADR-375, ADR-512)                                | Done                           |
 | 13  | Add `butterchurn` and a Milkdrop preset pack                                            | **Answered 2026-12-18: yes** (ADR-520); built (ADR-477–479)                      |
 | 14  | Add Webamp for classic `.wsz` skins                                                     | **Answered 2026-12-18: yes** (ADR-520); built (ADR-494–499)                      |
 
@@ -253,7 +253,7 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
   - **Refused before anything runs:** Spotify, Apple Music, Tidal and Deezer links.
   - **Services:** MusicBrainz and Cover Art Archive are off by default and switched on per import with a disclosure, through the net client, at ≤ 1 request/s.
     - SponsorBlock is off by default and shown in Network Activity.
-    - Until 7.6's onboarding, each is a switch with its disclosure (ADR-135).
+    - Each is a switch with its disclosure (ADR-135), and onboarding asks them too (ADR-512).
     - archive.org's data nodes are allowed for covers and thumbnails only (ADR-130).
   - **Privacy:** Nusic never reads the clipboard on its own (ADR-138).
   - **Choices:**
@@ -274,6 +274,14 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
   - **Fixed on the way:** type-to-find swallowed a Space pressed within 800 ms of a letter; it now ends at any other key or a click.
   - **Verified:** check passes (792 tests after the rebase), and the full E2E passes (82, 3 skipped), including the `[local]` keyboard walkthrough in `tests/e2e/keys.spec.ts`.
   - **Not verified:** Windows key handling (Meta counted as Ctrl, AltGr).
+- **7.6, onboarding, Rewind and branding** (ADR-510–519). **The last planned milestone.**
+  - **Onboarding:** welcome (the tagline), folders, tools (2.1's consent and install, reused), privacy, look (theme with live preview, including desktop-palette sync), downloads (the one-time legal notice, asked once) and ready. Skip or Escape at any step; it resumes after a restart; skipping before the legal step still asks the notice first. Existing users are not sent through it; `onboarding.open` and Settings' "Run setup again" offer it.
+  - **Privacy step (ADR-512):** seven switches, each saying what it sends and to which host, all off until answered: MusicBrainz, LRCLIB, SponsorBlock, looking for imported songs on YouTube (`import.search`), ListenBrainz, Last.fm and **the update check**. Decision #5 and decision #12 are closed by it.
+  - **Rewind (ADR-514, 515):** a local year-in-review as story cards (top artists, hours, discoveries, late-night favorites) from local plays and imported history, read on the read-only worker. The tasks window draws them as PNGs (its CSP gains `font-src 'self'` for the bundled faces); main checks each is a PNG under its size cap and writes them to a folder the user picks, never over an existing file. No network; reduced motion respected.
+  - **Branding (ADR-516, 517):** `npm run icons` builds every icon from `resources/brand/nusic.svg` (Linux PNGs and a symbolic icon, a Windows `.ico`, tray marks for light and dark panels), with no new dependency. About shows the icon, and its third-party notices list electron-updater, butterchurn, butterchurn-presets and webamp (ADR-518).
+  - **Phase review:** passed with findings, fixed except: empty states not reworked (ADR-510, deferred); Rewind's card colors are the brand's on purpose (ADR-515).
+  - **Verified:** 1,745 unit tests and the **full E2E suite (234 passed, 3 skipped, none failed)** on top of Webamp. Every onboarding step read.
+  - **Not verified:** Windows (the `.ico`, the installer, the tray); installing the symbolic icon from the deb and pacman packages; screen readers.
 - **7.4 stretch, classic Winamp skins** (ADR-494–499), with Webamp 2.3.1 (ADR-520).
   - **Nusic's engine stays the only player (ADR-494):** Webamp's media layer plays nothing; its buttons, sliders and seek become Nusic's transport commands, and position and track info come from Nusic. In Stage view the skin is interactive (keys keep working after a click); in the bar it is a picture (ADR-499). Shuffle, repeat and EQ inside the skin do nothing.
   - **Isolated (ADR-495):** a `.wsz` is untrusted, so Webamp runs in its own frame at `nusic-viz://skin`: its own origin and process, no preload or `window.nusic`, and its own policy, stricter than Milkdrop's (no `'unsafe-eval'`, images only as `data:` and `blob:`, fetch only its own origin). Webamp's `<style>` tags are refused and applied through the CSSOM. The E2E proves another origin and process, no bridge, no eval and no network.
@@ -480,7 +488,7 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
   - **Known limits:** a transcode already running for a skipped song still finishes, so a newly chosen one can wait behind two (ADR-255). Two evictions at once can delete a few extra cache files (nothing is lost). A song larger than the cache cap empties the cache.
 - **4.7, lyrics** (ADR-280–285).
   - **Sources:** the scanner (a utility process) reads lyrics from tags (USLT and SYLT, and the other formats' equivalents) and from a `.lrc` beside the song, with size and line limits. Migration 0016 adds `track_lyrics` (one row per source), `tracks.lrc_sig` and `lyrics_fts`. The watcher wakes for `.lrc` changes too. Which lyrics show: your own first, then synced before unsynced, then tag, `.lrc`, LRCLIB.
-  - **LRCLIB (ADR-283):** off by default (`lyrics.online`). The lyrics panel's switch says what is sent until onboarding exists (7.6). Only `/api/get`, only for the song the panel shows, through `src/main/net`, one request at a time 500 ms apart, honoring Retry-After. A miss is asked again after 30 days.
+  - **LRCLIB (ADR-283):** off by default (`lyrics.online`). The lyrics panel's switch says what is sent; onboarding asks it too (ADR-512). Only `/api/get`, only for the song the panel shows, through `src/main/net`, one request at a time 500 ms apart, honoring Retry-After. A miss is asked again after 30 days.
   - **Panel:** the bar's lyrics button opens a lyrics panel in Up Next's place (the old notice is gone). Synced lines follow playback, can be clicked to seek and are reachable with ↑/↓. Lyrics render as text only. The theme editor, Up Next and the lyrics share the right panel: opening one closes the others.
   - **Editor:** tap-to-sync (`lyrics.edit`, `lyrics.save`); main cleans what it saves. Search has a `lyrics:` filter and a Lyrics group.
   - **`.lrc` writing (ADR-284):** `lyrics.writeLrc` is never (**the default since ADR-462**, security.md §8), managed (only in the Nusic folder, never your watched folders) or all. An existing `.lrc` is never overwritten, except by the editor's Save, which moves the old one to the trash first.
@@ -615,11 +623,11 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
 
 ## In progress (exact next step)
 
-- On main (d51d99b, green on Ubuntu and Windows): everything through 7.4 and 5.7's auto-install. Next: `m7.5-motion` → `p4-review-fixes` → `m7.2-milkdrop` → `m7.4-webamp`; main fast-forwards to the newest green tip (3.6's own run failed at GitHub's checkout step).
+- On main (d51d99b, green on Ubuntu and Windows): everything through 7.4 and 5.7's auto-install. Next: `m7.5-motion` → `p4-review-fixes` → `m7.2-milkdrop` → `m7.4-webamp` → `m7.6-onboarding`; main fast-forwards to the newest green tip (3.6's own run failed at GitHub's checkout step).
 
 ## Next up
 
-- 7.6; then the Phase 5, 6 and 7 whole-phase reviews. Being built: the analysis CPU fix (ADR-468).
+- The Phase 5, 6 and 7 whole-phase reviews. Being built: the analysis CPU fix (ADR-468).
 - Phase 3 closes once the golden set is recorded and labeled (Blockers).
 - Phase 1's open items are your decisions, not gates (rule 3).
 
@@ -640,6 +648,7 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
 | 3.7        | Import a real Spotify extended history, basic history and ListenBrainz export, to confirm their field names (ADR-451); `[local]` the Last.fm net test with your credentials; `[local]` time the Stats page with 500,000 imported plays (ADR-450)                                                                             | Stats › Imported listening history                                                                 |
 | 7.2        | Sign off on how Milkdrop looks behind its flash limiter (ADR-478); confirm sending the preset and cycle into the frame (ADR-477)                                                                                                                                                                                             |
 | 7.4 Webamp | Try two or three real classic skins in Stage view, one with animated cursors (ADR-498). Confirm that shuffle, repeat and EQ in the skin do nothing (ADR-494) and that no base skin ships (ADR-497)                                                                                                                           |
+| 7.6        | Sign off on onboarding, in a dark and a light theme, and on Rewind's cards (ADR-515). Do an Orca (Linux) or NVDA (Windows) pass through onboarding. Confirm ADR-510–519                                                                                                                                                      |
 | 7.5        | Sign off on the motion: the album morph, Up Next slides, notices, skeletons, press effects, and how subtle the beat glow is in the bar and Stage. `[local]`: the 50k-row scroll budget and Stage at 1440p with the glow, on an idle machine. Confirm ADR-501, 504, 506                                                       |
 | 5.7        | An NSIS update between two real releases on Windows; an AppImage update by Restart and by quit; confirm ADR-522 (SHA-512 instead of a signature while unsigned) and ADR-523 (the updater's exception in security.md §3)                                                                                                      |
 | 5.7        | `[local]` The first release package contains `app-update.yml`, `latest.yml` and `latest-linux.yml`                                                                                                                                                                                                                           |
@@ -724,7 +733,7 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
 - 6.3 choices to confirm: ADR-402 (album-art color off by default), ADR-404 (a TOML subset; a synced palette over Oxide holds only AA), ADR-406 (built ahead of order).
 - 5.3 choices to confirm: the architecture.md origin-table edit above, ADR-336 (a stale clipboard link offered once per launch), ADR-334 (dropping songs adds their folder as watched), ADR-339 (built ahead of order).
 - 4.4 choices to confirm: volume capped at 0.5 after an output device change and the break reminder off by default (ADR-253), WMA to Opus 160k (ADR-255), resume from a session file (ADR-254), how the A–B loop behaves (ADR-251), the 2 GB transcode cache (ADR-256), and speed and sleep as fixed lists.
-- 4.7 choices to confirm: ADR-280 (lyrics live in the library database, not the app cache that phase-4 §4.7 and security.md §8 name), ADR-284 (`.lrc` default; now never, ADR-462, to confirm), ADR-283 (the panel's LRCLIB switch stands in for onboarding until 7.6).
+- 4.7 choices to confirm: ADR-280 (lyrics live in the library database, not the app cache that phase-4 §4.7 and security.md §8 name), ADR-284 (`.lrc` default; now never, ADR-462, to confirm), ADR-283 (the panel's LRCLIB switch; onboarding asks it too since 7.6).
 - 6.2 choices to confirm: ADR-391 (packs unpacked and image size fields read in main, not a utility process; images are still decoded only in sandboxed renderers), ADR-392 (the `themeEditor` key context), ADR-396 (built ahead of order).
 - 3.3 choices to confirm: ADR-170 (S skips on the review screen instead of shuffling), ADR-171 (not-found songs from imports that didn't search YouTube are in the queue too), ADR-173 (rejecting means passing over the matcher's pick; skipping doesn't change channel trust).
 - 4.3 choices to confirm: ADR-240 (EQ per device; balance and mono per profile), ADR-245 (preamp from the whole response, plus the ceiling), ADR-247 (capped restore volume on a device change left to 4.4; presets can't be renamed, and a delete can't be undone).
@@ -758,7 +767,7 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
   - **ADR-384:** Nightshift's muted text is brighter, for AA (L 0.62 → 0.685).
   - **ADR-388:** 6.1 was built before 2.5–5.7.
 - 2.5 choices to confirm:
-  - **ADR-135:** SponsorBlock and MusicBrainz are switches in the import sheet, each with its disclosure, until onboarding (7.6) asks.
+  - **ADR-135:** SponsorBlock and MusicBrainz are switches in the import sheet, each with its disclosure; since 7.6 onboarding asks them too (ADR-512).
   - **ADR-139:** a download costs one more yt-dlp run after the look-up.
 - 2.4 choices to confirm:
   - **ADR-127:** the tagger may write inside library roots before 4.6's safeguards (preview, undo) exist. Today only downloads call it, in staging. A tagger crash fails that write; the job is not requeued (architecture.md §10 says requeue). A new cover replaces every picture in the file.
@@ -768,7 +777,7 @@ The spec assumes the default in each row until told otherwise. Items marked **bl
   - **ADR-111, throughput:** each song costs two requests, resolve and download. The default 240 an hour therefore allows about 110 songs an hour per site. §2.3's own example ("about 50 minutes for 200 tracks") assumes one request a song. Nusic takes the stricter reading; raising the default (the setting allows up to 300) is your call.
   - **ADR-114:** a job interrupted while filing or indexing fails instead of restarting.
 - 2.2 choices to confirm:
-  - **ADR-104:** the legal notice shows at the first download until 7.6's onboarding.
+  - **ADR-104:** the legal notice shows at the first download, or in onboarding if that comes first (ADR-513).
   - **ADR-105:** sites other than the five named are refused until 2.5.
   - **ADR-107:** a link from outside the app is confirmed in a native dialog.
 - 2.1 choices to confirm:

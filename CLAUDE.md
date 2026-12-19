@@ -62,6 +62,7 @@ This file holds only what applies to every session. Read the rest on demand. Do 
 | `npm run test:net` | opt-in tests that hit real sites (never in CI by default) |
 | `npm run shot -- <view>` | launch the app, open a view, save PNGs to `.artifacts/shots/` for you to Read |
 | `npm run gen:fixtures` | generate audio and hostile-input fixtures |
+| `npm run icons` | build every app and tray icon from `resources/brand/nusic.svg` |
 | `npm run gen:library -- --tracks N` | generate an N-track library for perf tests |
 | `npm run golden:record` / `golden:eval` | record and score the matcher dataset |
 | `npm run package` / `package:e2e` | build the release / e2e flavor (fuses differ) |
