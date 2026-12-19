@@ -384,9 +384,13 @@ export function createSpotify(deps: SpotifyDeps): Spotify {
       tokens = null;
       expired = false;
       known = new Map();
-      await queued(() => secrets.delete(SECRET));
+      const r = await queued(() => secrets.delete(SECRET));
       publish();
-      deps.notify({ level: 'info', messageKey: 'notice.spotify.disconnected' });
+      deps.notify(
+        r.ok
+          ? { level: 'info', messageKey: 'notice.spotify.disconnected' }
+          : { level: 'warning', messageKey: 'notice.secrets.notForgotten' },
+      );
     },
     async playlists() {
       if (!connected()) return err('SPOTIFY_NOT_CONNECTED', 'error.spotify.notConnected');

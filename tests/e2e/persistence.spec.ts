@@ -1,7 +1,7 @@
 import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { expect, test, type ElectronApplication } from '@playwright/test';
+import { expect, test, type ElectronApplication, type Page } from '@playwright/test';
 import { engineWindow, fixtureDir, launch, uiWindow } from './launch';
 
 test('settings in every scope survive a restart (library scope lives in the database)', async () => {
@@ -121,6 +121,56 @@ test('a command sent while a crashed engine is replaced runs once the new one lo
       )
       .toEqual({ ok: true, value: {} });
     await expect.poll(() => fresh.evaluate(() => window.nusicEngineDebug.state().muted)).toBe(true);
+  } finally {
+    await app.close();
+  }
+});
+
+// ADR-584: from the second crash in a row the next engine waits (1, 2, 4 s) and engine commands
+// sent meanwhile wait with it; the fifth in a row makes none, and they fail visibly.
+test('engine commands wait out a crash backoff, and fail once the engine is given up', async () => {
+  const app = await launch();
+  try {
+    const ui = await uiWindow(app);
+    await engineWindow(app);
+    const mute = (): Promise<unknown> =>
+      ui.evaluate(() =>
+        window.nusic.commands.dispatch({ id: 'player.toggleMute', args: {}, origin: 'palette' }),
+      );
+    /** Kills the engine and waits until main has noticed: no engine window left. */
+    const crash = async (): Promise<void> => {
+      await killRenderer(app, '/engine/');
+      await expect
+        .poll(() =>
+          app.evaluate(({ BrowserWindow }) =>
+            BrowserWindow.getAllWindows().some((w) => w.webContents.getURL().includes('/engine/')),
+          ),
+        )
+        .toBe(false);
+    };
+    const replaced = async (): Promise<Page> => {
+      const next = await app.waitForEvent('window', { timeout: 10_000 });
+      await next.waitForLoadState('load');
+      return next;
+    };
+
+    let next = app.waitForEvent('window');
+    await killRenderer(app, '/engine/'); // the first is replaced at once
+    await (await next).waitForLoadState('load');
+
+    next = replaced();
+    await crash(); // the second: the next engine comes in 1 s
+    expect(await mute()).toEqual({ ok: true, value: {} });
+    const fresh = await next;
+    await expect.poll(() => fresh.evaluate(() => window.nusicEngineDebug.state().muted)).toBe(true);
+
+    for (let i = 3; i <= 4; i++) {
+      next = replaced();
+      await crash();
+      await next;
+    }
+    await crash(); // the fifth: no engine follows
+    expect(await mute()).toMatchObject({ ok: false, error: { code: 'ENGINE_UNAVAILABLE' } });
   } finally {
     await app.close();
   }

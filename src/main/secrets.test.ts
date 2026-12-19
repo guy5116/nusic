@@ -8,7 +8,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { linuxPasswordStore, SecretStore, type Encryptor } from './secrets';
 
 const xor = (b: Buffer): Buffer => Buffer.from(b.map((x) => x ^ 0x5a));
@@ -105,6 +105,40 @@ describe('SecretStore', () => {
     expect(readdirSync(dir).sort()).toEqual(['secrets.bin', 'secrets.bin.unreadable-1234']);
     const kept = new SecretStore(join(dir, 'secrets.bin.unreadable-1234'), fake());
     expect(await kept.get('spotify')).toBe('refresh-token-aaaaaaaa');
+  });
+
+  // A write's own read decides: a get that reads fine meanwhile doesn't let it write over a file
+  // that write couldn't read (a flaky keyring).
+  it('writes nothing after its read failed, whatever a concurrent read found', async () => {
+    const file = join(mkdtempSync(join(tmpdir(), 'nusic-sec-')), 'secrets.bin');
+    await new SecretStore(file, fake()).set('spotify', 'kept');
+    let open = (): void => undefined;
+    const gate = new Promise<void>((r) => {
+      open = r;
+    });
+    let calls = 0;
+    const flaky: Encryptor = {
+      ...fake(),
+      decrypt: async (b: Buffer) => {
+        const first = ++calls === 1;
+        await gate;
+        if (first) throw new Error('keyring locked');
+        return { result: xor(b).toString(), shouldReEncrypt: false };
+      },
+    };
+    const store = new SecretStore(file, flaky);
+    const write = store.set('remote', 'new');
+    await vi.waitFor(() => {
+      expect(calls).toBe(1);
+    });
+    const read = store.get('spotify');
+    await vi.waitFor(() => {
+      expect(calls).toBe(2);
+    });
+    open();
+    expect(await read).toBe('kept');
+    expect(await write).toMatchObject({ ok: false, error: { code: 'SECRETS_UNREADABLE' } });
+    expect(await new SecretStore(file, fake()).get('spotify')).toBe('kept');
   });
 
   // Audit S2-3 (ADR-581): a failed write rejected though the type promises a Result, and the

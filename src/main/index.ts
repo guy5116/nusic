@@ -292,6 +292,8 @@ const ready = new Set<WindowKind>();
 const pending: Record<'ui' | 'engine', { id: string; args: unknown }[]> = { ui: [], engine: [] };
 /** An engine crashed and its successor is coming (ADR-584). */
 let engineDue = false;
+/** Windows is ending the session (ADR-585): quit, but start no installer it may cut off. */
+let sessionEnding = false;
 let settings: SettingsStore;
 let secrets: SecretStore;
 let database: Opened;
@@ -1641,6 +1643,7 @@ async function start(): Promise<void> {
           },
           // Read at quit: only what Restart to update would install, and only with checks on.
           installOnQuit: () =>
+            !sessionEnding &&
             settings.get('updates.installOnQuit') &&
             settings.get('updates.check') &&
             updates.isReady(),
@@ -2456,6 +2459,7 @@ function openUi(mode: Parameters<typeof createUiWindow>[1] = 'normal'): BrowserW
   // (the listen recorded, the deck saved) before that (ADR-585). The hidden window doesn't
   // block it: close-to-tray only answers a close.
   ui.on('session-end', () => {
+    sessionEnding = true;
     app.quit();
   });
   ui.on('focus', () => void checkClipboard());

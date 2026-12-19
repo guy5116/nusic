@@ -470,13 +470,17 @@ export function createScrobbler(deps: ScrobblerDeps): Scrobbler {
       v.problem = null;
       const dropped = dropAll.run(s).changes;
       deps.setEnabled(s, false);
-      await deps.secrets.delete(secretName(s));
+      const r = await deps.secrets.delete(secretName(s));
       publish();
-      deps.notify({
-        level: 'info',
-        messageKey: `notice.scrobble.${s}.disconnected`,
-        params: { count: dropped },
-      });
+      deps.notify(
+        r.ok
+          ? {
+              level: 'info',
+              messageKey: `notice.scrobble.${s}.disconnected`,
+              params: { count: dropped },
+            }
+          : { level: 'warning', messageKey: 'notice.secrets.notForgotten' },
+      );
     },
     stop() {
       stopped = true;

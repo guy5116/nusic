@@ -1330,7 +1330,10 @@
       "crashed": "The audio engine stopped unexpectedly twice. Playback is paused, and the song it had open was skipped in case that file is what stops it.",
       "gaveUp": "The audio engine keeps stopping, so {{app}} stopped restarting it. Restart {{app}} to play music again."
     },
-    "openLinkFailed": "The link couldn’t be opened: no program on this computer opens web links. Set a default browser and try again.",
+    "openLinkFailed": "The link couldn’t be opened: no program on this computer is set to open it. Set a default browser or email app and try again.",
+    "secrets": {
+      "notForgotten": "Disconnected, but {{app}} couldn’t remove the saved sign-in: the disk may be full or read-only, or the saved sign-ins can’t be read. Disconnect again after the next start."
+    },
     "player": {
       "unplayable": "{{app}} couldn’t play a track. The file may be missing, damaged or in a format this version doesn’t support.",
       "needsFfmpeg": "This track is in a format {{app}} plays by converting it with ffmpeg, which isn’t available. Install it in Settings › Download tools.",
@@ -1580,7 +1583,7 @@
     "noSandbox": {
       "title": "{{app}} can’t run safely here",
       "message": "{{app}} was started with Chromium’s sandbox switched off, which would let a bad file or skin reach the rest of your computer, so it won’t run. Start it without the --no-sandbox option.",
-      "linux": "{{app}} was started with Chromium’s sandbox switched off, which would let a bad file or skin reach the rest of your computer, so it won’t run. The AppImage does this on systems that restrict unprivileged user namespaces (Ubuntu 24.04 and later, hardened kernels). Install the .deb or pacman package instead, which sets the sandbox up, or allow the AppImage through an AppArmor profile."
+      "linux": "{{app}} was started with Chromium’s sandbox switched off, which would let a bad file or skin reach the rest of your computer, so it won’t run. The AppImage does this on systems that restrict unprivileged user namespaces (Ubuntu 23.10 and later, hardened kernels). Install the .deb or pacman package instead, which sets the sandbox up, or allow the AppImage through an AppArmor profile."
     },
     "dbTooNew": {
       "title": "Newer library"

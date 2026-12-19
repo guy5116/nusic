@@ -47,8 +47,13 @@ export class SecretStore {
 
   private unreadableFile = false;
 
-  private async readAll(): Promise<{ all: Record<string, string>; reEncrypt: boolean }> {
-    const none = { all: {}, reEncrypt: false };
+  /** The stored values; `unreadable` is this read's own answer, which a concurrent read can't change. */
+  private async readAll(): Promise<{
+    all: Record<string, string>;
+    reEncrypt: boolean;
+    unreadable: boolean;
+  }> {
+    const none = { all: {}, reEncrypt: false, unreadable: false };
     if (!(await this.enc.isAvailable())) return none;
     let raw: Buffer;
     try {
@@ -56,18 +61,18 @@ export class SecretStore {
     } catch (e) {
       // Not there yet: nothing stored. There but unreadable (EACCES, EIO): not written over.
       this.unreadableFile = (e as NodeJS.ErrnoException).code !== 'ENOENT';
-      return none;
+      return { ...none, unreadable: this.unreadableFile };
     }
     try {
       const { result, shouldReEncrypt } = await this.enc.decrypt(raw);
       const all = SecretsSchema.parse(JSON.parse(result));
       this.unreadableFile = false;
-      return { all, reEncrypt: shouldReEncrypt };
+      return { all, reEncrypt: shouldReEncrypt, unreadable: false };
     } catch {
       if (!this.unreadableFile)
         log.warn('secrets file unreadable (keyring locked or changed?); kept, and not written');
       this.unreadableFile = true;
-      return none;
+      return { ...none, unreadable: true };
     }
   }
 
@@ -102,8 +107,8 @@ export class SecretStore {
     return this.queued(async () => {
       if (!(await this.enc.isAvailable()))
         return err('SECRETS_UNAVAILABLE', 'error.secrets.unavailable');
-      const { all } = await this.readAll();
-      if (this.unreadableFile) return err('SECRETS_UNREADABLE', 'error.secrets.unreadable');
+      const { all, unreadable } = await this.readAll();
+      if (unreadable) return err('SECRETS_UNREADABLE', 'error.secrets.unreadable');
       await mkdir(dirname(this.file), { recursive: true });
       await writeFileAtomic(this.file, await this.enc.encrypt(JSON.stringify(fn(all))));
       return ok({});
@@ -124,8 +129,7 @@ export class SecretStore {
    */
   setAside(now = Date.now()): Promise<Done> {
     return this.queued(async () => {
-      await this.readAll();
-      if (!this.unreadableFile) return ok({});
+      if (!(await this.readAll()).unreadable) return ok({});
       await rename(this.file, `${this.file}.unreadable-${String(now)}`);
       this.unreadableFile = false;
       log.info('unreadable secrets file set aside');
