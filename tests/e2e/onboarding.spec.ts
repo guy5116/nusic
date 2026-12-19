@@ -119,7 +119,7 @@ test('onboarding is done with the keyboard alone, every step and control named',
   await ui.keyboard.press('Enter');
   await expect(board).toHaveCount(0);
   await expect(ui.locator('[data-ui="app"] > [inert]')).toHaveCount(0);
-  expect(appFile(userData)['onboarding.step']).toBe('done');
+  await expect.poll(() => appFile(userData)['onboarding.step']).toBe('done');
   // The one switch turned on is on; the rest stay off.
   const all = await ui.evaluate(() => window.nusic.settings.getAll({}));
   expect(all.ok && all.value).toMatchObject({
@@ -155,7 +155,7 @@ test('onboarding resumes where it was left and can be skipped', async () => {
   await ui.keyboard.press('Enter');
   await expect(board()).toHaveCount(0);
   expect(await asked()).toEqual(['Before you download']);
-  expect(appFile(userData)['onboarding.step']).toBe('done');
+  await expect.poll(() => appFile(userData)['onboarding.step']).toBe('done');
   // Focus lands in the view, not nowhere.
   await expect
     .poll(() => ui.evaluate(() => document.activeElement?.closest('[data-ui="content"]') != null))
