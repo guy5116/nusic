@@ -51,6 +51,8 @@ export const RemoteStatusSchema = z.object({
       }),
     )
     .max(500),
+  /** Paired devices are kept in the secret store, unreadable this launch (ADR-582). */
+  secretsUnreadable: z.boolean(),
 });
 export type RemoteStatus = z.output<typeof RemoteStatusSchema>;
 

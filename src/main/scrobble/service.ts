@@ -56,9 +56,10 @@ const BATCH: Record<ScrobbleService, number> = {
 
 export interface SecretsLike {
   readonly weak: boolean;
+  readonly unreadable: boolean;
   get(name: string): Promise<string | undefined>;
   set(name: string, value: string): Promise<Result<Record<string, never>>>;
-  delete(name: string): Promise<void>;
+  delete(name: string): Promise<Result<Record<string, never>>>;
 }
 
 export interface ScrobblerDeps {
@@ -237,6 +238,7 @@ export function createScrobbler(deps: ScrobblerDeps): Scrobbler {
   const status = (): ScrobbleStatus => ({
     services: SCROBBLE_SERVICES.map(state),
     weakStorage: deps.secrets.weak,
+    secretsUnreadable: deps.secrets.unreadable,
   });
   const publish = (): void => {
     deps.changed(status());

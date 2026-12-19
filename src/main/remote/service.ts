@@ -127,6 +127,7 @@ export interface RemoteDeps {
   secrets: {
     get(name: string): Promise<string | undefined>;
     set(name: string, value: string): Promise<Result<unknown>>;
+    readonly unreadable: boolean;
   };
   settings: {
     address(): string | null;
@@ -400,6 +401,7 @@ export function createRemote(deps: RemoteDeps) {
               ]
             : [];
         }),
+        secretsUnreadable: deps.secrets.unreadable,
       };
     },
 

@@ -63,6 +63,8 @@ export const ScrobbleStatusSchema = z.object({
   services: z.array(ScrobbleStateSchema).length(SCROBBLE_SERVICES.length),
   /** The secret store only obfuscates (Linux `basic_text`): the connect screen warns (security.md §5). */
   weakStorage: z.boolean(),
+  /** Saved sign-ins can't be read this launch, so nothing new is saved (ADR-582). */
+  secretsUnreadable: z.boolean(),
 });
 export type ScrobbleStatus = z.output<typeof ScrobbleStatusSchema>;
 

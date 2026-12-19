@@ -1674,7 +1674,7 @@ async function start(): Promise<void> {
       sqlite.prepare(`SELECT count(*) FROM ${table}`).pluck().get() as number;
     return {
       versions: appInfo(),
-      secrets: { backend: secrets.backend, weak: secrets.weak },
+      secrets: { backend: secrets.backend, weak: secrets.weak, unreadable: secrets.unreadable },
       db: {
         schemaVersion: APP_SCHEMA_VERSION,
         minAppVersion: MIN_APP_VERSION,
@@ -1690,6 +1690,16 @@ async function start(): Promise<void> {
       errors: recentProblems().map((line) => (line.split('\n')[0] ?? '').slice(0, 500)),
     };
   };
+  // Saved sign-ins this launch can't read (ADR-582): only the user chooses to start over.
+  onMainCommand('secrets.setAside', async () => {
+    if (!secrets.unreadable) return ok({});
+    const yes = await confirm({
+      message: t('diagnostics.secretsSetAsideConfirm'),
+      detail: t('diagnostics.secretsSetAsideDetail'),
+      yes: t('diagnostics.secretsSetAside'),
+    });
+    return yes ? secrets.setAside() : ok({});
+  });
   onMainCommand('diagnostics.copyReport', async () => {
     const d = diagnostics();
     const a = d.analysis;
@@ -1699,7 +1709,10 @@ async function start(): Promise<void> {
       tools: (await tools.status()).tools,
       facts: [
         ['Safe mode', String(safeMode)],
-        ['Secret storage', `${d.secrets.backend}${d.secrets.weak ? ' (weak)' : ''}`],
+        [
+          'Secret storage',
+          `${d.secrets.backend}${d.secrets.weak ? ' (weak)' : ''}${d.secrets.unreadable ? ' (saved file unreadable)' : ''}`,
+        ],
         ['Database schema', d.db.schemaVersion],
         ['Database size (bytes)', d.db.sizeBytes],
         ['Journal mode', d.db.journalMode],

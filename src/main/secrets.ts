@@ -1,6 +1,6 @@
 // Secrets live in one safeStorage-encrypted file, never in settings or logs (security.md §5).
 import { existsSync, readdirSync } from 'node:fs';
-import { mkdir, readFile } from 'node:fs/promises';
+import { mkdir, readFile, rename } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { z } from 'zod';
 import { err, ok, type Result } from '../shared/result';
@@ -19,6 +19,7 @@ export interface Encryptor {
 }
 
 const SecretsSchema = z.record(z.string(), z.string());
+type Done = Result<Record<string, never>>;
 
 export class SecretStore {
   constructor(
@@ -35,60 +36,100 @@ export class SecretStore {
     return this.enc.backend();
   }
 
-  private async readAll(): Promise<Record<string, string>> {
-    if (!(await this.enc.isAvailable())) return {};
+  /**
+   * The file is there but the last read couldn't decrypt or parse it (the keyring locked, or
+   * another password store this launch). Its sign-ins aren't lost, so nothing is written over it
+   * until it reads again or the user sets it aside (ADR-582).
+   */
+  get unreadable(): boolean {
+    return this.unreadableFile;
+  }
+
+  private unreadableFile = false;
+
+  private async readAll(): Promise<{ all: Record<string, string>; reEncrypt: boolean }> {
+    const none = { all: {}, reEncrypt: false };
+    if (!(await this.enc.isAvailable())) return none;
     let raw: Buffer;
     try {
       raw = await readFile(this.file);
-    } catch {
-      return {};
+    } catch (e) {
+      // Not there yet: nothing stored. There but unreadable (EACCES, EIO): not written over.
+      this.unreadableFile = (e as NodeJS.ErrnoException).code !== 'ENOENT';
+      return none;
     }
     try {
       const { result, shouldReEncrypt } = await this.enc.decrypt(raw);
       const all = SecretsSchema.parse(JSON.parse(result));
-      if (shouldReEncrypt) await this.writeAll(all);
-      return all;
+      this.unreadableFile = false;
+      return { all, reEncrypt: shouldReEncrypt };
     } catch {
-      log.warn('secrets file unreadable (keyring changed?); treating as empty');
-      return {};
+      if (!this.unreadableFile)
+        log.warn('secrets file unreadable (keyring locked or changed?); kept, and not written');
+      this.unreadableFile = true;
+      return none;
     }
   }
 
-  private async writeAll(all: Record<string, string>): Promise<void> {
-    await mkdir(dirname(this.file), { recursive: true });
-    await writeFileAtomic(this.file, await this.enc.encrypt(JSON.stringify(all)));
-  }
-
   async get(name: string): Promise<string | undefined> {
-    return (await this.readAll())[name];
+    const { all, reEncrypt } = await this.readAll();
+    // The key rotated: written again with the new one, in turn with other writes.
+    if (reEncrypt) void this.change((fresh) => fresh);
+    return all[name];
   }
 
   private writes: Promise<unknown> = Promise.resolve();
 
   /**
    * Each change reads the whole file and writes it back: one at a time, or two services saving at
-   * once (a token refresh, a paired phone) would each drop the other's value.
+   * once (a token refresh, a paired phone) would each drop the other's value. A write that fails
+   * (a full disk) is a failed Result, never a rejection (ADR-581).
    */
-  private serial<T>(fn: () => Promise<T>): Promise<T> {
-    const run = this.writes.then(fn);
-    this.writes = run.catch(() => undefined);
+  private queued(fn: () => Promise<Done>): Promise<Done> {
+    const run = this.writes.then(async () => {
+      try {
+        return await fn();
+      } catch (e) {
+        log.warn('secrets file not written', e);
+        return err('SECRETS_WRITE_FAILED', 'error.secrets.writeFailed');
+      }
+    });
+    this.writes = run;
     return run;
   }
 
-  async set(name: string, value: string): Promise<Result<Record<string, never>>> {
-    if (!(await this.enc.isAvailable()))
-      return err('SECRETS_UNAVAILABLE', 'error.secrets.unavailable');
-    await this.serial(async () => {
-      await this.writeAll({ ...(await this.readAll()), [name]: value });
+  private change(fn: (all: Record<string, string>) => Record<string, string>): Promise<Done> {
+    return this.queued(async () => {
+      if (!(await this.enc.isAvailable()))
+        return err('SECRETS_UNAVAILABLE', 'error.secrets.unavailable');
+      const { all } = await this.readAll();
+      if (this.unreadableFile) return err('SECRETS_UNREADABLE', 'error.secrets.unreadable');
+      await mkdir(dirname(this.file), { recursive: true });
+      await writeFileAtomic(this.file, await this.enc.encrypt(JSON.stringify(fn(all))));
+      return ok({});
     });
-    return ok({});
   }
 
-  async delete(name: string): Promise<void> {
-    if (!(await this.enc.isAvailable())) return;
-    await this.serial(async () => {
-      const { [name]: _gone, ...rest } = await this.readAll();
-      await this.writeAll(rest);
+  set(name: string, value: string): Promise<Done> {
+    return this.change((all) => ({ ...all, [name]: value }));
+  }
+
+  delete(name: string): Promise<Done> {
+    return this.change(({ [name]: _gone, ...rest }) => rest);
+  }
+
+  /**
+   * The user starts over (Diagnostics): an unreadable file is renamed, never deleted, to
+   * `secrets.bin.unreadable-<ms>` beside it, and new sign-ins can be saved again.
+   */
+  setAside(now = Date.now()): Promise<Done> {
+    return this.queued(async () => {
+      await this.readAll();
+      if (!this.unreadableFile) return ok({});
+      await rename(this.file, `${this.file}.unreadable-${String(now)}`);
+      this.unreadableFile = false;
+      log.info('unreadable secrets file set aside');
+      return ok({});
     });
   }
 }

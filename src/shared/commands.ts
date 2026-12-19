@@ -1248,6 +1248,14 @@ const backups = [
     ...inMain,
   }),
   defineCommand({
+    // Saved sign-ins that can't be read are renamed, never deleted, so new ones can be saved
+    // (ADR-582). Asks natively first.
+    id: 'secrets.setAside',
+    titleKey: 'cmd.secrets.setAside',
+    args: none,
+    ...inMain,
+  }),
+  defineCommand({
     id: 'app.checkForUpdates',
     titleKey: 'cmd.app.checkForUpdates',
     args: none,

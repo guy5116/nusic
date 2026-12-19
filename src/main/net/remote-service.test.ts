@@ -9,6 +9,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import type { WireState, WireTrack } from '../../remote-web/api';
 import type { RemotePairing } from '../../shared/remote';
 import { dispatch, setDispatchTransport } from '../commands/dispatcher';
+import { SecretStore } from '../secrets';
 import {
   createRemote,
   DEVICES_SECRET,
@@ -38,7 +39,14 @@ const track = (id: number): WireTrack => ({
   durationMs: 60_000,
 });
 
-function setup(opts: { answer?: boolean; autoApprove?: boolean; voting?: boolean } = {}) {
+function setup(
+  opts: {
+    answer?: boolean;
+    autoApprove?: boolean;
+    voting?: boolean;
+    store?: Pick<SecretStore, 'get' | 'set' | 'unreadable'>;
+  } = {},
+) {
   const secrets = new Map<string, string>();
   const asked: RemoteQuestion[] = [];
   const pairings: RemotePairing[] = [];
@@ -48,12 +56,13 @@ function setup(opts: { answer?: boolean; autoApprove?: boolean; voting?: boolean
   const settings = { voting: opts.voting ?? false, autoApprove: opts.autoApprove ?? false };
   let clock = 1_000_000;
   const remote = createRemote({
-    secrets: {
+    secrets: opts.store ?? {
       get: (n) => Promise.resolve(secrets.get(n)),
       set: (n, v) => {
         secrets.set(n, v);
         return Promise.resolve({ ok: true, value: {} });
       },
+      unreadable: false,
     },
     settings: {
       address: () => '127.0.0.1',
@@ -241,6 +250,35 @@ describe('the LAN remote', () => {
     expect((await dispatch('remote.enable', {}, 'palette')).ok).toBe(true);
     const again = (await s.remote.status()).running?.url ?? '';
     expect((await call(again, token, '/api/state')).status).toBe(200);
+  });
+
+  // Audit S2-3 (ADR-581): a failed secret write rejected, `saving` stayed rejected, and every
+  // later save chained off it: nothing was written again, so a revoked phone came back paired.
+  it('saves again after one secret write fails', async () => {
+    const file = join(mkdtempSync(join(tmpdir(), 'nusic-remote-')), 'secrets.bin');
+    let failNext = false;
+    const store = new SecretStore(file, {
+      isAvailable: () => Promise.resolve(true),
+      encrypt: (plain) => {
+        if (!failNext) return Promise.resolve(Buffer.from(plain));
+        failNext = false;
+        return Promise.reject(Object.assign(new Error('ENOSPC'), { code: 'ENOSPC' }));
+      },
+      decrypt: (b) => Promise.resolve({ result: b.toString(), shouldReEncrypt: false }),
+      backend: () => 'gnome_libsecret',
+    });
+    const s = setup({ store });
+    expect((await s.remote.pair('owner')).ok).toBe(true);
+    const [first] = (await s.remote.status()).devices;
+    failNext = true;
+    expect(await s.remote.pair('owner')).toMatchObject({
+      ok: false,
+      error: { code: 'SECRETS_WRITE_FAILED' },
+    });
+    expect((await s.remote.status()).devices).toHaveLength(1);
+    expect((await s.remote.revoke(first?.id ?? '')).ok).toBe(true);
+    // What the next launch reads: the revoked phone is gone.
+    expect(JSON.parse((await store.get(DEVICES_SECRET)) ?? 'null')).toEqual([]);
   });
 
   it('turns itself off after the hours set', async () => {

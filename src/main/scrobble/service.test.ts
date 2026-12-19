@@ -65,6 +65,7 @@ describe('the scrobbler', () => {
 
   const secrets: SecretsLike = {
     weak: false,
+    unreadable: false,
     get: (name) => Promise.resolve(store.get(name)),
     set: (name, value) => {
       store.set(name, value);
@@ -72,7 +73,7 @@ describe('the scrobbler', () => {
     },
     delete: (name) => {
       store.delete(name);
-      return Promise.resolve();
+      return Promise.resolve(ok({}));
     },
   };
   const make = (): Scrobbler => {

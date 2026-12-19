@@ -112,6 +112,18 @@ export function Diagnostics(): React.JSX.Element {
           {t('diagnostics.secretsWeak')}
         </p>
       )}
+      {data.secrets.unreadable && (
+        <div className={styles.warning} role="alert" data-ui="secrets-unreadable">
+          <p className={styles.warningText}>{t('diagnostics.secretsUnreadable')}</p>
+          <Button
+            onPress={() => {
+              runCommand('secrets.setAside', {});
+            }}
+          >
+            {t('diagnostics.secretsSetAside')}
+          </Button>
+        </div>
+      )}
       {limitHit && (
         <p className={styles.warning} role="alert">
           {t('diagnostics.watchLimit')}

@@ -103,6 +103,7 @@ describe('Spotify import', () => {
       http,
       secrets: {
         weak: false,
+        unreadable: false,
         get: (n) => Promise.resolve(store.get(n)),
         set: async (n, v) => {
           if (gate) await gate;
@@ -111,7 +112,7 @@ describe('Spotify import', () => {
         },
         delete: (n) => {
           store.delete(n);
-          return Promise.resolve();
+          return Promise.resolve(ok({}));
         },
       },
       openExternal: (url) => opened.push(url),
@@ -171,6 +172,7 @@ describe('Spotify import', () => {
         liked: false,
         hasClientId: false,
         weakStorage: false,
+        secretsUnreadable: false,
       });
       expect(sent).toEqual([]);
     });

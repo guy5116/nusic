@@ -25,6 +25,10 @@
   border-left: 3px solid var(--warning);
 }
 
+.warningText {
+  margin: 0 0 calc(var(--space-unit) * 2);
+}
+
 .section {
   margin-bottom: calc(var(--space-unit) * 6);
 }

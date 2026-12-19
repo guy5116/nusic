@@ -59,7 +59,7 @@ export type SourcedList = ParsedList & { ref: string };
 
 export interface SpotifyDeps {
   http: Pick<NetClient, 'json'>;
-  secrets: Pick<SecretStore, 'weak' | 'get' | 'set' | 'delete'>;
+  secrets: Pick<SecretStore, 'weak' | 'unreadable' | 'get' | 'set' | 'delete'>;
   /** Opens the authorize page in the user's browser (never a window of the app). */
   openExternal(url: string): void;
   /** Puts text on the clipboard from main: the sign-in link never reaches a window. */
@@ -128,6 +128,7 @@ export function createSpotify(deps: SpotifyDeps): Spotify {
     liked: connected() && (saved?.scopes.includes(LIKED_SCOPE) ?? false),
     hasClientId: saved !== null,
     weakStorage: secrets.weak,
+    secretsUnreadable: secrets.unreadable,
   });
   const publish = (): void => {
     deps.changed(status());

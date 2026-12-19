@@ -190,6 +190,11 @@ export function Remote(): React.JSX.Element {
             {t('remote.inviteGuest')}
           </Button>
         </div>
+        {status?.secretsUnreadable && (
+          <p className={styles.warning} role="note" data-ui="secrets-unreadable">
+            {t('error.secrets.unreadable')}
+          </p>
+        )}
         {status?.devices.length === 0 && <p className={styles.note}>{t('remote.noDevices')}</p>}
         <ul className={styles.list}>
           {status?.devices.map((d) => (
