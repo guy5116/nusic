@@ -176,10 +176,15 @@ export function waveform(bytes: ArrayLike<number>, out: Float32Array): Float32Ar
 
 /**
  * The most general flashes (WCAG 2.3.1) in any one second of a luminance series: a flash is a
- * pair of opposing changes of at least 0.1 in relative luminance where the darker side is below
- * 0.8. Changes are counted between turning points, so a slow drift is never one.
+ * pair of opposing changes of at least `step` (WCAG's 0.1) in relative luminance where the darker
+ * side is below 0.8. Changes are counted between turning points, so a slow drift is never one. A
+ * smaller `step` counts gentler turns: the beat glow's test, whose rule is any change (ADR-506).
  */
-export function maxFlashesPerSecond(times: readonly number[], lum: readonly number[]): number {
+export function maxFlashesPerSecond(
+  times: readonly number[],
+  lum: readonly number[],
+  step = 0.1,
+): number {
   const changes: number[] = [];
   let lo = lum[0] ?? 0;
   let hi = lo;
@@ -188,8 +193,8 @@ export function maxFlashesPerSecond(times: readonly number[], lum: readonly numb
     const v = lum[i] ?? 0;
     hi = Math.max(hi, v);
     lo = Math.min(lo, v);
-    const fell = dir >= 0 && hi - v >= 0.1 && v < 0.8;
-    const rose = dir <= 0 && v - lo >= 0.1 && lo < 0.8;
+    const fell = dir >= 0 && hi - v >= step && v < 0.8;
+    const rose = dir <= 0 && v - lo >= step && lo < 0.8;
     if (!fell && !rose) continue;
     changes.push(times[i] ?? 0);
     dir = fell ? -1 : 1;

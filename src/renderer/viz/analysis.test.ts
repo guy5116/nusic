@@ -53,6 +53,12 @@ describe('flash counting (WCAG 2.3.1)', () => {
     const bright = square(10, 0.85, 1);
     expect(maxFlashesPerSecond(bright.t, bright.l)).toBe(0);
   });
+
+  it('counts gentler turns with a smaller step', () => {
+    const faint = square(6, 0.03, 0.04);
+    expect(maxFlashesPerSecond(faint.t, faint.l)).toBe(0);
+    expect(maxFlashesPerSecond(faint.t, faint.l, 0.005)).toBe(6);
+  });
 });
 
 /** A deterministic random source, so a failure can be replayed. */

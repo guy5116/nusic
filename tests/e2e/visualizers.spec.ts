@@ -304,6 +304,186 @@ test('no visualizer changes the light of any part of the screen faster than 3 Hz
   expect(failures).toEqual([]);
 });
 
+const glow = (place: 'stage' | 'bar') =>
+  ui.locator(
+    place === 'stage'
+      ? '[data-ui="stage-controls"] [data-ui="beat-glow"]'
+      : '[data-ui="now-playing"] [data-ui="beat-glow"]',
+  );
+
+/** Plays the song (the glow rests while nothing plays). */
+async function play(): Promise<void> {
+  await dispatch('playback.playTrack', { trackId: song });
+  await expect(ui.locator('[data-ui="now-playing"]')).toHaveAttribute('data-state', 'playing');
+}
+
+test('the beat glow is off by default, and listens only while it is on, plays and is seen', async () => {
+  await play();
+  // Off by default (7.5): no glow, no frames.
+  await expect(ui.locator('[data-ui="beat-glow"]')).toHaveCount(0);
+  await expect.poll(subscribers).toEqual([]);
+  await set('appearance.beatGlow', true);
+  await expect(glow('bar')).toHaveCount(1);
+  await expect.poll(subscribers).toEqual(['ui']);
+  await dispatch('playback.pause');
+  await expect.poll(subscribers).toEqual([]);
+  await play();
+  await expect.poll(subscribers).toEqual(['ui']);
+  // Stage covers the bar's; Stage's own rests while its controls are faded out.
+  await set('stage.idleSeconds', 1);
+  await stage(true);
+  await expect(glow('stage')).toHaveCount(1);
+  await expect.poll(subscribers).toEqual([]);
+  await ui.mouse.move(400, 300);
+  await ui.mouse.move(420, 310);
+  await expect.poll(subscribers).toEqual(['ui']);
+  await expect.poll(subscribers).toEqual([]);
+  await stage(false);
+  await set('stage.idleSeconds', 3);
+  await expect.poll(subscribers).toEqual(['ui']);
+  // Reduced motion takes it away.
+  await set('appearance.motion', 'reduced');
+  await expect(ui.locator('[data-ui="beat-glow"]')).toHaveCount(0);
+  await expect.poll(subscribers).toEqual([]);
+  await set('appearance.motion', 'auto');
+  await expect.poll(subscribers).toEqual(['ui']);
+  await set('appearance.beatGlow', false);
+  await expect(ui.locator('[data-ui="beat-glow"]')).toHaveCount(0);
+  await expect.poll(subscribers).toEqual([]);
+  await dispatch('playback.pause');
+});
+
+/**
+ * The least turn in the glow's light that counts: about a quarter of its whole swing in the
+ * busiest area. The glow is far too faint to flash by WCAG's 0.1 even unpaced, and its rule is
+ * stricter: it never changes faster than 3 Hz at all (ADR-506).
+ */
+const GLOW_STEP = 0.004;
+
+/**
+ * The glow's light on screen for `ms`: its box captured from the window as fast as it comes, each
+ * pixel's relative luminance in linear light, over 25 overlapping areas as `record` takes them on
+ * a canvas (a 6×6 grid, each window of 2×2 cells one area).
+ */
+async function recordGlow(
+  place: 'stage' | 'bar',
+  ms: number,
+): Promise<{ t: number[]; tiles: number[][] }> {
+  const rect = await glow(place).evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    return {
+      x: Math.round(r.x),
+      y: Math.round(r.y),
+      width: Math.round(r.width),
+      height: Math.round(r.height),
+    };
+  });
+  return app.evaluate(
+    async ({ BrowserWindow }, [r, span]) => {
+      const win = BrowserWindow.getAllWindows().find((w) =>
+        w.webContents.getURL().includes('/renderer/'),
+      );
+      if (!win) throw new Error('no UI window');
+      const linear = Array.from({ length: 256 }, (_, c) => {
+        const v = c / 255;
+        return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+      });
+      const CELLS = 6;
+      const SPAN = CELLS - 1;
+      const t: number[] = [];
+      const tiles: number[][] = Array.from({ length: SPAN * SPAN }, () => []);
+      const end = Date.now() + span;
+      while (Date.now() < end) {
+        const image = await win.webContents.capturePage(r);
+        const { width, height } = image.getSize();
+        const px = image.toBitmap(); // BGRA
+        const sum = new Float64Array(CELLS * CELLS);
+        const count = new Float64Array(CELLS * CELLS);
+        for (let y = 0; y < height; y++)
+          for (let x = 0; x < width; x++) {
+            const i = (y * width + x) * 4;
+            const c = Math.floor((y * CELLS) / height) * CELLS + Math.floor((x * CELLS) / width);
+            sum[c] =
+              (sum[c] ?? 0) +
+              0.2126 * (linear[px[i + 2] ?? 0] ?? 0) +
+              0.7152 * (linear[px[i + 1] ?? 0] ?? 0) +
+              0.0722 * (linear[px[i] ?? 0] ?? 0);
+            count[c] = (count[c] ?? 0) + 1;
+          }
+        t.push(Date.now());
+        for (let wy = 0; wy < SPAN; wy++)
+          for (let wx = 0; wx < SPAN; wx++) {
+            let s = 0;
+            let k = 0;
+            for (const d of [0, 1, CELLS, CELLS + 1]) {
+              s += sum[wy * CELLS + wx + d] ?? 0;
+              k += count[wy * CELLS + wx + d] ?? 0;
+            }
+            tiles[wy * SPAN + wx]?.push(k > 0 ? s / k : 0);
+          }
+      }
+      return { t, tiles };
+    },
+    [rect, ms] as const,
+  );
+}
+
+/** The most turns of the glow's light per second in any area, under each signal, over 3 only. */
+async function glowOver3(place: 'stage' | 'bar', label: string): Promise<string[]> {
+  const out: string[] = [];
+  for (const [signal, hz] of signals) {
+    await ui.evaluate(
+      ([s, h]) => {
+        window.nusicVizDebug.drive(s, h);
+      },
+      [signal, hz] as const,
+    );
+    await ui.waitForTimeout(500);
+    const { t, tiles } = await recordGlow(place, 2000);
+    expect(t.length, `${label} captured`).toBeGreaterThan(60);
+    const most = Math.max(...tiles.map((lum) => maxFlashesPerSecond(t, lum, GLOW_STEP)));
+    if (most > 3) out.push(`${label} ${signal} ${String(hz)} Hz: ${String(most)}/s`);
+  }
+  return out;
+}
+
+test('the beat glow changes its light no faster than 3 Hz, and the test catches one that does', async () => {
+  test.setTimeout(240_000);
+  await set('stage.idleSeconds', 0);
+  await play();
+  await set('appearance.beatGlow', true);
+  await expect(glow('bar')).toHaveCount(1);
+  const failures = await glowOver3('bar', 'the bar');
+  await stage(true);
+  failures.push(...(await glowOver3('stage', 'Stage')));
+  await stage(false);
+  expect(failures).toEqual([]);
+
+  // Without its pace (a new level every frame, no glide) the same measure fails.
+  await set('appearance.beatGlow', false);
+  await ui.evaluate(() => {
+    window.nusicVizDebug.beatUnpaced(true);
+  });
+  await set('appearance.beatGlow', true);
+  await expect(glow('bar')).toHaveCount(1);
+  await ui.evaluate(() => {
+    window.nusicVizDebug.drive('gated', 10);
+  });
+  await ui.waitForTimeout(500);
+  const { t, tiles } = await recordGlow('bar', 2000);
+  expect(Math.max(...tiles.map((lum) => maxFlashesPerSecond(t, lum, GLOW_STEP)))).toBeGreaterThan(
+    3,
+  );
+
+  await ui.evaluate(() => {
+    window.nusicVizDebug.beatUnpaced(false);
+    window.nusicVizDebug.drive(null);
+  });
+  await set('appearance.beatGlow', false);
+  await set('stage.idleSeconds', 3);
+  await dispatch('playback.pause');
+});
+
 test('V in Stage view moves to the next visualizer', async () => {
   await stage(true);
   await ui.evaluate(() => {
