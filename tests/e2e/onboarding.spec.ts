@@ -85,7 +85,7 @@ test('onboarding is done with the keyboard alone, every step and control named',
   // Every service is off until answered, and each says what it sends where.
   await named('What may go online?');
   const choices = board.locator('[data-ui="onboarding-choice"]');
-  await expect(choices).toHaveCount(6);
+  await expect(choices).toHaveCount(7);
   await expect(board.locator('[data-ui="onboarding-choice"][data-state="on"]')).toHaveCount(0);
   await expect(choices.first()).toContainText('musicbrainz.org');
   await tabTo(ui, '[data-ui="onboarding-choice"]');
@@ -124,6 +124,7 @@ test('onboarding is done with the keyboard alone, every step and control named',
     'downloads.musicbrainz': true,
     'lyrics.online': false,
     'downloads.sponsorblock': false,
+    'import.search': false,
     'scrobble.listenbrainz': false,
     'scrobble.lastfm': false,
     'updates.check': false,

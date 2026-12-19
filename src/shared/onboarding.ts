@@ -20,6 +20,7 @@ export const PRIVACY_CHOICES = [
   'downloads.musicbrainz',
   'lyrics.online',
   'downloads.sponsorblock',
+  'import.search',
   'scrobble.listenbrainz',
   'scrobble.lastfm',
   'updates.check',
