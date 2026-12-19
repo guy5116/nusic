@@ -232,6 +232,32 @@ test('a page shows a skeleton while it loads', async () => {
   });
 });
 
+test('motion tokens the browser rejects still slide, and break nothing', async () => {
+  // Both pass the theme schema's safe-value check; neither is valid for an animation.
+  await ui.evaluate(() => {
+    document.documentElement.style.setProperty('--ease-out', 'cubic-bezier(1.5, 0, 0, 1)');
+    document.documentElement.style.setProperty('--dur-med', '-1ms');
+  });
+  const errors: Error[] = [];
+  ui.on('pageerror', (e) => errors.push(e));
+  const shown = ui.locator('[data-ui="notices"] > div');
+  await notice('notice.undo.nothing');
+  await notice('notice.undo.invalid');
+  await expect(shown).toHaveCount(2);
+  await clearLog();
+  await shown.last().locator('button[aria-label]').click();
+  await expect(shown).toHaveCount(1);
+  await expect.poll(slides).toBe(1);
+  await shown.first().locator('button[aria-label]').click();
+  await expect(shown).toHaveCount(0);
+  await expect(ui.locator('[data-ui="now-playing"]')).toBeVisible();
+  expect(errors).toEqual([]);
+  await ui.evaluate(() => {
+    document.documentElement.style.removeProperty('--ease-out');
+    document.documentElement.style.removeProperty('--dur-med');
+  });
+});
+
 test('under reduced motion nothing morphs, slides or plays its way out', async () => {
   await set('appearance.motion', 'reduced');
   await expect(ui.locator(':root')).toHaveAttribute('data-motion', 'reduced');
