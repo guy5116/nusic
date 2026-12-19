@@ -55,6 +55,7 @@ for (const flavor of ['release', 'e2e'] as const) {
       'nusicEngineDebug',
       'nusicVizDebug',
       'nusicVizFrameDebug',
+      'nusicSkinFrameDebug',
       '"/gallery"',
     ]) {
       const present = asar.includes(marker);
