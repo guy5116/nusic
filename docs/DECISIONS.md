@@ -3831,6 +3831,103 @@ Three earlier runs, before the pacing fix (120 draws a second), at load average 
 **Decision.** It uses only what is built: covers (1.2), the bar (1.5), Stage (7.1), tokens and motion (6.1, 6.5), the palette (5.2) and the settings page (6.6). Its changes to Stage and the bar are one component each, in its own files, so 7.2's and 7.3's can merge beside them.
 **Consequences.** For the maintainer: confirm the reordering.
 
+## ADR-500 — The motion pass: one motion per interaction, every duration and easing a token (7.5)
+
+**Context.** Phase-7 §7.5: view transitions, a queue reorder animation, micro-interactions, skeletons and toast choreography; "every duration and easing is a token" and reduced motion is honored everywhere. 0.4 set the motion tokens (`--dur-fast` 120 ms, `--dur-med` 220 ms, `--ease-out`) and ADR-426 the `data-motion` modes. A few files still had raw `1.2s`, `ease-in-out` and `linear`.
+**Decision.**
+
+- One deliberate motion per interaction, 120–240 ms (`--dur-fast`, `--dur-med`, `--ease-out`), transform and opacity only.
+- Four new tokens, so nothing is hardcoded: `--dur-pulse` (1.2 s, a looping busy indicator), `--ease-in-out`, `--ease-linear` and `--dur-beat` (333 ms, the beat glow's glide). They are themeable and documented in THEMING.md.
+- Stylelint (`declaration-property-value-disallowed-list` on `transition*` and `animation*`) rejects a literal time, a keyword easing, `cubic-bezier()` and `steps()`. Two places are exempt, each with a reason in a comment: the `0.01ms` "at once" of the reduced and none modes in global.css, and the three `max()` safety floors on the skins' spin (ADR-491).
+- Script-driven motion lives in `ui/motion.ts` and reads the same tokens from the computed root style (`tokenMs`).
+
+**Consequences.** A theme that changes `--dur-med` changes every 7.5 motion with it. A new raw duration fails `npm run check`.
+
+## ADR-501 — The album morph is a view transition; toasts are CSS keyframes and slides (7.5)
+
+**Context.** §7.5 asks for "View Transitions for album grid → album page (shared element morph)" and "toast choreography". Electron 45 (Chrome 156) has document view transitions and element-scoped ones (`Element.startViewTransition`). A document transition freezes input to the whole window for as long as it runs.
+**Decision.**
+
+- **Album morph:** opening an album from the grid (click or Enter) gives the tile's cover `view-transition-name: morph` and runs `document.startViewTransition`. The route changes inside it (`flushSync`), and the transition waits up to 300 ms for the album page's hero art (decoded) to take the name. Without it in time, the old and new views simply cross-fade. Durations and easing come from global.css: `--dur-med`, `--ease-out`. Artist and genre tiles open their pages at once, with no transition: the spec names the album page, and their pages have no single image to grow into.
+- **Toasts** are not view transitions. A document transition per toast would freeze the window's input, and a probe of a scoped transition on the notices region showed no visible animation in Electron 45. Instead, a notice rises in (`notice-in`: 8 px and opacity, `--dur-med`). One that goes stays in place, inert and `aria-hidden`, while it fades off to the side (`notice-out`, `--dur-fast`), then leaves. The rest slide from where they stood: the same FLIP slide as the queue (ADR-502), measured with `offsetTop` so a running slide doesn't skew it.
+- Both run only when `motion()` is `full`. In a hidden window the morph is skipped and the route changes at once.
+
+**Consequences.** Input is frozen for at most about 520 ms while the morph runs: 220 ms, plus up to 300 ms waiting for the page and its cover's decode, which is raced against the same deadline. A token the browser rejects for an animation (a theme's `--ease-out` of `cubic-bezier(1.5, 0, 0, 1)`, a negative `--dur-med`; both pass the theme schema) falls back to `ease-out` and no duration in the slides, and CSS ignores it, so it never throws (tested). For the maintainer: confirm that artist and genre tiles open without a transition.
+
+## ADR-502 — Queue rows slide by the virtualizer's own positions (7.5)
+
+**Context.** §7.5: "queue reorder animation"; "no layout thrash in virtualized lists". Up next is virtualized (ADR-010). Measuring rows (`getBoundingClientRect`) on every change would force layout, and a CSS `transform` transition would fight the virtualizer, which places each row with `transform`.
+**Decision.** After a render, `QueueList` maps each row's key to the start offset the virtualizer gave it. When the user moved, removed or shifted rows within the last second, every row whose start changed gets a WAAPI animation from `translateY(old − new)` to none, with `composite: 'add'` so it adds to the virtualizer's own transform, over `--dur-med` and `--ease-out`. Nothing is measured. A slide already running on the row gives way. Changes from elsewhere (the song advancing, another window) don't slide.
+**Consequences.** Only rows in the rendered window slide; one that comes from off-screen simply appears. Nothing in 7.5 runs per row in Songs; the 50,000-row scroll measurement is under ADR-509.
+
+## ADR-503 — Skeletons: still blocks after a short wait, none per row (7.5)
+
+**Context.** §7.5: "skeleton loading states". Most views load within a frame or two; a skeleton that flashes for 30 ms is worse than nothing.
+**Decision.** `Skeleton` (`data-ui="skeleton"`, `data-state` `page`, `rows` or `tiles`, `role="status"` labelled "Loading") stands in while a view's data is undefined: rows for song lists, tiles at the grid's own size for Albums, Artists and Genres, and a hero with rows for album, artist and playlist pages. It fades in only after `--dur-med`, so a fast load never shows it, and it has no shimmer (a looping sweep adds motion for no information). Virtualized tables get no per-row placeholders: their rows arrive within frames, and an animation per row would cost the scroll budget.
+**Consequences.** On a slow disk or a 50,000-song library the first open shows the shape of the page instead of an empty sheet.
+
+## ADR-504 — The beat glow (7.5)
+
+**Context.** §7.5: "Beat-reactive accents (opt-in, subtle): accent glow pulses with low-frequency energy from the engine's analyser frames." The maintainer's brief adds: a `defineSetting`, off by default; it subscribes only while on and visible; it never changes faster than 3 Hz (security.md §8).
+**Decision.**
+
+- **Setting:** `appearance.beatGlow` (boolean, profile scope, default off, off in safe mode), "Glow with the beat".
+- **What:** a soft radial halo of `--accent` (60% mixed with transparent) behind the play button, in the bar and in Stage's controls (`data-ui="beat-glow"`). Script sets only its `opacity`.
+- **Level:** the mean of the spectrum's bins under 150 Hz (`lowEnergy`), averaged over every frame since the last update (`BeatMeter`), shaped by `x^1.6`.
+- **Rate:** `paced` takes a new level at most once every 333 ms. Every write goes through it, the fade to nothing included. The opacity then glides there over `--dur-beat` with `--ease-linear` on the compositor. So the light turns around at most 3 times a second, whatever the music or the theme's `--dur-beat`.
+- **Frames:** it subscribes to 7.2's engine frames (ADR-471) only while it is on, a song plays, it intersects the viewport, the document is visible, and it is not covered: under Stage, the bar's is covered, and Stage's rests while its idle chrome is faded out. Otherwise the engine sends it nothing. Reduced motion or none removes it.
+
+**Consequences.** It costs one style write per 333 ms while it shows. A theme can recolor it through `--accent` and change its glide, but cannot make it turn faster: with `--dur-beat: 0ms` the levels step, still at most 3 times a second (tested). `--dur-beat` is longer than the 120–240 ms of the other motions because it is a glide between readings, not an answer to an interaction.
+
+## ADR-505 — Micro-interactions: a few percent of scale, instant under reduced motion (7.5)
+
+**Context.** §7.5: "hover and press micro-interactions". The design already lifts a tile's art on hover and scales a pressed `Button` to 0.97.
+**Decision.** A pressed tile's art dips (scale 0.98), unless the press is on its play button. A tile's play button grows on hover (1.06) and gives on press (0.94). A pressed sidebar item scales to 0.98, and a pressed close or remove button (notices, queue) to 0.88. All of these use `--dur-fast` and `--ease-out`, on `scale` or `transform` only. Under reduced motion they change at once, not animated, as the `Button` press already does (ADR-426 keeps only color and opacity transitions there).
+**Consequences.** Nothing new moves on its own; every one answers a pointer.
+
+## ADR-506 — The flash test covers the beat glow at a finer step, and is shown to bite (7.5)
+
+**Context.** The brief: "Extend 7.2's frame-difference flash test to cover it, and prove the test fails without your rate limit." 7.2's test (ADR-472) counts WCAG flashes: opposing changes of 0.1 in relative luminance. Measured on screen, the glow swings at most about 0.016 in its busiest area. That is far too faint ever to be a WCAG flash, so a test at 0.1 passes even with no rate limit at all.
+**Decision.**
+
+- `maxFlashesPerSecond` takes a `step` (default 0.1).
+- The glow's test captures the glow's box from the window (`webContents.capturePage`, as fast as it returns, about 100–200 samples a second) for 2 s under each of 7.2's worst-case signals (gated 10 and 4 Hz, alternate 6 Hz, random 10 Hz), in the bar and in Stage. It takes luminance in linear light over 25 overlapping areas, as 7.2's `record` does, and counts turns of 0.004 or more: about a quarter of the glow's swing. As in 7.2's test, a flash is a pair of opposing turns, and at most 3 flashes a second may be found in any area. It runs with the default glide and again with `--dur-beat: 0ms`, a theme's worst case, where only the pace holds the rate. The pace itself allows at most 3 turns a second (about 1 flash), which the unit test (`beat.test.ts`) holds to at most 1 flash a second.
+- **Proof:** `nusicVizDebug.beatUnpaced(true)` (non-release builds only) removes only the pace: a new level every frame, the theme's glide kept. Under `--dur-beat: 0ms` the same measure then finds more than 3 flashes a second, and the test asserts that it does. With the default 333 ms glide and no pace, the glide alone smooths the glow below the step, which is why the worst-case theme is the one that proves the pace.
+
+**Consequences.** The glow's rule is stricter than WCAG: no visible turn faster than 3 Hz, not just no flash. The 7.2 visualizers' test is unchanged (still 0.1).
+
+## ADR-507 — Reduced motion in the 7.5 motions (7.5)
+
+**Context.** ADR-426: under `reduced`, nothing slides or loops and colors switch at once. Under `none`, nothing animates. CSS animations and transitions follow global.css. Script-made motion (view transitions, WAAPI) does not.
+**Decision.** Every scripted 7.5 motion checks `motion() === 'full'` first: the morph, the queue and notice slides, a notice's way out and the beat glow (which is removed). Under `reduced` or `none` the change happens at once. CSS keyframes (`notice-in`, the skeleton's fade) fall under the global rules.
+**Consequences.** Tested in `tests/e2e/motion.spec.ts` (no transition, no slide, no way out under reduced) and `visualizers.spec.ts` (the glow goes and unsubscribes).
+
+## ADR-508 — `npm run shot -- --motion` holds a transition part-way (7.5)
+
+**Context.** The brief: look at the motion in screenshots, adding an option to catch a transition mid-way.
+**Decision.** `--motion album|queue|notice|glow|skeleton [--at 0–1]` starts that motion, waits for its animations (a view transition's pseudo-elements, or the `slide` animations), pauses every running one at `at` of its length, and takes the shot. `skeleton` holds back the `library.album` handler for 4 s by replacing it in `ipcMain._invokeHandlers`, an Electron internal, as does the e2e skeleton test. That is test tooling only, and it is checked against Electron 45.
+**Consequences.** If Electron renames that map, the skeleton shot and test fail loudly; the app does not use it.
+
+## ADR-509 — Milestone 7.5 was built ahead of order
+
+**Context.** Rule 2. 7.5 was assigned on a branch from `72626ca` (through 7.4) while milestones in Phases 2–6 are open; the maintainer allowed parallel milestones.
+**Decision.** It uses only what is built: the tokens and motion modes (0.4, ADR-426), the browse views (1.3), Up next (1.4), notices, the engine's visualizer frames (7.2) and Stage (7.1). It avoids the Phase 4 main-process files another agent was changing.
+**Consequences.** For the maintainer: confirm the reordering.
+
+**Measured** (testing.md §8, `perf-browse.ts scroll`, Songs at 50,001 rows, frame work in ms, p50 / p99 and frames over 16.7 ms). The machine was shared with other agents (load average 5–13) and never idle, so the 7.5 build was run against the base build (`72626ca`), alternately, on the same profile:
+
+| Mode         | 7.5, load 5–9    | base, load 9–11  | 7.5, load 10–13  |
+| ------------ | ---------------- | ---------------- | ---------------- |
+| slow 16 px   | 5.5 / 12.3 (2)   | 6.8 / 18.5 (23)  | 6.6 / 16.2 (8)   |
+| sweep 800 px | 10.5 / 19.9 (30) | 11.4 / 24.4 (88) | 11.6 / 30.6 (121) |
+| fling 30k    | 3.8 / 10.7 (0)   | 4.5 / 15.5 (2)   | 5.5 / 12.1 (0)   |
+| fling 60k    | 4.5 / 11.1 (1)   | 6.3 / 17.9 (3)   | 6.2 / 17.1 (3)   |
+| fling 120k   | 5.4 / 14.7 (3)   | 7.3 / 17.9 (4)   | 6.9 / 20.9 (8)   |
+| jumps        | 13.1 / 26.9 (43) | 14.2 / 35.7 (80) | 14.1 / 28.1 (76) |
+| wheel        | 1.6 / 15.1 (7)   | 1.3 / 14.3 (9)   | 1.6 / 13.2 (2)   |
+
+No regression: nothing 7.5 adds runs per row or per frame while Songs scrolls, and its numbers are those of the base under the same load. Neither meets the budget on a loaded machine; the idle figures in STATUS (wheel, fling and slow scroll under 6.9 ms at p99) still need a rerun on an idle machine.
+
 ## ADR-520 — Three dependencies the maintainer approved
 
 **Context.** Rule 8: any runtime dependency outside the approved stack needs the maintainer's yes and a one-line justification. Three were asked for: STATUS decisions #11 (ADR-375), #13 (ADR-475) and #14 (ADR-492). The maintainer answered yes to each on 2026-12-18.
