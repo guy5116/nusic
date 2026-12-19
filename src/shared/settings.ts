@@ -11,6 +11,7 @@ import { ClockTimeSchema, DEFAULT_PROFILE, ProfileNameSchema, ScheduleSchema } f
 import { ART_STRENGTHS } from './theme/art';
 import { EMPTY_PALETTE_MAP, PaletteMapSchema } from './theme/desktop';
 import { SYNC_FORMATS, WATCH_FOLDERS_MAX, WatchFolderSchema } from './portability';
+import { SkinIdSchema } from './skin-frame';
 import { DEFAULT_THEME, ThemeIdSchema } from './theme/theme';
 import {
   AUTO_OFF_DEFAULT_HOURS,
@@ -923,6 +924,18 @@ export const settingList = [
     labelKey: 'set.skin.label',
     descriptionKey: 'set.skin.desc',
     offInSafeMode: true,
+  }),
+  defineSetting({
+    // The imported Winamp skin the classic skin shows (ADR-496): its SHA-256, the name of its copy
+    // in userData/skins, which `skin.import` writes; null until one is imported. Naming any other
+    // ID shows the cover: the frame's handler serves only files that are there.
+    id: 'appearance.classicSkin',
+    schema: SkinIdSchema.nullable(),
+    default: null,
+    scope: 'app',
+    category: 'appearance',
+    labelKey: 'set.classicSkin.label',
+    descriptionKey: 'set.classicSkin.desc',
   }),
   defineSetting({
     // `auto` follows prefers-reduced-motion (ADR-426).

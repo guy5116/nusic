@@ -302,6 +302,9 @@
       "request": "Request a song (party guest)",
       "approve": "Approve a guest’s request",
       "decline": "Decline a guest’s request"
+    },
+    "skin": {
+      "import": "Import a classic Winamp skin (.wsz)…"
     }
   },
   "set": {
@@ -719,7 +722,7 @@
     },
     "skin": {
       "label": "Now-playing skin",
-      "desc": "How the playing song shows in Stage view and the now-playing bar: its cover, a spinning record, a cassette, a CD, or the cover ringed by the song's progress."
+      "desc": "How the playing song shows in Stage view and the now-playing bar: its cover, a spinning record, a cassette, a CD, the cover ringed by the song's progress, or Classic: a Winamp skin you import, with its own play, pause, seek and volume controls in Stage view."
     },
     "motion": {
       "label": "Motion",
@@ -792,6 +795,10 @@
     "vizCycle": {
       "label": "Milkdrop: next preset after",
       "desc": "Seconds before the Milkdrop visualizer blends into the next preset on its own. 0 keeps the one chosen."
+    },
+    "classicSkin": {
+      "label": "Classic skin",
+      "desc": "The Winamp skin (.wsz) the Classic now-playing skin shows. {{app}} keeps its own copy; importing another replaces it."
     }
   },
   "titlebar": {
@@ -1283,6 +1290,12 @@
       "already": "That song is already requested.",
       "noRequest": "That request was already answered.",
       "guestsOnly": "Only party guests request songs. Add it to Up Next instead."
+    },
+    "skin": {
+      "size": "Couldn’t import the skin: it is too large. Skins hold at most 16 MB, 500 files and 64 MB unpacked.",
+      "archive": "Couldn’t import the skin: the file is damaged, isn’t a zip, or holds a link, a special file, an encrypted entry or a name {{app}} can’t take.",
+      "notSkin": "Couldn’t import the skin: it has no main.bmp, so it isn’t a classic Winamp skin.",
+      "write": "Couldn’t import the skin: {{app}} couldn’t save its copy."
     }
   },
   "notice": {
@@ -1525,6 +1538,9 @@
     },
     "party": {
       "request": "A guest requested “{{title}}”. Approve or decline it on the Remote page."
+    },
+    "skin": {
+      "imported": "Imported the classic skin “{{name}}”."
     }
   },
   "dialog": {
@@ -3472,5 +3488,12 @@
     "already": "That song is already requested.",
     "limit": "That’s enough requests for now. Try again later.",
     "failed": "That didn’t work."
+  },
+  "skin": {
+    "filter": "Winamp classic skin",
+    "frame": "Classic skin",
+    "none": "No skin imported yet.",
+    "imported": "A skin is imported.",
+    "import": "Import skin…"
   }
 }

@@ -19,6 +19,11 @@ export const SCHEME_VIZ = 'nusic-viz';
 /** The Milkdrop frame's origin: an iframe in the UI, never the UI's own origin (security.md §2). */
 export const VIZ_HOST = 'viz';
 export const VIZ_ORIGIN = `${SCHEME_VIZ}://${VIZ_HOST}`;
+/** The classic-skin frame's origin (Webamp, ADR-495): the viz scheme, its own host and site. */
+export const SKIN_HOST = 'skin';
+export const SKIN_ORIGIN = `${SCHEME_VIZ}://${SKIN_HOST}`;
+/** A Winamp classic skin, imported into `userData/skins` (ADR-496). */
+export const CLASSIC_SKIN_EXT = '.wsz';
 export const SCHEME_DEEPLINK = 'nusic';
 
 export const THEME_PACK_EXT = '.nusictheme';

@@ -71,11 +71,11 @@ const TYPES: Readonly<Record<string, string>> = {
 /**
  * A page's own bundle from the built renderer folder: its index.html and what that loads,
  * following the scripts' relative imports. Nothing else in the folder is served. The remote's
- * page, or the Milkdrop frame's (`viz`, ADR-477).
+ * page, the Milkdrop frame's (`viz`, ADR-477) or the classic-skin frame's (`skin`, ADR-495).
  */
 export async function loadPage(
   rendererDir: string,
-  name: 'remote-web' | 'viz' = 'remote-web',
+  name: 'remote-web' | 'viz' | 'skin' = 'remote-web',
 ): Promise<Map<string, PageFile>> {
   const html = await readFile(join(rendererDir, name, 'index.html'));
   const out = new Map<string, PageFile>([['/', { body: html, type: 'text/html; charset=utf-8' }]]);

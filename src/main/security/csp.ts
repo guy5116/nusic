@@ -80,6 +80,26 @@ export function vizCsp(ancestors: Iterable<string>): string {
   ].join('; ');
 }
 
+/**
+ * The classic-skin frame's policy (ADR-495): no 'unsafe-eval' (Webamp needs none); images only
+ * from the skin's own decoded bitmaps (blob:) and the sprites cut from them (data:); fetch only
+ * from its own origin, for the skin file. Webamp's <style> tags are refused and applied through the
+ * CSSOM instead. Only the UI may embed it.
+ */
+export function skinCsp(ancestors: Iterable<string>): string {
+  return [
+    "default-src 'none'",
+    "script-src 'self'",
+    "style-src 'self'",
+    'img-src data: blob:',
+    "connect-src 'self'",
+    "object-src 'none'",
+    "base-uri 'none'",
+    "form-action 'none'",
+    `frame-ancestors ${[...ancestors].join(' ')}`,
+  ].join('; ');
+}
+
 /** Which window a document path belongs to: /renderer/ → ui, /engine/ → engine, … */
 export function kindForPath(pathname: string): WindowKind | 'asset' {
   const first = pathname.split('/')[1] ?? '';

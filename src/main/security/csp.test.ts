@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { APP_ORIGIN } from '../../shared/constants';
-import { cspFor, vizCsp } from './csp';
+import { cspFor, skinCsp, vizCsp } from './csp';
 
 const tail = "object-src 'none'; base-uri 'none'; frame-ancestors 'none'";
 const ui =
@@ -28,6 +28,12 @@ describe('per-window CSP (security.md §2)', () => {
   it("gives the Milkdrop frame 'unsafe-eval', no connections, and the UI as its only parent", () => {
     expect(vizCsp([APP_ORIGIN])).toBe(
       "default-src 'none'; script-src 'self' 'unsafe-eval'; style-src 'self'; img-src 'self' data: blob:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors nusic-app://nusic",
+    );
+  });
+
+  it("gives the classic-skin frame no 'unsafe-eval' or 'unsafe-inline', its own fetches only", () => {
+    expect(skinCsp([APP_ORIGIN])).toBe(
+      "default-src 'none'; script-src 'self'; style-src 'self'; img-src data: blob:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors nusic-app://nusic",
     );
   });
 

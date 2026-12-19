@@ -2,11 +2,11 @@ import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { APP_ORIGIN, VIZ_ORIGIN } from '../../shared/constants';
+import { APP_ORIGIN, SKIN_ORIGIN, VIZ_ORIGIN } from '../../shared/constants';
 import { createVizProtocolHandler } from './viz-protocol';
 
 const dir = mkdtempSync(join(tmpdir(), 'nusic-viz-proto-'));
-for (const d of ['viz', 'assets', 'renderer']) mkdirSync(join(dir, d));
+for (const d of ['viz', 'skin', 'assets', 'renderer', 'skins']) mkdirSync(join(dir, d));
 writeFileSync(
   join(dir, 'viz', 'index.html'),
   '<script type="module" crossorigin src="../assets/viz-1.js"></script>',
@@ -15,7 +15,18 @@ writeFileSync(join(dir, 'assets', 'viz-1.js'), 'import { z } from "./zod-2.js";'
 writeFileSync(join(dir, 'assets', 'zod-2.js'), 'export const z = 1;');
 writeFileSync(join(dir, 'assets', 'ui-3.js'), 'the UI');
 writeFileSync(join(dir, 'renderer', 'index.html'), 'the UI page');
-const handle = createVizProtocolHandler(dir, () => new Set([APP_ORIGIN]));
+writeFileSync(
+  join(dir, 'skin', 'index.html'),
+  '<script type="module" src="../assets/skin-4.js"></script>',
+);
+writeFileSync(join(dir, 'assets', 'skin-4.js'), 'webamp');
+const SKIN = 'a'.repeat(64);
+writeFileSync(join(dir, 'skins', `${SKIN}.wsz`), 'PK skin');
+const handle = createVizProtocolHandler(
+  dir,
+  () => new Set([APP_ORIGIN]),
+  (id) => (id === SKIN || id === 'b'.repeat(64) ? join(dir, 'skins', `${id}.wsz`) : null),
+);
 const get = (path: string, init?: RequestInit): Promise<Response> =>
   handle(new Request(`${VIZ_ORIGIN}${path}`, init));
 
@@ -49,5 +60,40 @@ describe('nusic-viz:// handler', () => {
   it('refuses other hosts and methods', async () => {
     expect((await handle(new Request('nusic-viz://other/'))).status).toBe(404);
     expect((await get('/', { method: 'POST', body: 'x' })).status).toBe(404);
+  });
+});
+
+describe('nusic-viz://skin', () => {
+  const skin = (path: string): Promise<Response> => handle(new Request(`${SKIN_ORIGIN}${path}`));
+
+  it('serves its own page with its own CSP, and the imported skins by ID', async () => {
+    const page = await skin('/');
+    expect(page.status).toBe(200);
+    const csp = page.headers.get('content-security-policy') ?? '';
+    expect(csp).not.toContain('unsafe-eval');
+    expect(csp).toContain("connect-src 'self'");
+    expect(csp).toContain(`frame-ancestors ${APP_ORIGIN}`);
+    expect((await skin('/assets/skin-4.js')).status).toBe(200);
+    const file = await skin(`/skins/${SKIN}.wsz`);
+    expect(file.status).toBe(200);
+    expect(await file.text()).toBe('PK skin');
+    expect(file.headers.get('content-security-policy')).toBe(csp);
+  });
+
+  it.each([
+    '/assets/viz-1.js',
+    '/assets/ui-3.js',
+    `/skins/${'b'.repeat(64)}.wsz`, // an ID with no file
+    `/skins/${'c'.repeat(64)}.wsz`,
+    '/skins/../renderer/index.html',
+    '/skins/%2e%2e%2fsettings.json',
+    `/skins/${SKIN}.wsz/`,
+  ])('refuses %s', async (path) => {
+    expect((await skin(path)).status).toBe(404);
+  });
+
+  it("doesn't serve the skin page or skins at the Milkdrop origin", async () => {
+    expect((await get('/assets/skin-4.js')).status).toBe(404);
+    expect((await get(`/skins/${SKIN}.wsz`)).status).toBe(404);
   });
 });

@@ -1959,6 +1959,16 @@ export const commandList = [
     needsVisibleUi: false,
   }),
   defineCommand({
+    // A Winamp `.wsz` from main's open dialog, checked and copied into userData (ADR-496), then
+    // shown as the classic skin.
+    id: 'skin.import',
+    titleKey: 'cmd.skin.import',
+    args: none,
+    target: 'main',
+    when: 'always',
+    needsVisibleUi: false,
+  }),
+  defineCommand({
     id: 'view.setDensity',
     titleKey: 'cmd.view.setDensity',
     args: z.object({ density: z.enum(DENSITIES) }),

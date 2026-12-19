@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync, rmSync, statSync } from 'node:fs';
 import { readFile, realpath } from 'node:fs/promises';
 import { availableParallelism, networkInterfaces, release as osRelease } from 'node:os';
-import { basename, join } from 'node:path';
+import { basename, extname, join } from 'node:path';
 import {
   app,
   clipboard,
@@ -32,6 +32,7 @@ import {
   SCHEME_VIZ,
   PROFILE_EXT,
   THEME_PACK_EXT,
+  CLASSIC_SKIN_EXT,
 } from '../shared/constants';
 import { DEV_STYLE_NONCE } from '../shared/dev';
 import { i18n, t } from '../shared/i18n';
@@ -189,6 +190,7 @@ import {
   type DesktopPaletteSync,
 } from './themes/dynamic';
 import { createThemes, type Themes, type UserTheme } from './themes/store';
+import { importSkin, skinFile } from './skins';
 import { createUserCss, NO_USER_CSS, type WatchedFile } from './themes/watched';
 import { createTools } from './tools/app';
 import type { ToolManager } from './tools/manager';
@@ -233,7 +235,9 @@ protocol.registerSchemesAsPrivileged([
       corsEnabled: true,
     },
   },
-  { scheme: SCHEME_VIZ, privileges: { standard: true, secure: true } },
+  // supportFetchAPI lets the classic-skin frame fetch its own skin file (ADR-495); the Milkdrop
+  // frame's CSP still allows it no fetch at all.
+  { scheme: SCHEME_VIZ, privileges: { standard: true, secure: true, supportFetchAPI: true } },
 ]);
 app.enableSandbox();
 app.setName(APP_NAME);
@@ -477,7 +481,9 @@ async function start(): Promise<void> {
   protocol.handle(SCHEME_MEDIA, createMediaProtocolHandler(mediaResolver(), allowedOrigins));
   protocol.handle(
     SCHEME_VIZ,
-    createVizProtocolHandler(join(import.meta.dirname, '../renderer'), allowedOrigins),
+    createVizProtocolHandler(join(import.meta.dirname, '../renderer'), allowedOrigins, (id) =>
+      skinFile(skinsDir(), id),
+    ),
   );
 
   const userData = app.getPath('userData');
@@ -1851,6 +1857,7 @@ async function start(): Promise<void> {
       : err('THEME_UNKNOWN', 'error.theme.unknown'),
   );
   registerThemeCommands(userThemes, confirm);
+  registerSkinCommands();
   registerProfileCommands(profileList, confirm);
   // Backups (phase-5 §5.7): settings, profile and the full archive, through native dialogs.
   const backupFilter = (kind: 'settings' | 'archive') =>
@@ -2385,6 +2392,34 @@ function brokerEnginePort(loaded: WindowKind): void {
     engine.webContents.postMessage(PORT_CHANNEL, { peer }, [port1]);
     win.webContents.postMessage(PORT_CHANNEL, { peer: 'engine' }, [port2]);
   }
+}
+
+/** Imported classic skins: their copies in userData (ADR-496). */
+const skinsDir = (): string => join(app.getPath('userData'), 'skins');
+
+/** A Winamp skin from the open dialog becomes the classic skin (phase-7 §7.4, ADR-496). */
+function registerSkinCommands(): void {
+  onMainCommand('skin.import', async () => {
+    const ui = getWindow('ui');
+    const opts = {
+      properties: ['openFile' as const],
+      filters: [{ name: t('skin.filter'), extensions: [CLASSIC_SKIN_EXT.slice(1)] }],
+    };
+    const picked = ui ? await dialog.showOpenDialog(ui, opts) : await dialog.showOpenDialog(opts);
+    const file = picked.canceled ? undefined : picked.filePaths[0];
+    if (file === undefined) return ok({});
+    const r = await importSkin(file, skinsDir());
+    if (!r.ok) {
+      notify({ level: 'warning', messageKey: r.error.messageKey });
+      return r;
+    }
+    const set = await settings.set('appearance.classicSkin', r.value);
+    if (!set.ok) return set;
+    // The file's name, as text: never a path.
+    const name = basename(file, extname(file)).replace(/\p{C}/gu, '').slice(0, 100);
+    notify({ level: 'info', messageKey: 'notice.skin.imported', params: { name } });
+    return settings.set('appearance.skin', 'classic');
+  });
 }
 
 /** The theme editor's and packs' commands (phase-6 §6.2, ADR-392). */
