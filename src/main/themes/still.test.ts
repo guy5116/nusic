@@ -55,6 +55,7 @@ describe('moves', () => {
       false,
     );
     expect(moves('grain.svg', svg('<rect fill="url(#g)"/><settings/>'))).toBe(false);
+    expect(moves('grain.svg', svg('<!-- Drawn by hand -->&#169;<rect/>'))).toBe(false);
     expect(moves('bg.jpg', Buffer.from([0xff, 0xd8, 0xff]))).toBe(false);
     expect(moves('custom.css', Buffer.from('[data-ui="app"] { opacity: 0.9 }'))).toBe(false);
   });
@@ -76,6 +77,12 @@ describe('moves', () => {
       '<animateTransform attributeName="transform"/>',
       '<style>rect { animation: x 1s infinite }</style>',
       '<image href="data:image/gif;base64,R0lGODlh"/>',
+      // Spelled so a plain search misses it, as the reviewer found (ADR-551).
+      '<style>@\\6b eyframes s{} rect{anim\\61tion:s 100ms infinite}</style>',
+      '<style>rect{anim&#97;tion:s 100ms infinite}</style>',
+      '<rect style="anim&#x61;tion:s 100ms infinite"/>',
+      '<style>rect{anim<!-- -->ation:s 100ms infinite}</style>',
+      '<style>rect{anim<![CDATA[ation]]>:s 100ms infinite}</style>',
     ])
       expect(moves('grain.svg', svg(inner)), inner).toBe(true);
     expect(moves('custom.css', Buffer.from('@keyframes x {} a { animation: x 1ms }'))).toBe(true);

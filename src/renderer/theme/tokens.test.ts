@@ -150,8 +150,8 @@ describe('the contrast checker', () => {
     expect(onRail(0.682, 'AAA')?.ratio).toBeCloseTo(4.6, 1);
   });
 
-  it('checks Stage text and the waveform over the worst covers', () => {
-    // A thin scrim: light text holds over a black cover, not over a white one.
+  it('checks Stage text, the lit buttons, the waveform and focus over the worst covers', () => {
+    // A thin scrim: light colors hold over a black cover, not over a white one.
     const t = {
       ...base,
       '--stage-scrim': 'color-mix(in oklch, var(--surface-0) 40%, transparent)',
@@ -160,7 +160,13 @@ describe('the contrast checker', () => {
       checkContrast(t)
         .filter((f) => f.bg === '--stage-scrim')
         .map((f) => `${f.fg} over ${f.over ?? ''}`),
-    ).toEqual(['--text-0 over white', '--text-1 over white', '--waveform-played over white']);
+    ).toEqual([
+      '--text-0 over white',
+      '--text-1 over white',
+      '--accent over white',
+      '--waveform-played over white',
+      '--focus-ring over white',
+    ]);
   });
 
   it('flags text on the accent, selection over a panel, and a missing color', () => {

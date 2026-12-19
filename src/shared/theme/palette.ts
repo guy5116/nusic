@@ -121,9 +121,6 @@ export function generatePalette(seeds: Seeds, scheme: Scheme, anchors: Anchors =
   );
   const bg = surfaces.map(toSrgb);
   const under = bg.slice(0, 3);
-  const focus = ensureContrast(toGamut({ ...second, alpha: 1 }), under, UI);
-  // A selected row keeps its text colors, over the base or a panel.
-  const selected = bg.slice(0, 2).map((b) => over({ ...focus, alpha: SELECTION }, b));
   // Stage's scrim over its worst covers, white and black (ADR-443, ADR-554).
   const stage = (
     [
@@ -131,6 +128,9 @@ export function generatePalette(seeds: Seeds, scheme: Scheme, anchors: Anchors =
       [0, 0, 0],
     ] as const
   ).map((b) => over({ ...(surfaces[0] ?? primary), alpha: STAGE_SCRIM }, [...b]));
+  const focus = ensureContrast(toGamut({ ...second, alpha: 1 }), [...under, ...stage], UI);
+  // A selected row keeps its text colors, over the base or a panel.
+  const selected = bg.slice(0, 2).map((b) => over({ ...focus, alpha: SELECTION }, b));
   const text = lv.text.map((l, i) =>
     ensureContrast(
       toGamut(
@@ -142,7 +142,11 @@ export function generatePalette(seeds: Seeds, scheme: Scheme, anchors: Anchors =
       TEXT,
     ),
   );
-  const accent = ensureContrast(toGamut({ ...primary, alpha: 1 }), [...under, ...selected], TEXT);
+  const accent = ensureContrast(
+    toGamut({ ...primary, alpha: 1 }),
+    [...under, ...selected, ...stage],
+    TEXT,
+  );
   // Dark or light ink on the accent, whichever reads better.
   const accentBg = toSrgb(accent);
   const inks = [

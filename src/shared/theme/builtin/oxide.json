@@ -26,7 +26,8 @@
       "--font-weight-regular": "450",
       "--font-weight-medium": "600",
       "--font-weight-strong": "700",
-      "--grain-opacity": "0"
+      "--grain-opacity": "0",
+      "--stage-scrim": "color-mix(in oklch, var(--surface-0) 85%, transparent)"
     }
   }
 }

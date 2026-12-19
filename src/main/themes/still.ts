@@ -33,11 +33,26 @@ function animatedWebp(b: Buffer): boolean {
  */
 const SVG_MOTION = /<(?:[\w.-]+:)?(?:animate[\w]*|set)[\s/>]|animation|keyframes|data:/i;
 
+/**
+ * An SVG's text as its stylesheets read it: comments and CDATA markers gone (they split a word in
+ * two), character references decoded. A CSS escape (`anim\61tion`) counts as motion itself.
+ */
+function svgMoves(b: Buffer): boolean {
+  const text = b
+    .toString('utf8')
+    .replace(/<!--[\s\S]*?-->|<!\[CDATA\[|\]\]>/g, '')
+    .replace(/&#(x[\da-f]+|\d+);?/gi, (_, n: string) => {
+      const c = n[0] === 'x' || n[0] === 'X' ? parseInt(n.slice(1), 16) : Number(n);
+      return c <= 0x10ffff ? String.fromCodePoint(c) : '';
+    });
+  return text.includes('\\') || SVG_MOTION.test(text);
+}
+
 /** Whether the pack file `name` could move once drawn. */
 export function moves(name: string, bytes: Buffer): boolean {
   if (name === CUSTOM_CSS) return themeCssProblem(bytes.toString('utf8')) === 'motion';
   if (name.endsWith('.png')) return animatedPng(bytes);
   if (name.endsWith('.webp')) return animatedWebp(bytes);
-  if (name.endsWith('.svg')) return SVG_MOTION.test(bytes.toString('utf8'));
+  if (name.endsWith('.svg')) return svgMoves(bytes);
   return false;
 }

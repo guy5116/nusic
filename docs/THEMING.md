@@ -407,7 +407,7 @@ Two layers can go over the theme's tokens, in a stylesheet after the theme's. Ne
 
 ### Contrast
 
-`checkContrast` (in `theme.ts`) checks the pairs the UI draws: primary and secondary text on every surface; muted and accent-colored text on the base, panels and hover; text on the accent; every text color on a selected row, and primary and muted text in a menu, each over the base and over a panel (translucent colors are blended onto what is under them); the focus ring, state colors and the waveform's played part as UI marks; and in Stage view, primary and secondary text and the waveform on `--stage-scrim` over a white and over a black cover (the worst a cover can be, ADR-554). AA asks 4.5:1 of text and 3:1 of marks; AAA asks 7:1 of both. Every built-in theme passes AA, and Oxide passes AAA. The palette generator (`palette.ts`) builds a passing set from one to three seed colors.
+`checkContrast` (in `theme.ts`) checks the pairs the UI draws: primary and secondary text on every surface; muted and accent-colored text on the base, panels and hover; text on the accent; every text color on a selected row, and primary and muted text in a menu, each over the base and over a panel (translucent colors are blended onto what is under them); the focus ring, state colors and the waveform's played part as UI marks; and in Stage view, primary and secondary text, the accent (the bar's lit buttons), the waveform and the focus ring on `--stage-scrim` over a white and over a black cover (the worst a cover can be, ADR-554). AA asks 4.5:1 of text and 3:1 of marks; AAA asks 7:1 of both. Every built-in theme passes AA, and Oxide passes AAA. The palette generator (`palette.ts`) builds a passing set from one to three seed colors.
 
 ## Custom CSS
 

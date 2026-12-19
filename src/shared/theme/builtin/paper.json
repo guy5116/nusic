@@ -27,7 +27,8 @@
       "--radius-2": "6px",
       "--radius-3": "10px",
       "--radius-art": "2px",
-      "--grain-opacity": "0.04"
+      "--grain-opacity": "0.04",
+      "--stage-scrim": "color-mix(in oklch, var(--surface-0) 94%, transparent)"
     }
   }
 }

@@ -323,16 +323,14 @@ export const CONTRAST_PAIRS: readonly Pair[] = [
   ...(['--focus-ring', '--danger', '--warning', '--success', '--waveform-played'] as const).flatMap(
     (fg) => SURFACES.slice(0, 3).map((bg): Pair => [fg, bg, 'ui']),
   ),
-  // Stage (7.1): its text and the bar's controls on the scrim, over a white or a black cover.
-  ...(['--text-0', '--text-1'] as const).flatMap((fg) =>
+  // Stage (7.1): its text and the bar's controls on the scrim, over a white or a black cover: the
+  // titles, the bar's lit buttons (accent), the waveform and the focus ring.
+  ...(['--text-0', '--text-1', '--accent'] as const).flatMap((fg) =>
     (['white', 'black'] as const).map((under): Pair => [fg, '--stage-scrim', 'text', under]),
   ),
-  ...(['white', 'black'] as const).map((under): Pair => [
-    '--waveform-played',
-    '--stage-scrim',
-    'ui',
-    under,
-  ]),
+  ...(['--waveform-played', '--focus-ring'] as const).flatMap((fg) =>
+    (['white', 'black'] as const).map((under): Pair => [fg, '--stage-scrim', 'ui', under]),
+  ),
 ];
 
 export interface ContrastFailure {
