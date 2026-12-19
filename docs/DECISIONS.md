@@ -3739,6 +3739,8 @@ Short ADRs: context → decision → consequences. Add new ones at the bottom. W
 
 ## ADR-475 — Milkdrop through Butterchurn is not built: it is not an approved dependency
 
+_Superseded by ADR-477–479: the maintainer approved the packages (ADR-520)._
+
 **Context.** §7.2 asks for Milkdrop presets through Butterchurn in a `nusic-viz://` frame with its own CSP (`'unsafe-eval'`), no preload and no IPC, with a preset browser, favorites, auto-cycle and beat-triggered transitions. CLAUDE.md rule 8: ask before adding any runtime dependency outside the stack table. Butterchurn and its preset packs are not in the table.
 **Decision.** Stop that line. Nothing of the frame is built: no `nusic-viz` protocol handler, no frame page, no CSP change; the UI's existing `frame-src nusic-viz:` stays as it is. No user-supplied visualizer code runs anywhere.
 **Consequences.** Blocker for the maintainer: approve `butterchurn` (and a preset pack, whose license must be checked), then build the frame to security.md's rules. Exit criterion 1 (the frame's origin, no `window.nusic`, no network) stays open.
@@ -3764,6 +3766,49 @@ Three earlier runs, before the pacing fix (120 draws a second), at load average 
 - Met with room: the UI keeps 238 fps and every visualizer draws 144 a second (the cap), with under 3 ms of work at p99. A visualizer costs about 1–2% of a core in the renderer and 1.5–2.5% in the GPU process.
 - Each visualizer had one or two frames of 18–35 ms per 10 s, which Stage without one doesn't; the cause is not investigated.
 - Not measured on Windows, on a 60 Hz display or on an idle machine.
+
+## ADR-477 — Milkdrop runs in a `nusic-viz://` frame that gets audio levels and nothing else (7.2)
+
+**Context.** §7.2 and security.md (§1 threat 15, §2): Butterchurn compiles each preset's equations with `new Function`, so it runs only in a `nusic-viz://` iframe with its own CSP (`'unsafe-eval'` there and nowhere else), no preload, no IPC, and no network. The maintainer approved `butterchurn` and `butterchurn-presets` (ADR-520), which unblocks ADR-475. The exit criterion: the frame has a different origin from the UI, no access to `window.nusic`, and cannot make network requests.
+**Decision.**
+- **The scheme.** `nusic-viz://viz/` serves the frame's page and the files it loads, found by the remote page's allowlist (`loadPage`, now given the page's name): its `index.html`, its scripts and their relative imports, its stylesheet. Nothing else in the build folder, and no path is resolved, so there is no traversal. GET only. Each response has the frame's CSP and `nosniff`.
+- **Its CSP** is security.md's, plus `form-action 'none'` and `frame-ancestors` set to `allowedOrigins()` (the app, and the Vite origin in dev): only the UI may embed it. security.md's table now says so. A unit test pins every other page's policy whole, so the frame changed none of them, and finds `'unsafe-eval'` in no other, dev builds included.
+- **The iframe** (`data-ui="visualizer"`, `data-kind="milkdrop"`) has `sandbox="allow-scripts allow-same-origin"` (its own origin kept, no popups, no top navigation, no forms), `tabIndex=-1` and `pointer-events: none`, so it never takes focus or keys from the keymap. Subframes get no preload (`nodeIntegrationInSubFrames: false`).
+- **Messages.** UI → frame, once per frame it should draw: `{ type: 'levels', timeL, timeR, preset, cycle }`: each channel's latest 1,024 samples from the engine's frames (ADR-471; Butterchurn takes time-domain data and makes its own spectrum, so the spectrum isn't sent), and which bundled preset to show and how long to hold it. Nothing about the song or the user, no ports, no functions. Frame → UI: `{ type: 'ready' | 'failed' }` only. Each side takes a message only from the other's window (`event.source`) at the other's origin (the frame reads its parent's from `location.ancestorOrigins`, which `frame-ancestors` restricts), and parses it with a strict zod schema (`src/shared/viz-frame.ts`).
+- **Drawing.** The frame draws on a display frame after each message, and never without one. The UI keeps its own loop (ADR-470): the frame-rate cap, stopping when hidden, off screen or covered by Stage, and holding still once no engine frame has come for 250 ms (paused). So all of that applies to Milkdrop unchanged.
+- **Fallback.** If the frame says `failed` (no WebGL2, no half-float targets for the limiter, a lost context, an error while drawing) or hasn't said `ready` within 5 s, Canvas2D bars take its place.
+- **Not built:** a guard on subframe navigation in main. The UI's own `frame-src nusic-viz:` already refuses the frame's attempt to leave (the E2E tries it, and passes with or without such a guard).
+**Consequences.**
+- `milkdrop.spec.ts` proves the exit criterion on a frame like the visualizer's, held by the test so it runs without WebGL2: its origin is `nusic-viz://viz`; `window.nusic` is absent and the parent's is out of reach; fetch, `import()`, beacons, sockets, event streams, scripts, styles, images, frames, forms, popups and leaving the page reach nothing (a local HTTP server hears no request, `shell.openExternal` is never called). Relaxing `connect-src` makes it fail. It also checks both sides refuse malformed, foreign and misaddressed messages, that the frame stops drawing when the UI is hidden, and the fallback after a lost context.
+- In `npm run dev` the frame comes from the last `electron-vite build`; with none, Milkdrop falls back to bars.
+- `nusic-app://` still serves `viz/index.html` under the app's origin with the asset CSP, where presets can't compile: harmless, so left.
+- For the maintainer: the frame is told which preset to show (an index and a cycle time) besides the audio; the brief said "nothing else", read here as nothing about the user or the app. Confirm.
+
+## ADR-478 — Milkdrop's light changes slower than 3 Hz: every pixel through a two-pole limiter
+
+**Context.** security.md §8: nothing flashes faster than 3 Hz; the exit criterion's frame-difference test (ADR-472). Presets are other people's code and many strobe on the beat. Surveyed under a 10 Hz gate (the flash test's worst signal), in Stage, 2 s each after a 2.8 s settle, with no limiter: **30 of the 100 bundled presets flash more than 3 times a second** in some ninth of the view, up to 16; preset 1 does 11. Curating a list would leave 70 presets judged on one test signal, and none of them is guaranteed against real music.
+**Decision.**
+- Nothing Butterchurn draws reaches the screen directly. It draws into a hidden canvas (at most 1920×1080 pixels); the frame uploads that as a texture each frame and runs each pixel, in linear light, through two one-pole low-pass stages of τ = 0.2 s each, held in half-float textures (ping-ponged, both stages updated in one pass with two outputs), then writes sRGB to the visible canvas. The spectrogram's guard (ADR-472), applied to the whole image.
+- The filter is linear, so any area's light follows the same envelope as its pixels: the guarantee holds for every area, whatever the preset. A unit test runs it on full black-to-white square waves from 1 to 30 Hz at 30, 60, 144 and 240 fps, and on irregular strobes: never more than 3 flashes a second (0.17 s is the least τ that holds; 0.2 leaves margin). A step after a gap (paused, hidden) counts as at most a 30 fps frame, so resuming can't jump.
+- A resize reads the old state scaled, so it doesn't flash either; the first frames fade in from black.
+- The same survey through the limiter: all 100 presets at most 1 flash a second in any area.
+- The E2E flash test records Milkdrop inside its frame (`nusicVizFrameDebug`, non-release builds; `fuses:check` scans for it), in Stage and in the bar, under the same four signals; where WebGL2 is missing it records the bars that stand in.
+**Consequences.**
+- Milkdrop looks softer than elsewhere: motion leaves trails of about 0.4 s and beat flashes become swells. For the maintainer's `[manual]` look sign-off.
+- The test bites: the survey above used the E2E's own recorder, and preset 1, the one the E2E draws, does 11 flashes a second without the limiter.
+- A GPU without half-float render targets gets the bars.
+
+## ADR-479 — Milkdrop presets: the main pack, chosen by number, stepped with ] and [
+
+**Context.** §7.2 lists a preset browser, favorites, auto-cycle and beat-triggered transitions. Settings must be `defineSetting`s and actions commands. The UI can't see the frame's preset names without asking the untrusted frame for them.
+**Decision.**
+- The frame bundles `butterchurn-presets`' main pack: 100 presets, in the pack's order (about 650 KB of the frame's 1 MB script).
+- `visualizer.milkdropPreset` (profile): 1–100, default 1, a number field in Settings. A unit test pins the pack's size to `MILKDROP_PRESETS`.
+- `visualizer.milkdropCycle` (profile): seconds before the frame blends into the next preset on its own, 0–600, default 0 (hold). The frame counts drawing time, so a paused song doesn't advance it, and restarts the count when either setting changes.
+- `view.nextPreset` and `view.previousPreset` (main) step the setting, wrapping; `]` and `[` in Stage (keybindings.md). `V` cycles visualizer kinds as before, Milkdrop now last before none.
+- Presets blend over 2.5 s; a preset that throws while loading leaves the last one showing.
+- **Not built:** a browser with preset names, favorites, and beat-triggered transitions. Each needs the names, which only the frame has: it would have to send them out, and the UI show untrusted strings. Left for the maintainer to ask for.
+**Consequences.** Users pick presets by number or by stepping in Stage. The `[`/`]` keys work in Stage whatever the visualizer, changing only the setting.
 
 ## ADR-480 — The waveform seek bar: stored peaks over IPC, drawn under the slider (7.3)
 
