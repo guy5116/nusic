@@ -1,0 +1,36 @@
+/* The classic-skin frame (ADR-495): Webamp's main window, 275 × 116 skin pixels, scaled to the
+   frame's width. Its own page: no theme here. Webamp's own styles arrive through the CSSOM. */
+html,
+body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+}
+
+#stage {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 275px;
+  height: 116px;
+  transform-origin: 0 0;
+  transform: scale(var(--scale, 1));
+}
+
+/* Skin pixels stay square when scaled. */
+#webamp {
+  image-rendering: pixelated;
+}
+
+/* Nusic doesn't send a bitrate or sample rate (ADR-494). */
+#webamp #kbps,
+#webamp #khz {
+  visibility: hidden;
+}
+
+/* Reduced motion, a hidden page or covered by Stage: the paused time stops blinking, and the
+   skin's animated cursors stop (ADR-498). Webamp's sheets come after this one, hence !important. */
+:root[data-still] #webamp * {
+  /* stylelint-disable-next-line declaration-no-important -- outranks the sheets Webamp adds later */
+  animation: none !important;
+}

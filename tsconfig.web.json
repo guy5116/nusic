@@ -11,6 +11,7 @@
     "src/engine/**/*",
     "src/tasks/**/*",
     "src/viz/**/*",
+    "src/skin/**/*",
     "src/remote-web/**/*",
     "src/shared/**/*"
   ],

@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { defineConfig } from 'electron-vite';
 import { licenses } from './scripts/licenses';
+import { webampWithoutBaseSkin } from './scripts/webamp-base';
 import { DEV_STYLE_NONCE } from './src/shared/dev';
 
 const r = (p: string): string => resolve(import.meta.dirname, p);
@@ -59,7 +60,8 @@ export default defineConfig(({ command }) => ({
     },
   },
   renderer: {
-    plugins: [licenses(r('.'))],
+    // Webamp's copy of Winamp's base skin is left out (ADR-497).
+    plugins: [licenses(r('.')), webampWithoutBaseSkin()],
     root: r('src'),
     // Test hooks and the component gallery are compiled out of release builds.
     define: { __NUSIC_FLAVOR__: flavor },
@@ -77,6 +79,8 @@ export default defineConfig(({ command }) => ({
           'remote-web': r('src/remote-web/index.html'),
           // The Milkdrop frame, served by main over nusic-viz:// only (ADR-477).
           viz: r('src/viz/index.html'),
+          // The classic-skin frame (Webamp), served over nusic-viz://skin only (ADR-495).
+          skin: r('src/skin/index.html'),
         },
       },
     },
