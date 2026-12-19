@@ -297,6 +297,24 @@ describe('net client: retries, timeouts and offline', () => {
     expect(rb.ok ? null : rb.error.code).toBe('NET_OFFLINE');
     expect(b.calls).toHaveLength(1);
   });
+
+  it('stops a transfer under way when offline mode turns on (ADR-526)', async () => {
+    const chunk = new Uint8Array(1000);
+    // The first chunk arrives, then the switch goes on.
+    const s = harness([{ body: [chunk, chunk, chunk] }]);
+    const rs = await s.client.request({
+      url: MB,
+      purpose: 'musicbrainz',
+      toFile: join(mkdtempSync(join(tmpdir(), 'nusic-net-')), 'part'),
+      onProgress: () => {
+        s.goOffline();
+      },
+    });
+    expect(rs.ok ? null : rs.error.code).toBe('NET_OFFLINE');
+    expect(s.calls).toHaveLength(1);
+    expect(s.calls[0]?.signal.aborted).toBe(true);
+    expect(s.rows[0]?.bytesIn).toBe(1000);
+  });
 });
 
 describe('net client: size caps and JSON', () => {

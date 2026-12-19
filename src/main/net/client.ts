@@ -155,7 +155,9 @@ export function createNetClient(deps: NetDeps): NetClient {
   const now = deps.now ?? Date.now;
 
   type Exchange =
-    { kind: 'response'; res: NetResponse } | { kind: 'timeout' | 'failed' } | { kind: 'too-large' };
+    | { kind: 'response'; res: NetResponse }
+    | { kind: 'timeout' | 'failed' }
+    | { kind: 'too-large' | 'offline' };
 
   /** One attempt against one URL. Reads the body under the cap unless it is a redirect. */
   async function exchange(
@@ -206,6 +208,11 @@ export function createNetClient(deps: NetDeps): NetClient {
           : undefined;
       try {
         for await (const chunk of res.body) {
+          // Offline mode stops a transfer already under way, not just the next one (ADR-526).
+          if (deps.isOffline()) {
+            ctrl.abort();
+            return { kind: 'offline' };
+          }
           row.bytesIn += chunk.byteLength;
           if (row.bytesIn > maxBytes) {
             ctrl.abort();
@@ -251,6 +258,7 @@ export function createNetClient(deps: NetDeps): NetClient {
     for (let n = 0; ; n++) {
       if (deps.isOffline()) return fail('NET_OFFLINE', 'offline');
       const x = await exchange(url, req, method, headers, body);
+      if (x.kind === 'offline') return fail('NET_OFFLINE', 'offline');
       if (x.kind === 'too-large')
         return fail('NET_TOO_LARGE', 'tooLarge', { detail: url.hostname });
       const res = x.kind === 'response' ? x.res : undefined;
