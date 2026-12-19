@@ -81,7 +81,7 @@ export interface NetLogRow {
    * `yt-dlp`: a run of that tool against `host`, which bypasses this client (security.md §4).
    * `discord`: a frame to Discord's local IPC, which Discord sends on to its servers (ADR-377).
    */
-  purpose: Purpose | 'yt-dlp' | 'discord';
+  purpose: Purpose | 'yt-dlp' | 'yt-dlp-search' | 'discord';
   bytesOut: number;
   bytesIn: number;
   /** HTTP status; null when the exchange failed before one arrived. */

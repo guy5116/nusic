@@ -392,7 +392,9 @@ export function createDownloads(deps: DownloadsDeps): Downloads {
 
   // Quitting must not refill the budget: replay the last hour of yt-dlp runs (ADR-111).
   const runs = sqlite
-    .prepare(`SELECT at, host FROM net_log WHERE purpose = 'yt-dlp' AND at > ? ORDER BY at`)
+    .prepare(
+      `SELECT at, host FROM net_log WHERE purpose IN ('yt-dlp', 'yt-dlp-search') AND at > ? ORDER BY at`,
+    )
     .all(Date.now() - HOUR) as { at: number; host: string }[];
   const perBucket = new Map<string, number[]>();
   for (const r of runs) {
@@ -537,6 +539,7 @@ export function createDownloads(deps: DownloadsDeps): Downloads {
     host: string,
     requests: number,
     signal: AbortSignal,
+    purpose: 'yt-dlp' | 'yt-dlp-search' = 'yt-dlp',
   ): Promise<Result<void>> {
     const bucket = bucketOf(source);
     if (budget.resumeAt(bucket) !== null) return err('RATE_LIMITED', 'error.download.rateLimited');
@@ -548,7 +551,7 @@ export function createDownloads(deps: DownloadsDeps): Downloads {
       deps.record({
         at: Date.now(),
         host,
-        purpose: 'yt-dlp',
+        purpose,
         bytesOut: 0,
         bytesIn: 0,
         status: null,
@@ -787,7 +790,13 @@ export function createDownloads(deps: DownloadsDeps): Downloads {
     looking.add(abort);
     const dir = join(stagingRoot, `search-${ulid()}`);
     try {
-      const allowed = await contact('youtube', YOUTUBE_HOST, missing.length, abort.signal);
+      const allowed = await contact(
+        'youtube',
+        YOUTUBE_HOST,
+        missing.length,
+        abort.signal,
+        'yt-dlp-search',
+      );
       if (!allowed.ok) return allowed;
       await cleaned;
       await mkdir(dir, { recursive: true });

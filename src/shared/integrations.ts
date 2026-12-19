@@ -82,9 +82,8 @@ export const NETWORK_SERVICES = [
     purposes: ['yt-dlp'],
     host: 'sponsor.ajay.app',
   },
-  // ponytail: a search's rows look like any other yt-dlp run on YouTube, so this is the last time
-  // yt-dlp reached YouTube; give searches a purpose of their own if the two must differ.
-  { id: 'search', setting: 'import.search', purposes: ['yt-dlp'], host: 'www.youtube.com' },
+  // YouTube searches: an import's, and Find music's (downloads/service.ts searchNow).
+  { id: 'search', setting: 'import.search', purposes: ['yt-dlp-search'] },
   { id: 'listenbrainz', setting: 'scrobble.listenbrainz', purposes: ['listenbrainz'] },
   { id: 'lastfm', setting: 'scrobble.lastfm', purposes: ['lastfm'] },
   {
@@ -92,8 +91,14 @@ export const NETWORK_SERVICES = [
     page: { nameKey: 'spotify.title', sendsKey: 'spotify.sends', view: 'imports' },
     purposes: ['spotify'],
   },
+  {
+    id: 'deezer',
+    page: { nameKey: 'sources.deezer.title', sendsKey: 'sources.deezer.sends', view: 'imports' },
+    purposes: ['deezer'],
+  },
   { id: 'acoustid', setting: 'tags.autoTag', purposes: ['acoustid'] },
-  { id: 'updates', setting: 'updates.check', purposes: [] },
+  // Downloads only: tool update checks share the check's purpose and host; main adds the last try.
+  { id: 'updates', setting: 'updates.check', purposes: ['update-download'] },
   {
     id: 'remote',
     page: { nameKey: 'remote.title', sendsKey: 'remote.intro', view: 'remote' },

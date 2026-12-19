@@ -272,9 +272,9 @@ test('privacy lists each network service: its switch, what it sends, its last re
     const rows = ui.locator('section[aria-labelledby="privacy-online"] li');
     const state = (row: typeof rows, on: boolean) =>
       row.getByText(t(on ? 'privacy.on' : 'privacy.off'), { exact: true });
-    // MusicBrainz, LRCLIB, SponsorBlock, search, ListenBrainz, Last.fm, Spotify, AcoustID, the
-    // update check and the LAN remote: each off on a new profile, in the words onboarding uses.
-    await expect(rows).toHaveCount(10);
+    // MusicBrainz, LRCLIB, SponsorBlock, search, ListenBrainz, Last.fm, Spotify, Deezer, AcoustID,
+    // the update check and the LAN remote: each off on a new profile, in the words onboarding uses.
+    await expect(rows).toHaveCount(11);
     for (const key of [
       'set.musicbrainz.desc',
       'set.lyricsOnline.desc',
@@ -283,18 +283,19 @@ test('privacy lists each network service: its switch, what it sends, its last re
       'set.scrobbleListenbrainz.desc',
       'set.scrobbleLastfm.desc',
       'spotify.sends',
+      'sources.deezer.sends',
       'set.autoTag.desc',
       'set.updatesCheck.desc',
       'remote.intro',
     ])
       await expect(state(rows.filter({ hasText: t(key) }), false)).toBeVisible();
-    await expect(rows.filter({ hasText: t('privacy.neverUsed') })).toHaveCount(10);
+    await expect(rows.filter({ hasText: t('privacy.neverUsed') })).toHaveCount(11);
 
     // A lyrics lookup shows as LRCLIB's last request; turning it on shows at once.
     const lrclib = rows.filter({ hasText: t('set.lyricsOnline.label') });
     await logRows(app, [[Date.now(), 'lrclib.net', 'lyrics', 200, 2000, 200]]);
     await expect(lrclib).toContainText(t('privacy.lastUsed', { date: '' }).trim());
-    await expect(rows.filter({ hasText: t('privacy.neverUsed') })).toHaveCount(9);
+    await expect(rows.filter({ hasText: t('privacy.neverUsed') })).toHaveCount(10);
     await ui.evaluate(() => window.nusic.settings.set({ id: 'lyrics.online', value: true }));
     await expect(state(lrclib, true)).toBeVisible();
     // Its button opens its setting.

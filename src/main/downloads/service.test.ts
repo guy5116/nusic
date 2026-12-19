@@ -376,9 +376,11 @@ describe.skipIf(!ffmpegDir)('downloads service', () => {
   it('after a restart, the last hour of yt-dlp runs still counts against the budget', async () => {
     const first = setup();
     const run = first.sqlite.prepare(
-      "INSERT INTO net_log (at, host, purpose, bytes_out, bytes_in, status) VALUES (?, 'archive.org', 'yt-dlp', 0, 0, NULL)",
+      "INSERT INTO net_log (at, host, purpose, bytes_out, bytes_in, status) VALUES (?, 'archive.org', ?, 0, 0, NULL)",
     );
-    for (let i = 0; i < 12; i++) run.run(Date.now() - 60_000 + i);
+    // A search's rows count as much as a download's (ADR-544).
+    for (let i = 0; i < 12; i++)
+      run.run(Date.now() - 60_000 + i, i % 2 ? 'yt-dlp' : 'yt-dlp-search');
     first.sqlite.close();
     first.service.stop();
 
@@ -857,8 +859,8 @@ describe.skipIf(!ffmpegDir)('find music', () => {
     );
     // Two targets, two requests: two tokens and two Network Activity rows (ADR-111).
     expect(s.rows.map((r) => [r.host, r.purpose])).toEqual([
-      ['www.youtube.com', 'yt-dlp'],
-      ['www.youtube.com', 'yt-dlp'],
+      ['www.youtube.com', 'yt-dlp-search'],
+      ['www.youtube.com', 'yt-dlp-search'],
     ]);
     const [first] = s.found;
     expect(first?.query).toBe('daft punk get lucky');

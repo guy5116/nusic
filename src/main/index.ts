@@ -1792,7 +1792,7 @@ async function start(): Promise<void> {
     'privacy.get': async () => {
       const lan = remote ? await remote.status() : null;
       const seen = Math.max(0, ...(lan?.devices ?? []).map((d) => d.lastSeenAt ?? 0));
-      const { lastCheck } = await updates.view();
+      const tried = (await updates.lastTry()) ?? 0;
       return ok({
         integrations: integrationStates((id) => settings.get(id)).map((i) => ({
           id: i.id,
@@ -1811,13 +1811,13 @@ async function start(): Promise<void> {
               ? spotify.status().state === 'connected'
               : s.id === 'remote'
                 ? lan?.running != null
-                : settings.get(s.setting),
+                : // Deezer has no switch or account: it reads a playlist only when one is pasted.
+                  'setting' in s && settings.get(s.setting),
           lastUsed:
-            s.id === 'updates'
-              ? lastCheck
-              : s.id === 'remote'
-                ? seen || null
-                : lastContact(sqlite, s.purposes, 'host' in s ? s.host : undefined),
+            Math.max(
+              lastContact(sqlite, s.purposes, 'host' in s ? s.host : undefined) ?? 0,
+              s.id === 'updates' ? tried : s.id === 'remote' ? seen : 0,
+            ) || null,
         })),
         localSources: settings.get('network.allowLocalSources'),
         ...netActivity(sqlite, ACTIVITY_SHOWN),

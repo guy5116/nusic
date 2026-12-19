@@ -90,7 +90,11 @@ describe('net_log', () => {
     write({ ...row, at: 5, host: 'coverartarchive.org', purpose: 'cover-art' });
     write({ ...row, at: 4, host: 'musicbrainz.org', purpose: 'musicbrainz' });
     write({ ...row, at: 7, host: SPONSORBLOCK_HOST, purpose: 'yt-dlp' });
-    write({ ...row, at: 9, host: 'www.youtube.com', purpose: 'yt-dlp' });
+    write({ ...row, at: 9, host: 'www.youtube.com', purpose: 'yt-dlp-search' });
+    // A pasted link isn't a search; a tool's update check isn't Nusic's.
+    write({ ...row, at: 10, host: 'www.youtube.com', purpose: 'yt-dlp' });
+    write({ ...row, at: 11, host: 'api.github.com', purpose: 'update-check' });
+    write({ ...row, at: 3, host: 'github.com', purpose: 'update-download' });
     const last = (id: string): number | null => {
       const s = NETWORK_SERVICES.find((x) => x.id === id);
       return s ? lastContact(sqlite, s.purposes, 'host' in s ? s.host : undefined) : -1;
@@ -99,7 +103,7 @@ describe('net_log', () => {
     expect(last('sponsorblock')).toBe(7);
     expect(last('search')).toBe(9);
     expect(last('lrclib')).toBeNull();
-    expect(last('updates')).toBeNull();
+    expect(last('updates')).toBe(3);
     sqlite.close();
   });
 });
@@ -114,6 +118,7 @@ describe('the privacy dashboard’s network services (ADR-544)', () => {
       'listenbrainz',
       'lastfm',
       'spotify',
+      'deezer',
       'acoustid',
       'updates',
       'remote',

@@ -279,6 +279,11 @@ export function createUpdates(deps: UpdatesDeps) {
         ? ok(undefined)
         : err('UPDATES_INSTALL_FAILED', 'error.updates.installFailed');
     },
+    /** When a check last started, whether or not it got an answer (the Privacy page). */
+    async lastTry(): Promise<number | null> {
+      await load();
+      return state.lastTry;
+    },
     async view(): Promise<RequestOutput<'updates.get'>> {
       await load();
       const tag = newer();
