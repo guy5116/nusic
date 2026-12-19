@@ -3929,6 +3929,145 @@ Three earlier runs, before the pacing fix (120 draws a second), at load average 
 **Decision.** It uses only what is built: covers (1.2), the bar (1.5), Stage (7.1), tokens and motion (6.1, 6.5), the palette (5.2) and the settings page (6.6). Its changes to Stage and the bar are one component each, in its own files, so 7.2's and 7.3's can merge beside them.
 **Consequences.** For the maintainer: confirm the reordering.
 
+## ADR-494 — Webamp is a skin over Nusic's transport: it never plays audio (7.4)
+
+**Context.** §7.4's stretch goal asks for "an ADR on driving it from Nusic's engine before building"; ADR-492 left the check for when the dependency was approved (ADR-520, `webamp` 2.3.1). The engine owns all audio (architecture.md §1). Webamp is a whole player: by default its `Media` class builds an `AudioContext` with an `<audio>` element, an EQ and an analyser. Read in 2.3.1's bundle (rule 9):
+
+- `new Webamp({ __customMediaClass })` takes any class with the `IMedia` shape (`play`, `pause`, `stop`, `seekToPercentComplete`, `setVolume`, `setBalance`, `setPreamp`, `setEqBand`, `enableEq`, `disableEq`, `loadFromUrl`, `timeElapsed`, `duration`, `getAnalyser`, `on`, `dispose`). It is the only place Webamp touches audio.
+- Its Redux store's `mediaMiddleware` turns actions into media calls (`PLAY` → `play()`, `SEEK_TO_PERCENT_COMPLETE` → `seekToPercentComplete`, `SET_VOLUME` → `setVolume`, `PLAY_TRACK`/`BUFFER_TRACK` → `loadFromUrl` of that playlist entry), and media events into actions (`timeupdate` → `UPDATE_TIME_ELAPSED`, `fileLoaded` → `SET_MEDIA`, `playing` → `IS_PLAYING`, `ended` → next track). `__customMiddlewares` run after it, before the reducer, and `__initialState` seeds the store.
+- Next and previous are not media calls: the `nextN` thunk picks a neighbour in Webamp's own playlist and plays it, or dispatches `IS_STOPPED` when there is none.
+- The main window's title comes from the playlist's current entry, so the playlist must hold the song.
+
+So it can be driven without playing anything.
+**Decision.**
+
+- **The media class** (`src/skin/media.ts`, in the frame) plays nothing and makes no `AudioContext`. Its transport methods post an intent to the UI (`play`, `pause`, `stop`, `seek` to seconds, `volume` 0–1, `next`); balance, preamp and EQ do nothing; `getAnalyser()` returns an analyser on a never-started `OfflineAudioContext`, which no output device sees. The UI runs each intent as the matching command (`playback.play`, `playback.pause`, `playback.stop`, `player.seek`, `player.volume`, `queue.next`, `queue.previous`) with origin `menu`, so the dispatcher's rules apply. The frame can name no other command.
+- **State comes only from Nusic.** The UI posts the deck and the current track (title, artist, album, duration; position; playing; volume) on every deck report and track change. The frame applies it by dispatching Webamp's own actions (`IS_PLAYING`, `PAUSE`, `STOP`, `SET_VOLUME`, `UPDATE_TIME_ELAPSED` through a `timeupdate`) under an "applying" flag that keeps the media class from echoing them back.
+- **A custom middleware lets a user's click change only what is Webamp's own to show.** Outside "applying", it passes the time-mode toggle, the marquee's steps, focus and scrub feedback, the volume drag (so the slider follows the pointer; it also sends the intent, and incoming volume waits until the drag ends), seek, and the skin loading. Everything else is dropped before the reducer: play, pause and stop wait for Nusic's answer instead of showing a guess; shuffle, repeat, balance, EQ and playlist windows, double size, window shade, moving or closing windows, the visualizer, loading files or another skin.
+- **Next and previous.** Webamp's playlist is always the current song and a hidden "next" entry. Next finds that entry; the middleware drops the `PLAY_TRACK`/`BUFFER_TRACK` and the media class, asked to load it, says `next`. Previous finds nothing before the first entry, so Webamp dispatches `IS_STOPPED`, which the middleware drops and turns into `previous`. With nothing loaded the playlist is empty and both do nothing; Nusic's bar starts playback.
+- **Only the main window shows** (`windowLayout` with `main` only): Webamp's playlist and EQ duplicate Nusic's queue and equalizer, and their state would be Webamp's, not Nusic's.
+
+**Consequences.**
+
+- The skin's shuffle, repeat, EQ and playlist buttons and its balance slider are inert, and shuffle and repeat stay unlit whatever Nusic's modes are: lighting them would let Webamp's `nextN` pick a random neighbour, which breaks the next/previous mapping. Its kbps and kHz readouts are hidden (Nusic doesn't send a bitrate). For the maintainer: confirm, or ask for shuffle and repeat to toggle Nusic's modes while unlit.
+- The mapping leans on 2.3.1's internals (`__customMediaClass`, `__customMiddlewares`, `__initialState`, action names), which are typed but marked private. The version is pinned; `classic-skin.spec.ts` drives each control through a generated skin and fails if an upgrade changes them.
+
+## ADR-495 — The classic-skin frame: its own origin, page and policy, Milkdrop's pattern (7.4)
+
+**Context.** A `.wsz` is an untrusted zip. Webamp unpacks it, decodes its bitmaps and turns its text files into styles. §7.4 and security.md §2 want all of that out of the UI's reach: no preload, no `window.nusic`, a strict CSP, no network, and messages checked on both sides. The Milkdrop frame (ADR-477) already does this for presets. Its policy has `'unsafe-eval'`, which Webamp shouldn't get unless it needs it.
+
+**Decision.**
+
+- **A second host on the same scheme.** The frame is `nusic-viz://skin`, which makes it its own origin and its own site, so site isolation gives it its own renderer process. Milkdrop's handler (`viz-protocol.ts`) serves it by host. Each host gets:
+  - its page, through `loadPage`'s allowlist (built from `src/skin/index.html`);
+  - its own policy function (`skinCsp` beside `vizCsp`).
+
+  The skin host also serves `/skins/<sha256>.wsz` from `userData/skins`, by ID only. Nothing else is served.
+- **Its policy** is `default-src 'none'; script-src 'self'; style-src 'self'; img-src data: blob:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors <UI>`. It differs from Milkdrop's in three places:
+  - **No `'unsafe-eval'`.** 2.3.1's bundle compiles strings in two places only. One is a `setImmediate` polyfill's `new Function` for a string argument, which Webamp never passes. The other is a `Function("return this")` fallback, reached only without `globalThis`. The E2E shows `new Function` throws in the frame while Webamp runs.
+  - **`img-src data: blob:`, without `'self'`.** Webamp turns the skin's bitmaps into data and object URLs, and its cursors into data URIs.
+  - **`connect-src 'self'`**, so Webamp can fetch its skin. Its origin serves nothing the frame shouldn't read. `nusic-viz` gains `supportFetchAPI` for that fetch, and Milkdrop's `connect-src 'none'` still forbids any fetch there.
+- **Webamp's `<style>` tags** are refused by `style-src 'self'`; there is no `'unsafe-inline'` and no nonce. Instead, the frame copies each tag's text into a constructed stylesheet (`adoptedStyleSheets`), in order, whenever the tags change. CSP doesn't govern those sheets, and they can't `@import`. That text includes data from the skin: the data URIs Webamp makes for its sprites and cursors, and the skin's region and colour values. A hostile skin could therefore at most restyle its own frame, and its `url()`s can only load `data:` and `blob:`.
+- **The iframe** has `sandbox="allow-scripts allow-same-origin"`, `referrerPolicy="no-referrer"` and `tabIndex=-1`. The sandbox allows no forms, popups, top navigation or downloads. Same-origin is needed for the frame's own fetch, and the frame is another origin than the UI's anyway.
+- **Messages** (`src/shared/skin-frame.ts`): both sides check `source`, origin and a strict zod schema. The UI sends the deck and the song (ADR-494). The frame can say `ready`, `failed` or one of seven transport intents. The UI acts on intents only where the skin is interactive (ADR-499).
+- **Files.** Webamp's other ways to take files are closed:
+  - its open dialogs click a detached file input, and `click()` on a file input does nothing in the frame;
+  - drops are cancelled in the capture phase;
+  - its context menu doesn't open.
+
+  A skin comes only through main's import (ADR-496).
+- **Its window stays put.** Before Webamp renders, the main window is placed at the frame's corner with absolute positions. That makes Webamp skip centring it by `#stage`'s laid-out size, which is 0 while the frame isn't shown and pushed the window off-centre in E2E. The middleware also drops window dragging and the "keep the windows on screen" step Webamp runs on every resize.
+- **Dev builds** serve the frame from the last build, as for Milkdrop (ADR-477).
+
+**Consequences.**
+
+- ADR-531's WebRTC block and proxy to nowhere apply to this frame as to every window.
+- `classic-skin.spec.ts` proves that the frame:
+  - has another origin and another OS process;
+  - has no `window.nusic` and no eval;
+  - has no way out: fetch, beacon, socket, events, script, style, image, frame, form, popup, WebRTC and navigation all fail. A recording server and a UDP socket must hear nothing.
+
+  It shares that probe with `milkdrop.spec.ts` (`network-probe.ts`).
+- The UI's `frame-src nusic-viz:` already covers the new host.
+
+## ADR-496 — Importing a classic skin: read once, checked, copied, one at a time (7.4)
+
+**Context.** §7.4: "Cap the skin file size. Copy an imported skin into userData and never read it from its original path again."
+
+**Decision.**
+
+- **Reading.** `skin.import` (main) opens the file dialog on `.wsz` files. Main reads the chosen file once, through one handle. It must be a regular file of at most 16 MiB, and the read stops one byte past the cap in case the file grew.
+- **Checking.** Main hashes the bytes (SHA-256) and writes them to a staged file in `userData/skins`. The theme packs' zip reader (`listZip`) checks the staged copy, not the original:
+  - at most 500 entries, 64 MiB unpacked and 16 MiB per file;
+  - no links, special files, encrypted entries or unsafe names;
+  - a `main.bmp` somewhere, in any folder and any case.
+
+  Main never unpacks the skin or decodes its bitmaps.
+- **Keeping.** The staged copy becomes `<sha256>.wsz`, and every other file in the folder is removed: one skin at a time.
+- **The setting.** `appearance.classicSkin` (an app-scope `defineSetting`: a 64-hex ID, or null) names the skin. After an import:
+  - the setting names the new skin;
+  - `appearance.skin` switches to `classic`;
+  - a notice names the file: its base name, control characters removed, at most 100 characters, never a path.
+
+  A refusal is a warning notice with the reason (`error.skin.size`, `archive`, `notSkin` or `write`).
+- **In Settings,** the setting shows as its status and an "Import skin…" button, never as an editable ID. An ID with no file, such as one in a profile from elsewhere, shows the cover.
+
+**Consequences.**
+
+- Re-importing the same file changes nothing.
+- A gallery of several skins would need a picker and a removal command. §7.4 asks for neither, so neither is built.
+- Backups (5.7) don't include `userData/skins` yet. After a restore, the Classic skin shows the cover until the skin is imported again.
+
+## ADR-497 — No Winamp base skin ships; Webamp's copy is stripped at build time (7.4)
+
+**Context.** §7.4: "ship Webamp's default look only if its license allows; otherwise none." Webamp's bundle embeds Winamp's base skin, Nullsoft's bitmaps and cursors, as about 370 base64 images in its stylesheet and code. Webamp's MIT licence covers Webamp's code. The base skin's art is Nullsoft's, and no licence for it ships with the package.
+
+**Decision.** Take the safer reading and ship none. A Vite transform (`scripts/webamp-base.ts`) rewrites Webamp's module as it is bundled:
+
+- each base-skin `url(data:image/png…)` becomes `none`;
+- each cursor's `url(data:image/x-win-bitmap…)` is removed, so the fallback cursor applies;
+- the two PNGs Webamp's code loads by default become a 1×1 transparent PNG.
+
+A unit test runs the transform over both installed bundles and finds no base64 image left. Every sprite of the main window now comes from the user's skin. A sprite the skin lacks is blank, where Winamp would fall back to its base skin. With no skin imported, Classic shows the cover.
+
+**Consequences.**
+
+- For the maintainer: if Webamp's base skin turns out to be redistributable, remove the plugin, and Classic can show it without an import.
+- Nusic's third-party notices list `webamp` (MIT). They don't list the packages Webamp bundles into its single file (React, Redux, JSZip and others), because the licence plugin can't see inside it. Adding their notices is a release-checklist item.
+
+## ADR-498 — The classic skin's motion: no visualizer, still under reduced motion, nothing flashes (7.4)
+
+**Context.** §7.4: respect reduced motion and the flash rule, and keep Webamp's visualizer off unless it passes 7.2's flash test. Webamp's main window moves in three ways:
+
+- the visualizer;
+- the title marquee, which steps every 220 ms;
+- the paused time's blink, a 2 s cycle (0.5 Hz).
+
+A skin can also have animated cursors, which run while hovered.
+
+**Decision.**
+
+- **The visualizer is off.** It starts as "none" (`visualizerStyle` 2), the middleware drops the click that cycles it, and its analyser hears nothing (ADR-494). Turning it on would need the engine's frames and 7.2's flash test, and neither is built.
+- **Still.** The UI sends `still` when motion isn't full (`motion()`), when the page is hidden, or when Stage view covers the bar's skin. The frame then:
+  - marks its root `data-still`, which stops every CSS animation in Webamp (the blink and any animated cursors);
+  - has the middleware drop the marquee's steps.
+- **The flash check.** `classic-skin.spec.ts` samples the playing skin in Stage view from the screen for three seconds. No region (the whole skin or any quarter) may flash more than 3 times a second, by `skins.spec.ts`'s measure. The spec also checks that under reduced motion the marquee stops and no animation runs.
+
+**Consequences.** The flash check runs on the generated skin. A real skin's bitmaps differ, but its motion is the same scroll and blink. `[manual]` for the maintainer: look at two or three real skins in Stage view, including one with animated cursors.
+
+## ADR-499 — The classic skin is a control in Stage view and a picture in the bar (7.4)
+
+**Context.** The main window is 275 × 116 skin pixels. The bar's art box is a small square, where Webamp's buttons would be a few pixels wide. In Stage view the skin is about 400 pixels wide. A click in an iframe also moves focus into it, out of reach of Nusic's keymap.
+
+**Decision.**
+
+- **Size and shape.** The skin fills the art box's width at its own aspect ratio, centred in the square, and scales with square pixels (`image-rendering: pixelated`).
+- **Where it works.** In Stage view it is interactive (`data-interactive`): its buttons and sliders run Nusic's commands (ADR-494). In the bar it is only a picture: the iframe takes no pointer events, and the UI ignores its intents in any case.
+- **Focus.** When a click in the skin moves focus into the frame, the UI takes focus back, so Space, Escape and every other binding keep working. Webamp's own hotkeys stay off, which is its default.
+- **No focus stealing.** Webamp refocuses its window whenever the window's contents change while nothing in the frame has focus, which would happen at every marquee step. So in the frame, `focus()` works only while the frame already has focus.
+
+**Consequences.** Nothing in the skin is reachable by keyboard or screen reader. Each of its actions is already a Nusic command, with a binding and a button in Stage view. The skin is therefore decorative there: `aria-hidden` on its box, and a `title` on the frame.
+
 ## ADR-500 — The motion pass: one motion per interaction, every duration and easing a token (7.5)
 
 **Context.** Phase-7 §7.5: view transitions, a queue reorder animation, micro-interactions, skeletons and toast choreography; "every duration and easing is a token" and reduced motion is honored everywhere. 0.4 set the motion tokens (`--dur-fast` 120 ms, `--dur-med` 220 ms, `--ease-out`) and ADR-426 the `data-motion` modes. A few files still had raw `1.2s`, `ease-in-out` and `linear`.

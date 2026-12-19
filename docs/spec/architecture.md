@@ -27,7 +27,8 @@
 | Utility: analyzer | Drives ffmpeg for loudness, silence and waveform peaks, and ffprobe for a file's chapters (the seek bar's, ADR-481). Until a utility process is needed, main runs the managed tools itself and reads only their text output (ADR-230). | Medium |
 | Utility: tagger | Reads and writes tags behind `TagWriter` (ADR-009: taglib-wasm; ADR-127). Started on demand, closed after 60 s idle. | Medium (no Electron APIs) |
 | Utility: parser | Reads and parses one playlist file or pasted list (CSV, JSON, XML, M3U, text), then exits (ADR-150). | Medium (no Electron APIs) |
-| Viz frame | `nusic-viz://` iframe for Butterchurn. No preload, no IPC. | Untrusted |
+| Viz frame | `nusic-viz://viz` iframe for Butterchurn. No preload, no IPC. | Untrusted |
+| Skin frame | `nusic-viz://skin` iframe for Webamp and the user's `.wsz` (ADR-495). No preload, no IPC; transport intents to the UI by `postMessage`. | Untrusted |
 
 Rules:
 
@@ -59,7 +60,7 @@ Register schemes before `app.ready`.
 |---|---|---|
 | `nusic-app` | standard, secure, supportFetchAPI | The built renderer bundles, each with its window's CSP header (see security.md) |
 | `nusic-media` | standard, secure, stream, supportFetchAPI, corsEnabled | `track/<id>` audio, `art/<hash>/<size>` thumbnails, `thumb/<sha256>` cached remote thumbnails, `preview/<token>` preview clips |
-| `nusic-viz` | standard, secure | The Milkdrop frame (Phase 7): `nusic-viz://viz/` and only the files its page loads, with the frame's CSP (ADR-477) |
+| `nusic-viz` | standard, secure, supportFetchAPI | The Milkdrop frame (Phase 7): `nusic-viz://viz/` and only the files its page loads, with the frame's CSP (ADR-477). The classic-skin frame: `nusic-viz://skin/`, its page's files and `/skins/<sha256>.wsz` from `userData/skins`, with its own CSP (ADR-495) |
 
 `nusic-media` handler:
 

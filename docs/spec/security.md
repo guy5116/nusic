@@ -21,6 +21,7 @@ These rules are not negotiable. If one blocks a task, record a blocker in `docs/
 | 13 | Privacy leaks | A service learns listening habits | Opt-in integrations; Network Activity; no telemetry; tool update checks disabled in child env |
 | 14 | Theme abuse | Pack with zip-slip, tracking `url()`, or CSS that hides a warning | Data-only themes; schema and size limits; no `@import`; CSP blocks remote loads; security prompts are immune to user CSS (§7); safe mode |
 | 15 | Visualizer preset code | Malicious Milkdrop preset | Butterchurn only inside the `nusic-viz://` frame: own CSP, no preload, no IPC |
+| 21 | Classic skin file | Hostile `.wsz`: zip bomb, links, crafted bitmaps, CSS in its text files | Main reads it once, capped, checks the zip without unpacking and keeps a copy named by its hash (ADR-496); Webamp unpacks and decodes it only in the `nusic-viz://skin` frame: own origin and process, own CSP without `'unsafe-eval'`, no preload, no IPC, zod-checked messages (ADR-495) |
 | 16 | Data loss | Bad bulk rename or tag write | Previews; undo log; OS trash; atomic writes; WAL; backups; watched roots never reorganized without explicit action |
 | 17 | Resource exhaustion | 5,000-item import, live stream, zip bomb | Concurrency caps; rate budget; disk-space floor; per-stage timeouts; live streams rejected; archive and image dimension limits |
 | 18 | Account or IP penalties | Bot checks; flagged account when using cookies | Hourly rate budget; backoff; cookies off by default with a warning; browser cookies never stored |
@@ -55,13 +56,14 @@ Sent as a header by the `nusic-app://` handler. Dev builds may add the Vite dev 
 | UI, mini | `default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' nusic-media: data: blob:; font-src 'self'; connect-src 'self'; worker-src 'self' blob:; frame-src nusic-viz:; media-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'` |
 | Engine | `default-src 'none'; script-src 'self'; connect-src 'self' nusic-media:; media-src nusic-media: blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'` |
 | Tasks | `default-src 'none'; script-src 'self'; img-src nusic-media: data: blob:; connect-src 'self' nusic-media:; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'` |
-| Viz frame (`nusic-viz://`) | `default-src 'none'; script-src 'self' 'unsafe-eval'; style-src 'self'; img-src 'self' data: blob:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors <allowedOrigins()>` (ADR-477) |
+| Viz frame (`nusic-viz://viz`) | `default-src 'none'; script-src 'self' 'unsafe-eval'; style-src 'self'; img-src 'self' data: blob:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors <allowedOrigins()>` (ADR-477) |
+| Classic-skin frame (`nusic-viz://skin`) | `default-src 'none'; script-src 'self'; style-src 'self'; img-src data: blob:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors <allowedOrigins()>` (ADR-495) |
 
 Notes:
 
 - The engine needs `connect-src nusic-media:` because BufferDecks `fetch` audio. The UI does not get it.
 - All audio plays in the engine, so the UI has `media-src 'none'`.
-- React and Motion set styles through CSSOM, which `style-src` does not block. If a library injects `<style>` tags, replace it or pass a nonce; `'unsafe-inline'` needs an ADR.
+- React and Motion set styles through CSSOM, which `style-src` does not block. If a library injects `<style>` tags, replace it or pass a nonce; `'unsafe-inline'` needs an ADR. Webamp's `<style>` tags are refused, and the skin frame applies their text as constructed stylesheets (ADR-495).
 - `'unsafe-eval'` exists only in the viz frame.
 
 ### Fuses, by build flavor
