@@ -191,7 +191,7 @@ import {
   type DesktopPaletteSync,
 } from './themes/dynamic';
 import { createThemes, type Themes, type UserTheme } from './themes/store';
-import { importSkin, pruneSkins, skinFile } from './skins';
+import { hasSkin, importSkin, pruneSkins, skinFile } from './skins';
 import { createUserCss, NO_USER_CSS, type WatchedFile } from './themes/watched';
 import { createTools } from './tools/app';
 import type { ToolManager } from './tools/manager';
@@ -1889,6 +1889,10 @@ async function start(): Promise<void> {
   );
   registerThemeCommands(userThemes, confirm);
   registerSkinCommands();
+  // A classic skin whose copy isn't there, as after a restore (backups leave skins out): none.
+  const classicSkin = settings.get('appearance.classicSkin');
+  if (classicSkin !== null && !(await hasSkin(skinsDir(), classicSkin)))
+    await settings.set('appearance.classicSkin', null);
   registerProfileCommands(profileList, confirm);
   // Backups (phase-5 §5.7): settings, profile and the full archive, through native dialogs.
   const backupFilter = (kind: 'settings' | 'archive') =>

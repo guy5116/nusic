@@ -3,7 +3,7 @@
 // `userData/skins` named by its SHA-256; it never reads the original again. Only Webamp, in its
 // own frame (ADR-495), unpacks it and decodes its bitmaps.
 import { createHash } from 'node:crypto';
-import { mkdir, readdir, rename, rm, writeFile } from 'node:fs/promises';
+import { access, mkdir, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { err, ok, type Result } from '../shared/result';
 import { SkinIdSchema } from '../shared/skin-frame';
@@ -60,4 +60,19 @@ export async function pruneSkins(dir: string, keep: string): Promise<void> {
 /** The copy of skin `id` in `dir`, or null for anything that isn't a skin ID. */
 export function skinFile(dir: string, id: string): string | null {
   return SkinIdSchema.safeParse(id).success ? join(dir, `${id}.wsz`) : null;
+}
+
+/**
+ * Whether the skin the setting names has its copy in `dir`. Backups leave skins out, so a restore
+ * (or a copy gone by hand) can name one that isn't there; startup then clears it (ADR-543).
+ */
+export async function hasSkin(dir: string, id: string): Promise<boolean> {
+  const file = skinFile(dir, id);
+  return (
+    file !== null &&
+    (await access(file).then(
+      () => true,
+      () => false,
+    ))
+  );
 }

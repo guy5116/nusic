@@ -13,7 +13,7 @@ import { join } from 'node:path';
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { makeZip } from './tools/zip.fixture';
-import { importSkin, pruneSkins, SKIN_MAX_BYTES, skinFile } from './skins';
+import { hasSkin, importSkin, pruneSkins, SKIN_MAX_BYTES, skinFile } from './skins';
 
 const base = mkdtempSync(join(tmpdir(), 'nusic-skins-'));
 let n = 0;
@@ -80,6 +80,15 @@ describe('importSkin', () => {
     symlinkSync('/dev/zero', link);
     const r3 = await importSkin(link, fresh());
     expect(r3.ok ? null : r3.error.detail).toBe('archive');
+  });
+
+  it('knows whether the skin a setting names is there (ADR-543)', async () => {
+    const dir = fresh();
+    const r = await importSkin(source(skin), dir);
+    if (!r.ok) throw new Error(r.error.code);
+    expect(await hasSkin(dir, r.value)).toBe(true);
+    expect(await hasSkin(dir, 'b'.repeat(64))).toBe(false);
+    expect(await hasSkin(dir, '../x')).toBe(false);
   });
 
   it('names only skin IDs', () => {

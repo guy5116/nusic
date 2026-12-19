@@ -130,8 +130,12 @@ test('settings import leaves app settings alone; a full restore asks, restarts a
     await page.getByRole('button', { name: t('backup.importProfile') }).click();
     await expect.poll(async () => (await profiles(ui))?.names).toContain('Default 2');
 
-    // The archive: a playlist and offline mode in it; both changed afterwards.
+    // The archive: a playlist and offline mode in it; both changed afterwards. It names a classic
+    // skin too, which backups leave out (ADR-543).
     await ui.evaluate(() => window.nusic.settings.set({ id: 'network.offline', value: false }));
+    await ui.evaluate(() =>
+      window.nusic.settings.set({ id: 'appearance.classicSkin', value: 'a'.repeat(64) }),
+    );
     await ui.evaluate(() =>
       window.nusic.commands.dispatch({
         id: 'playlist.create',
@@ -177,6 +181,8 @@ test('settings import leaves app settings alone; a full restore asks, restarts a
     const ui = await uiWindow(app);
     await expect(ui.locator('[data-ui="notices"]')).toContainText('Restored the backup from');
     expect(await setting(ui, 'network.offline')).toBe(false);
+    // The skin's copy isn't here, so the setting names none.
+    expect(await setting(ui, 'appearance.classicSkin')).toBeNull();
     const lists = await ui.evaluate(() => window.nusic.playlists.list({}));
     const names = lists.ok ? lists.value.playlists.map((p) => p.name) : [];
     expect(names).toContain('Kept in the backup');
