@@ -1,11 +1,13 @@
 // Milestone 7.2 (phase-7 §7.2): visualizers behind Stage view and in the now-playing bar. The
 // engine sends frames only while one draws; one stops drawing when it can't be seen; WebGL2 falls
 // back to Canvas2D; reduced motion turns them off; and none changes the light of any part of the
-// screen faster than 3 Hz (the frame-difference test on recorded output, ADR-472).
+// screen faster than 3 Hz (the frame-difference test on recorded output, ADR-472). Milkdrop is
+// recorded inside its own frame, through its limiter (ADR-478), or as the bars it falls back to.
 import { copyFileSync, mkdirSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test, type ElectronApplication, type Page } from '@playwright/test';
+import { VIZ_ORIGIN } from '../../src/shared/constants';
 import type { VizSignal } from '../../src/shared/engine-protocol';
 import { VISUALIZERS, type VisualizerKind } from '../../src/shared/layout';
 import { maxFlashesPerSecond } from '../../src/renderer/viz/analysis';
@@ -257,6 +259,19 @@ const signals: [VizSignal, number][] = [
 ];
 const kinds = VISUALIZERS.filter((k): k is VisualizerKind => k !== 'none');
 
+/** `kind` drawing at `place`: Milkdrop once its frame is ready, or as bars where it can't be. */
+async function shows(place: 'stage' | 'bar', kind: VisualizerKind): Promise<void> {
+  if (kind !== 'milkdrop') {
+    await expect(viz(place)).toHaveAttribute('data-kind', kind);
+    return;
+  }
+  await expect(viz(place)).toHaveAttribute('data-state', /webgl2|canvas2d/);
+  const webgl2 = await ui.evaluate(
+    () => document.createElement('canvas').getContext('webgl2') !== null,
+  );
+  if (webgl2) await expect(viz(place)).toHaveAttribute('data-kind', 'milkdrop');
+}
+
 test('no visualizer changes the light of any part of the screen faster than 3 Hz', async () => {
   test.setTimeout(300_000);
   await dispatch('playback.pause');
@@ -270,7 +285,11 @@ test('no visualizer changes the light of any part of the screen faster than 3 Hz
         [signal, hz] as const,
       );
       await ui.waitForTimeout(300);
-      const { t, tiles } = await ui.evaluate((p) => window.nusicVizDebug.record(p, 2000), place);
+      const frame = ui.frames().find((f) => f.url().startsWith(`${VIZ_ORIGIN}/`));
+      const { t, tiles } =
+        (await viz(place).getAttribute('data-kind')) === 'milkdrop' && frame
+          ? await frame.evaluate(() => window.nusicVizFrameDebug.record(2000))
+          : await ui.evaluate((p) => window.nusicVizDebug.record(p, 2000), place);
       expect(t.length, `${label} drew`).toBeGreaterThan(30);
       for (const [k, lum] of tiles.entries()) {
         const flashes = maxFlashesPerSecond(t, lum);
@@ -284,14 +303,14 @@ test('no visualizer changes the light of any part of the screen faster than 3 Hz
   await stage(true);
   for (const kind of kinds) {
     await set('visualizer.stage', kind);
-    await expect(viz('stage')).toHaveAttribute('data-kind', kind);
+    await shows('stage', kind);
     await check('stage', `${kind} (${(await viz('stage').getAttribute('data-state')) ?? ''})`);
   }
   await stage(false);
   await set('visualizer.stage', 'none');
   for (const kind of kinds) {
     await set('visualizer.bar', kind);
-    await expect(viz('bar')).toHaveAttribute('data-kind', kind);
+    await shows('bar', kind);
     await check(
       'bar',
       `${kind} in the bar (${(await viz('bar').getAttribute('data-state')) ?? ''})`,
