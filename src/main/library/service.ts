@@ -6,6 +6,7 @@ import { basename, sep } from 'node:path';
 import type Database from 'better-sqlite3';
 import type { CoverResult } from '../../shared/covers';
 import type { EventPayload, RequestOutput } from '../../shared/ipc/contract';
+import type { LibraryWatch } from '../../shared/library';
 import { err, ok, type Result } from '../../shared/result';
 import { FALLBACK_EXT, type IssueReason } from '../../shared/scanner-protocol';
 import { onMainCommand } from '../commands/dispatcher';
@@ -34,6 +35,8 @@ export interface LibraryDeps {
   fallbackBlocked?: () => boolean;
   /** A portable library: its own folder is its only one (ADR-342). */
   portable?: boolean;
+  /** The `library.watch` setting (ADR-563); `watch` when absent. */
+  watch?: () => LibraryWatch;
 }
 
 export interface Library {
@@ -51,6 +54,8 @@ export interface Library {
   index(rootId: number, rel: string): Promise<number | null>;
   /** Adds a folder the user dropped on the window and agreed to, watched (ADR-334). */
   addFolder(path: string): Promise<Result<object>>;
+  /** `library.watch` changed: every root is watched again the new way (ADR-563). */
+  watchChanged(): void;
 }
 
 /**
@@ -106,7 +111,11 @@ export function createLibrary(deps: LibraryDeps): Library {
     covers,
     now,
   });
-  const watcher = new RootWatcher((id) => void scanner.enqueue(id));
+  const watcher = new RootWatcher(
+    (id) => void scanner.enqueue(id),
+    undefined,
+    deps.watch ?? (() => 'watch'),
+  );
   const syncWatch = (): void => {
     void watcher.sync(roots.active());
   };
@@ -187,6 +196,9 @@ export function createLibrary(deps: LibraryDeps): Library {
     stop() {
       watcher.close();
     },
+    watchChanged() {
+      void watcher.rewatch(roots.active());
+    },
     resolveTrack: (id) => roots.resolveTrack(id),
     addFolder: (path) => addRoot(path, 'watched'),
     managedRoot(id) {
@@ -254,7 +266,7 @@ export function createLibrary(deps: LibraryDeps): Library {
           removed: removed.get(r.id) ?? 0,
           available: summary?.reachable ?? true,
           watch: w.mode,
-          watchReason: w.mode === 'periodic' ? w.reason : null,
+          watchReason: w.mode === 'native' ? null : (w.reason ?? null),
           scan: scanner.status(r.id) ?? null,
           scanFailed: scanner.failed.has(r.id),
           lastScan: lastScan(summary),

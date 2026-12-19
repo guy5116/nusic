@@ -23,6 +23,7 @@ function status(r: Root): string {
   if (r.scanFailed) return t('library.folders.scanFailed');
   if (r.watch === 'periodic' && r.watchReason)
     return t(`library.folders.periodic.${r.watchReason}`);
+  if (r.watchReason === 'setting') return t('library.folders.manual');
   return r.watch === 'native' ? t('library.folders.watching') : '';
 }
 

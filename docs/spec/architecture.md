@@ -153,6 +153,8 @@ defineSetting({
 
 Files are written atomically and carry a schema version with migrations. Secrets never go in settings; they live in a `safeStorage`-encrypted file. The settings UI, search, reset-to-default and import/export are generated from this registry.
 
+A setting with a `performanceKey` (the i18n key of what turning it off saves) also shows in the Settings page's Performance section, the one place to make Nusic lighter (ADR-560). It is the same setting there, not a copy.
+
 **Profiles** (phase-6 §6.6). The profile in use is the hidden app setting `profiles.active`; switching rebinds the `profile` scope to another file. A profile is exported and imported as a `.nusicprofile` (`ProfileFileSchema`, `src/shared/profile.ts`), and only `profile`-scope settings that pass their own schemas are ever read from one (`profileSettings`), so a profile never changes app, library or device settings (ADR-430). `profiles.schedule` (app scope) switches at times of day (ADR-432).
 
 ## 7. Audio engine

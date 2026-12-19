@@ -142,6 +142,33 @@ it('marks a file that fails and runs it again only once the file changed', async
   sqlite.close();
 });
 
+it('with the backlog off, analyzes only the playing track and the next (ADR-562)', async () => {
+  const sqlite = db();
+  let upNext: number[] = [];
+  let backlog = false;
+  const { queue, started, finish } = setup(sqlite, {
+    priority: () => upNext,
+    backlog: () => backlog,
+  });
+  queue.kick();
+  expect(started).toEqual([]); // nothing about to play: no ffmpeg at all
+  expect(queue.status()).toMatchObject({ pending: 6, running: 0, state: 'upNext' });
+
+  upNext = [3, 2, 1];
+  queue.kick();
+  expect(started).toEqual([3, 2]);
+  expect(queue.status().state).toBe('running');
+  await finish(3);
+  await finish(2);
+  expect(started).toEqual([3, 2]); // the rest of Up Next and the backlog wait
+  expect(queue.status().state).toBe('upNext');
+
+  backlog = true;
+  queue.kick();
+  expect(started).toEqual([3, 2, 1, 6]);
+  sqlite.close();
+});
+
 it('waits without marking anything while ffmpeg is missing, and while on battery', async () => {
   const sqlite = db();
   let paused: 'battery' | null = 'battery';

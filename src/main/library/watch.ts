@@ -1,11 +1,13 @@
 // Watching library roots (phase-1 §1.1, platform-notes.md §Files): chokidar, debounced into an
 // incremental rescan of the root. Network mounts, and roots where the OS watch limit is hit,
-// fall back to a periodic rescan; Diagnostics says which and why. Each root is also checked
-// every 30 s for a drive being unplugged or plugged back in, which no watcher reports.
+// fall back to a periodic rescan; Diagnostics says which and why. `library.watch` can ask for the
+// periodic rescan everywhere, or for none (ADR-563). Each root is also checked every 30 s for a
+// drive being unplugged or plugged back in, which no watcher reports.
 import { readFile, stat } from 'node:fs/promises';
 import { basename } from 'node:path';
 import { watch, type FSWatcher } from 'chokidar';
 import { isCoverFileName } from '../../shared/covers';
+import type { LibraryWatch } from '../../shared/library';
 import { isAudioName, isLrcName, isSkippedDirName } from '../../shared/scanner-protocol';
 import { logger } from '../util/logger';
 import { isInside } from '../util/paths';
@@ -17,7 +19,9 @@ export const PERIODIC_MS = 15 * 60_000;
 const REACH_POLL_MS = 30_000;
 
 export type WatchStatus =
-  { mode: 'native' } | { mode: 'periodic'; reason: 'network' | 'limit' } | { mode: 'off' };
+  | { mode: 'native' }
+  | { mode: 'periodic'; reason: 'network' | 'limit' | 'setting' }
+  | { mode: 'off'; reason?: 'setting' };
 
 const NETWORK_FS = new Set([
   'nfs',
@@ -88,6 +92,8 @@ export class RootWatcher {
   constructor(
     private readonly onChange: (rootId: number) => void,
     private readonly pollMs = REACH_POLL_MS,
+    /** The `library.watch` setting, read whenever a root is (re)watched. */
+    private readonly wanted: () => LibraryWatch = () => 'watch',
   ) {}
 
   status(rootId: number): WatchStatus {
@@ -105,6 +111,12 @@ export class RootWatcher {
     for (const id of [...this.entries.keys()]) this.unwatch(id);
   }
 
+  /** `library.watch` changed: every root is watched again the new way. */
+  async rewatch(roots: readonly { id: number; path: string }[]): Promise<void> {
+    this.close();
+    await this.sync(roots);
+  }
+
   private async add(id: number, path: string): Promise<void> {
     const entry: Entry = { status: { mode: 'native' } };
     this.entries.set(id, entry);
@@ -114,6 +126,15 @@ export class RootWatcher {
     entry.poll.unref();
     if (entry.identity === null) {
       entry.status = { mode: 'off' }; // not there now; the poll notices when it is back
+      return;
+    }
+    const wanted = this.wanted();
+    if (wanted === 'manual') {
+      entry.status = { mode: 'off', reason: 'setting' };
+      return;
+    }
+    if (wanted === 'rescan') {
+      this.periodic(id, entry, 'setting');
       return;
     }
     if (await isNetworkPath(path)) {
@@ -161,7 +182,7 @@ export class RootWatcher {
     this.onChange(id); // restores its tracks, or marks them missing
   }
 
-  private periodic(id: number, entry: Entry, reason: 'network' | 'limit'): void {
+  private periodic(id: number, entry: Entry, reason: 'network' | 'limit' | 'setting'): void {
     entry.status = { mode: 'periodic', reason };
     entry.periodic = setInterval(() => {
       this.onChange(id);

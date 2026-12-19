@@ -386,6 +386,56 @@ test('a title bar change says it waits for a restart; the blurred backdrop shows
   await expect(ui.locator('[data-ui="backdrop"]')).toHaveCount(0);
 });
 
+test('Settings › Performance gathers what makes the app lighter, each the same setting as in its own section', async () => {
+  await go('settings');
+  const perf = ui.locator('[data-ui="settings-performance"]');
+  await expect(
+    perf.getByRole('heading', { name: t('settings.category.performance') }),
+  ).toBeVisible();
+  const shown = () =>
+    perf
+      .locator('[data-performance]')
+      .evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.performance));
+  expect(await shown()).toEqual([
+    'window.backdrop',
+    'analysis.background',
+    'analysis.workers',
+    'analysis.pauseOnBattery',
+    'playback.bufferCapMb',
+    'playback.keepEngineAwake',
+    'layout.waveform',
+    'stage.drift',
+    'visualizer.stage',
+    'visualizer.bar',
+    'visualizer.maxFps',
+    'appearance.beatGlow',
+    'library.watch',
+    'appearance.skin',
+    'appearance.motion',
+  ]);
+  // Described by what turning it off saves; in its own section, by what it does.
+  const here = perf.locator('[data-performance="stage.drift"]');
+  const home = ui.locator('[data-setting="stage.drift"]');
+  await expect(here).toContainText(t('set.stageDrift.perf'));
+  await expect(home).toContainText(t('set.stageDrift.desc'));
+  await here.locator('label').click();
+  await expect.poll(() => setting('stage.drift')).toBe(false);
+  await expect(home.locator('input[role="switch"]')).not.toBeChecked();
+  await expect(home.locator('[data-ui="setting-changed"]')).toBeVisible();
+  await home.getByRole('button', { name: /^Reset / }).click();
+  await expect.poll(() => setting('stage.drift')).toBe(true);
+  await expect(here.locator('input[role="switch"]')).toBeChecked();
+
+  // A search for the section's name shows all of it; the palette's Go to Performance scrolls to it.
+  const search = ui.locator('[data-ui="settings-search"]').getByRole('searchbox');
+  await search.fill(t('settings.category.performance'));
+  expect(await shown()).toHaveLength(15);
+  await search.fill('');
+  await go('albums');
+  await go('settings/performance');
+  await expect(perf.getByRole('heading')).toBeInViewport();
+});
+
 test('safe mode shows the default layout and keeps the saved one', async () => {
   await run('view.setBarPreset', { preset: 'minimal' });
   await run('view.setDensity', { density: 'compact' });

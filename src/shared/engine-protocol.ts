@@ -97,6 +97,8 @@ export interface EngineDebug {
     output: { sinkId: string; applied: OutputApply | null; switches: number };
     /** Peers subscribed to visualizer frames, and the frames posted since the engine started. */
     viz: { peers: string[]; posted: number };
+    /** The audio context's state: `suspended` while it sleeps (ADR-564). */
+    context: string;
   };
   /** The next `frames` frames of the mix (mono) on the engine's worklet tap. */
   capture(frames: number): Promise<{ start: number; samples: number[] }>;

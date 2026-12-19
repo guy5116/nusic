@@ -333,11 +333,13 @@
     },
     "analysisWorkers": {
       "label": "Loudness analysis at once",
-      "desc": "Tracks analyzed in parallel in the background. 0 uses half of this computer’s cores."
+      "desc": "Tracks analyzed in parallel in the background. 0 uses half of this computer’s cores.",
+      "perf": "Fewer at once: analysis takes longer but uses fewer cores; 0 uses half of them. Each ffmpeg it runs can take most of one core, at the lowest priority."
     },
     "analysisPauseOnBattery": {
       "label": "Pause analysis on battery",
-      "desc": "Loudness analysis waits while the computer runs on battery."
+      "desc": "Loudness analysis waits while the computer runs on battery.",
+      "perf": "On, nothing is analyzed while the computer runs on battery."
     },
     "gapless": {
       "label": "Gapless playback",
@@ -349,7 +351,8 @@
     },
     "bufferCap": {
       "label": "Gapless memory",
-      "desc": "Megabytes {{app}} may use to hold the playing and next track decoded. Over it, tracks are joined with a short crossfade instead."
+      "desc": "Megabytes {{app}} may use to hold the playing and next track decoded. Over it, tracks are joined with a short crossfade instead.",
+      "perf": "0 decodes nothing ahead and saves up to this much memory; songs in an album then join with a short crossfade instead of seamlessly."
     },
     "namingTemplate": {
       "label": "File naming: album tracks",
@@ -401,7 +404,8 @@
     },
     "waveform": {
       "label": "Waveform seek bar",
-      "desc": "The seek bar shows the song’s waveform, with a mark where each chapter starts. Songs not yet analyzed show the plain bar."
+      "desc": "The seek bar shows the song’s waveform, with a mark where each chapter starts. Songs not yet analyzed show the plain bar.",
+      "perf": "Off, no waveform or chapter list is read when a song starts. Its cost was too small to measure."
     },
     "stageIdle": {
       "label": "Stage view: hide controls after",
@@ -645,7 +649,8 @@
     },
     "backdrop": {
       "label": "Backdrop",
-      "desc": "What shows behind the window: the base color, the playing album's art blurred, or the system's material where it has one (Mica or Acrylic on Windows 11, vibrancy on macOS, a see-through window on Wayland)."
+      "desc": "What shows behind the window: the base color, the playing album's art blurred, or the system's material where it has one (Mica or Acrylic on Windows 11, vibrancy on macOS, a see-through window on Wayland).",
+      "perf": "Solid is the lightest. Blurred album art and the system's materials give the graphics card more to blend whenever the window redraws."
     },
     "uiScale": {
       "label": "Interface scale (%)",
@@ -729,11 +734,13 @@
     },
     "skin": {
       "label": "Now-playing skin",
-      "desc": "How the playing song shows in Stage view and the now-playing bar: its cover, a spinning record, a cassette, a CD, the cover ringed by the song's progress, or Classic: a Winamp skin you import, with its own play, pause, seek and volume controls in Stage view."
+      "desc": "How the playing song shows in Stage view and the now-playing bar: its cover, a spinning record, a cassette, a CD, the cover ringed by the song's progress, or Classic: a Winamp skin you import, with its own play, pause, seek and volume controls in Stage view.",
+      "perf": "Album art never moves. A turning record, cassette or CD costs about a quarter of one core at 240 Hz while a song plays."
     },
     "motion": {
       "label": "Motion",
-      "desc": "Automatic follows the system's reduced-motion setting. Reduced stops movement; None stops all animation."
+      "desc": "Automatic follows the system's reduced-motion setting. Reduced stops movement; None stops all animation.",
+      "perf": "Reduced stops everything that loops: visualizers, turning skins, Stage view's drifting background and the beat glow."
     },
     "profileActive": {
       "label": "Profile in use",
@@ -781,19 +788,23 @@
     },
     "vizStage": {
       "label": "Stage view: visualizer",
-      "desc": "Moves to the music behind Stage view. Off when motion is reduced."
+      "desc": "Moves to the music behind Stage view. Off when motion is reduced.",
+      "perf": "None stops its drawing and the engine's frames. Bars cost about 13% of one core and 13% of the graphics card at 240 Hz; Milkdrop about 47% of one core and 23% of the graphics card at 1440p."
     },
     "vizBar": {
       "label": "Now-playing bar: visualizer",
-      "desc": "A small visualizer beside the song in the now-playing bar. Off when motion is reduced."
+      "desc": "A small visualizer beside the song in the now-playing bar. Off when motion is reduced.",
+      "perf": "None stops its drawing and, with no other visualizer showing, the engine's frames."
     },
     "beatGlow": {
       "label": "Glow with the beat",
-      "desc": "The glow around the play button follows the bass while a song plays. It changes slowly, at most three times a second. Off when motion is reduced."
+      "desc": "The glow around the play button follows the bass while a song plays. It changes slowly, at most three times a second. Off when motion is reduced.",
+      "perf": "Off (the default), the engine sends no frames for it."
     },
     "vizMaxFps": {
       "label": "Visualizer frame rate limit",
-      "desc": "Visualizers draw at most this many frames a second, and never faster than the display. Lower it to leave the graphics card to other things, such as games."
+      "desc": "Visualizers draw at most this many frames a second, and never faster than the display. Lower it to leave the graphics card to other things, such as games.",
+      "perf": "A lower limit draws fewer frames, and a visualizer's cost falls with it. Milkdrop gains the most."
     },
     "vizPreset": {
       "label": "Milkdrop preset",
@@ -811,6 +822,26 @@
       "label": "Setup guide",
       "desc": "The first-run steps: music folders, download tools, privacy choices, a theme and the download notice. Each answer is a setting you can also change here.",
       "run": "Run setup again"
+    },
+    "analysisBackground": {
+      "label": "Analyze the whole library",
+      "desc": "Measures every song's loudness and waveform in the background, newest first. Off, only the playing song and the next are analyzed, as they come up.",
+      "perf": "Off, ffmpeg stops working through the rest of the library, which on a large one takes hours of several cores. What you play is still analyzed, so normalization and the waveform keep working."
+    },
+    "keepEngineAwake": {
+      "label": "Keep audio ready while paused",
+      "desc": "The audio engine keeps running while nothing plays, so Play starts at once. Off, it sleeps after a few seconds paused and wakes for the next Play.",
+      "perf": "Off saves the engine's running cost while paused, about 1.7% of one core; the first Play after it sleeps can take a moment longer to start."
+    },
+    "stageDrift": {
+      "label": "Stage view: moving background",
+      "desc": "Stage view's blurred album art drifts slowly behind everything. Off when motion is reduced.",
+      "perf": "Off, the blurred background stands still, so Stage view redraws only what changes."
+    },
+    "libraryWatch": {
+      "label": "Notice changed files",
+      "desc": "How library folders notice songs added, changed or removed: watched by the system, checked every 15 minutes, or only when {{app}} starts and when you choose Rescan.",
+      "perf": "Watching holds a watch on every folder and song, which takes memory and the system's watch slots. Checking every 15 minutes reads the folders instead; Rescan finds changes at once either way."
     }
   },
   "titlebar": {
@@ -1723,7 +1754,8 @@
     "coversFailed": "Covers that could not be shown",
     "periodicReason": {
       "network": "Checked every 15 minutes (network folder)",
-      "limit": "Checked every 15 minutes (watch limit reached)"
+      "limit": "Checked every 15 minutes (watch limit reached)",
+      "setting": "Checked every 15 minutes (Settings › Performance)"
     },
     "watchLimit": "The system's file watch limit was reached. On Linux, raise fs.inotify.max_user_watches to watch every folder.",
     "analysis": "Loudness analysis",
@@ -1737,7 +1769,8 @@
       "idle": "Done",
       "running": "Running",
       "battery": "Paused on battery",
-      "tool": "Waiting for ffmpeg (Download tools)"
+      "tool": "Waiting for ffmpeg (Download tools)",
+      "upNext": "Only songs about to play (Settings › Performance)"
     },
     "copyReport": "Copy debug report",
     "errors": "Recent warnings and errors",
@@ -1881,14 +1914,16 @@
       "scanFailed": "Scanning stopped after repeated errors. Try Rescan.",
       "periodic": {
         "network": "Network folder: checked every 15 minutes",
-        "limit": "Too many folders to watch: checked every 15 minutes"
+        "limit": "Too many folders to watch: checked every 15 minutes",
+        "setting": "Checked every 15 minutes (Settings › Performance)"
       },
       "rescan": "Rescan {{name}}",
       "remove": "Remove {{name}} from the library",
       "issues": "Couldn't import",
       "issuesBody": "{{app}} couldn't read these files. Songs it read before keep their earlier details. Nothing was changed on disk.",
       "issuesMore": "Showing the first {{shown, number}} of {{total, number}}.",
-      "noIssues": "Every file was imported."
+      "noIssues": "Every file was imported.",
+      "manual": "Checked at start and on Rescan (Settings › Performance)"
     },
     "confirm": {
       "more": "…and {{count, number}} more",
@@ -2372,7 +2407,8 @@
       "window": "Window",
       "profiles": "Profiles",
       "remote": "LAN remote",
-      "onboarding": "Setup"
+      "onboarding": "Setup",
+      "performance": "Performance"
     },
     "value": {
       "320": "320 kbps",
@@ -2446,7 +2482,10 @@
       "lissajous": "Lissajous (stereo)",
       "spectrogram": "Spectrogram",
       "particles": "Particles",
-      "milkdrop": "Milkdrop"
+      "milkdrop": "Milkdrop",
+      "watch": "Watch",
+      "rescan": "Every 15 minutes",
+      "manual": "At start and on Rescan"
     },
     "openShortcuts": "Open Keyboard shortcuts",
     "ownView": "Change it where it is shown.",
@@ -2462,7 +2501,8 @@
     "changed": "Changed from default",
     "reset": "Reset",
     "resetNamed": "Reset {{name}} to its default",
-    "openRemote": "Open the Remote page"
+    "openRemote": "Open the Remote page",
+    "performanceIntro": "Turn these off or down to make {{app}} lighter on the processor, graphics card, memory and battery. Each also has its place in the sections above."
   },
   "shortcuts": {
     "title": "Keyboard shortcuts",

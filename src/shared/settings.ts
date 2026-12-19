@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { commandById } from './commands';
 import { DOWNLOAD_FORMATS, MAX_CONCURRENCY, MP3_QUALITIES } from './downloads';
 import { UserKeymapSchema } from './keymap';
-import { DEFAULT_COLUMNS, TrackColumnsSchema } from './library';
+import { DEFAULT_COLUMNS, LIBRARY_WATCH, TrackColumnsSchema } from './library';
 import { CROSSFADE_MAX_SECONDS } from './player';
 import { DEFAULT_ALBUM_TEMPLATE, DEFAULT_SINGLES_TEMPLATE, parseTemplate } from './naming';
 import { ONBOARDING_STEPS } from './onboarding';
@@ -71,6 +71,11 @@ export interface SettingDef<Id extends string = string, S extends z.ZodType = z.
    * (ADR-420). A new integration's switch sets it.
    */
   readonly offInSafeMode?: boolean;
+  /**
+   * The i18n key of what turning it off (or down) saves: Settings shows it again, with this
+   * description, under Performance (ADR-560). Only for a cost someone measured or can see.
+   */
+  readonly performanceKey?: string;
 }
 
 export function defineSetting<const Id extends string, S extends z.ZodType>(
@@ -154,6 +159,7 @@ export const settingList = [
     labelKey: 'set.backdrop.label',
     descriptionKey: 'set.backdrop.desc',
     offInSafeMode: true,
+    performanceKey: 'set.backdrop.perf',
   }),
   defineSetting({
     // The UI window's zoom in percent; every window of the app's origin follows it (ADR-424).
@@ -326,6 +332,18 @@ export const settingList = [
     descriptionKey: 'set.targetLufs.desc',
   }),
   defineSetting({
+    // Off: the backlog waits; only the playing track and the next are analyzed, as they come up,
+    // so what plays is still normalized (ADR-562).
+    id: 'analysis.background',
+    schema: z.boolean(),
+    default: true,
+    scope: 'app',
+    category: 'playback',
+    labelKey: 'set.analysisBackground.label',
+    descriptionKey: 'set.analysisBackground.desc',
+    performanceKey: 'set.analysisBackground.perf',
+  }),
+  defineSetting({
     // Background loudness analysis (phase-4 §4.2): ffmpeg runs at once; 0 is half the cores.
     id: 'analysis.workers',
     schema: z.number().int().min(0).max(64),
@@ -334,6 +352,7 @@ export const settingList = [
     category: 'playback',
     labelKey: 'set.analysisWorkers.label',
     descriptionKey: 'set.analysisWorkers.desc',
+    performanceKey: 'set.analysisWorkers.perf',
   }),
   defineSetting({
     id: 'analysis.pauseOnBattery',
@@ -343,6 +362,7 @@ export const settingList = [
     category: 'playback',
     labelKey: 'set.analysisPauseOnBattery.label',
     descriptionKey: 'set.analysisPauseOnBattery.desc',
+    performanceKey: 'set.analysisPauseOnBattery.perf',
   }),
   defineSetting({
     // `album`: a gapless run is consecutive tracks of one album in order; `always`: every join
@@ -375,6 +395,19 @@ export const settingList = [
     category: 'playback',
     labelKey: 'set.bufferCap.label',
     descriptionKey: 'set.bufferCap.desc',
+    performanceKey: 'set.bufferCap.perf',
+  }),
+  defineSetting({
+    // Off: the engine's audio context sleeps once paused a few seconds, and wakes for the next
+    // play (ADR-564). On keeps it running, as before.
+    id: 'playback.keepEngineAwake',
+    schema: z.boolean(),
+    default: true,
+    scope: 'app',
+    category: 'playback',
+    labelKey: 'set.keepEngineAwake.label',
+    descriptionKey: 'set.keepEngineAwake.desc',
+    performanceKey: 'set.keepEngineAwake.perf',
   }),
   defineSetting({
     // Formats Chromium can't decode play from a transcode in the app cache (phase-4 §4.4); the
@@ -435,6 +468,7 @@ export const settingList = [
     category: 'appearance',
     labelKey: 'set.waveform.label',
     descriptionKey: 'set.waveform.desc',
+    performanceKey: 'set.waveform.perf',
   }),
   defineSetting({
     // Stage view's idle mode (phase-7 §7.1): its controls and the pointer hide after this many
@@ -448,6 +482,17 @@ export const settingList = [
     descriptionKey: 'set.stageIdle.desc',
   }),
   defineSetting({
+    // Stage view's blurred art drifts (phase-7 §7.1); off, it stands still (ADR-561).
+    id: 'stage.drift',
+    schema: z.boolean(),
+    default: true,
+    scope: 'profile',
+    category: 'appearance',
+    labelKey: 'set.stageDrift.label',
+    descriptionKey: 'set.stageDrift.desc',
+    performanceKey: 'set.stageDrift.perf',
+  }),
+  defineSetting({
     // phase-7 §7.2: behind Stage view, and small in the now-playing bar (ADR-470). Reduced motion
     // turns both off; safe mode too, since they are the app's heaviest GPU work.
     id: 'visualizer.stage',
@@ -458,6 +503,7 @@ export const settingList = [
     labelKey: 'set.vizStage.label',
     descriptionKey: 'set.vizStage.desc',
     offInSafeMode: true,
+    performanceKey: 'set.vizStage.perf',
   }),
   defineSetting({
     id: 'visualizer.bar',
@@ -468,6 +514,7 @@ export const settingList = [
     labelKey: 'set.vizBar.label',
     descriptionKey: 'set.vizBar.desc',
     offInSafeMode: true,
+    performanceKey: 'set.vizBar.perf',
   }),
   defineSetting({
     // The Milkdrop visualizer's preset (ADR-479), 1-based in the bundled pack's order.
@@ -498,6 +545,7 @@ export const settingList = [
     category: 'appearance',
     labelKey: 'set.vizMaxFps.label',
     descriptionKey: 'set.vizMaxFps.desc',
+    performanceKey: 'set.vizMaxFps.perf',
   }),
   defineSetting({
     // phase-7 §7.5: the accent glow behind the play button follows the bass, never changing more
@@ -510,6 +558,7 @@ export const settingList = [
     labelKey: 'set.beatGlow.label',
     descriptionKey: 'set.beatGlow.desc',
     offInSafeMode: true,
+    performanceKey: 'set.beatGlow.perf',
   }),
   defineSetting({
     // naming.md §1. A track with an album; the optional segment drops a missing number (ADR-122).
@@ -530,6 +579,18 @@ export const settingList = [
     category: 'library',
     labelKey: 'set.singlesTemplate.label',
     descriptionKey: 'set.singlesTemplate.desc',
+  }),
+  defineSetting({
+    // How library folders notice changed files (ADR-563): watched, rescanned every 15 minutes, or
+    // only at launch and on Rescan. Network folders are rescanned unless this is `manual`.
+    id: 'library.watch',
+    schema: z.enum(LIBRARY_WATCH),
+    default: 'watch',
+    scope: 'app',
+    category: 'library',
+    labelKey: 'set.libraryWatch.label',
+    descriptionKey: 'set.libraryWatch.desc',
+    performanceKey: 'set.libraryWatch.perf',
   }),
   defineSetting({
     // ID3v2 version for files Nusic creates and files with no ID3v2 tag (ADR-009).
@@ -943,6 +1004,7 @@ export const settingList = [
     labelKey: 'set.skin.label',
     descriptionKey: 'set.skin.desc',
     offInSafeMode: true,
+    performanceKey: 'set.skin.perf',
   }),
   defineSetting({
     // The imported Winamp skin the classic skin shows (ADR-496): its SHA-256, the name of its copy
@@ -966,6 +1028,7 @@ export const settingList = [
     labelKey: 'set.motion.label',
     descriptionKey: 'set.motion.desc',
     offInSafeMode: true,
+    performanceKey: 'set.motion.perf',
   }),
   defineSetting({
     // Refuses all egress: the net client, import screening, downloads and update checks (security.md §4).

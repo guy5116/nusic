@@ -1,6 +1,6 @@
 // The analysis queue (phase-4 §4.2, architecture.md §9). The playing track and Up Next go
 // first, then every other present track newest first, so recent additions and downloads come
-// before the older backlog (ADR-233). Its state is `tracks.analyzed_mtime`: the queue resumes
+// before the older backlog (ADR-233), unless the backlog is turned off (ADR-562). Its state is `tracks.analyzed_mtime`: the queue resumes
 // after a restart, and a file that changed is analyzed again. Main writes each result; nothing
 // new starts while paused (on battery) or while ffmpeg can't run.
 import type Database from 'better-sqlite3';
@@ -13,6 +13,8 @@ const log = logger('analysis');
 
 /** Up Next is looked at this far ahead; the rest of it waits with the backlog. */
 const PRIORITY_MAX = 200;
+/** With the backlog off, only the playing track and the one after it (ADR-562). */
+const PRIORITY_WITHOUT_BACKLOG = 2;
 
 export type AnalysisStatus = RequestOutput<'diagnostics.get'>['analysis'];
 
@@ -28,6 +30,11 @@ export interface AnalysisDeps {
   saved?: (trackId: number) => void;
   /** At least this long between two starts (ADR-536); none when absent. */
   gapMs?: number;
+  /**
+   * False: only the first two `priority` tracks (the playing one and the next) are analyzed; the
+   * backlog waits (ADR-562). True when absent.
+   */
+  backlog?: () => boolean;
 }
 
 /**
@@ -133,10 +140,11 @@ export function createAnalysis(deps: AnalysisDeps): AnalysisQueue {
 
   function next(n: number): Todo[] {
     const want = n + running.size;
-    const ids = deps.priority().slice(0, PRIORITY_MAX);
+    const backlog = deps.backlog?.() !== false;
+    const ids = deps.priority().slice(0, backlog ? PRIORITY_MAX : PRIORITY_WITHOUT_BACKLOG);
     const rows = [
       ...(ids.length > 0 ? (q.first.all(JSON.stringify(ids), want) as Todo[]) : []),
-      ...(q.backlog.all(want) as Todo[]),
+      ...(backlog ? (q.backlog.all(want) as Todo[]) : []),
     ];
     const seen = new Set(running.keys());
     return rows.filter((r) => !seen.has(r.id) && seen.add(r.id)).slice(0, n);
@@ -192,7 +200,15 @@ export function createAnalysis(deps: AnalysisDeps): AnalysisQueue {
     status() {
       const c = q.counts.get() as { total: number; pending: number; failed: number };
       const paused = noTool ? 'tool' : deps.paused();
-      const state = c.pending === 0 ? 'idle' : paused && running.size === 0 ? paused : 'running';
+      const idle = running.size === 0;
+      const state =
+        c.pending === 0
+          ? 'idle'
+          : paused && idle
+            ? paused
+            : idle && deps.backlog?.() === false
+              ? 'upNext'
+              : 'running';
       return {
         done: c.total - c.pending - c.failed,
         pending: c.pending,

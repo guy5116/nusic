@@ -23,6 +23,7 @@ export const VIEWS: readonly [path: string, titleKey: string][] = [
   ['scrobbling', 'nav.scrobbling'],
   ['remote', 'nav.remote'],
   ['settings', 'nav.settings'],
+  ['settings/performance', 'settings.category.performance'],
   ['shortcuts', 'nav.shortcuts'],
   ['about', 'nav.about'],
 ];
